@@ -350,3 +350,30 @@ def test_cost_heat_map_emphasises_the_costly_activity():
     # cold one near the cheap activity's.
     assert hot in svg[max(0, i_costly - 600):i_costly + 200]
     assert cold in svg[max(0, i_cheap - 600):i_cheap + 200]
+
+
+def test_handover_picture_names_the_cost():
+    """The network's hover text carries the cost of the work received
+    (edges) and of a performer's own work (nodes), with the currency."""
+    import shutil
+    if not shutil.which("dot"):
+        pytest.skip("graphviz not on PATH")
+    from pm4py_ucm.algo import handover as ho
+    from pm4py_ucm.visualization import handover as hv
+
+    class T:
+        def __init__(self, operator=None, label=None, children=None):
+            self.operator, self.label = operator, label
+            self.children = children or []
+    tree = T("->", children=[T(label="A"), T(label="B")])
+    kw = dict(tree=tree, repair=False)
+    net = ho.discover_handover(_log(), "org:resource",
+                               cost_columns=["ResourceCost", "FixedCost"], **kw)
+    e = net.top_edges()[0]
+    assert "work received costs 6.00 CAD" in hv._edge_tip(e, net, "CAD")
+    ann = net.performers["Ann"]
+    assert "its work costs 12.50" in hv._node_tip(ann, net)
+    svg = hv.handover_svg(net, currency="CAD")
+    assert "work received costs 6.00 CAD" in svg
+    plain = ho.discover_handover(_log(), "org:resource", **kw)
+    assert "costs" not in hv._edge_tip(plain.top_edges()[0], plain)

@@ -95,7 +95,12 @@ number, then every consumer aggregates it as it aggregates time:
   `"cost"`. The maintainer noticed the gap on first use: stage 0 had
   computed the per-cell cost and shown it nowhere;
 - `HandoverEdge.cost` (the receiving events' costs), `PerformerStats.cost`,
-  `HandoverNetwork.costed`; `to_rows` adds `received_cost` only then.
+  `HandoverNetwork.costed`; `to_rows` adds `received_cost` only then. In
+  the app that column is *Cost of work received*, placed after the
+  delays and formatted with the currency, and `handover_svg(currency=)`
+  puts the costs in the node and edge hover text (the maintainer saw the
+  raw `received_cost` column at the table's far right and read it as
+  "nothing available" — a raw column is not a feature).
 - App: a *Costs* sidebar section (`cfg_cost_cols` multiselect seeded once
   per log from the detection, clamped to the log's columns on every run;
   `cfg_currency`), threaded as `cost_columns` / `currency` through

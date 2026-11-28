@@ -498,7 +498,10 @@ Downloads:
   `cost_*` on activities (the same eight aggregates as the time
   metrics: mean, median, min, max, std, p90, p95, total), the dashboards gain `caseCost` / `actCost` and a
   **Costs** suggestion, the family statistics a cost per cell, and the
-  hand-over table the cost of the work received. Definitions in
+  hand-over table the **cost of the work received** (next to the delays,
+  so a slow *and* expensive hand-over stands out) and the hover text of
+  the network names what each performer's work and each hand-over's
+  received work cost. Definitions in
   [`docs/metrics.md` §11](../docs/metrics.md#11-cost-the-logs-own-cost-columns).
 - **Event-log export** — **⬇ Prepare log export** → **Download XES** /
   **Download CSV**: the log the model was mined from, with the active
