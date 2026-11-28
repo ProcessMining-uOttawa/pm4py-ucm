@@ -80,6 +80,13 @@ log before the miner is started. The full walkthrough is in
 
   ![Model view](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Model.png)
 
+  The Model view also mines, on request, the **hand-over of work** between
+  performers — who passes work to whom, how often, with what delay, counted
+  along the model — and pins it to a dashboard that says which hand-over
+  holds most cases longest, what it costs, and whether it is getting slower:
+
+  ![Hand-over of work dashboard](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Handover.png)
+
 - **Scenarios** — concurrency-aware variant clustering + one
   executable jUCMNav `ScenarioDef` per variant. Both variant-driven
   and data-driven OR-fork encodings are exposed; the view surfaces
