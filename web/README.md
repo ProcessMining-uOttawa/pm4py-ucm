@@ -483,6 +483,12 @@ Downloads:
   Needs a resource attribute under **Performers**; not shown on a split
   model. Definitions in
   [`docs/metrics.md` §10](../docs/metrics.md#10-hand-over-of-work-performer-network).
+  The network pinned to its own dashboard, with the widgets that locate
+  the waits (which hand-over holds most cases longest, what it costs, and
+  whether it is getting slower month by month):
+
+  ![Hand-over of work dashboard](PM4Py-UCM-Handover.png)
+
 - **Event-log export** — **⬇ Prepare log export** → **Download XES** /
   **Download CSV**: the log the model was mined from, with the active
   filters applied.

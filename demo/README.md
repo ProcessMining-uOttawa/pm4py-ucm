@@ -8,10 +8,10 @@ and the Graphviz `dot` binary on `PATH`.
 
 | File                                    | What it is                                                       |
 |-----------------------------------------|------------------------------------------------------------------|
-| `pm4py_ucm_tutorial.ipynb`              | **Main tutorial notebook** — guided tour of model discovery on both sample logs: log filtering and renaming, rendering, performers, decomposition, `.jucm` and standard BPMN 2.0 export. The recommended starting point. |
+| `pm4py_ucm_tutorial.ipynb`              | **Main tutorial notebook** — guided tour of model discovery on both sample logs: log filtering and renaming (and logs in Excel / Parquet form), rendering, performers and the **hand-over of work** between them, decomposition, `.jucm` and standard BPMN 2.0 export. The recommended starting point. |
 | `scenario_synthesis_tutorial.ipynb`     | **Scenario-synthesis tutorial** — the scenario layer end to end: concurrency-aware variants, the `LoopEntryGuard`, both OR-fork condition encodings (variant-driven and **data-driven / decision-mining**, with the per-fork accuracy report), decomposed UCMs, and a capstone running both encodings on `ClaimsPaymentLog`. |
 | `model_families_tutorial.ipynb`         | **Model-families + performance-overlays tutorial** — partitions `ClaimsPaymentLog` by case attributes, mines one model per combination, renders the stack/matrix grid, exports per-cell / combined / dynamic-stub-umbrella `.jucm` files, overlays frequencies and times on activities and edges (with the heat-map), and compares members via the family statistics + interactive HTML report. |
-| `dashboards_tutorial.ipynb`             | **Dashboards tutorial** — builds the per-case fact table, computes widgets (KPIs, segmented breakdowns, tables) from the metric catalog, adds filters / targets / a scorecard, writes custom metrics in the **ƒ formula language**, charts every activity at once (the **Activity axis**), segments by **behavioural variants**, lets the log **suggest** whole dashboards, and exports a self-contained interactive HTML dashboard (plus an embedded mined model). |
+| `dashboards_tutorial.ipynb`             | **Dashboards tutorial** — builds the per-case fact table, computes widgets (KPIs, segmented breakdowns, tables) from the metric catalog, adds filters / targets / a scorecard, writes custom metrics in the **ƒ formula language**, charts every activity at once (the **Activity axis**), segments by **behavioural variants**, puts the **hand-over of work** on the dashboard (its metrics, the `slowest hand-over` axis, the proposed dashboard), lets the log **suggest** whole dashboards, and exports a self-contained interactive HTML dashboard (plus an embedded mined model). |
 | `sessions_tutorial.ipynb`               | **Sessions tutorial** — the web app's save / share / resume project files, driven from Python through the `web/sessions` API: the parameter registry, the settings file, the bundle, and loading either back. |
 | `IssueTracker.zip`                      | Synthetic issue-tracking log with a simple, readable process (100,008 events / 11,284 cases, 9 activities, 5 roles, 10 resources). Drives sections 1-5 of the main notebook. |
 | `ClaimsPaymentLog.zip`                  | Synthetic insurance claims-payment log with a denser process (78,126 events / 5,600 cases, 25 activities, 10 roles, 58 resources). Drives the main notebook from section 6, the scenario capstone, and the families / dashboards / sessions tutorials. |
@@ -24,11 +24,14 @@ notebook-aware editor. Its sections:
 
 1. Loading the event log, **filtering** it before mining (variants,
    activities, a time window) and **renaming / merging** activities — what
-   the web app's log filters and rename dialog do.
+   the web app's log filters and rename dialog do — and reading a log
+   that comes as a **Parquet file or an Excel workbook**.
 2. Discovering a first UCM, rendering it as PNG and writing the `.jucm`.
 3. Switching to the BPMN-flavoured rendering.
 4. Mining performers giving priority to roles vs individual
-   resources, with both visualisations.
+   resources, with both visualisations — and the **hand-over of work**
+   between them (`discover_handover`, `save_vis_handover`): who hands
+   work to whom, how often, with what delay, counted along the model.
 5. Providing manual performer mappings — and watching the
    deterministic colour hashing follow the new team names.
 6. Hierarchical decomposition: the four boundary rules
@@ -124,13 +127,17 @@ reference.
 6. **behavioural variants** — the concurrency-aware clustering as a
    segment axis and filter (`build_fact_table(behaviour=…)`), and the
    heatmap showing what each variant consists of;
-7. **suggested dashboards** (`suggest_dashboards`) — whole dashboards
+7. the **hand-over of work** — the network's per-case figures in the
+   table (`build_fact_table(handover=…)`), the `handover*` metrics, the
+   **slowest hand-over** axis that says between whom cases wait longest,
+   and the proposed *Hand-over of work* dashboard with the network pinned;
+8. **suggested dashboards** (`suggest_dashboards`) — whole dashboards
    proposed from the log itself, each widget with its reason;
-8. assembling a dashboard and **exporting** it as one self-contained
+9. assembling a dashboard and **exporting** it as one self-contained
    interactive HTML file (`write_dashboard`) — the same artifact the web
    app's Dashboards view shows;
-9. related exports — embedding a mined model as inline SVG, and the
-   multi-section session report.
+10. related exports — embedding a mined model as inline SVG, and the
+    multi-section session report.
 
 Outputs land in `output/dashboards/`. See
 [`docs/dashboards.md`](../docs/dashboards.md) for the semantic contract
