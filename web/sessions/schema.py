@@ -42,12 +42,14 @@ class LogRef:
 
     source: str          # "sample" | "upload"
     name: str            # file / sample name, for display and re-matching
-    kind: str            # "xes" | "csv" | "zip"
+    kind: str            # "xes" | "csv" | "xlsx" | "parquet" | "zip"
     sha256: str          # matches the app's ``file_hash``; "" if unknown
-    #: CSV column mapping (case, activity, timestamp, role, resource), or None.
-    #: A sixth element is present only when dates are read day-first; a
-    #: seventh, the start-timestamp column, only when one is mapped (the
-    #: sixth is then the day-first flag either way).
+    #: Column mapping of a table log — CSV, Excel or Parquet — (case,
+    #: activity, timestamp, role, resource), or None. A sixth element is
+    #: present only when dates are read day-first; a seventh, the
+    #: start-timestamp column, only when one is mapped (the sixth is then
+    #: the day-first flag either way); an eighth, the worksheet, only for a
+    #: workbook with several sheets (the sixth and seventh then always).
     csv_columns: Optional[List[str]] = None
 
     def to_dict(self) -> Dict[str, Any]:

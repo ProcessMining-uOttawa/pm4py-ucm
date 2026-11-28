@@ -1,8 +1,8 @@
 # pm4py-ucm web front-end
 
 A [Streamlit](https://streamlit.io) front-end for the `pm4py-ucm` package,
-deployed at <https://pm4py-ucm.streamlit.app/>. Load an event log (XES or
-CSV) and, from a left-rail workspace, mine and render **UCM models** (UCM or
+deployed at <https://pm4py-ucm.streamlit.app/>. Load an event log (XES, CSV,
+Excel or Parquet) and, from a left-rail workspace, mine and render **UCM models** (UCM or
 BPMN notation, as navigable SVG), synthesize and simulate executable
 **scenarios**, mine attribute **model families**, **compare** family
 members, and build interactive **dashboards** — downloading `.jucm`,
@@ -15,7 +15,7 @@ runs it. Everything before V6 is deprecated — see
 - [Run locally](#run-locally)
 - [The views](#the-views)
 - [Using the app](#using-the-app): [log](#1--pick-or-upload-a-log) ·
-  [CSV mapping](#2--csv-column-mapping-csv-uploads-only) ·
+  [column mapping](#2--column-mapping-csv-excel-and-parquet-uploads) ·
   [cost screen](#3--the-cost-screen) · [sidebar](#4--sidebar) ·
   [Model](#5--model) · [Scenarios](#6--scenarios) · [Family](#7--family) ·
   [Compare](#8--compare) · [Dashboards](#9--dashboards) ·
@@ -98,13 +98,26 @@ The **Log source & columns** panel at the top of the page has two tabs:
 
 - **Sample log** — pick one of the bundled logs and click **Load sample**.
   The list is whatever is in [`web/samples/`](samples): drop in a `.xes`,
-  `.xes.gz`, `.zip` or `.csv` file and it appears on the next start, named
-  after the file (underscores become spaces, extensions stripped).
+  `.xes.gz`, `.zip`, `.csv`, `.xlsx` or `.parquet` file and it appears on
+  the next start, named after the file (underscores become spaces,
+  extensions stripped).
 - **Upload your own** — the uploader accepts:
   - **`.xes`** / **`.xes.gz`** — mined directly.
-  - **`.zip`** — searched for the first `.xes` / `.xes.gz` entry inside.
-  - **`.csv`** / **`.csv.gz`** — a column-mapping section appears after
-    upload (step 2).
+  - **`.csv`** / **`.tsv`** (or either gzipped) — a column-mapping section
+    appears after upload (step 2).
+  - **`.xlsx`** / **`.xlsm`** / **`.xls`** — an Excel workbook, read with
+    `openpyxl`; the same mapping section, with a **Worksheet** picker when
+    the workbook has several sheets. Dates may be Excel dates, text or
+    serial numbers.
+  - **`.parquet`** — read with `pyarrow`; the same mapping section.
+  - **`.zip`** — holding one `.xes` / `.xes.gz` (mined directly), or one
+    `.csv`, `.xlsx` or `.parquet` (unwrapped and mapped like the bare
+    file). Folders and Mac `__MACOSX` entries are ignored.
+
+  The Excel and Parquet readers are optional extras of the package
+  (`pip install pm4py-ucm[excel]`, `pm4py-ucm[parquet]`); they are listed
+  in [`requirements.txt`](requirements.txt), so the deployed app has
+  both. Without one, uploading that format shows which package to install.
 
   The upload cap is **1 GB when running locally** and **75 MB on the public
   Community Cloud deployment**. The server layer allows 1 GB everywhere
@@ -117,18 +130,20 @@ Once a log is chosen its bytes are cached for the session, so changing any
 setting re-uses it; the panel collapses once mining can proceed. Above it,
 **Resume a saved project** loads a project file instead (step 10).
 
-### 2 · CSV column mapping (CSV uploads only)
+### 2 · Column mapping (CSV, Excel and Parquet uploads)
 
-For a CSV, these controls appear under **CSV columns**:
+For a CSV, an Excel workbook or a Parquet file, these controls appear under
+**CSV columns** (**Excel workbook columns**, **Parquet columns**), after
+the **Worksheet** picker when a workbook has several sheets:
 
 | Field | Required? | Notes |
 |---|---|---|
 | Case id column | ✓ | Trace identifier |
 | Activity column | ✓ | Event name |
-| Timestamp column | ✓ | ISO-8601, most other date formats, or integer epochs (seconds → ns). With a start timestamp mapped, this is the completion. |
+| Timestamp column | ✓ | ISO-8601, most other date formats, integer epochs (seconds → ns), Excel dates, or Excel serial day numbers (below 300 000). With a start timestamp mapped, this is the completion. |
 | Role column (optional) | — | Renamed to `org:role` for performer mining |
 | Resource column (optional) | — | Renamed to `org:resource` for performer mining |
-| Start timestamp column (optional) | — | When each event started. Makes the CSV an **interval log**, so service and waiting times are available. Read like the timestamp column, day-first switch included. |
+| Start timestamp column (optional) | — | When each event started. Makes the log an **interval log**, so service and waiting times are available. Read like the timestamp column, day-first switch included. |
 | Day-first dates | — | Read `03/06/2024` as 3 June, not 6 March. ISO dates are unaffected. A warning appears when the column reads differently both ways. |
 
 Sensible defaults are auto-detected from common column names
@@ -694,7 +709,7 @@ The whole session is a project you can put down and pick back up, or hand to
 a colleague. The sidebar's **Project** group offers two saves:
 
 - **⬇ Save settings** → `<log>.ucmproj.json` — the *configuration only* (miner
-  settings, CSV mapping, renaming, filters, performers, overlays,
+  settings, column mapping (with the worksheet), renaming, filters, performers, overlays,
   decomposition, the split attribute, family and scenario settings, the Simulation highlight, the
   open view, and your dashboards). Small and email-able; carries **no event data**, so it's the
   privacy-preserving way to share when the log is sensitive.
@@ -759,7 +774,10 @@ Cloud or similar). A few hardening points worth knowing:
 - The Pillow decompression-bomb guard is raised to **1 billion pixels**
   rather than disabled. Realistic mined UCMs are far below that.
 - CSV reading uses `low_memory=False` so columns with mid-file dtype
-  changes don't trigger `DtypeWarning` or downstream type confusion.
+  changes don't trigger `DtypeWarning` or downstream type confusion. Excel
+  and Parquet files are read by pandas' `openpyxl` / `pyarrow` engines,
+  which evaluate no formulas and run no macros (an `.xlsm` is read for its
+  cell values only).
 - ZIP archives (sample logs and user uploads) are scanned defensively —
   entries with `..` or absolute paths are skipped to prevent
   zip-slip-style path traversal.

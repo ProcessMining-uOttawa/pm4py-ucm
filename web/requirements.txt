@@ -12,4 +12,8 @@ streamlit>=1.57,<2
 # to be listed here for the same reason; it is now a core dependency and
 # arrives through `-e .` below.
 pm4py>=2.7
+# The Excel and Parquet readers of the uploader are optional extras of the
+# package (pm4py-ucm[excel], pm4py-ucm[parquet]); the app wants both.
+openpyxl>=3.1
+pyarrow>=14
 -e .
