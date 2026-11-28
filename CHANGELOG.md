@@ -21,14 +21,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the family statistics (`compute_family_stats(parameters={"cost_columns":
   …})`), the cost of the work received in the hand-over network
   (`discover_handover(cost_columns=…)`; shown in the Model view's
-  hand-over table next to the delays and in the network's hover text,
-  `handover_svg(currency=…)`), the cost metrics of each
+  hand-over table next to the delays, in all and per hand-off, and in
+  the network's hover text, `handover_svg(currency=…)`), the cost metrics of each
   activity per cell for the **Compare** view's activity comparison and
   the family report (with cost per case in the ranking table and the
   A/B cards; `parameters={"currency": …}` labels them), and a *Costs
   by performer* table in the Model view. `pm4py_ucm.algo.cost` holds the column
   detection and the per-event sum; definitions in `docs/metrics.md`
   §11. No rates and no calendar yet (stages 1 and 2).
+- **The hand-over network's edges are coloured by a three-way choice**
+  (`handover_graph(colour_by=…)`): the number of hand-offs (blue, the
+  width's own number), the median delay (red) or the cost of the work
+  received per hand-off (brown) — the model heat-map's three ramps, so a
+  colour means the same in both views. The *Heat-map on delay* switch
+  becomes **Colour hand-offs by**; `heatmap=True` still means `"delay"`,
+  and a project saved with the boolean `handover_heatmap` restores as
+  `handover_colour: "delay"` (the new registry parameter).
 - **Two drift guards for project settings** (`tests/test_session_param_drift.py`):
   every settings widget in the app must be mapped to a registry parameter
   (`registry.WIDGET_PARAMS`) or listed as deliberately not persisted
@@ -40,8 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The hand-over section travels with the project and the export.** A
   project now records whether the hand-over network was mined and its
-  picture's heat-map and "hide hand-offs below" threshold
-  (`handover_mined`, `handover_heatmap`, `handover_min_count`); resuming
+  picture's edge colouring and "hide hand-offs below" threshold
+  (`handover_mined`, `handover_colour`, `handover_min_count`); resuming
   it mines the network again and restores the picture. The exported
   script and notebook gain a `run_handover` step that writes
   `handover.svg` (with those settings) and `handover.csv`; before, only a

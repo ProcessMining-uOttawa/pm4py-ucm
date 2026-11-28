@@ -470,9 +470,12 @@ Downloads:
   performer handing work to itself is folded into its node ("keeps") rather
   than drawn as a loop. Non-fitting cases are counted along the closest
   path the replay found; an activity the alignment inserted has no
-  performer, and pairs touching it are reported as *unattributed*. A
-  **Heat-map on delay** switch colours edges by median delay; a slider
-  hides the rare edges. Mined **on request** (**Mine the hand-over
+  performer, and pairs touching it are reported as *unattributed*.
+  **Colour hand-offs by** picks what the edge colour ramp says — the
+  number of hand-offs (blue, the width's own number), the median delay
+  (red) or, with cost columns, the cost of the work received **per
+  hand-off** (brown) — the model heat-map's three colours, on the
+  diagram's own scale; a slider hides the rare edges. Mined **on request** (**Mine the hand-over
   network**), since it replays every distinct sequence once more; cached
   for the log and settings afterwards. **Pin to dashboard ▦** adds the
   network to the Dashboards view as a live widget, like the model, on the
@@ -498,10 +501,11 @@ Downloads:
   `cost_*` on activities (the same eight aggregates as the time
   metrics: mean, median, min, max, std, p90, p95, total), the dashboards gain `caseCost` / `actCost` and a
   **Costs** suggestion, the family statistics a cost per cell, and the
-  hand-over table the **cost of the work received** (next to the delays,
-  so a slow *and* expensive hand-over stands out) and the hover text of
-  the network names what each performer's work and each hand-over's
-  received work cost. Definitions in
+  hand-over table the **cost of the work received**, in all and per
+  hand-off (next to the delays, so a slow *and* expensive hand-over
+  stands out), the hover text of the network names what each
+  performer's work and each hand-over's received work cost, and the
+  network can be coloured by cost per hand-off. Definitions in
   [`docs/metrics.md` §11](../docs/metrics.md#11-cost-the-logs-own-cost-columns).
 - **Event-log export** — **⬇ Prepare log export** → **Download XES** /
   **Download CSV**: the log the model was mined from, with the active

@@ -100,7 +100,15 @@ number, then every consumer aggregates it as it aggregates time:
   delays and formatted with the currency, and `handover_svg(currency=)`
   puts the costs in the node and edge hover text (the maintainer saw the
   raw `received_cost` column at the table's far right and read it as
-  "nothing available" — a raw column is not a feature).
+  "nothing available" — a raw column is not a feature). Then, at his
+  request, the picture's boolean heat-map became a three-way
+  `colour_by` (`"count"` blue / `"delay"` red / `"cost"` brown, the
+  classic variant's ramps, `COLOUR_BY` in `visualization/handover.py`),
+  colouring cost by `HandoverEdge.cost_per_handover` (the total only
+  repeats the width); registry `handover_colour` replaced
+  `handover_heatmap` (restore still reads the boolean), export
+  `HANDOVER_COLOUR`, radio `ho_colour` with `colour_options(net)` so
+  "cost" is only offered on a costed network.
 - App: a *Costs* sidebar section (`cfg_cost_cols` multiselect seeded once
   per log from the detection, clamped to the log's columns on every run;
   `cfg_currency`), threaded as `cost_columns` / `currency` through

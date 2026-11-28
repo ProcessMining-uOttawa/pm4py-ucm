@@ -374,6 +374,47 @@ def test_handover_picture_names_the_cost():
     ann = net.performers["Ann"]
     assert "its work costs 12.50" in hv._node_tip(ann, net)
     svg = hv.handover_svg(net, currency="CAD")
-    assert "work received costs 6.00 CAD" in svg
+    assert "work received costs 6.00 CAD (3.00 CAD per hand-off)" in svg
+    assert e.cost_per_handover == 3.0
+    assert net.to_rows()[0]["cost_per_handover"] == 3.0
     plain = ho.discover_handover(_log(), "org:resource", **kw)
     assert "costs" not in hv._edge_tip(plain.top_edges()[0], plain)
+
+
+
+def test_handover_edges_colour_by_count_delay_or_cost():
+    """Three ramps, the model heat-map's: blue by count, red by median
+    delay, brown by cost per hand-off (only on a costed network); width
+    is the count whatever the colouring; the old heatmap=True still
+    means delay."""
+    import shutil
+    if not shutil.which("dot"):
+        pytest.skip("graphviz not on PATH")
+    from pm4py_ucm.algo import handover as ho
+    from pm4py_ucm.visualization import handover as hv
+    from pm4py_ucm.visualization.ucm.variants import classic as c
+
+    class T:
+        def __init__(self, operator=None, label=None, children=None):
+            self.operator, self.label = operator, label
+            self.children = children or []
+    tree = T("->", children=[T(label="A"), T(label="B")])
+    kw = dict(tree=tree, repair=False)
+    net = ho.discover_handover(_log(), "org:resource",
+                               cost_columns=["ResourceCost", "FixedCost"], **kw)
+    assert hv.colour_options(net) == ["count", "delay", "cost"]
+    by = {k: hv.handover_graph(net, colour_by=k, currency="CAD").source
+          for k in ("count", "delay", "cost")}
+    assert c._heat_color(1.0, "count") in by["count"]       # one edge: the top of the ramp
+    assert c._heat_color(1.0, "time") in by["delay"]
+    assert c._heat_color(1.0, "cost") in by["cost"] and "3.00 CAD" in by["cost"]
+    assert "penwidth=6.00" in by["count"] and "penwidth=6.00" in by["cost"]
+    assert hv.handover_graph(net, heatmap=True).source == hv.handover_graph(
+        net, colour_by="delay").source
+    plain = ho.discover_handover(_log(), "org:resource", **kw)
+    assert hv.colour_options(plain) == ["count", "delay"]
+    # "cost" on an uncosted network falls back to the count, no error.
+    assert hv.handover_graph(plain, colour_by="cost").source == hv.handover_graph(
+        plain, colour_by="count").source
+    with pytest.raises(ValueError):
+        hv.handover_graph(net, colour_by="size")

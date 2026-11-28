@@ -600,11 +600,12 @@ def _config(
         f"RESOURCE_ATTRIBUTE = {cfg['resource_attribute']!r}",
         "# The hand-over of work between performers (the Model view's "
         "section):",
-        "# mined when True, drawn with a heat-map on median delay, hiding "
-        "the",
-        "# pairs with fewer hand-offs than the threshold.",
+        "# mined when True; edges coloured by 'count' (blue), 'delay' (red) "
+        "or",
+        "# 'cost' per hand-off (brown); pairs with fewer hand-offs than the",
+        "# threshold hidden.",
         f"HANDOVER_MINED = {bool(cfg['handover_mined'])!r}",
-        f"HANDOVER_HEATMAP = {bool(cfg['handover_heatmap'])!r}",
+        f"HANDOVER_COLOUR = {str(cfg['handover_colour'] or 'count')!r}",
         f"HANDOVER_MIN_COUNT = {int(cfg['handover_min_count'])!r}",
         "# The log's cost columns (their sum per event is the event's cost) "
         "and the",
@@ -1012,7 +1013,8 @@ def _dashboards_fn() -> str:
         "        from pm4py_ucm.visualization.handover import handover_svg "
         "as _hsvg\n"
         "        try:\n"
-        "            handover_svg = _hsvg(handover, heatmap=HANDOVER_HEATMAP)\n"
+        "            handover_svg = _hsvg(handover, colour_by=HANDOVER_COLOUR,\n"
+        "                                 currency=CURRENCY)\n"
         "        except Exception as exc:\n"
         '            print(f"[warn] hand-over picture skipped: {exc}")\n'
         '    out = OUT_DIR / "dashboards.html"\n'
@@ -1053,7 +1055,7 @@ def _handover_fn() -> str:
         "    net = pm4py_ucm.discover_handover(log, res, tree=tree,\n"
         "                                     cost_columns=COST_COLUMNS)\n"
         '    (OUT_DIR / "handover.svg").write_text(\n'
-        "        handover_svg(net, heatmap=HANDOVER_HEATMAP,\n"
+        "        handover_svg(net, colour_by=HANDOVER_COLOUR,\n"
         "                     min_count=HANDOVER_MIN_COUNT, currency=CURRENCY),\n"
         '        encoding="utf-8")\n'
         '    pd.DataFrame(net.to_rows()).to_csv(OUT_DIR / "handover.csv", '

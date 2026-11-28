@@ -79,6 +79,16 @@ class HandoverEdge:
     #: costs (``None`` without cost columns or costed events).
     cost: Optional[float] = None
 
+    @property
+    def cost_per_handover(self) -> Optional[float]:
+        """The cost of the work received per hand-off — what one
+        hand-over to this performer pulls in — or ``None``. The picture
+        colours by this rather than the total, which only repeats the
+        count."""
+        if self.cost is None or not self.count:
+            return None
+        return self.cost / self.count
+
     def top_activity_pairs(self, n: int = 3) -> List[Tuple[Tuple[str, str], int]]:
         return sorted(self.activity_pairs.items(),
                       key=lambda kv: (-kv[1], kv[0]))[:n]
@@ -185,6 +195,7 @@ class HandoverNetwork:
             }
             if self.costed:
                 row["received_cost"] = e.cost
+                row["cost_per_handover"] = e.cost_per_handover
             rows.append(row)
         return rows
 

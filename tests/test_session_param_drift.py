@@ -142,7 +142,7 @@ _TRACES = {
     "prune_min_share": ["cfg_prune_share"],
     "prune_drop_cases": ["cfg_prune_drop"],
     "handover_mined": ["ho_mined::fh"],
-    "handover_heatmap": ["ho_heat"],
+    "handover_colour": ["ho_colour"],
     "handover_min_count": ["ho_min"],
     "cost_columns": ["cfg_cost_cols"],
     "currency": ["cfg_currency"],
@@ -199,7 +199,7 @@ def test_restore_reads_the_values_it_was_given():
     — the guard above only proves presence."""
     ss, pr = _restore(FULL_VALUES)
     assert ss["cfg_noise"] == 0.3
-    assert ss["_keep::ho_min"] == 3 and ss["_keep::ho_heat"] is False
+    assert ss["_keep::ho_min"] == 3 and ss["_keep::ho_colour"] == "delay"
     assert ss["ho_mined::fh"] is True
     assert ss["_keep::cfg_split_attr"] == "service"
     assert pr["cfg_scn_max_loop"] == 3

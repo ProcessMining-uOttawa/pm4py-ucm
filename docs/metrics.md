@@ -622,7 +622,7 @@ denominator below; a column that is set to 0 is a cost of 0.
 | dashboards | `actCost` | the sum of the activity's costed executions in the case, **case-weighted**; no value for a case that skips the activity |
 | family statistics | `CellStats.cost` | the same eight aggregates of the cell's per-case cost, over the cases with a costed event; `FamilyStats.process_frame()` carries `cost_mean/median/p90/max/total` per cell |
 | family statistics | `CellStats.activity[a]["cost_*"]` | the overlay's eight aggregates per execution of activity `a` within the cell (event-weighted), so the Compare view and the report can put an activity's cost in A against B |
-| hand-over network (§10) | `HandoverEdge.cost`, `PerformerStats.cost` | the cost of the work received (the receiving events' costs), and the cost of a performer's own events |
+| hand-over network (§10) | `HandoverEdge.cost`, `.cost_per_handover`, `PerformerStats.cost` | the cost of the work received (the receiving events' costs), that cost divided by the edge's hand-offs (what one hand-over pulls in; the picture colours by it, since the total only repeats the count), and the cost of a performer's own events |
 | cost by performer (`cost_by`) | total, share, and the eight aggregates per event | per value of a performer attribute; share = the value's part of the log's total cost |
 
 Costs are displayed with two decimals and thousands separators, followed

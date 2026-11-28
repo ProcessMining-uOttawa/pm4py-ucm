@@ -992,16 +992,20 @@ def test_cost_columns_and_currency_are_emitted():
 
 
 def test_handover_settings_are_emitted_and_gate_the_step():
-    src = generate_script(_doc({"handover_mined": True, "handover_heatmap": True,
+    src = generate_script(_doc({"handover_mined": True, "handover_colour": "cost",
                                 "handover_min_count": 25}))
     assert "HANDOVER_MINED = True" in src
-    assert "HANDOVER_HEATMAP = True" in src
+    assert "HANDOVER_COLOUR = 'cost'" in src
+    assert "colour_by=HANDOVER_COLOUR" in src
+    both = generate_script(_doc({"handover_mined": True, "handover_colour": "cost",
+                                 "handover_min_count": 25}), include_dashboards=True)
+    assert both.count("colour_by=HANDOVER_COLOUR") == 2   # the file and the dashboard
     assert "HANDOVER_MIN_COUNT = 25" in src
     assert "def run_handover(log):" in src and "    run_handover(log)" in src
     assert "min_count=HANDOVER_MIN_COUNT" in src
     # The pinned dashboard network is the whole network, heat-map included.
     src_d = generate_script(_doc({}), include_dashboards=True)
-    assert "_hsvg(handover, heatmap=HANDOVER_HEATMAP)" in src_d
+    assert "_hsvg(handover, colour_by=HANDOVER_COLOUR," in src_d
     nb = generate_notebook(_doc({}))
     assert "Hand-over of work" in nb and "run_handover(log)" in nb
 
