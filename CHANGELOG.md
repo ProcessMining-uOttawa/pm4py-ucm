@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.6] — 2026-11-29
+
+Ships at patch level at the maintainer's request although it adds a
+feature set. Two things change for an existing user: the **hand-over
+network's edges are coloured by default** (a blue ramp on the hand-off
+count, where they were grey), with the former *Heat-map on delay* switch
+now one of three options under *Colour hand-offs by*; and the project
+parameter `handover_heatmap` is **replaced by `handover_colour`**
+(`"count"` / `"delay"` / `"cost"`) — a project saved with the boolean
+is still read, `true` restoring as `"delay"`. `handover_svg(heatmap=True)`
+keeps working as `colour_by="delay"`.
+
 ### Added
 
 - **Cost analysis, stage 0: the costs a log already carries** (issue
