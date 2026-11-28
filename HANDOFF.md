@@ -62,6 +62,27 @@ parse), and 0.8.0–0.8.3 delivered scenario simulation, coverage and A/B compar
 the validation gates, the variant-filtered log export, and the release
 tooling described below.
 
+## Unreleased: the hand-over section in projects and exports
+
+The maintainer's first use of 0.9.5 (2026-11-28, evening): a project
+saved after mining the network reloaded fine (the pinned dashboard widget
+made the dashboards mine it again), but the exported notebook had no
+hand-over step and the Model view's section came back un-mined. Three
+registry parameters now carry the section (`handover_mined`,
+`handover_heatmap`, `handover_min_count`; gathered from the session flag
+and the two sticky mirrors, restored the same way), and the export gained
+`run_handover` → `handover.svg` / `handover.csv` with those settings, a
+notebook cell 3b, and `HANDOVER_*` constants. The dashboards' pinned
+network is now the whole network in the app too (it followed the Model
+view's threshold before; the exported page never did). **Trap found while
+checking the round trip in the app**: `_sticky_get` preferred the
+`_keep::` mirror, which the owning view's `_sticky_save` writes *after*
+the sidebar's gather in the same run, so a settings file saved right
+after a click carried the previous value; it now prefers the live widget
+key when present. Checked in the app: mine, set the threshold to 68 and
+the heat-map on, save settings, reload the page, load the file: the
+section comes back mined with both settings.
+
 ## What 0.9.5 did: hand-over of work between performers (issue #161, PR #169)
 
 Built in one session (2026-11-28), on a branch from `main` beside the
