@@ -852,3 +852,121 @@ def test_generated_script_prunes_the_model(tmp_path):
     assert run(0.1) == {"a": "50", "b": "50", "d": "50"}
     # Dropped: the model is about the other 48.
     assert run(0.1, drop=True) == {"a": "48", "b": "48", "d": "48"}
+
+
+# ---------------------------------------------------------------------------
+# Excel and Parquet logs (issue #162): the emitted reader mirrors the app.
+# ---------------------------------------------------------------------------
+
+def _table_log():
+    pd = pytest.importorskip("pandas")
+    return pd.DataFrame({
+        "case": ["c1", "c1", "c2"],
+        "activity": ["a", "b", "a"],
+        "start": pd.to_datetime(["2024-02-01 09:00", "2024-02-01 10:00",
+                                 "2024-02-02 09:00"]),
+        "end": pd.to_datetime(["2024-02-01 09:30", "2024-02-01 11:00",
+                               "2024-02-02 09:45"]),
+    })
+
+
+def _exec_generated(doc):
+    pytest.importorskip("pm4py")
+    ns = {"__name__": "codegen_test"}
+    exec(compile(generate_script(doc), "gen.py", "exec"), ns)
+    return ns
+
+
+def test_table_kind_and_sheet_are_emitted():
+    cols = ["case", "activity", "end", "", "", False, "start", "Events"]
+    src = generate_script(_doc({}, kind="xlsx", name="log.xlsx", csv_columns=cols))
+    assert "LOG_KIND = 'xlsx'" in src
+    assert "CSV_COLUMNS = ['case', 'activity', 'end', '', '', False, 'start', 'Events']" in src
+    src = generate_script(_doc({}, kind="parquet", name="log.parquet",
+                               csv_columns=cols[:5]))
+    assert "LOG_KIND = 'parquet'" in src
+
+
+def test_generated_read_log_reads_a_workbook_sheet_and_a_parquet(tmp_path):
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("openpyxl")
+    pytest.importorskip("pyarrow")
+    df = _table_log()
+    xlsx = tmp_path / "log.xlsx"
+    with pd.ExcelWriter(xlsx, engine="openpyxl") as writer:
+        pd.DataFrame({"note": ["not a log"]}).to_excel(
+            writer, sheet_name="Notes", index=False)
+        df.to_excel(writer, sheet_name="Events", index=False)
+    pq = tmp_path / "log.parquet"
+    df.to_parquet(pq, index=False)
+
+    cols = ["case", "activity", "end", "", "", False, "start", "Events"]
+    ns = _exec_generated(_doc({}, kind="xlsx", name="log.xlsx", csv_columns=cols))
+    out = ns["read_log"](str(xlsx), kind="xlsx", csv_columns=cols)
+    assert list(out["concept:name"]) == ["a", "b", "a"]
+    service = (out["time:timestamp"] - out["start_timestamp"]).dt.total_seconds()
+    assert list(service) == [1800.0, 3600.0, 2700.0]
+    # The first sheet is not the log: the mapping's sheet is what is read.
+    with pytest.raises(Exception):
+        ns["read_log"](str(xlsx), kind="xlsx", csv_columns=cols[:7])
+
+    out = ns["read_log"](str(pq), kind="parquet", csv_columns=cols[:7])
+    assert list(out["concept:name"]) == ["a", "b", "a"]
+    assert "start_timestamp" in out.columns
+
+
+def test_generated_read_log_converts_excel_serial_dates(tmp_path):
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("openpyxl")
+    df = _table_log()
+    epoch = pd.Timestamp("1899-12-30")
+    serial = df.copy()
+    serial["start"] = (df["start"] - epoch) / pd.Timedelta(days=1)
+    serial["end"] = (df["end"] - epoch) / pd.Timedelta(days=1)
+    native_path, serial_path = tmp_path / "n.xlsx", tmp_path / "s.xlsx"
+    df.to_excel(native_path, index=False)
+    serial.to_excel(serial_path, index=False)
+    cols = ["case", "activity", "end", "", "", False, "start"]
+    ns = _exec_generated(_doc({}, kind="xlsx", name="n.xlsx", csv_columns=cols))
+    native = ns["read_log"](str(native_path), kind="xlsx", csv_columns=cols)
+    got = ns["read_log"](str(serial_path), kind="xlsx", csv_columns=cols)
+    for key in ("time:timestamp", "start_timestamp"):
+        assert list(got[key].dt.round("s")) == list(native[key].dt.round("s"))
+
+
+def test_generated_read_log_opens_a_zip_around_a_table(tmp_path):
+    """The app unwraps a zipped table on upload and the project names the
+    file inside; the script accepts the zip as well."""
+    import zipfile
+    pytest.importorskip("pandas")
+    pytest.importorskip("pyarrow")
+    pq = tmp_path / "log.parquet"
+    _table_log().to_parquet(pq, index=False)
+    z = tmp_path / "log.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.write(pq, "exports/log.parquet")
+    cols = ["case", "activity", "end", "", ""]
+    ns = _exec_generated(_doc({}, kind="parquet", name="log.parquet",
+                              csv_columns=cols))
+    out = ns["read_log"](str(z), kind="parquet", csv_columns=cols)
+    assert len(out) == 3 and "start_timestamp" not in out.columns
+
+
+def test_generated_reader_matches_the_app_on_a_workbook(tmp_path):
+    """Same workbook, same mapping: the exported script and the app's
+    ``_format_csv_df`` produce the same events."""
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("openpyxl")
+    from .test_upload_edge_cases import _ns
+    df = _table_log()
+    xlsx = tmp_path / "log.xlsx"
+    df.to_excel(xlsx, index=False)
+    cols = ["case", "activity", "end", "", "", False, "start"]
+    ns = _exec_generated(_doc({}, kind="xlsx", name="log.xlsx", csv_columns=cols))
+    script = ns["read_log"](str(xlsx), kind="xlsx", csv_columns=cols)
+    app_ns = _ns()
+    app = app_ns["_format_csv_df"](
+        app_ns["_read_table_bytes"](xlsx.read_bytes(), "xlsx"), *cols)
+    keys = ["case:concept:name", "concept:name", "time:timestamp", "start_timestamp"]
+    pd.testing.assert_frame_equal(
+        script[keys].reset_index(drop=True), app[keys].reset_index(drop=True))

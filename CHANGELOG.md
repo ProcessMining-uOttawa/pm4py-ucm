@@ -44,6 +44,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   creates and opens (`pending_pin.dashboard`).
 - `choice_signature.replay(..., coarsen_loops=KEEP_REDO)` keeps the
   `redo` fragments in a fine loop signature.
+- **Event logs as Excel workbooks and Parquet files** (issue #162). The
+  web app's uploader accepts `.xlsx` / `.xlsm` / `.xls` and `.parquet`,
+  each zipped or not, and a zip around one `.csv`; they go through the
+  CSV column-mapping panel (auto-pick, day-first switch, start timestamp,
+  mapping check). A workbook with several sheets gets a **Worksheet**
+  picker, recorded in the project as the optional eighth element of
+  `csv_columns`. Excel dates are read as dates, Excel serial day numbers
+  are converted. The exported script reads the same file the same way.
+  The readers are optional extras: `pm4py-ucm[excel]` (openpyxl) and
+  `pm4py-ucm[parquet]` (pyarrow); the app says which one is missing.
 
 ## [0.9.4] — 2026-11-17
 

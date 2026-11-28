@@ -184,6 +184,25 @@ _CSV_AUTOPICK = [
                        "start time", "starttime", "start"),                          True),
 ]
 
+# The log kinds that go through the column-mapping panel. A ``csv_columns``
+# mapping applies to all three; the readers differ (see _read_table_bytes).
+_TABLE_KINDS = ("csv", "xlsx", "parquet")
+_TABLE_SUFFIXES = {
+    ".csv": "csv", ".tsv": "csv", ".txt": "csv",
+    ".xlsx": "xlsx", ".xlsm": "xlsx", ".xls": "xlsx",
+    ".parquet": "parquet", ".pq": "parquet",
+}
+_LOG_SUFFIXES = (".xes.gz", ".xes", ".zip", ".gz") + tuple(_TABLE_SUFFIXES)
+
+
+def _table_kind_of(name: str) -> "Optional[str]":
+    """``"csv"`` / ``"xlsx"`` / ``"parquet"`` from a file name, or None."""
+    low = (name or "").lower()
+    for suffix, kind in _TABLE_SUFFIXES.items():
+        if low.endswith(suffix):
+            return kind
+    return None
+
 
 # ---------------------------------------------------------------------------
 # Helpers (file IO, sample listing, name sanitisation)
@@ -197,7 +216,7 @@ def _list_samples() -> List[Path]:
         if not p.is_file():
             continue
         name = p.name.lower()
-        if name.endswith((".xes", ".xes.gz", ".gz", ".zip", ".csv")):
+        if name.endswith(_LOG_SUFFIXES):
             out.append(p)
     return sorted(out, key=lambda p: p.name.lower())
 
@@ -230,6 +249,33 @@ def _extract_xes_from_zip(zip_bytes: bytes) -> bytes:
     raise ValueError(
         "No .xes / .xes.gz entry found in the uploaded zip archive."
     )
+
+
+def _zip_table_member(zip_bytes: bytes):
+    """``(name, bytes)`` of the first table file in a zip, or None.
+
+    A zip holding one ``.csv``, ``.xlsx`` or ``.parquet`` is unwrapped on
+    upload (see :func:`_accept_log_bytes`), the way a ``.csv.gz`` is, so
+    every table reader sees the file itself. Same guards as
+    :func:`_extract_xes_from_zip`: no traversal, no Finder twins.
+    """
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(zip_bytes), "r")
+    except zipfile.BadZipFile:
+        return None
+    with zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename
+            parts = Path(name).parts
+            if name.startswith("/") or ".." in parts:
+                continue
+            if "__MACOSX" in parts or Path(name).name.startswith("._"):
+                continue
+            if _table_kind_of(name):
+                return Path(name).name, zf.read(info)
+    return None
 
 
 def _plain_xes_bytes(log_bytes: bytes, log_kind: str) -> bytes:
@@ -275,23 +321,34 @@ def _seed_csv_selectors(columns):
 
 
 def _csv_mapping_tuple(case_col, activity_col, ts_col, role_col, resource_col,
-                       dayfirst=False, start_col=""):
+                       dayfirst=False, start_col="", sheet=""):
     """The ``csv_columns`` value for a mapping, in its shortest form.
 
     Five names; a sixth element (``True``) only when dates are read
     day-first; a seventh (the start-timestamp column) only when one is
-    mapped, the sixth then being the day-first flag either way. The optional
-    tail keeps a mapping saved before either option existed equal to the one
-    the panel rebuilds for it, so an old project does not reopen on
+    mapped, the sixth then being the day-first flag either way; an eighth
+    (the worksheet of an Excel workbook with several sheets) only when one
+    was chosen, the sixth and seventh then being present either way. The
+    optional tail keeps a mapping saved before an option existed equal to
+    the one the panel rebuilds for it, so an old project does not reopen on
     "unapplied changes", and an older app reading a newer project still
     finds what it knows at the positions it knows.
     """
     cols = (case_col, activity_col, ts_col, role_col or "", resource_col or "")
+    if sheet:
+        return cols + (bool(dayfirst), start_col or "", sheet)
     if start_col:
         return cols + (bool(dayfirst), start_col)
     if dayfirst:
         return cols + (True,)
     return cols
+
+
+def _csv_sheet(csv_columns) -> str:
+    """The worksheet of a ``csv_columns`` mapping, or ``""`` (the first)."""
+    if csv_columns and len(csv_columns) > 7 and csv_columns[7]:
+        return str(csv_columns[7])
+    return ""
 
 
 def _csv_start_col(csv_columns) -> str:
@@ -351,15 +408,87 @@ def _read_csv_bytes(csv_bytes: bytes, **kwargs):
     return pd.read_csv(io.BytesIO(csv_bytes), low_memory=False, **opts)
 
 
-@st.cache_data(show_spinner="Reading CSV columns...")
-def _csv_columns(csv_bytes: bytes, _file_hash: str) -> List[str]:
+_TABLE_ENGINES = {
+    "xlsx": ("openpyxl", "an Excel workbook", "pm4py-ucm[excel]"),
+    "parquet": ("pyarrow", "a Parquet file", "pm4py-ucm[parquet]"),
+}
+
+
+def _engine_missing(log_kind: str, exc: Exception) -> ImportError:
+    engine, what, extra = _TABLE_ENGINES[log_kind]
+    return ImportError(
+        f"Reading {what} needs the `{engine}` package, which is not "
+        f"installed here: `pip install {extra}` (or `pip install "
+        f"{engine}`). ({exc})")
+
+
+def _read_table_bytes(log_bytes: bytes, log_kind: str, sheet: str = "",
+                      nrows: "Optional[int]" = None, usecols=None):
+    """The uploaded table as a raw DataFrame, whatever its format.
+
+    One reader for the three table kinds, so the mapping panel, the mapping
+    check and the mine all see the same frame. A CSV is read with the
+    sniffed encoding and delimiter; an Excel workbook through pandas'
+    ``openpyxl`` engine (``sheet`` names the worksheet, the first by
+    default); a Parquet file through ``pyarrow``. The two engines are
+    optional extras of the package: when one is missing the error names it
+    and the extra that installs it. Column names are strings: a workbook
+    without a header row would otherwise hand the mapping integers.
+    """
+    if log_kind == "csv":
+        kwargs = {}
+        if nrows is not None:
+            kwargs["nrows"] = nrows
+        if usecols is not None:
+            kwargs["usecols"] = usecols
+        return _read_csv_bytes(log_bytes, **kwargs)
     try:
-        df_head = _read_csv_bytes(csv_bytes, nrows=0)
+        if log_kind == "xlsx":
+            kwargs = {"sheet_name": sheet or 0}
+            if nrows is not None:
+                kwargs["nrows"] = nrows
+            if usecols is not None:
+                kwargs["usecols"] = list(usecols)
+            df = pd.read_excel(io.BytesIO(log_bytes), **kwargs)
+        else:
+            df = pd.read_parquet(io.BytesIO(log_bytes), columns=(
+                list(usecols) if usecols is not None else None))
+            if nrows is not None:
+                df = df.head(nrows)
+    except ImportError as exc:
+        raise _engine_missing(log_kind, exc) from exc
+    df.columns = [str(c) for c in df.columns]
+    return df
+
+
+@st.cache_data(show_spinner=False)
+def _excel_sheets(log_bytes: bytes, _file_hash: str) -> List[str]:
+    """The worksheet names of an uploaded workbook, in file order."""
+    try:
+        with pd.ExcelFile(io.BytesIO(log_bytes)) as xf:
+            return [str(s) for s in xf.sheet_names]
+    except ImportError as exc:
+        raise _engine_missing("xlsx", exc) from exc
+
+
+@st.cache_data(show_spinner="Reading the columns...")
+def _table_columns(log_bytes: bytes, log_kind: str, sheet: str,
+                   _file_hash: str) -> List[str]:
+    """The column names of the uploaded table (of ``sheet``, for a workbook).
+
+    A CSV whose header pandas cannot read is retried with the ``csv``
+    module, so the panel can still show something; the other kinds let
+    their reader's error through, since it names the missing engine.
+    """
+    try:
+        df_head = _read_table_bytes(log_bytes, log_kind, sheet, nrows=0)
         return list(df_head.columns)
     except Exception:
+        if log_kind != "csv":
+            raise
         import csv as _csv
-        opts = _csv_read_options(csv_bytes)
-        text = csv_bytes.decode(opts["encoding"], errors="replace").splitlines()
+        opts = _csv_read_options(log_bytes)
+        text = log_bytes.decode(opts["encoding"], errors="replace").splitlines()
         if not text:
             return []
         reader = _csv.reader(text[:1], delimiter=opts["sep"])
@@ -367,7 +496,8 @@ def _csv_columns(csv_bytes: bytes, _file_hash: str) -> List[str]:
 
 
 @st.cache_data(show_spinner=False)
-def _csv_dayfirst_ambiguous(csv_bytes: bytes, ts_col: str, _file_hash: str) -> bool:
+def _csv_dayfirst_ambiguous(csv_bytes: bytes, log_kind: str, sheet: str,
+                            ts_col: str, _file_hash: str) -> bool:
     """True when the timestamp column reads *differently* day-first.
 
     ``03/06/2024`` is 6 March or 3 June depending on the locale that wrote
@@ -378,8 +508,13 @@ def _csv_dayfirst_ambiguous(csv_bytes: bytes, ts_col: str, _file_hash: str) -> b
     way and never trigger this.
     """
     try:
-        head = _read_csv_bytes(csv_bytes, nrows=2000, usecols=[ts_col])
-        text = head[ts_col].dropna().astype(str).str.strip()
+        head = _read_table_bytes(csv_bytes, log_kind, sheet, nrows=2000,
+                                 usecols=[ts_col])
+        raw = head[ts_col].dropna()
+        if pd.api.types.is_datetime64_any_dtype(raw) or \
+                pd.api.types.is_numeric_dtype(raw):
+            return False     # already dates, or serials / epochs: no locale
+        text = raw.astype(str).str.strip()
         if text.empty:
             return False
         mf = _parse_stamps(text, dayfirst=False)
@@ -393,7 +528,8 @@ def _csv_dayfirst_ambiguous(csv_bytes: bytes, ts_col: str, _file_hash: str) -> b
 
 
 @st.cache_data(show_spinner="Checking the column mapping...")
-def _csv_mapping_problem(csv_bytes: bytes, csv_columns, _file_hash: str):
+def _csv_mapping_problem(csv_bytes: bytes, log_kind: str, csv_columns,
+                         _file_hash: str):
     """A one-line reason the applied CSV mapping cannot be mined, or None.
 
     Formats the first few thousand rows exactly as the mining path does
@@ -403,8 +539,9 @@ def _csv_mapping_problem(csv_bytes: bytes, csv_columns, _file_hash: str):
     first pm4py call several screens later.
     """
     try:
-        head = _read_csv_bytes(csv_bytes, nrows=5000)
-        _format_csv_df(head, *csv_columns)
+        head = _read_table_bytes(csv_bytes, log_kind, _csv_sheet(csv_columns),
+                                 nrows=5000)
+        _format_csv_df(head, *csv_columns[:7])
     except Exception as exc:
         return str(exc)
     return None
@@ -417,16 +554,19 @@ def _csv_start_caption(csv_columns, late: int = 0) -> str:
     warning about them sits in the mapping panel, which is collapsed once
     the mapping is applied.
     """
+    sheet = _csv_sheet(csv_columns)
+    sheet_txt = f" · sheet: `{sheet}`" if sheet else ""
     start = _csv_start_col(csv_columns)
     if not start:
-        return ""
+        return sheet_txt
     note = (f" ({late:,} start(s) after their completion, counted from "
             "the completion)" if late else "")
-    return f" · start: `{start}`{note}"
+    return f" · start: `{start}`{note}{sheet_txt}"
 
 
 @st.cache_data(show_spinner=False)
-def _csv_late_starts(csv_bytes: bytes, csv_columns, _file_hash: str):
+def _csv_late_starts(csv_bytes: bytes, log_kind: str, csv_columns,
+                     _file_hash: str):
     """``(late, checked)``: rows whose start is after their completion.
 
     Counted on the rows :func:`_csv_mapping_problem` checks. A mapping where
@@ -437,8 +577,10 @@ def _csv_late_starts(csv_bytes: bytes, csv_columns, _file_hash: str):
     if not _csv_start_col(csv_columns):
         return (0, 0)
     try:
-        head = _format_csv_df(_read_csv_bytes(csv_bytes, nrows=5000),
-                              *csv_columns)
+        head = _format_csv_df(
+            _read_table_bytes(csv_bytes, log_kind, _csv_sheet(csv_columns),
+                              nrows=5000),
+            *csv_columns[:7])
         start = head["start_timestamp"]
         late = start.notna() & (start > head["time:timestamp"])
         return (int(late.sum()), int(len(head)))
@@ -496,19 +638,19 @@ def _log_and_tree(
 
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
-        if log_kind == "csv":
+        if log_kind in _TABLE_KINDS:
             if not csv_columns:
-                raise ValueError("CSV column mapping is required.")
+                raise ValueError("The column mapping is required.")
             case_col, activity_col, ts_col, role_col, resource_col = csv_columns[:5]
             dayfirst = bool(csv_columns[5]) if len(csv_columns) > 5 else False
             start_col = _csv_start_col(csv_columns)
             if not (case_col and activity_col and ts_col):
                 raise ValueError(
                     "Case, activity, and timestamp columns are required "
-                    "for CSV import."
+                    "for a table import."
                 )
-            _phase("Reading CSV...")
-            df = _read_csv_bytes(log_bytes)
+            _phase(f"Reading {_TABLE_LABELS[log_kind]}...")
+            df = _read_table_bytes(log_bytes, log_kind, _csv_sheet(csv_columns))
             _phase(f"Formatting {len(df):,} events...")
             log = _format_csv_df(
                 df, case_col, activity_col, ts_col, role_col, resource_col,
@@ -1513,6 +1655,10 @@ def _format_csv_df(df, case_col, activity_col, ts_col, role_col, resource_col,
 
 
 _START_KEY = "start_timestamp"
+#: Below this a numeric stamp is an Excel serial day count, not an epoch.
+#: 300000 days is the year 2721; epoch seconds that small are January 1970.
+_EXCEL_SERIAL_MAX = 3e5
+_TABLE_LABELS = {"csv": "CSV", "xlsx": "Excel workbook", "parquet": "Parquet"}
 
 
 def _with_start_timestamp(df, start_col, ts_col, keep, dayfirst=False):
@@ -1541,8 +1687,9 @@ def _with_start_timestamp(df, start_col, ts_col, keep, dayfirst=False):
         raise ValueError(
             f"The column mapped as start timestamp, `{start_col}`, does not "
             f"contain dates or times (first values: {sample or 'empty'}). "
-            "Choose the column that holds each event's start under CSV "
-            "columns, or set it to (none), and apply the mapping again.")
+            "Choose the column that holds each event's start in the "
+            "column mapping, or set it to (none), and apply the mapping "
+            "again.")
     df = df.copy()
     if start_col != _START_KEY and start_col not in keep:
         del df[start_col]
@@ -1582,9 +1729,14 @@ def _stamps_from_column(raw, dayfirst=False):
             peak = float("nan")
         if peak != peak:  # NaN
             return None
-        unit = ("s" if peak < 1e11 else "ms" if peak < 1e14
-                else "us" if peak < 1e17 else "ns")
         try:
+            if peak < _EXCEL_SERIAL_MAX:
+                # Excel stores a date as days since 1899-12-30 (45000 is
+                # 2023); an epoch that small would be January 1970.
+                return pd.to_datetime(raw, unit="D", origin="1899-12-30",
+                                      utc=True, errors="coerce")
+            unit = ("s" if peak < 1e11 else "ms" if peak < 1e14
+                    else "us" if peak < 1e17 else "ns")
             return pd.to_datetime(raw, unit=unit, utc=True, errors="coerce")
         except (TypeError, ValueError, OverflowError):
             return None
@@ -1628,8 +1780,8 @@ def _ensure_datetime_timestamp(df, ts_col, dayfirst=False):
         raise ValueError(
             f"The column mapped as timestamp, `{ts_col}`, does not contain "
             f"dates or times (first values: {sample or 'empty'}). Choose the "
-            "column that holds each event's date/time under CSV columns and "
-            "apply the mapping again."
+            "column that holds each event's date/time in the column mapping "
+            "and apply the mapping again."
         )
     df = df.copy()
     df[ts_key] = parsed
@@ -1645,10 +1797,10 @@ def _read_log_for_scenarios(log_bytes: bytes, log_kind: str, csv_columns):
     their log (and tree) from the cached :func:`_log_and_tree` instead.
     (Name kept for history; it is no longer scenarios-specific.)
     """
-    if log_kind == "csv":
+    if log_kind in _TABLE_KINDS:
         case_col, activity_col, ts_col, role_col, resource_col = csv_columns[:5]
         dayfirst = bool(csv_columns[5]) if len(csv_columns) > 5 else False
-        df = _read_csv_bytes(log_bytes)
+        df = _read_table_bytes(log_bytes, log_kind, _csv_sheet(csv_columns))
         return _format_csv_df(
             df, case_col, activity_col, ts_col, role_col, resource_col,
             dayfirst, _csv_start_col(csv_columns))
@@ -2012,7 +2164,7 @@ def _log_is_interval(log_bytes: bytes, log_kind: str, csv_columns,
     ``start_timestamp`` attribute, which then appears literally in the XML.
     Lifecycle start/complete logs, as elsewhere in the app, count as single.
     """
-    if log_kind == "csv":
+    if log_kind in _TABLE_KINDS:
         return bool(_csv_start_col(csv_columns))
     try:
         return b"start_timestamp" in _plain_xes_bytes(log_bytes, log_kind)
@@ -3878,14 +4030,26 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
             payload = inner
             name = name[:-3]
             name_lower = name.lower()
-            kind = "csv"
+            kind = _table_kind_of(name) or "csv"
+            new_hash = hashlib.sha256(payload).hexdigest()[:16]
+            if new_hash == st.session_state.get("log_hash"):
+                return
+    if kind is None and name_lower.endswith(".zip"):
+        # A zip around one table file (CSV, Excel, Parquet) is unwrapped
+        # here, like a ``.csv.gz``; a zip around an XES stays wrapped and
+        # is opened by the XES path (kind ``zip``).
+        member = _zip_table_member(payload)
+        if member is not None:
+            name, payload = member
+            name_lower = name.lower()
+            kind = _table_kind_of(name)
             new_hash = hashlib.sha256(payload).hexdigest()[:16]
             if new_hash == st.session_state.get("log_hash"):
                 return
     if kind is not None:
         pass
-    elif name_lower.endswith((".csv", ".tsv", ".txt")):
-        kind = "csv"
+    elif _table_kind_of(name):
+        kind = _table_kind_of(name)
     elif name_lower.endswith(".zip"):
         kind = "zip"
     else:
@@ -3912,10 +4076,11 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
     # ... and the split names one of its attributes.
     st.session_state.pop("cfg_split_attr", None)
     st.session_state.pop("_keep::cfg_split_attr", None)
-    if kind == "csv":
+    if kind in _TABLE_KINDS:
         for k, _, _ in _CSV_AUTOPICK:
             st.session_state.pop(k, None)
         st.session_state.pop("csv_dayfirst", None)
+        st.session_state.pop("csv_sheet", None)
 
 
 # ---- Resume a saved project (see docs/sessions.md) -------------------------
@@ -4197,7 +4362,10 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     _cols = csv_columns or cfg.get("csv_columns")
     if _cols:
         ss["applied_csv_columns"] = tuple(_cols)
-        ss["csv_seeded_for_hash"] = fh
+        ss["csv_seeded_for_hash"] = f"{fh}:{_csv_sheet(_cols)}"
+        # The eighth (worksheet) is optional too: absent means the first.
+        if _csv_sheet(_cols):
+            ss["csv_sheet"] = _csv_sheet(_cols)
         # Seed the mapping widgets to match, so the panel does not open on
         # "unapplied changes" against the auto-picked defaults. The sixth
         # element (day-first) is optional: older projects saved five.
@@ -4916,7 +5084,7 @@ if _SESSIONS_OK:
 # are added through the expander handle (``_src_exp.…``) so the later CSV-mapping
 # section lands inside it too, without re-indenting the whole block.
 _log_ready = ("log_bytes" in st.session_state) and (
-    st.session_state.get("log_kind") != "csv"
+    st.session_state.get("log_kind") not in _TABLE_KINDS
     or st.session_state.get("applied_csv_columns") is not None)
 _src_exp = st.expander("Log source & columns", expanded=not _log_ready,
                        icon=":material/folder_open:")
@@ -4929,7 +5097,7 @@ if samples:
     with src_tabs[0]:
         def _label(p: Path) -> str:
             stem = p.name
-            for suffix in (".xes.gz", ".xes", ".zip", ".gz", ".csv"):
+            for suffix in _LOG_SUFFIXES:
                 if stem.lower().endswith(suffix):
                     stem = stem[: -len(suffix)]
                     break
@@ -4975,11 +5143,12 @@ def _running_on_streamlit_cloud() -> bool:
 
 uploaded = src_tabs[1].file_uploader(
     "Upload an event log",
-    type=["xes", "gz", "csv", "zip"],
+    type=["xes", "gz", "csv", "tsv", "xlsx", "xlsm", "xls", "parquet", "zip"],
     key="log_uploader",
     help=(
-        "Upload cap: 1 GB locally, 75 MB on the public Community "
-        "Cloud deployment."
+        "XES (plain, .gz or zipped), CSV, an Excel workbook or a Parquet "
+        "file, each zipped or not. Upload cap: 1 GB locally, 75 MB on the "
+        "public Community Cloud deployment."
     ),
 )
 # Streamlit's file_uploader remembers the last upload across reruns,
@@ -5052,17 +5221,42 @@ if _BRIDGE_OK:
 # ---- CSV column mapping ----------------------------------------------------
 csv_columns: Optional[Tuple[str, str, str, str, str]] = None
 _late = 0       # starts after their completion; set below for a CSV
-if log_kind == "csv":
+if log_kind in _TABLE_KINDS:
     # Rendered through the _src_exp handle so the mapping sits inside the same
     # "Log source & columns" expander as the picker above.
-    columns = _csv_columns(log_bytes, file_hash)
-    if not columns:
-        _src_exp.error("Could not read columns from the uploaded CSV.")
+    _src_exp.subheader(f"{_TABLE_LABELS[log_kind]} columns")
+    _sheet = ""
+    if log_kind == "xlsx":
+        try:
+            _sheets = _excel_sheets(log_bytes, file_hash)
+        except Exception as _sheet_exc:
+            _src_exp.error(f"Could not open the workbook: {_sheet_exc}")
+            st.stop()
+        if len(_sheets) > 1:
+            # One sheet is read by position and recorded as nothing; with
+            # several the chosen name rides the mapping (eighth element).
+            if st.session_state.get("csv_sheet") not in _sheets:
+                st.session_state["csv_sheet"] = _sheets[0]
+            _sheet = _src_exp.selectbox(
+                "Worksheet", options=_sheets, key="csv_sheet",
+                help="The workbook has several sheets; the event log is "
+                     "read from this one.")
+    try:
+        columns = _table_columns(log_bytes, log_kind, _sheet, file_hash)
+    except Exception as _cols_exc:
+        _src_exp.error(f"Could not read the columns: {_cols_exc}")
         st.stop()
-    _src_exp.subheader("CSV columns")
-    if st.session_state.get("csv_seeded_for_hash") != file_hash:
+    if not columns:
+        _src_exp.error(
+            f"Could not read columns from the uploaded {_TABLE_LABELS[log_kind]}.")
+        st.stop()
+    _seed_key = f"{file_hash}:{_sheet}"
+    if st.session_state.get("csv_seeded_for_hash") != _seed_key:
         _seed_csv_selectors(columns)
-        st.session_state["csv_seeded_for_hash"] = file_hash
+        st.session_state["csv_seeded_for_hash"] = _seed_key
+        # A mapping applied on another sheet names that sheet's columns.
+        if _csv_sheet(st.session_state.get("applied_csv_columns")) != _sheet:
+            st.session_state.pop("applied_csv_columns", None)
     cc1, cc2, cc3 = _src_exp.columns(3)
     case_col = cc1.selectbox("Case id column", options=columns, key="csv_case")
     activity_col = cc2.selectbox("Activity column", options=columns, key="csv_activity")
@@ -5092,7 +5286,7 @@ if log_kind == "csv":
              "for slash- or dot-separated dates; ISO dates (2024-06-03) "
              "read the same either way.")
     if not _dayfirst and ts_col and _csv_dayfirst_ambiguous(
-            log_bytes, ts_col, file_hash):
+            log_bytes, log_kind, _sheet, ts_col, file_hash):
         _src_exp.warning(
             f"Dates in `{ts_col}` are ambiguous (e.g. 03/06/2024) and are "
             "being read **month-first**. If this log was written day-first, "
@@ -5106,6 +5300,7 @@ if log_kind == "csv":
         "" if resource_col == _NONE_OPT else resource_col,
         _dayfirst,
         "" if start_col == _NONE_OPT else start_col,
+        _sheet,
     )
     # Auto-detection runs once per file hash, so a hand-picked (or mistaken)
     # choice sticks for that file and re-loading it will not undo it. Offered
@@ -5143,13 +5338,15 @@ if log_kind == "csv":
     # Reject a mapping that cannot be mined *here*, before any of the
     # pre-mining screens (cost screen, replay estimate) hit it unguarded.
     # Un-apply it and rerun so the panel reopens with the reason shown.
-    _problem = _csv_mapping_problem(log_bytes, csv_columns, file_hash)
+    _problem = _csv_mapping_problem(log_bytes, log_kind, csv_columns,
+                                    file_hash)
     if _problem:
         st.session_state["csv_mapping_error"] = (file_hash, _problem)
         st.session_state.pop("applied_csv_columns", None)
         st.rerun()
     st.session_state.pop("csv_mapping_error", None)
-    _late, _checked = _csv_late_starts(log_bytes, csv_columns, file_hash)
+    _late, _checked = _csv_late_starts(log_bytes, log_kind, csv_columns,
+                                       file_hash)
     if _late:
         _src_exp.warning(
             f"In {_late:,} of the first {_checked:,} rows the start "
@@ -5633,6 +5830,13 @@ except Exception as _read_exc:
                "timestamp), and that the file is a delimited text table. "
                "Comma, semicolon, tab and pipe delimiters and UTF-8 / "
                "UTF-16 / Windows-1252 encodings are detected automatically.",
+        "xlsx": "Check the **Excel workbook columns** mapping above (case, "
+                "activity and timestamp) and the worksheet. The sheet must "
+                "be a table with one header row; dates may be Excel dates, "
+                "text or serial numbers.",
+        "parquet": "Check the **Parquet columns** mapping above (case, "
+                   "activity and timestamp). The file must be a flat table "
+                   "readable by pyarrow.",
         "zip": "The zip must hold one `.xes` or `.xes.gz` file (folders and "
                "Mac `__MACOSX` entries are ignored).",
         "xes": "The file must be an XES event log — plain `.xes`, `.xes.gz` "
@@ -5666,7 +5870,7 @@ _degenerate = (_profile.cases > 1
                == _profile.seq_variants)
 if _degenerate:
     _cols_txt = ""
-    if log_kind == "csv" and csv_columns:
+    if log_kind in _TABLE_KINDS and csv_columns:
         _cols_txt = (f" Currently reading case from `{csv_columns[0]}`, "
                      f"activity from `{csv_columns[1]}`.")
     st.error(
@@ -5712,7 +5916,7 @@ if _risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
     # Which columns these counts were read from. Shown because every number
     # on this panel is only as good as the mapping, and a wrong mapping is
     # otherwise invisible -- it produces plausible-looking counts.
-    if log_kind == "csv" and csv_columns:
+    if log_kind in _TABLE_KINDS and csv_columns:
         st.caption(
             f"Read from — case: `{csv_columns[0]}` · "
             f"activity: `{csv_columns[1]}` · timestamp: `{csv_columns[2]}`"
@@ -6337,7 +6541,7 @@ if _view == "Model":
     # Every count above is only as good as the column mapping, and a wrong
     # mapping yields plausible numbers rather than an error — so keep the
     # mapping visible here, not only on the pre-mining screen.
-    if log_kind == "csv" and csv_columns:
+    if log_kind in _TABLE_KINDS and csv_columns:
         st.caption(
             f"Read from — case: `{csv_columns[0]}` · "
             f"activity: `{csv_columns[1]}` · timestamp: `{csv_columns[2]}`"
