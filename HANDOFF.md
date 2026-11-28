@@ -116,6 +116,29 @@ whose `__missing__` must raise for builtin names or `tuple` and friends
 become mocks. The medium-term fix the maintainer may still want: carry
 the widget key on `Param` and make gather and restore generic.
 
+## Unreleased: the SVG viewer hands the wheel to the page itself
+
+The maintainer's long-standing "cannot scroll to the bottom of the view
+in Chrome" (never reproducible in the desktop app's Chromium or in Edge)
+was found by driving his own Chrome 158 through the extension: Chrome
+**latches** a wheel gesture to the scroller it starts on and *drops*,
+rather than chains, the part that scroller cannot take. The viewer's
+stage was scrollable by six pixels (the claims diagram at fit width is
+624 px tall in a 618 px stage), so every gesture that began over the
+diagram moved it six pixels and died; a gesture starting with the stage
+already at its end chained fine, which is why wheel tests in the
+built-in browser passed. The 0.9.3 fix (PR #150: let the plain wheel
+through to the browser) was therefore necessary but not sufficient. The
+listener now keeps a running target for the stage (Chrome scrolls
+smoothly, so `scrollTop` lags the queued ticks — a listener reading it
+saw room on every tick and forwarded nothing) and, for the remainder,
+cancels the event and `scrollBy`s the iframe's nearest scrollable
+ancestor, found by walking up from `window.frameElement`.
+`tests/test_svg_viewer_scroll.py` pins the new contract and rejects both
+earlier listeners. The Dashboards island was not checked for the same
+latch; its page is sized to its content, so it should have no inner
+scroller to latch to.
+
 ## Unreleased: the hand-over section in projects and exports
 
 The maintainer's first use of 0.9.5 (2026-11-28, evening): a project

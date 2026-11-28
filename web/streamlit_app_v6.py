@@ -3557,16 +3557,28 @@ def _open_image_in_tab_button(png_b64: str, label: str = "Open image "
 #: toward the cursor, as do the − / + / Fit buttons; dragging pans, and a
 #: stub click scrolls to its plug-in.
 #:
-#: A PLAIN wheel must stay the browser's: it scrolls the stage and, at the
-#: stage's end, chains to the Streamlit page. The viewer is routinely as
+#: A PLAIN wheel must never be swallowed: it scrolls the stage and, at the
+#: stage's end, goes on to the Streamlit page. The viewer is routinely as
 #: tall as the window (the height slider goes to 1600 px), so a viewer that
 #: swallows the plain wheel — as this one did up to 0.9.2, zooming on every
 #: notch — leaves no wheel route to the rest of the diagram or to the
-#: download row under it. Hence no ``preventDefault`` without Ctrl/Cmd, no
-#: ``overscroll-behavior: contain`` (it stops the chain to the page), and
-#: ``touch-action: pan-x pan-y`` rather than ``none`` so a finger can still
-#: scroll the page through the viewer. ``tests/test_svg_viewer_scroll.py``
-#: pins all three.
+#: download row under it. Hence no ``preventDefault`` on a plain wheel the
+#: stage can take, no ``overscroll-behavior: contain``, and ``touch-action:
+#: pan-x pan-y`` rather than ``none`` so a finger can still scroll the page
+#: through the viewer.
+#:
+#: Leaving the hand-off to the browser's own scroll chaining is not enough
+#: (0.9.3–0.9.5): Chrome latches a wheel gesture to the scroller it starts
+#: on, and once the stage reaches its end the rest of that gesture is
+#: dropped, not chained — with the diagram a few pixels taller than the
+#: stage, every gesture over it died at once and the page seemed stuck
+#: (the built-in Chromium of the desktop app chains; desktop Chrome 158
+#: does not). So the listener keeps the gesture's own running target for
+#: the stage (Chrome scrolls smoothly, so ``scrollTop`` lags the ticks
+#: already queued) and, for the part the stage cannot take, cancels the
+#: event and scrolls the nearest scrollable ancestor of the iframe itself
+#: — Streamlit's main section. ``tests/test_svg_viewer_scroll.py`` pins
+#: all of it.
 _SVG_VIEWER_TEMPLATE = r"""
 <style>
   /* The host iframe (st.iframe) hardcodes scrolling — suppress the root's
@@ -3716,14 +3728,52 @@ _SVG_VIEWER_TEMPLATE = r"""
     stage.scrollTop = oy * f - cy;
   };
   // Ctrl/Cmd + wheel (and a trackpad pinch, which arrives as ctrl+wheel)
-  // zooms toward the cursor. A plain wheel is left to the browser, so it
-  // scrolls the stage and then the page — see the template's comment.
+  // zooms toward the cursor. A plain wheel scrolls the stage, and what the
+  // stage cannot take is handed to the page by hand — see the template's
+  // comment for why the browser's own chaining cannot be relied on.
+  const pageScroller = () => {
+    // The nearest scrollable ancestor of this iframe, in the parent
+    // document (same-origin: st.iframe uses srcdoc). Null when none, or
+    // when the parent is out of reach.
+    try {
+      let el = window.frameElement;
+      while (el && (el = el.parentElement)) {
+        const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+        if (/(auto|scroll)/.test(cs.overflowY)
+            && el.scrollHeight > el.clientHeight) return el;
+      }
+    } catch (_) { /* cross-origin: nothing to forward to */ }
+    return null;
+  };
+  // The gesture's running target for the stage: ticks arrive faster than
+  // the smooth scroll moves scrollTop, so the live value under-reports
+  // what is already queued. A pause longer than the browser's own gesture
+  // latch resets it to the real position.
+  let wheelTarget = 0, wheelAt = -1e9;
   stage.addEventListener("wheel", (e) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const r = stage.getBoundingClientRect();
+      zoomAt(e.deltaY < 0 ? 1.1 : 1 / 1.1,
+             e.clientX - r.left, e.clientY - r.top);
+      return;
+    }
+    let dy = e.deltaY;
+    if (!dy) return;
+    if (e.deltaMode === 1) dy *= 16;
+    else if (e.deltaMode === 2) dy *= stage.clientHeight;
+    if (e.timeStamp - wheelAt > 300) wheelTarget = stage.scrollTop;
+    wheelAt = e.timeStamp;
+    const max = stage.scrollHeight - stage.clientHeight;
+    const next = Math.min(max, Math.max(0, wheelTarget + dy));
+    const taken = next - wheelTarget, rest = dy - taken;
+    wheelTarget = next;
+    if (Math.abs(rest) < 1) return;        // the stage takes it all
+    const page = pageScroller();
+    if (!page) return;                     // nothing to hand it to
     e.preventDefault();
-    const r = stage.getBoundingClientRect();
-    zoomAt(e.deltaY < 0 ? 1.1 : 1 / 1.1,
-           e.clientX - r.left, e.clientY - r.top);
+    if (taken) stage.scrollTop = next;
+    page.scrollBy(0, rest);
   }, { passive: false });
   // The buttons zoom about the centre of what is showing.
   const zoomCentre = (factor) =>

@@ -47,6 +47,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   view's options): the sidebar's gather read the widget's mirror, which
   the view refreshes later in the same run. It now reads the live widget
   value when the widget is rendered and the mirror otherwise.
+- **The page no longer sticks under the diagram in Chrome.** Desktop
+  Chrome latches a wheel gesture to the scroller it starts on and drops
+  what that scroller cannot take, so with the pointer over a diagram
+  only slightly taller than its window the page would not scroll on
+  (the download row, the hand-over section and the export stayed out of
+  reach until the pointer left the diagram). The viewer now hands the
+  remainder of the gesture to the page itself.
 
 ## [0.9.5] — 2026-11-28
 
