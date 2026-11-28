@@ -366,7 +366,7 @@ that.
   implemented" headers since before they shipped; a design note's status
   line is prose, so nothing guards it — update it in the PR that ships the
   feature.
-- Suite: **1678 passed, 0 failed** in the main checkout (~3.5 min; one
+- Suite: **1695 passed, 0 failed** in the main checkout (~3 min; one
   test needs the untracked `demo/ClaimsPaymentLog.xes` and is skipped in a
   fresh worktree); CI green on Python 3.10–3.14. `requires-python` is
   `>=3.10`. The JS-engine parity tests need `node`.
