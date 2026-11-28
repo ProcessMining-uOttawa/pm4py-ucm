@@ -131,10 +131,13 @@ Example entries — **not a catalogue**; the registry is the list:
   `false` keeps them in the log, `true` drops them. The exported script
   carries them as `PRUNE_MIN_CASES` / `PRUNE_MIN_SHARE` /
   `PRUNE_DROP_CASES`. See [`infrequent_paths.md`](infrequent_paths.md).
-- `csv_columns` — the CSV mapping (case, activity, timestamp, role, resource,
-  and an optional tail: a sixth day-first flag, and a seventh naming the
-  start-timestamp column, in which case the sixth is always present; older
-  projects saved five or six). It is also recorded on the log reference (§9).
+- `csv_columns` — the column mapping of a table log (CSV, Excel or Parquet:
+  case, activity, timestamp, role, resource, and an optional tail: a sixth
+  day-first flag, a seventh naming the start-timestamp column, in which
+  case the sixth is always present, and an eighth naming the worksheet of
+  an Excel workbook with several sheets, in which case the sixth and
+  seventh are always present; older projects saved five, six or seven). It
+  is also recorded on the log reference (§9).
 - `filter_spec` — the **semantic** filter spec, a list of `[key, value]`
   pairs (`activity_ranks`, `exclude_activities`, `attr_expr`, `duration_pct`,
   `variant_ranks`, `variant_cap`, `activity_cap`, `time_from`, `time_to`,
@@ -276,9 +279,10 @@ Two artifacts, one schema:
   privacy-preserving (no data).
 - **Project bundle** — `<name>.ucmproj.zip` = `project.json` +
   `log/<original file name>`. Self-contained, one-click resume/share. The log
-  is stored as the **original bytes** (XES, CSV or zip, with `log.kind`
-  recording which); the zip's own DEFLATE does the compression, so there is
-  no separate gzip step.
+  is stored as the **original bytes** (XES, CSV, Excel, Parquet or a zipped
+  XES, with `log.kind` recording which — a zipped or gzipped table is
+  unwrapped on upload, so the bundle holds the table itself); the zip's own
+  DEFLATE does the compression, so there is no separate gzip step.
 
 `project.json`:
 
@@ -291,7 +295,7 @@ Two artifacts, one schema:
   "log": {
     "source": "sample" | "upload",
     "name": "ClaimsPaymentLog.xes",
-    "kind": "xes" | "csv" | "zip",
+    "kind": "xes" | "csv" | "xlsx" | "parquet" | "zip",
     "sha256": "…",                  // matches the app's file_hash
     "csv_columns": ["case", "activity", "timestamp", "role", "resource"]
   },

@@ -23,7 +23,7 @@ import types
 import warnings
 import zipfile
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 import pandas as pd
 import pytest
@@ -68,7 +68,8 @@ def _ns():
     st = types.SimpleNamespace(session_state={}, cache_data=_passthrough_cache)
     ns = {"st": st, "pd": pd, "pm4py": pm4py, "io": io, "zipfile": zipfile,
           "Path": Path, "hashlib": hashlib, "warnings": warnings,
-          "Dict": Dict, "List": List, "_NONE_OPT": "(none)"}
+          "Dict": Dict, "List": List, "Optional": Optional,
+          "_NONE_OPT": "(none)"}
     exec(compile(code, "<streamlit_app_v6 slice>", "exec"), ns)
     return ns
 
@@ -94,7 +95,7 @@ def _zip_with(*entries) -> bytes:
 ])
 def test_delimiter_and_encoding_are_sniffed(label, payload):
     ns = _ns()
-    assert ns["_csv_columns"](payload, "fh") == ["case", "activity", "timestamp"]
+    assert ns["_table_columns"](payload, "csv", "", "fh") == ["case", "activity", "timestamp"]
     df = ns["_read_csv_bytes"](payload)
     out = ns["_format_csv_df"](df, "case", "activity", "timestamp", "", "")
     assert len(out) == 3
@@ -105,7 +106,7 @@ def test_cp1252_accents_survive():
     ns = _ns()
     payload = ("case;activité;timestamp\n1;Réception;2024-06-03 10:00:00\n"
                "1;Décision;2024-06-03 11:00:00\n").encode("cp1252")
-    assert ns["_csv_columns"](payload, "fh") == ["case", "activité", "timestamp"]
+    assert ns["_table_columns"](payload, "csv", "", "fh") == ["case", "activité", "timestamp"]
     df = ns["_read_csv_bytes"](payload)
     out = ns["_format_csv_df"](df, "case", "activité", "timestamp", "", "")
     assert list(out["concept:name"]) == ["Réception", "Décision"]
@@ -113,10 +114,10 @@ def test_cp1252_accents_survive():
 
 def test_header_only_and_single_column_do_not_raise():
     ns = _ns()
-    assert ns["_csv_columns"](b"case,activity,timestamp\n", "fh") == [
+    assert ns["_table_columns"](b"case,activity,timestamp\n", "csv", "", "fh") == [
         "case", "activity", "timestamp"]
-    assert ns["_csv_columns"](b"onlyone\n1\n2\n", "fh") == ["onlyone"]
-    assert ns["_csv_columns"](b"", "fh") == []
+    assert ns["_table_columns"](b"onlyone\n1\n2\n", "csv", "", "fh") == ["onlyone"]
+    assert ns["_table_columns"](b"", "csv", "", "fh") == []
 
 
 # ---- zip layouts ----------------------------------------------------------
@@ -191,8 +192,8 @@ _AMBIG = ("case,activity,timestamp\n"
 
 def test_ambiguous_dates_are_flagged_and_iso_is_not():
     ns = _ns()
-    assert ns["_csv_dayfirst_ambiguous"](_AMBIG, "timestamp", "fh") is True
-    assert ns["_csv_dayfirst_ambiguous"](_BASE.encode(), "timestamp", "fh") is False
+    assert ns["_csv_dayfirst_ambiguous"](_AMBIG, "csv", "", "timestamp", "fh") is True
+    assert ns["_csv_dayfirst_ambiguous"](_BASE.encode(), "csv", "", "timestamp", "fh") is False
 
 
 def test_dayfirst_flag_changes_the_reading():
@@ -240,7 +241,7 @@ def _fmt(ns, payload, *mapping):
 
 def test_start_and_end_columns_are_autodetected():
     ns = _ns()
-    cols = ns["_csv_columns"](_INTERVAL, "fh")
+    cols = ns["_table_columns"](_INTERVAL, "csv", "", "fh")
     picked = [ns["_autopick_column"](cols, cands, include_none=none,
                                      fallback_index=i)
               for i, (_k, cands, none) in enumerate(ns["_CSV_AUTOPICK"])]
@@ -323,7 +324,8 @@ def test_swapped_start_and_completion_are_refused():
     with pytest.raises(ValueError, match="look swapped"):
         _fmt(ns, _INTERVAL, "case", "activity", "start", "", "", False, "end")
     assert "look swapped" in ns["_csv_mapping_problem"](
-        _INTERVAL, ("case", "activity", "start", "", "", False, "end"), "fh")
+        _INTERVAL, "csv", ("case", "activity", "start", "", "", False, "end"),
+        "fh")
 
 
 def test_a_few_late_starts_are_kept_and_counted():
@@ -331,11 +333,11 @@ def test_a_few_late_starts_are_kept_and_counted():
     payload = _INTERVAL.replace(b"2024-01-02 09:00,2024-01-02 09:10",
                                 b"2024-01-02 09:20,2024-01-02 09:10")
     mapping = ("case", "activity", "end", "", "", False, "start")
-    assert ns["_csv_mapping_problem"](payload, mapping, "fh") is None
-    assert ns["_csv_late_starts"](payload, mapping, "fh") == (1, 3)
-    assert ns["_csv_late_starts"](_INTERVAL, mapping, "fh") == (0, 3)
+    assert ns["_csv_mapping_problem"](payload, "csv", mapping, "fh") is None
+    assert ns["_csv_late_starts"](payload, "csv", mapping, "fh") == (1, 3)
+    assert ns["_csv_late_starts"](_INTERVAL, "csv", mapping, "fh") == (0, 3)
     assert ns["_csv_late_starts"](
-        _INTERVAL, ("case", "activity", "end", "", ""), "fh") == (0, 0)
+        _INTERVAL, "csv", ("case", "activity", "end", "", ""), "fh") == (0, 0)
 
 
 def test_mapping_tuple_keeps_older_projects_equal():
@@ -347,11 +349,20 @@ def test_mapping_tuple_keeps_older_projects_equal():
     assert t("c", "a", "t", "r", "", True) == ("c", "a", "t", "r", "", True)
     assert t("c", "a", "t", "", "", False, "s") == ("c", "a", "t", "", "", False, "s")
     assert t("c", "a", "t", "", "", True, "s") == ("c", "a", "t", "", "", True, "s")
+    # The worksheet (eighth) forces the sixth and seventh to be present.
+    assert t("c", "a", "t", "", "", sheet="Q1") == ("c", "a", "t", "", "", False, "", "Q1")
+    assert t("c", "a", "t", "", "", True, "s", "Q1") == ("c", "a", "t", "", "", True, "s", "Q1")
     for cols, start in ((("c", "a", "t", "", ""), ""),
                         (("c", "a", "t", "", "", True), ""),
                         (["c", "a", "t", "", "", False, "s"], "s"),
+                        (["c", "a", "t", "", "", False, "", "Q1"], ""),
+                        (["c", "a", "t", "", "", False, "s", "Q1"], "s"),
                         (None, "")):
         assert ns["_csv_start_col"](cols) == start
+    for cols, sheet in ((("c", "a", "t", "", "", False, "s"), ""),
+                        (["c", "a", "t", "", "", False, "", "Q1"], "Q1"),
+                        (None, "")):
+        assert ns["_csv_sheet"](cols) == sheet
 
 
 def test_csv_is_an_interval_log_exactly_when_a_start_is_mapped():

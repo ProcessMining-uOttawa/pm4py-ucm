@@ -35,7 +35,7 @@ pm4py_ucm.write_bpmn(ucm, "running-example.bpmn")  # opens in bpmn.io, Camunda
 
 **Ways to get started:**
 
-- **The web app**, hosted at https://pm4py-ucm.streamlit.app/ — click, don't code: upload an XES/CSV log, tune the miner, download the result. See [Web front-end](#web-front-end).
+- **The web app**, hosted at https://pm4py-ucm.streamlit.app/ — click, don't code: upload an XES, CSV, Excel or Parquet log, tune the miner, download the result. See [Web front-end](#web-front-end).
 - **Five Jupyter tutorials** in [`demo/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/README.md), on two sample logs shipped with the repository:
   - [`pm4py_ucm_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/pm4py_ucm_tutorial.ipynb) — discovery, UCM/BPMN rendering, `.jucm`/`.png`/`.svg` and BPMN 2.0 export, performer mining, hierarchical decomposition, `.jucm` round-trips.
   - [`scenario_synthesis_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/scenario_synthesis_tutorial.ipynb) — concurrency-aware variants, loop counters, and both OR-fork condition encodings (variant-driven and data-driven).
@@ -59,8 +59,9 @@ applied before mining across every view, and a **cost screen** that sizes a
 log before the miner is started. The full walkthrough is in
 [`web/README.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/web/README.md).
 
-- **Model** — upload an event log (XES or CSV; a CSV with a start and a
-  completion column loads as an interval log), tune the inductive
+- **Model** — upload an event log (XES, CSV, Excel or Parquet, zipped or
+  not; a table with a start and a completion column loads as an interval
+  log), tune the inductive
   miner / decomposition / performer settings interactively, optionally
   **split the model by a case attribute** (one model per value, for a log
   that mixes several processes), optionally
@@ -147,7 +148,7 @@ reports how much of the log the model explains alongside them. See
 [Performance overlays](#performance-overlays) and
 [`docs/metrics.md` §9](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md).
 
-**Save, share & resume.** A configured session — log reference, CSV
+**Save, share & resume.** A configured session — log reference, column
 mapping, renaming, filters, performers, overlays, decomposition, family and
 scenario settings, the open view and your dashboards — round-trips through a
 project file: a small **settings file** (`.ucmproj.json`, configuration

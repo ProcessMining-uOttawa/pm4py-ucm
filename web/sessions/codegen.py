@@ -55,15 +55,21 @@ def _coerce_str_object(df):
     return df
 
 
-def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
-    """Read the event log as a pm4py DataFrame (mirrors the web app loader)."""
-    log_path = str(log_path)
-    if kind == "csv":
-        if not csv_columns:
-            raise ValueError("CSV_COLUMNS mapping is required for a CSV log.")
-        case_col, activity_col, ts_col, role_col, resource_col = csv_columns[:5]
-        dayfirst = bool(csv_columns[5]) if len(csv_columns) > 5 else False
-        start_col = csv_columns[6] if len(csv_columns) > 6 else ""
+TABLE_KINDS = ("csv", "xlsx", "parquet")
+_TABLE_SUFFIXES = {".csv": "csv", ".tsv": "csv", ".txt": "csv",
+                   ".xlsx": "xlsx", ".xlsm": "xlsx", ".xls": "xlsx",
+                   ".parquet": "parquet", ".pq": "parquet"}
+
+
+def _read_table(log_path, kind, sheet=""):
+    """The raw table of a CSV, Excel or Parquet log, as the web app reads it."""
+    if kind == "xlsx":
+        # openpyxl (pm4py-ucm[excel]); a workbook with several sheets names
+        # the one the app read as the eighth csv_columns element.
+        df = pd.read_excel(log_path, sheet_name=sheet or 0)
+    elif kind == "parquet":
+        df = pd.read_parquet(log_path)          # pyarrow (pm4py-ucm[parquet])
+    else:
         # Sniff encoding and delimiter as the web app does, so a ';'-separated
         # cp1252 export reads the same here as it did there.
         import codecs
@@ -87,7 +93,53 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
         except _csv.Error:
             sep = ","
         df = pd.read_csv(log_path, low_memory=False, encoding=encoding, sep=sep)
+    df.columns = [str(c) for c in df.columns]
+    return df
+
+
+def _numeric_stamps(raw):
+    """A numeric column as timestamps: Excel serial days below 300000
+    (the app's rule), else an epoch with the unit guessed from its size."""
+    peak = float(pd.to_numeric(raw, errors="coerce").abs().max())
+    if peak < 3e5:
+        return pd.to_datetime(raw, unit="D", origin="1899-12-30", utc=True,
+                              errors="coerce")
+    unit = ("s" if peak < 1e11 else "ms" if peak < 1e14
+            else "us" if peak < 1e17 else "ns")
+    return pd.to_datetime(raw, unit=unit, utc=True, errors="coerce")
+
+
+def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
+    """Read the event log as a pm4py DataFrame (mirrors the web app loader)."""
+    log_path = str(log_path)
+    if kind in TABLE_KINDS:
+        if not csv_columns:
+            raise ValueError("CSV_COLUMNS mapping is required for a table log.")
+        case_col, activity_col, ts_col, role_col, resource_col = csv_columns[:5]
+        dayfirst = bool(csv_columns[5]) if len(csv_columns) > 5 else False
+        start_col = csv_columns[6] if len(csv_columns) > 6 else ""
+        sheet = csv_columns[7] if len(csv_columns) > 7 else ""
+        if log_path.lower().endswith(".zip"):
+            # The app unwraps a zip around one table file on upload; the
+            # project then names the file inside. Accept the zip too.
+            import zipfile
+            with zipfile.ZipFile(log_path) as zf:
+                names = [n for n in zf.namelist()
+                         if any(n.lower().endswith(s) for s in _TABLE_SUFFIXES)
+                         and "__MACOSX" not in n and not n.split("/")[-1].startswith("._")]
+                if not names:
+                    raise ValueError("No table file found inside the zip log.")
+                with tempfile.TemporaryDirectory() as td:
+                    target = Path(td) / Path(names[0]).name
+                    target.write_bytes(zf.read(names[0]))
+                    df = _read_table(str(target), kind, sheet)
+        else:
+            df = _read_table(log_path, kind, sheet)
         def _stamps(raw):
+            if pd.api.types.is_datetime64_any_dtype(raw):
+                return pd.to_datetime(raw, utc=True, errors="coerce")
+            if pd.api.types.is_numeric_dtype(raw):
+                return _numeric_stamps(raw)
             # ISO stamps first (dateutil would apply day-first to those
             # too and return 6 March for 2024-06-03), then the rest.
             text = raw.astype(str).str.strip()
@@ -104,21 +156,17 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
         # is authoritative, so an unmapped start_timestamp column is dropped.
         starts = None
         if start_col:
-            starts = df[start_col]
-            if pd.api.types.is_numeric_dtype(starts):
-                peak = float(pd.to_numeric(starts, errors="coerce").abs().max())
-                unit = ("s" if peak < 1e11 else "ms" if peak < 1e14
-                        else "us" if peak < 1e17 else "ns")
-                starts = pd.to_datetime(starts, unit=unit, utc=True, errors="coerce")
-            else:
-                starts = _stamps(starts)
+            starts = _stamps(df[start_col])
             if start_col not in (case_col, activity_col, role_col, resource_col):
                 del df[start_col]
         if "start_timestamp" in df.columns and ts_col != "start_timestamp":
             del df["start_timestamp"]
         if starts is not None:
             df["start_timestamp"] = starts
-        if dayfirst and ts_col in df.columns:
+        if ts_col in df.columns and (
+                dayfirst or pd.api.types.is_numeric_dtype(df[ts_col])):
+            # Day-first text, or an Excel serial / epoch column, which
+            # pm4py's format_dataframe would leave as numbers.
             df[ts_col] = _stamps(df[ts_col])
         # Map role/resource to org:role / org:resource BEFORE format_dataframe:
         # format_dataframe writes the canonical concept:name / case:concept:name

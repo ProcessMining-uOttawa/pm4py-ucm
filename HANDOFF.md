@@ -51,6 +51,63 @@ parse), and 0.8.0–0.8.3 delivered scenario simulation, coverage and A/B compar
 the validation gates, the variant-filtered log export, and the release
 tooling described below.
 
+## Unreleased: event logs as Excel workbooks and Parquet files (issue #162)
+
+Built in one session (2026-11-28) from the issue's own brief; not yet
+reviewed by the maintainer, not yet released.
+
+- **The app reads `.xlsx` / `.xlsm` / `.xls` and `.parquet`**, zipped or
+  not, through the same mapping panel as a CSV. `log_kind` gained the
+  values `xlsx` and `parquet`; every `log_kind == "csv"` test in
+  `streamlit_app_v6.py` became `log_kind in _TABLE_KINDS`. One reader,
+  `_read_table_bytes(log_bytes, log_kind, sheet, nrows, usecols)`,
+  replaces the direct `_read_csv_bytes` calls of the panel, the mapping
+  check and the mine; `_csv_columns` became `_table_columns(log_bytes,
+  log_kind, sheet, hash)`, and `_csv_dayfirst_ambiguous`,
+  `_csv_mapping_problem` and `_csv_late_starts` take the kind. The engines
+  are **optional extras** (`pm4py-ucm[excel]` = openpyxl,
+  `pm4py-ucm[parquet]` = pyarrow, both in `dev` and in
+  `web/requirements.txt`); a missing one is reported by name in the panel.
+- **The worksheet rides the mapping as its optional eighth element**
+  (`_csv_mapping_tuple(..., sheet=)`, `_csv_sheet`), present only for a
+  workbook with several sheets, the sixth and seventh then always present.
+  So it is cached, saved and exported with no new plumbing. The panel
+  shows a *Worksheet* selectbox (key `csv_sheet`) when there are several;
+  changing it reseeds the column selectors (`csv_seeded_for_hash` is now
+  `"<hash>:<sheet>"`) and drops a mapping applied on another sheet.
+  `_format_csv_df` still takes seven arguments: callers pass
+  `*csv_columns[:7]`.
+- **A zip around one table file is unwrapped on upload** by
+  `_zip_table_member` in `_accept_log_bytes`, like a `.csv.gz`: the
+  session, the project and the bundle then hold the inner file under its
+  own name. A zip around an XES stays wrapped (`log_kind == "zip"`). The
+  exported script's `read_log` accepts the zip as well.
+- **Excel dates**: a datetime column goes to pm4py untouched (naive
+  datetimes land on the UTC clock, as for any CSV); a numeric column
+  below `_EXCEL_SERIAL_MAX` (300 000) is an Excel serial day count from
+  1899-12-30, above it an epoch as before. The day-first check returns
+  False on a datetime or numeric column.
+- **`web/sessions/codegen.py`**: the emitted `read_log` gained
+  `_read_table` (CSV sniffing moved there, Excel by `sheet_name`, Parquet)
+  and `_numeric_stamps`; `tests/test_sessions_codegen.py` runs it on a
+  two-sheet workbook, a Parquet, serial dates and a zipped Parquet, and
+  compares it with the app's `_format_csv_df` on the same workbook.
+- Tests: `tests/test_table_formats.py` (RefundProcess as CSV, workbook and
+  Parquet give the same formatted log and the same process tree; kinds on
+  upload; sheet selection; serial dates; the engine messages).
+  Suite: 1673 passed.
+- **Checked in the running app** (2026-11-28): a two-sheet workbook
+  (Notes, Events) shows the picker, reseeds the columns on switching to
+  Events and mines to 32 activities / 1,338 cases / 9,032 events / 446
+  variants / 9 maps, with "sheet: Events" in the *Read from* caption; a
+  zipped Parquet of the same log unwraps, auto-picks and mines to the
+  same numbers; a single-sheet workbook shows no picker. **Not checked
+  there**: saving and resuming a project with a worksheet (the restore
+  path seeds `csv_sheet` from the eighth element; covered by reasoning
+  and the tuple tests only), the `.xls` legacy format (needs `xlrd`,
+  which is not installed and not an extra), and the Cloud deployment,
+  which needs the new `web/requirements.txt` lines on its next build.
+
 ## What 0.9.4 did: removing infrequent paths (PR #156)
 
 Built in one session (2026-11-16 and 17) from the maintainer's request and
@@ -178,6 +235,8 @@ that.
   `pip index versions pm4py-ucm`. The upload waits at the `pypi`
   environment gate for the maintainer's approval, so `main` can read
   0.9.4 while PyPI still serves 0.9.3.
+- **Unreleased on `main` after 0.9.4**: the Excel / Parquet import (see
+  "Unreleased" above); `CHANGELOG.md`'s `[Unreleased]` describes it.
 - 0.9.4 holds PR #156 (see "What 0.9.4 did").
 - 0.9.3 holds PRs #150, #151 and #154 (see "What 0.9.3 did").
 - 0.9.2 holds the sample logs (PR #148) and a `.gitattributes` that pins
@@ -187,7 +246,7 @@ that.
 - All three version sites read **0.9.4** and are kept in lock-step by a test:
   `pyproject.toml`, `pm4py_ucm/__init__.py`, `web/sessions/codegen.py`
   (`GENERATOR_VERSION`).
-- `CHANGELOG.md`'s `[Unreleased]` is empty.
+- `CHANGELOG.md`'s `[Unreleased]` holds the Excel / Parquet import.
 - **The fixes were checked in the running app** on the claims sample
   before the release: average case duration 15.1 d, service time of
   *Register Claim* 3.5 h, a histogram and a box plot under a per-case

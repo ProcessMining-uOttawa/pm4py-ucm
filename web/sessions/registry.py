@@ -66,7 +66,8 @@ REGISTRY: Tuple[Param, ...] = (
     Param("overlay_heatmap_scope", "overlay", "local"),
     # Pre-mining transforms (rename lives inside the filter spec).
     Param("filter_spec", "transform", []),      # list of [key, value] pairs
-    # CSV column mapping (case, activity, timestamp, role, resource).
+    # Column mapping of a CSV / Excel / Parquet log (case, activity,
+    # timestamp, role, resource; optional day-first, start, worksheet).
     Param("csv_columns", "csv", None),
     # Scenario synthesis.
     Param("scenario_strategy", "scenarios", "variant"),
