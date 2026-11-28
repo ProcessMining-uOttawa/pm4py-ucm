@@ -54,7 +54,8 @@ const HANDOVER_METRICS = {
 //: The one axis that does not partition cases: it varies an activity-level
 //: metric's `activity` parameter over every activity (see byActivity).
 export const ACTIVITY_AXIS = "activity";
-const UNIT_BY_TYPE = { time: "d", percent: "%", count: "n", rate: "n" };
+const UNIT_BY_TYPE = { time: "d", percent: "%", count: "n", rate: "n",
+                       cost: "cost" };
 
 const ARRAY_OF = {
   uint8: Uint8Array, uint16: Uint16Array, uint32: Uint32Array,
@@ -104,6 +105,8 @@ export function decodePayload(payload) {
     sampledFrom: payload.log.sampled_from,
     droppedEvents: payload.log.dropped_events || 0,
     handover: !!payload.log.handover,
+    cost: !!payload.log.cost,
+    currency: payload.log.currency || "",
     activities: payload.activities,
     resources: payload.resources || [],
     attributes: payload.attributes || [],
@@ -219,6 +222,35 @@ export function perCaseValues(t, metric, params) {
     }
     case "eventCount": {
       for (let i = 0; i < n; i++) out[i] = t.off[i + 1] - t.off[i];
+      return out;
+    }
+    case "caseCost": {
+      // The sum of the case's costed events; none → no value.
+      const cost = t.buffers.cost;
+      if (!cost) return out;
+      for (let i = 0; i < n; i++) {
+        let sum = 0, any = false;
+        for (let j = t.off[i]; j < t.off[i + 1]; j++) {
+          if (Number.isFinite(cost[j])) { sum += cost[j]; any = true; }
+        }
+        if (any) out[i] = sum;
+      }
+      return out;
+    }
+    case "actCost": {
+      // What the activity cost the case; a case that skips it → no value.
+      const cost = t.buffers.cost;
+      if (!cost) return out;
+      const code = actCode(t, p.activity);
+      for (let i = 0; i < n; i++) {
+        let sum = 0, any = false;
+        for (let j = t.off[i]; j < t.off[i + 1]; j++) {
+          if (t.act[j] === code && Number.isFinite(cost[j])) {
+            sum += cost[j]; any = true;
+          }
+        }
+        if (any) out[i] = sum;
+      }
       return out;
     }
     case "handovers":
@@ -893,6 +925,11 @@ export function fmt(value, unit) {
   if (value == null || !Number.isFinite(value)) return "—";
   if (unit === "%") return roundHalfAway(value, 1).toFixed(1) + "%";
   if (unit === "d") return fmtDays(value);
+  if (unit === "cost") {
+    // Money keeps its cents, with thousands separators (engine.fmt).
+    return roundHalfAway(value, 2).toLocaleString("en-US", {
+      minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
   return withSeparators(value);
 }
 

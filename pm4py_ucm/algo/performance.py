@@ -29,7 +29,12 @@ Activities (:data:`NODE_METRICS`):
 * ``sojourn_*`` (same eight aggregates) — time since the case's
   *previous* event (≈ waiting + service attributed to the activity).
   Derivable from any timestamped log, so single-timestamp logs get
-  activity-level time overlays too.
+  activity-level time overlays too;
+* ``cost_mean`` / ``cost_median`` / ``cost_p90`` / ``cost_max`` /
+  ``cost_total`` — the cost of an execution of the activity, from the
+  log's own cost columns (:mod:`pm4py_ucm.algo.cost`; pass
+  ``cost_columns`` in ``parameters``). Event-weighted like the time
+  metrics. Absent when no cost column is given.
 
 Edges (:data:`EDGE_METRICS`):
 
@@ -94,7 +99,11 @@ NODE_METRICS = (
     "sojourn_min_time", "sojourn_max_time",
     "sojourn_std_time", "sojourn_p90_time", "sojourn_p95_time",
     "sojourn_total_time",
+    "cost_mean", "cost_median", "cost_p90", "cost_max", "cost_total",
 )
+#: The activity metrics read from the log's cost columns.
+COST_METRICS = frozenset(
+    {"cost_mean", "cost_median", "cost_p90", "cost_max", "cost_total"})
 EDGE_METRICS = (
     "traversal_frequency", "traversal_percentage",
     "frequency", "case_frequency", "relative_frequency", "percentage",
@@ -151,8 +160,14 @@ def compute_performance_stats(
     activity_col: str = "concept:name",
     timestamp_col: str = "time:timestamp",
     start_timestamp_col: str = "start_timestamp",
+    cost_columns=None,
 ) -> PerformanceStats:
-    """Compute :class:`PerformanceStats` from an event-log DataFrame."""
+    """Compute :class:`PerformanceStats` from an event-log DataFrame.
+
+    ``cost_columns`` (a sequence of column names, or a string) adds the
+    ``cost_*`` activity metrics from the sum of those columns per event
+    (:func:`pm4py_ucm.algo.cost.event_costs`); ``None`` adds none.
+    """
     import pandas as pd
 
     n_events = int(len(log_df))
@@ -212,6 +227,22 @@ def compute_performance_stats(
             for act, value in entry.items():
                 if str(act) in stats.activity and value == value:
                     stats.activity[str(act)][f"{name}_time"] = float(value)
+
+    # Cost of an execution, from the log's own cost columns.
+    if cost_columns:
+        from .cost import cost_stats as _cost_stats
+        from .cost import event_costs as _event_costs
+        from .cost import resolve_cost_columns as _resolve_cost
+        _cols = _resolve_cost(log_df, cost_columns)
+        if _cols:
+            _cost = _event_costs(log_df, _cols)
+            for act, g in _cost.groupby(activities):
+                entry = stats.activity.get(str(act))
+                agg = _cost_stats(g)
+                if entry is None or not agg:
+                    continue
+                for key in ("mean", "median", "p90", "max", "total"):
+                    entry[f"cost_{key}"] = agg[key]
 
     # Directly-follows pairs with waiting time (completion of the
     # first to start — or completion — of the second).
@@ -311,6 +342,16 @@ _TIME_PREFIX = {"mean_time": "avg", "median_time": "med",
                 "sojourn_p95_time": "soj p95",
                 "sojourn_total_time": "soj sum"}
 
+_COST_PREFIX = {"cost_mean": "cost avg", "cost_median": "cost med",
+                "cost_p90": "cost p90", "cost_max": "cost max",
+                "cost_total": "cost sum"}
+
+
+def _format_cost(value: Optional[float]) -> Optional[str]:
+    if value is None or value != value:
+        return None
+    return f"{value:,.2f}"
+
 
 def _traversal_percentage_text(entry: Dict[str, float]) -> Optional[str]:
     """``25% of 258`` — a share always carries the base it divides.
@@ -345,6 +386,10 @@ def _node_text(entry: Dict[str, float],
             text = _format_duration(entry.get(m))
             if text:
                 parts.append(f"{_TIME_PREFIX[m]} {text}")
+        elif m in _COST_PREFIX and m in entry:
+            text = _format_cost(entry.get(m))
+            if text:
+                parts.append(f"{_COST_PREFIX[m]} {text}")
     return " · ".join(parts) or None
 
 
@@ -550,6 +595,8 @@ def _metric_value(metric: str, entry: Dict[str, float],
         return f"{percentage * 100:.0f}%" if percentage is not None else None
     if metric in _TIME_PREFIX and metric in entry:
         return _format_duration(entry.get(metric))
+    if metric in _COST_PREFIX and metric in entry:
+        return _format_cost(entry.get(metric))
     return None
 
 
@@ -672,6 +719,7 @@ def annotate_performance(
             timestamp_col=params.get("timestamp_col", "time:timestamp"),
             start_timestamp_col=params.get(
                 "start_timestamp_col", "start_timestamp"),
+            cost_columns=params.get("cost_columns"),
         )
 
     target_maps = list(maps) if maps is not None else list(ucm.maps)

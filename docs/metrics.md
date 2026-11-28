@@ -597,3 +597,39 @@ kept edges, distinct performers, and longest and total hand-over delay
 (negative delays counting as zero). These are the dashboards' hand-over
 columns and the `handover*` metrics; see
 [`handover_dashboard.md`](handover_dashboard.md).
+
+## 11. Cost (the log's own cost columns)
+
+Stage 0 of cost analysis (issue #175): no rates and no calendar, only the
+costs an event log already carries. Held to the code by
+[`test_cost.py`](../tests/test_cost.py).
+
+### 11.1 The cost of an event
+
+The user names the log's **cost columns** (the web app proposes the
+numeric columns whose name contains "cost" and lets the choice be
+changed; `pm4py_ucm.algo.cost.detect_cost_columns`). An event's cost is
+the **sum** of those columns on the event (`event_costs`). An event with
+none of them set has **no cost**, never zero, so it leaves every
+denominator below; a column that is set to 0 is a cost of 0.
+
+### 11.2 Where it is aggregated
+
+| Where | Metric | Definition |
+|---|---|---|
+| performance overlay (§2 style) | `cost_mean`, `cost_median`, `cost_p90`, `cost_max`, `cost_total` | over the costed executions of the activity, **event-weighted** like the time metrics; P90 by linear interpolation |
+| dashboards (§4 of `dashboards.md`) | `caseCost` | the sum of the case's costed events; no value for a case with none |
+| dashboards | `actCost` | the sum of the activity's costed executions in the case, **case-weighted**; no value for a case that skips the activity |
+| family statistics | `CellStats.cost` | mean, median, P90, max and total of the cell's per-case cost, over the cases with a costed event |
+| hand-over network (§10) | `HandoverEdge.cost`, `PerformerStats.cost` | the cost of the work received (the receiving events' costs), and the cost of a performer's own events |
+| cost by performer (`cost_by`) | total, share, mean/median/P90 per event | per value of a performer attribute; share = the value's part of the log's total cost |
+
+Costs are displayed with two decimals and thousands separators, followed
+by the currency label the user gave (display only; the package never
+converts currencies).
+
+### 11.3 What this is not yet
+
+Stage 1 will *compute* the per-event cost from hourly rates per role and
+resource plus a fixed cost per activity, and stage 2 will count the hours
+on a business calendar; both will feed the same aggregates.

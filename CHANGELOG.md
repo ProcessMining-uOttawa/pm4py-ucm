@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Cost analysis, stage 0: the costs a log already carries** (issue
+  #175). The sidebar's new **Costs** section names the log's cost
+  columns (numeric columns named like a cost are proposed; their sum is
+  the event's cost) and a currency label. From that one number: the
+  overlay's `cost_mean` / `cost_median` / `cost_p90` / `cost_max` /
+  `cost_total` activity metrics (`annotate_performance(...,
+  parameters={"cost_columns": …})`), the dashboards' `caseCost` /
+  `actCost` metrics and a proposed **Costs** dashboard
+  (`build_fact_table(cost_columns=…, currency=…)`), a cost per cell in
+  the family statistics (`compute_family_stats(parameters={"cost_columns":
+  …})`), the cost of the work received in the hand-over network
+  (`discover_handover(cost_columns=…)`), and a *Costs by performer*
+  table in the Model view. `pm4py_ucm.algo.cost` holds the column
+  detection and the per-event sum; definitions in `docs/metrics.md`
+  §11. No rates and no calendar yet (stages 1 and 2).
 - **Two drift guards for project settings** (`tests/test_session_param_drift.py`):
   every settings widget in the app must be mapped to a registry parameter
   (`registry.WIDGET_PARAMS`) or listed as deliberately not persisted

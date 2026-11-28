@@ -1,0 +1,226 @@
+"""Cost analysis, stage 0 (issue #175): costs the log already carries.
+
+Hand-computed expectations on a four-event log with two cost columns:
+the per-event cost is their sum, an event with neither set has no cost,
+and every consumer (the overlay's ``cost_*`` metrics, the dashboards'
+``caseCost`` / ``actCost``, the family cell cost, the hand-over edge
+cost) aggregates that number the way it aggregates time. Definitions in
+``docs/metrics.md`` §11.
+"""
+from __future__ import annotations
+
+import json
+import math
+
+import pandas as pd
+import pytest
+
+from pm4py_ucm.algo import cost as costmod
+from pm4py_ucm.algo.dashboards import (
+    build_fact_table, catalog_json, compute_widget, dashboard_html,
+    per_case_values, suggest_dashboards,
+)
+from pm4py_ucm.algo.performance import (
+    COST_METRICS, NODE_METRICS, compute_performance_stats,
+)
+
+_T0 = pd.Timestamp("2024-01-01", tz="UTC")
+
+
+def _log():
+    """c1: A (10 + 2.5), B (5); c2: A (no cost at all), B (1 + 0)."""
+    rows = [
+        ("c1", "A", "Ann", 0, 10.0, 2.5),
+        ("c1", "B", "Bob", 1, 5.0, None),
+        ("c2", "A", "Ann", 0, None, None),
+        ("c2", "B", "Bob", 2, 1.0, 0.0),
+    ]
+    return pd.DataFrame([{
+        "case:concept:name": c, "concept:name": a, "org:resource": r,
+        "time:timestamp": _T0 + pd.Timedelta(hours=h),
+        "ResourceCost": rc, "FixedCost": fc,
+    } for c, a, r, h, rc, fc in rows])
+
+
+# ---- the module ------------------------------------------------------------------
+
+def test_detect_and_sum_cost_columns():
+    df = _log()
+    assert costmod.detect_cost_columns(df) == ["ResourceCost", "FixedCost"]
+    df["Cost note"] = ["a", "b", "c", "d"]          # text: not a cost
+    df["cost_text"] = ["1", "2", "3", "4"]          # numbers as text: a cost
+    assert costmod.detect_cost_columns(df) == ["ResourceCost", "FixedCost",
+                                               "cost_text"]
+    assert costmod.resolve_cost_columns(df, None) == costmod.detect_cost_columns(df)
+    assert costmod.resolve_cost_columns(df, "FixedCost, nope") == ["FixedCost"]
+    assert costmod.resolve_cost_columns(df, ["ResourceCost"]) == ["ResourceCost"]
+    c = costmod.event_costs(df, ["ResourceCost", "FixedCost"])
+    assert list(c[:2]) == [12.5, 5.0] and math.isnan(c[2]) and c[3] == 1.0
+    assert costmod.cost_stats(c) == {
+        "mean": pytest.approx((12.5 + 5 + 1) / 3), "median": 5.0,
+        "p90": pytest.approx(5.0 + 0.8 * 7.5), "max": 12.5,
+        "total": 18.5, "n": 3}
+    by = costmod.cost_by(df, ["ResourceCost", "FixedCost"], "org:resource")
+    assert by["Ann"]["total"] == 12.5 and by["Ann"]["n"] == 1
+    assert by["Bob"]["total"] == 6.0 and by["Bob"]["cases"] == 2
+    assert by["Bob"]["share"] == pytest.approx(6.0 / 18.5)
+    assert costmod.format_cost(1234.5, "CAD") == "1,234.50 CAD"
+    assert costmod.format_cost(None) == "—"
+
+
+# ---- the overlay -----------------------------------------------------------------
+
+def test_overlay_cost_metrics_are_event_weighted():
+    assert COST_METRICS <= set(NODE_METRICS)
+    stats = compute_performance_stats(_log(), cost_columns=["ResourceCost",
+                                                             "FixedCost"])
+    a, b = stats.activity["A"], stats.activity["B"]
+    # A has one costed execution (12.5); the uncosted one is left out.
+    assert a["cost_mean"] == 12.5 and a["cost_total"] == 12.5
+    assert b["cost_mean"] == 3.0 and b["cost_total"] == 6.0
+    assert b["cost_max"] == 5.0 and b["cost_median"] == 3.0
+    none = compute_performance_stats(_log())
+    assert "cost_mean" not in none.activity["A"]
+
+
+def test_overlay_text_and_metadata_carry_the_cost():
+    from pm4py_ucm.algo.performance import _metric_value, _node_text
+    entry = {"frequency": 2, "cost_mean": 1234.5, "cost_total": 2469.0}
+    assert _node_text(entry, ["cost_mean", "frequency"]) == "cost avg 1,234.50 · n=2"
+    assert _metric_value("cost_total", entry) == "2,469.00"
+
+
+def test_annotate_performance_reads_cost_columns_from_parameters():
+    pm4py = pytest.importorskip("pm4py")
+    import pm4py_ucm
+    log = _log()
+    ucm = pm4py_ucm.discover_ucm_inductive(log, parameters={"resource_attribute": False})
+    pm4py_ucm.annotate_performance(
+        ucm, log, node_metrics=["cost_mean"], edge_metrics=[],
+        parameters={"cost_columns": ["ResourceCost", "FixedCost"]})
+    texts = {}
+    for m in ucm.maps:
+        for n in m.nodes:
+            if getattr(n, "resp_def", None) is not None:
+                md = {k: v for k, v in (n.metadata or {}).items()} \
+                    if isinstance(n.metadata, dict) else {
+                        e.name: e.value for e in n.metadata}
+                texts[n.resp_def.name] = md
+    assert texts["A"]["_perf"] == "cost avg 12.50"
+    assert texts["B"]["perf_cost_total"] == "6.00"
+
+
+# ---- the dashboards ----------------------------------------------------------------
+
+def _table(**kw):
+    return build_fact_table(_log(), cost_columns=["ResourceCost", "FixedCost"],
+                            currency="CAD", **kw)
+
+
+def test_fact_table_cost_buffer_and_metrics():
+    t = _table()
+    assert t.cost and t.currency == "CAD" and "cost" in t.buffers
+    assert t.to_payload()["log"]["cost"] is True
+    assert t.to_payload()["log"]["currency"] == "CAD"
+    by = {cid: i for i, cid in enumerate(t.case_ids)}
+    v = per_case_values(t, "caseCost")
+    assert v[by["c1"]] == 17.5 and v[by["c2"]] == 1.0
+    a = per_case_values(t, "actCost", {"activity": "A"})
+    assert a[by["c1"]] == 12.5 and math.isnan(a[by["c2"]])
+    w = compute_widget({"id": "k", "metric": "caseCost", "viz": "kpi",
+                        "agg": "sum"}, t)
+    assert w["value"] == 18.5 and w["text"] == "18.50" and w["unit"] == "cost"
+    plain = build_fact_table(_log())
+    assert not plain.cost and "cost" not in plain.buffers
+    assert all(math.isnan(x) for x in per_case_values(plain, "caseCost"))
+    cat = {m["id"]: m for m in catalog_json(interval_log=False)}
+    assert cat["caseCost"]["needsCost"] and not cat["caseCost"]["available"]
+    assert "Costs" in cat["caseCost"]["unavailableReason"]
+    assert catalog_json(interval_log=False, cost=True)[0]["id"]  # shape ok
+    assert {m["id"]: m for m in catalog_json(interval_log=False, cost=True)}[
+        "actCost"]["available"]
+
+
+def test_js_parity_on_cost_metrics(tmp_path):
+    from tests.test_dashboards import _run_js
+    t = _table()
+    specs = [
+        {"id": "a", "metric": "caseCost", "viz": "kpi", "agg": "sum"},
+        {"id": "b", "metric": "caseCost", "viz": "kpi", "agg": "avg"},
+        {"id": "c", "metric": "actCost", "viz": "kpi", "agg": "max",
+         "params": {"activity": "B"}},
+        {"id": "d", "metric": "actCost", "viz": "bar", "agg": "sum",
+         "segment": {"rows": "activity"}},
+    ]
+    js = _run_js(t.to_payload(), specs, [[]],
+                 catalog_json(interval_log=False, cost=True), tmp_path)
+    for spec, out in zip(specs, js):
+        assert "error" not in out, out.get("error")
+        py = compute_widget(spec, t)
+        assert out["value"] == pytest.approx(py["value"]), spec["id"]
+        assert out["text"] == py["text"], spec["id"]
+        if "series" in py:
+            assert [(s["label"], s["value"]) for s in out["series"]] == \
+                [(s["label"], pytest.approx(s["value"])) for s in py["series"]]
+
+
+def test_costs_dashboard_is_proposed_only_with_costs():
+    keys = [d["key"] for d in suggest_dashboards(build_fact_table(_log()))]
+    assert "costs" not in keys
+    dash = {d["key"]: d for d in suggest_dashboards(_table())}
+    assert "costs" in dash
+    titles = [s["title"] for s in dash["costs"]["specs"]]
+    assert titles[:3] == ["total cost", "avg cost per case", "P90 cost per case"]
+    assert "Cost by activity" in titles
+    assert "CAD" in dash["costs"]["why"]
+
+
+def test_page_carries_the_cost_flag_and_currency():
+    html = dashboard_html(_table())
+    cfg = json.loads(html.split('id="pm-data">', 1)[1]
+                     .split("</script>", 1)[0].replace("\\u003c", "<"))
+    assert cfg["payload"]["log"]["cost"] is True
+    assert cfg["payload"]["log"]["currency"] == "CAD"
+    assert {m["id"]: m for m in cfg["catalog"]}["caseCost"]["available"]
+
+
+# ---- the hand-over network ---------------------------------------------------------
+
+def test_handover_carries_the_cost_of_the_work_received():
+    from pm4py_ucm.algo import handover as ho
+
+    class T:
+        def __init__(self, operator=None, label=None, children=None):
+            self.operator, self.label = operator, label
+            self.children = children or []
+    tree = T("->", children=[T(label="A"), T(label="B")])
+    net = ho.discover_handover(_log(), "org:resource", tree=tree, repair=False,
+                               cost_columns=["ResourceCost", "FixedCost"])
+    assert net.costed
+    e = net.edges[("Ann", "Bob")]
+    assert e.count == 2 and e.cost == 6.0            # B's costs: 5 + 1
+    assert net.performers["Ann"].cost == 12.5 and net.performers["Bob"].cost == 6.0
+    assert net.to_rows()[0]["received_cost"] == 6.0
+    assert net.performer_rows()[0]["cost"] == 12.5
+    plain = ho.discover_handover(_log(), "org:resource", tree=tree, repair=False)
+    assert not plain.costed and "received_cost" not in plain.to_rows()[0]
+
+
+# ---- the family statistics -------------------------------------------------------
+
+def test_family_cell_cost_per_case():
+    pm4py = pytest.importorskip("pm4py")
+    import pm4py_ucm
+    log = _log()
+    log["case:kind"] = log["case:concept:name"].map({"c1": "x", "c2": "y"})
+    fam = pm4py_ucm.discover_ucm_family(log, ["case:kind"], min_cases=1,
+                                        parameters={"resource_attribute": False})
+    stats = pm4py_ucm.compute_family_stats(
+        fam, parameters={"cost_columns": ["ResourceCost", "FixedCost"]})
+    by_label = {c.label: c for c in stats.cells}
+    x = next(v for k, v in by_label.items() if "x" in k)
+    y = next(v for k, v in by_label.items() if "y" in k)
+    assert x.cost["total"] == 17.5 and x.cost["n"] == 1
+    assert y.cost["total"] == 1.0
+    plain = pm4py_ucm.compute_family_stats(fam)
+    assert all(not c.cost for c in plain.cells)

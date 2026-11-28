@@ -62,6 +62,42 @@ parse), and 0.8.0–0.8.3 delivered scenario simulation, coverage and A/B compar
 the validation gates, the variant-filtered log export, and the release
 tooling described below.
 
+## Unreleased: cost analysis, stage 0 (issue #175)
+
+The costs a log already carries, read from its own columns; no rates, no
+calendar (stages 1 and 2 of the issue, which holds the plan and the
+reading of Apromore's and IBM's features). `pm4py_ucm/algo/cost.py`:
+`detect_cost_columns` (numeric columns named like a cost),
+`resolve_cost_columns`, `event_costs` (the **sum** per event; no column
+set → `NaN`, never 0), `cost_stats`, `cost_by`, `format_cost`. One
+number, then every consumer aggregates it as it aggregates time:
+
+- overlay `cost_mean/median/p90/max/total` (`COST_METRICS`,
+  event-weighted; `annotate_performance(parameters={"cost_columns": …})`;
+  the family assembly forwards `cell_parameters["cost_columns"]` to its
+  two overlay calls, so the split model gets them too);
+- dashboards: a per-event `cost` buffer (`build_fact_table(cost_columns=,
+  currency=)`, `FactTable.cost` / `.currency`, payload `log.cost` /
+  `log.currency`), result type `cost` (unit sentinel `"cost"`, two
+  decimals with separators in both engines — JS uses
+  `toLocaleString("en-US")`), metrics `caseCost` / `actCost` with
+  `needsCost` availability, and a seventh proposed dashboard, *Costs*;
+- `CellStats.cost` (per-case cost aggregates per cell;
+  `compute_family_stats(parameters={"cost_columns": …})`);
+- `HandoverEdge.cost` (the receiving events' costs), `PerformerStats.cost`,
+  `HandoverNetwork.costed`; `to_rows` adds `received_cost` only then.
+- App: a *Costs* sidebar section (`cfg_cost_cols` multiselect seeded once
+  per log from the detection, clamped to the log's columns on every run;
+  `cfg_currency`), threaded as `cost_columns` / `currency` through
+  `_mine`, `_mine_split`, `_mine_family`, `_handover_network`,
+  `_fact_table`, `_dashboard_suggestions`; the overlay menu offers the
+  cost metrics only with columns; a *Costs by performer* expander under
+  the Model view's counts. Registry params `cost_columns` (None = not
+  chosen yet) and `currency`; export constants `COST_COLUMNS` /
+  `CURRENCY` and `cost_params()`.
+- Definitions: `docs/metrics.md` §11; tests `tests/test_cost.py` (hand
+  computed, JS parity included).
+
 ## Unreleased: two drift guards for project settings
 
 The maintainer asked how to stop the recurring gap (a new app widget

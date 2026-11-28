@@ -144,6 +144,8 @@ _TRACES = {
     "handover_mined": ["ho_mined::fh"],
     "handover_heatmap": ["ho_heat"],
     "handover_min_count": ["ho_min"],
+    "cost_columns": ["cfg_cost_cols"],
+    "currency": ["cfg_currency"],
     "resource_attribute": ["cfg_resource_choice"],
     "overlay_nodes": ["overlay_nodes::fh"],
     "overlay_edges": ["overlay_edges::fh"],

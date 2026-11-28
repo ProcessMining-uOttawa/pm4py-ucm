@@ -257,7 +257,11 @@ def _annotate_maps(
         container, sub_log,
         node_metrics=node_metrics, edge_metrics=edge_metrics,
         maps=maps, traversal=traversal, tree=tree,
-        parameters={"case_id_col": family.case_id_col},
+        parameters={"case_id_col": family.case_id_col,
+                    # The log's cost columns, when the caller named them
+                    # (the overlay's cost_* metrics; docs/metrics.md §11).
+                    "cost_columns": (family.cell_parameters or {}).get(
+                        "cost_columns")},
     )
     return traversal
 
@@ -500,7 +504,11 @@ def _annotate_split_root(container, family, root, synthetic, cells,
         node_metrics=on_root(node_metrics),
         edge_metrics=on_root(edge_metrics),
         maps=[root], traversal=stats, tree=synthetic,
-        parameters={"case_id_col": family.case_id_col},
+        parameters={"case_id_col": family.case_id_col,
+                    # The log's cost columns, when the caller named them
+                    # (the overlay's cost_* metrics; docs/metrics.md §11).
+                    "cost_columns": (family.cell_parameters or {}).get(
+                        "cost_columns")},
     )
 
 

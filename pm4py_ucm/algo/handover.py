@@ -75,6 +75,9 @@ class HandoverEdge:
     #: hand-off, most frequent first when iterated through
     #: :meth:`top_activity_pairs`.
     activity_pairs: Dict[Tuple[str, str], int] = field(default_factory=dict)
+    #: The cost of the work received: the sum of the receiving events'
+    #: costs (``None`` without cost columns or costed events).
+    cost: Optional[float] = None
 
     def top_activity_pairs(self, n: int = 3) -> List[Tuple[Tuple[str, str], int]]:
         return sorted(self.activity_pairs.items(),
@@ -94,6 +97,8 @@ class PerformerStats:
     #: Hand-offs made to, and received from, other performers.
     handed_out: int = 0
     received: int = 0
+    #: The cost of the performer's own events (``None`` without costs).
+    cost: Optional[float] = None
 
 
 @dataclass
@@ -133,6 +138,9 @@ class HandoverNetwork:
     #: ``{case_id: CaseHandover}`` for every **counted** case (fitting or
     #: along its aligned path); a case that was not counted is absent.
     case_stats: Dict[str, CaseHandover] = field(default_factory=dict)
+    #: True when the network was mined with cost columns: the edges carry
+    #: the cost of the work received and the performers their own cost.
+    costed: bool = False
 
     #: Cases in the log, and how they were counted (``mode="model"``;
     #: in trace mode every case fits).
@@ -168,24 +176,30 @@ class HandoverNetwork:
         for e in self.top_edges():
             pairs = "; ".join(f"{a} → {b} ({n})"
                               for (a, b), n in e.top_activity_pairs(3))
-            rows.append({
+            row = {
                 "from": e.source, "to": e.target,
                 "handovers": e.count, "cases": e.cases,
                 "median_delay_s": e.median_delay, "p90_delay_s": e.p90_delay,
                 "mean_delay_s": e.mean_delay,
                 "activity_pairs": pairs,
-            })
+            }
+            if self.costed:
+                row["received_cost"] = e.cost
+            rows.append(row)
         return rows
 
     def performer_rows(self) -> List[Dict[str, Any]]:
         rows = []
         for p in sorted(self.performers.values(),
                         key=lambda p: (-p.events, p.name)):
-            rows.append({
+            row = {
                 "performer": p.name, "events": p.events, "cases": p.cases,
                 "kept": p.kept, "handed_out": p.handed_out,
                 "received": p.received,
-            })
+            }
+            if self.costed:
+                row["cost"] = p.cost
+            rows.append(row)
         return rows
 
 
@@ -346,9 +360,11 @@ def _resolve_attributes(resource_attribute) -> Tuple[str, ...]:
 
 
 def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
-                 timestamp_col, start_col):
-    """``[(case_id, activities, performers, ends, starts)]`` in log order,
-    performers ``None`` where no priority attribute is set."""
+                 timestamp_col, start_col, cost_columns=None):
+    """``[(case_id, activities, performers, ends, starts, costs)]`` in log
+    order, performers ``None`` where no priority attribute is set, and
+    ``costs`` ``None`` without cost columns (else one float or ``None``
+    per event)."""
     import pandas as pd
 
     if case_col not in df.columns or activity_col not in df.columns:
@@ -362,7 +378,12 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
     if has_start:
         cols.append(start_col)
     present = [a for a in attributes if a in df.columns]
-    frame = df[cols + present].copy()
+    cost_cols: List[str] = []
+    if cost_columns:
+        from .cost import resolve_cost_columns
+        cost_cols = [c for c in resolve_cost_columns(df, cost_columns)
+                     if c not in cols and c not in present]
+    frame = df[cols + present + cost_cols].copy()
     if has_ts:
         frame = frame.sort_values([case_col, timestamp_col], kind="stable")
     resolved = pd.Series(None, index=frame.index, dtype=object)
@@ -377,6 +398,12 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
             if has_ts else None)
     starts = (pd.to_datetime(frame[start_col], utc=True, errors="coerce")
               if has_start else None)
+    costs_all = None
+    if cost_columns:
+        from .cost import event_costs, resolve_cost_columns
+        _cc = resolve_cost_columns(frame, cost_columns)
+        if _cc:
+            costs_all = event_costs(frame, _cc)
     out = []
     activities = frame[activity_col].astype(str)
     for cid, idx in frame.groupby(case_col, sort=False).indices.items():
@@ -387,7 +414,9 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
               for t in ends.iloc[idx]] if ends is not None else [None] * len(idx))
         s = ([t.timestamp() if t == t else None
               for t in starts.iloc[idx]] if starts is not None else None)
-        out.append((str(cid), acts, perfs, e, s))
+        c = ([float(v) if v == v else None for v in costs_all.iloc[idx]]
+             if costs_all is not None else None)
+        out.append((str(cid), acts, perfs, e, s, c))
     return out, has_start
 
 
@@ -404,6 +433,7 @@ def discover_handover(
     traversal=None,
     repaired_paths=None,
     repair: bool = True,
+    cost_columns=None,
     case_id_col: str = "case:concept:name",
     activity_col: str = "concept:name",
     timestamp_col: str = "time:timestamp",
@@ -437,6 +467,10 @@ def discover_handover(
         either, one is computed here (``repair`` and the remaining keyword
         arguments go to
         :func:`~pm4py_ucm.algo.traversal.compute_traversal_stats`).
+    cost_columns
+        The log's cost columns (:mod:`pm4py_ucm.algo.cost`): each edge
+        then carries the cost of the work received (the receiving events'
+        costs) and each performer the cost of its own events.
     """
     if mode not in (_MODEL, _TRACE):
         raise ValueError(f"mode must be 'model' or 'trace', not {mode!r}")
@@ -449,9 +483,11 @@ def discover_handover(
     attributes = _resolve_attributes(resource_attribute)
     cases, interval = _case_events(
         df, attributes, case_col=case_id_col, activity_col=activity_col,
-        timestamp_col=timestamp_col, start_col=start_timestamp_col)
+        timestamp_col=timestamp_col, start_col=start_timestamp_col,
+        cost_columns=cost_columns)
     net = HandoverNetwork(attributes=attributes, mode=mode, interval=interval,
-                          total_cases=len(cases))
+                          total_cases=len(cases),
+                          costed=any(c[5] is not None for c in cases))
 
     paths: Dict[Tuple[str, ...], Tuple[str, ...]] = {}
     node_ids = None
@@ -464,7 +500,7 @@ def discover_handover(
         elif repair:
             from .traversal import compute_traversal_stats
             traversal = compute_traversal_stats(
-                tree, [(cid, acts) for cid, acts, *_ in cases],
+                tree, [(c[0], c[1]) for c in cases],
                 repair=True, **traversal_kwargs)
             paths = dict(traversal.repaired_paths)
     repaired_paths = paths
@@ -505,11 +541,14 @@ def discover_handover(
             p = net.performers[name] = PerformerStats(name=name)
         return p
 
-    for cid, acts, perfs, ends, starts in cases:
-        for p in perfs:
+    for cid, acts, perfs, ends, starts, costs in cases:
+        for k, p in enumerate(perfs):
             if p is not None:
-                performer(p).events += 1
+                ps = performer(p)
+                ps.events += 1
                 perf_cases.setdefault(p, set()).add(cid)
+                if costs is not None and costs[k] is not None:
+                    ps.cost = costs[k] + (ps.cost or 0.0)
         kind, pairs, event_at = structure(tuple(acts))
         if kind == "none":
             net.unexplained_cases += 1
@@ -543,6 +582,8 @@ def discover_handover(
             net.handovers += 1
             performer(a).handed_out += 1
             performer(b).received += 1
+            if costs is not None and costs[ej] is not None:
+                edge.cost = costs[ej] + (edge.cost or 0.0)
             edge_cases.setdefault(key, set()).add(cid)
             ap = (acts[ei], acts[ej])
             edge.activity_pairs[ap] = edge.activity_pairs.get(ap, 0) + 1

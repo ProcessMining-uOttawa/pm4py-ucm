@@ -76,6 +76,10 @@ class CellStats:
     #: "total", "std", "p90", "p95"}`` — absent (empty) when the log has
     #: no timestamps.
     duration: Dict[str, float] = field(default_factory=dict)
+    #: cost per case in the log's currency: ``{"mean", "median", "p90",
+    #: "max", "total", "n"}`` over the cases with a costed event — present
+    #: only when the statistics were computed with ``cost_columns``.
+    cost: Dict[str, float] = field(default_factory=dict)
     #: rework / repetition: ``{"case_fraction"``: share of cases with at
     #: least one repeated activity, ``"mean_repeats_per_case"``: mean
     #: over cases of Σ(count−1) repeat executions ``}``.
@@ -567,8 +571,13 @@ def compute_family_stats(
     start_timestamp_col: str = "start_timestamp",
     coarsen_loops: bool = True,
     progress_callback=None,
+    cost_columns=None,
 ) -> FamilyStats:
     """Compute :class:`FamilyStats` for a mined family.
+
+    ``cost_columns`` (the log's cost columns, see
+    :mod:`pm4py_ucm.algo.cost`) adds each cell's cost per case
+    (:attr:`CellStats.cost`).
 
     ``progress_callback(stage, done, total)`` (optional) fires per
     processed cell — the per-cell replay dominates this pass. See
@@ -621,6 +630,16 @@ def compute_family_stats(
             cell_df, case_id_col, activity_col,
             timestamp_col, start_timestamp_col,
         )
+        cell_cost: Dict[str, float] = {}
+        if cost_columns:
+            from ...cost import cost_stats as _cost_stats
+            from ...cost import event_costs as _event_costs
+            from ...cost import resolve_cost_columns as _resolve_cost
+            _cc = _resolve_cost(cell_df, cost_columns)
+            if _cc:
+                _per_case = _event_costs(cell_df, _cc).groupby(
+                    cell_df[case_id_col].astype(str)).sum(min_count=1)
+                cell_cost = _cost_stats(_per_case)
 
         edge_stats: Dict[str, Dict[str, float]] = {}
         if has_timestamps:
@@ -706,6 +725,7 @@ def compute_family_stats(
                         counts[branch] += int(count)
 
         cells.append(CellStats(
+            cost=cell_cost,
             labels=cell.labels,
             label=cell.label,
             file_stem=family.file_stem(cell),
