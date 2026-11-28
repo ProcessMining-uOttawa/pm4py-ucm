@@ -386,8 +386,9 @@ the opt-out are saved with a project and with the exported Python script (as
 
 **Heat-map emphasis** (on by default once a metric is shown) additionally
 colours and thickens activities and edges by the value of the **first**
-metric of each layer: a **time** metric drives a **red** ramp, any other a
-**blue** one, with lighter/thinner = lower and darker/thicker = higher. It
+metric of each layer: a **time** metric drives a **red** ramp, a **cost**
+metric a **brown** one, any other a **blue** one, with lighter/thinner =
+lower and darker/thicker = higher. It
 applies across the **Model, Family and Compare** views. The **Heat-map
 scale** is three-way:
 

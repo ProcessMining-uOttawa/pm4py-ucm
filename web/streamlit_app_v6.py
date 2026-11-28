@@ -2735,6 +2735,22 @@ def _dashboard_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
         return "[]"
 
 
+def _heat_colour_words(node_metric, edge_metric) -> str:
+    """"red = time", "brown = cost", "blue = counts" — the ramps the
+    heat-map's metrics colour with (``classic.heat_kind``), each named
+    once, in the order shown."""
+    from pm4py_ucm.visualization.ucm.variants.classic import heat_kind
+    words = {"time": "red = time", "cost": "brown = cost",
+             "count": "blue = counts"}
+    seen = []
+    for m in (node_metric, edge_metric):
+        if m:
+            k = heat_kind(m)
+            if k not in seen:
+                seen.append(k)
+    return ", ".join(words[k] for k in seen) or "blue = counts"
+
+
 @st.cache_data(show_spinner=False)
 def _dashboard_html_cached(_table, specs_json: str, name: str,
                            renders: Tuple[Tuple[str, str], ...],
@@ -3359,9 +3375,8 @@ def _heat_note(node_metric, edge_metric, scope):
         bits.append(f"edges by **{edge_metric}**")
     scale = {"global": "whole-model scale", "family": "family-wide scale",
              "local": "per-map scale"}.get(scope, "per-map scale")
-    is_time = any(m and m.endswith("_time") for m in (node_metric, edge_metric))
     return (" Heat-map on: " + " and ".join(bits) + f" ({scale}; "
-            + ("red = time" if is_time else "blue")
+            + _heat_colour_words(node_metric, edge_metric)
             + ", darker/thicker = higher).")
 
 
@@ -6790,10 +6805,9 @@ if _view == "Model":
                 " Heat-map on: " + " and ".join(_heat_bits)
                 + (" (whole-model scale; " if overlay_heatmap_global
                    else " (per-diagram scale; ")
-                + ("red = time" if any(
-                    _m and _m[0].endswith("_time")
-                    for _m in (overlay_nodes, overlay_edges) if _m)
-                   else "blue")
+                + _heat_colour_words(
+                    overlay_nodes[0] if overlay_nodes else None,
+                    overlay_edges[0] if overlay_edges else None)
                 + ", darker/thicker = higher)."
             )
         # Name the measure. A number on a diagram is ambiguous until you

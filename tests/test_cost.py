@@ -233,3 +233,19 @@ def test_family_cell_cost_per_case():
     assert y.cost["total"] == 1.0
     plain = pm4py_ucm.compute_family_stats(fam)
     assert all(not c.cost for c in plain.cells)
+
+
+# ---- the heat-map ramp ---------------------------------------------------------------
+
+def test_cost_metrics_colour_with_their_own_ramp():
+    """A cost heat-map must not read like a frequency one: time is red,
+    cost is brown, everything else blue (also by the legacy boolean)."""
+    from pm4py_ucm.visualization.ucm.variants import classic as c
+    assert c.heat_kind("cost_mean") == "cost"
+    assert c.heat_kind("median_time") == "time" and c.heat_kind("x", True) == "time"
+    assert c.heat_kind("frequency") == "count" and c.heat_kind("frequency", False) == "count"
+    assert c.heat_kind("cost_total", False) == "cost"   # the name wins over the flag
+    brown, red, blue = (c._heat_color(1.0, k) for k in ("cost", "time", "count"))
+    assert len({brown, red, blue}) == 3
+    assert brown == "#5f320f" and c._heat_color(1.0, True) == red
+    assert c._heat_fill_color(0.0, "cost") == "#faf3e8"
