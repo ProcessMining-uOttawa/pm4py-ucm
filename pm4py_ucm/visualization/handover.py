@@ -22,20 +22,28 @@ _MIN_PEN = 1.0
 _MAX_PEN = 6.0
 
 
-def _node_tip(p: PerformerStats, net: HandoverNetwork) -> str:
+def _node_tip(p: PerformerStats, net: HandoverNetwork,
+              currency: str = "") -> str:
     bits = [f"{p.name}: {p.events:,} events in {p.cases:,} cases"]
     bits.append(f"hands over {p.handed_out:,}, receives {p.received:,}")
     if p.kept:
         bits.append(f"keeps {p.kept:,} (hand-offs to itself)")
+    if net.costed and p.cost is not None:
+        from ..algo.cost import format_cost
+        bits.append(f"its work costs {format_cost(p.cost, currency)}")
     return "; ".join(bits)
 
 
-def _edge_tip(e: HandoverEdge, net: HandoverNetwork) -> str:
+def _edge_tip(e: HandoverEdge, net: HandoverNetwork,
+              currency: str = "") -> str:
     text = (f"{e.source} → {e.target}: {e.count:,} hand-offs in "
             f"{e.cases:,} cases")
     if e.median_delay is not None:
         text += (f"; delay median {_format_duration(e.median_delay)}, "
                  f"P90 {_format_duration(e.p90_delay)}")
+    if net.costed and e.cost is not None:
+        from ..algo.cost import format_cost
+        text += f"; work received costs {format_cost(e.cost, currency)}"
     pairs = e.top_activity_pairs(3)
     if pairs:
         text += "; via " + ", ".join(f"{a} → {b} ({n:,})" for (a, b), n in pairs)
@@ -44,14 +52,18 @@ def _edge_tip(e: HandoverEdge, net: HandoverNetwork) -> str:
 
 def handover_graph(net: HandoverNetwork, *, heatmap: bool = False,
                    min_count: int = 1, top: Optional[int] = None,
-                   rankdir: str = "LR", node_urls: bool = False):
+                   rankdir: str = "LR", node_urls: bool = False,
+                   currency: str = ""):
     """A ``graphviz.Digraph`` of the network.
 
     ``min_count`` / ``top`` thin the edges (a performer with no remaining
     edge is still drawn). ``heatmap`` colours each edge from pale to dark
     red by its median delay, on the diagram's own scale, and labels it
     with the delay. ``node_urls`` gives every node an ``href`` of
-    ``#pm-performer-<name>``, so a viewer can react to a click.
+    ``#pm-performer-<name>``, so a viewer can react to a click. On a
+    network mined with cost columns the hover text of a node names what
+    its work costs and that of an edge what the work received costs,
+    labelled with ``currency``.
     """
     import graphviz
 
@@ -81,7 +93,7 @@ def handover_graph(net: HandoverNetwork, *, heatmap: bool = False,
         if node_urls:
             attrs["href"] = f"#pm-performer-{p.name}"
         g.node(nid, **attrs)
-        tips[nid] = _node_tip(p, net)
+        tips[nid] = _node_tip(p, net, currency)
 
     max_count = max((e.count for e in edges), default=1)
     delays = [e.median_delay for e in edges if e.median_delay is not None]
@@ -99,7 +111,7 @@ def handover_graph(net: HandoverNetwork, *, heatmap: bool = False,
             attrs["fontcolor"] = attrs["color"]
             attrs["label"] = f"{e.count:,}\\n{_format_duration(e.median_delay)}"
         g.edge(src, dst, **attrs)
-        tips[f"{src}&#45;&gt;{dst}"] = _edge_tip(e, net)
+        tips[f"{src}&#45;&gt;{dst}"] = _edge_tip(e, net, currency)
     g._pm_tips = tips  # consumed by handover_svg
     return g
 

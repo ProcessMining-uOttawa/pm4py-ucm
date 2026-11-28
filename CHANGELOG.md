@@ -20,7 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`build_fact_table(cost_columns=…, currency=…)`), a cost per cell in
   the family statistics (`compute_family_stats(parameters={"cost_columns":
   …})`), the cost of the work received in the hand-over network
-  (`discover_handover(cost_columns=…)`), the cost metrics of each
+  (`discover_handover(cost_columns=…)`; shown in the Model view's
+  hand-over table next to the delays and in the network's hover text,
+  `handover_svg(currency=…)`), the cost metrics of each
   activity per cell for the **Compare** view's activity comparison and
   the family report (with cost per case in the ranking table and the
   A/B cards; `parameters={"currency": …}` labels them), and a *Costs

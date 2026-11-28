@@ -1311,7 +1311,8 @@ def _handover_svg_for_dashboard(net) -> str:
         return ""
     try:
         from pm4py_ucm.visualization.handover import handover_svg
-        return handover_svg(net, heatmap=bool(_sticky_get("ho_heat", False)))
+        return handover_svg(net, heatmap=bool(_sticky_get("ho_heat", False)),
+                            currency=currency)
     except Exception:
         return ""
 
@@ -3915,6 +3916,15 @@ class _ProgressUI:
         # Update the status LABEL (replay-safe); do NOT create a child
         # element on the caller's st.status block — see the class docstring.
         self._container.update(label=text)
+
+
+def _fmt_cost_v(value, currency: str = "") -> str:
+    """A cost figure for Streamlit tables: two decimals, separators, the
+    currency label after it; an em dash for a missing value."""
+    from pm4py_ucm.algo.cost import format_cost
+    if value is None or pd.isna(value):
+        return "—"
+    return format_cost(float(value), currency)
 
 
 def _fmt_duration_s(seconds) -> str:
@@ -7115,7 +7125,7 @@ if _view == "Model":
             from pm4py_ucm.visualization.handover import handover_svg
             try:
                 _ho_svg = handover_svg(_ho_net, heatmap=_ho_heat,
-                                       min_count=_ho_min)
+                                       min_count=_ho_min, currency=currency)
             except Exception as _ho_exc:
                 _ho_svg = None
                 st.warning(f"Could not draw the network: {_ho_exc}")
@@ -7132,9 +7142,21 @@ if _view == "Model":
                     "from": "From", "to": "To", "handovers": "Hand-offs",
                     "cases": "Cases", "median_delay_s": "Median delay",
                     "p90_delay_s": "P90 delay", "mean_delay_s": "Mean delay",
-                    "activity_pairs": "Mostly via"})
+                    "activity_pairs": "Mostly via",
+                    "received_cost": "Cost of work received"})
                 for _c in ("Median delay", "P90 delay", "Mean delay"):
                     _ho_show[_c] = _ho_show[_c].map(_fmt_duration_s)
+                if "Cost of work received" in _ho_show.columns:
+                    # Next to the delays: what the receiving performer's
+                    # work on these hand-offs costs (the log's cost
+                    # columns), so a slow AND expensive hand-over stands out.
+                    _ho_show["Cost of work received"] = _ho_show[
+                        "Cost of work received"].map(
+                            lambda v: _fmt_cost_v(v, currency))
+                    _cols = list(_ho_show.columns)
+                    _cols.insert(_cols.index("Mean delay") + 1, _cols.pop(
+                        _cols.index("Cost of work received")))
+                    _ho_show = _ho_show[_cols]
                 st.dataframe(_ho_show, hide_index=True, width="stretch",
                              height=min(400, 38 + 35 * len(_ho_show)))
                 _ho_stem = _safe_download_name(
@@ -8338,13 +8360,6 @@ if _view == "Compare":
                if getattr(_stats, "has_cost", False) else ".")
         )
         _proc = _stats.process_frame()
-
-        def _fmt_cost_v(value) -> str:
-            """A cost figure with the sidebar's currency label."""
-            from pm4py_ucm.algo.cost import format_cost
-            if value is None or pd.isna(value):
-                return "—"
-            return format_cost(float(value), currency)
         # Explicit format per column — raw floats would print with
         # full precision (e.g. 13.929231); never show more than two
         # decimals.
@@ -8353,7 +8368,7 @@ if _view == "Compare":
             if _c.startswith("duration_"):
                 _proc_fmts[_c] = _fmt_duration_s
             elif _c.startswith("cost_"):
-                _proc_fmts[_c] = _fmt_cost_v
+                _proc_fmts[_c] = lambda v: _fmt_cost_v(v, currency)
             elif _c.startswith("events_per_case"):
                 _proc_fmts[_c] = "{:.2f}"
             elif _c == "rework_case_fraction":
@@ -8417,11 +8432,11 @@ if _view == "Compare":
         if getattr(_stats, "has_cost", False):
             _card_defs[-1:-1] = [
                 ("Mean cost / case", lambda c: c.cost.get("mean"),
-                 _fmt_cost_v, "inverse"),
+                 lambda v: _fmt_cost_v(v, currency), "inverse"),
                 ("Median cost / case", lambda c: c.cost.get("median"),
-                 _fmt_cost_v, "inverse"),
+                 lambda v: _fmt_cost_v(v, currency), "inverse"),
                 ("TOTAL cost", lambda c: c.cost.get("total"),
-                 _fmt_cost_v, "inverse"),
+                 lambda v: _fmt_cost_v(v, currency), "inverse"),
             ]
         # Rows of three — six side-by-side columns truncate the
         # "A -> B" values on ordinary screens.
@@ -8548,7 +8563,8 @@ if _view == "Compare":
                 fmts = {c: _fmt_duration_s for c in frame.columns
                         if c != "ratio B/A"}
             elif kind == "cost":
-                fmts = {c: _fmt_cost_v for c in frame.columns
+                fmts = {c: (lambda v: _fmt_cost_v(v, currency))
+        for c in frame.columns
                         if c != "ratio B/A"}
             elif kind == "ratio":
                 fmts = {c: "{:.1%}" for c in frame.columns

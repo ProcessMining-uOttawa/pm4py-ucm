@@ -1054,7 +1054,7 @@ def _handover_fn() -> str:
         "                                     cost_columns=COST_COLUMNS)\n"
         '    (OUT_DIR / "handover.svg").write_text(\n'
         "        handover_svg(net, heatmap=HANDOVER_HEATMAP,\n"
-        "                     min_count=HANDOVER_MIN_COUNT),\n"
+        "                     min_count=HANDOVER_MIN_COUNT, currency=CURRENCY),\n"
         '        encoding="utf-8")\n'
         '    pd.DataFrame(net.to_rows()).to_csv(OUT_DIR / "handover.csv", '
         "index=False)\n"
