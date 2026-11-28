@@ -111,6 +111,9 @@ class CaseHandover:
     #: negative delay (a parallel branch that started early) counts as 0.
     max_delay: Optional[float] = None
     total_delay: Optional[float] = None
+    #: The performer pair of the case's longest hand-over delay — where
+    #: the case waited most between desks — or ``None`` without a delay.
+    slowest_pair: Optional[Tuple[str, str]] = None
 
 
 @dataclass
@@ -549,7 +552,9 @@ def discover_handover(
             if t0 is not None and t1 is not None:
                 edge_delays.setdefault(key, []).append(t1 - t0)
                 d = max(0.0, t1 - t0)
-                cs.max_delay = d if cs.max_delay is None else max(cs.max_delay, d)
+                if cs.max_delay is None or d > cs.max_delay:
+                    cs.max_delay = d
+                    cs.slowest_pair = key
                 cs.total_delay = d + (cs.total_delay or 0.0)
 
     for key, edge in net.edges.items():

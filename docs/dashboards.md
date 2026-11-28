@@ -108,7 +108,7 @@ without the decoder caring:
 | `res` | event | index into `resources` (absent when the log has no resource column) |
 | `sdt` | event | start timestamp, seconds since the case's `start` (interval logs only) |
 | `attr<i>`, `behaviour` | case | one column per case attribute: a dictionary index, or the raw number for a numeric attribute |
-| `ho_n`, `ho_kept`, `ho_perf`, `ho_maxd`, `ho_sumd` | case | the hand-over figures of a counted case (hand-offs, kept, performers, longest and total delay in seconds) — present only on a table built with a mined hand-over network; see [`handover_dashboard.md`](handover_dashboard.md) |
+| `ho_n`, `ho_kept`, `ho_perf`, `ho_maxd`, `ho_sumd`, `ho_slow` | case | the hand-over figures of a counted case (hand-offs, kept, performers, longest and total delay in seconds, and the `slowest hand-over` attribute's dictionary index) — present only on a table built with a mined hand-over network; see [`handover_dashboard.md`](handover_dashboard.md) |
 
 Integer columns reserve their dtype's maximum as the *missing* sentinel;
 float columns use `NaN`. Both engines read either as "no value". The

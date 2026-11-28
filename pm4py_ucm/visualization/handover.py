@@ -57,8 +57,11 @@ def handover_graph(net: HandoverNetwork, *, heatmap: bool = False,
 
     edges = net.top_edges(top, min_count=min_count)
     g = graphviz.Digraph("handover", format="svg")
+    # An opaque white canvas: the SVG is embedded in the app's viewer and
+    # in a dashboard card, whose dark theme would otherwise show through
+    # and leave the labels unreadable (the model's render is white too).
     g.attr(rankdir=rankdir, splines="true", nodesep="0.4", ranksep="0.7",
-           bgcolor="transparent")
+           bgcolor="white")
     g.attr("node", shape="box", style="rounded,filled", fontname="Helvetica",
            fontsize="11", margin="0.15,0.08")
     g.attr("edge", fontname="Helvetica", fontsize="9", color="#555555",

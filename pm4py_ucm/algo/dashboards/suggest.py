@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from .contract import BEHAVIOUR_ATTRIBUTE, FactTable
+from .contract import BEHAVIOUR_ATTRIBUTE, FactTable, SLOWEST_HANDOVER_ATTRIBUTE
 from .engine import (
     ACTIVITY_AXIS,
     _case_of_event,
@@ -748,10 +748,13 @@ def _handover(table, ctx) -> Tuple[str, List[Dict[str, Any]]]:
 
     Opens on the pinned network itself, then names what matters (hand-offs
     and performers per case, the share of single-performer cases, the
-    longest hand-over delay), then shows where it varies: by period, by
-    the resource that opened the case, and by the strongest case
-    attribute. Delay widgets are proposed only when some hand-off has a
-    delay at all.
+    longest hand-over delay), then says **where the waits are**: which
+    hand-over is the slowest one in most cases, and how much each of those
+    costs when it is (the ``slowest hand-over`` axis), over time and
+    across the strongest case attribute. At most ten widgets reach the
+    page, so the breakdowns that locate a problem come before the ones
+    that describe the spread. Delay widgets are proposed only when some
+    hand-off has a delay at all.
     """
     import numpy as np
 
@@ -770,6 +773,16 @@ def _handover(table, ctx) -> Tuple[str, List[Dict[str, Any]]]:
     maxd = per_case_values(table, "handoverMaxDelay")
     has_delay = bool(np.isfinite(maxd).any())
     p90_delay = percentile(maxd[np.isfinite(maxd)], 0.9) if has_delay else None
+    slow_attr = table.attribute(SLOWEST_HANDOVER_ATTRIBUTE)
+    slow_axis = f"attr:{SLOWEST_HANDOVER_ATTRIBUTE}" if slow_attr else None
+    slow_top, slow_share = "", 0.0
+    if slow_attr is not None:
+        codes, labels = segment_keys(table, slow_axis)
+        have = codes >= 0
+        if have.any():
+            cnt = np.bincount(codes[have], minlength=len(labels))
+            k = int(np.argmax(cnt))
+            slow_top, slow_share = labels[k], float(cnt[k]) / float(have.sum())
 
     specs = [
         # The network itself: a pinned widget the island renders from the
@@ -793,20 +806,64 @@ def _handover(table, ctx) -> Tuple[str, List[Dict[str, Any]]]:
             target=_baseline_target(p90_delay),
             why="The longest wait between performers in a case, at the "
                 "90th percentile: where work sits between desks."))
-    specs.append(_spec(
-        "Hand-offs per case", "handovers", viz="hist",
-        why="How the number of hand-offs spreads across cases — a long "
-            "tail is work passed around."))
-    if has_delay:
+    # The slowest hand-over is itself a case attribute and separates the
+    # cases well; crossing it with itself would say nothing.
+    strong = [a for a in ctx["attributes"]
+              if a["strong"] and a["axis"] != slow_axis]
+    if slow_axis and has_delay:
+        # Where the waits are: the pair that is the slowest hand-over of
+        # most cases, and what each pair costs when it is the slowest.
         specs.append(_spec(
-            "Total hand-over delay", "handoverTotalDelay", viz="hist",
-            why="How much of a case's time passes between performers."))
+            "Cases by slowest hand-over", "custom", agg="sum", viz="bar",
+            params={"formula": "1"}, rows=slow_axis,
+            why=f"Each case's longest wait between performers is between "
+                f"one pair: {slow_top} holds that place in "
+                f"{_pct(slow_share)} of the cases with a hand-off. Hover a "
+                "bar for the pair's hand-offs and median delay."))
+        specs.append(_spec(
+            "avg longest delay by slowest hand-over", "handoverMaxDelay",
+            agg="avg", viz="bar", rows=slow_axis,
+            target=_baseline_target(
+                float(np.nanmean(maxd)) if has_delay else None),
+            why="What each hand-over costs the cases it holds longest: a "
+                "tall bar on a frequent pair is the queue to fix first."))
+        if ctx["period"]:
+            specs.append(_spec(
+                f"P90 longest delay, slowest hand-over × {ctx['period']}",
+                "handoverMaxDelay", agg="p90", viz="table", rows=slow_axis,
+                cols=ctx["period"],
+                why=f"Whether a slow hand-over is getting slower, by "
+                    f"{ctx['period']}: a row that darkens to the right is "
+                    "a queue building up."))
+        if strong:
+            specs.append(_spec(
+                f"Cases, slowest hand-over × {strong[0]['label']}",
+                "custom", agg="sum", viz="table", params={"formula": "1"},
+                rows=slow_axis, cols=strong[0]["axis"],
+                why=f"{strong[0]['label']} {strong[0]['reason']}: which "
+                    "values wait on which hand-over."))
     if ctx["period"]:
         specs.append(_spec(
             f"avg hand-offs per case by {ctx['period']}", "handovers",
             agg="avg", viz="line", rows=ctx["period"],
             why=f"Whether cases change hands more or less often over "
                 f"time, by {ctx['period']}."))
+    if strong:
+        if has_delay:
+            specs.append(_spec(
+                f"avg total hand-over delay by {strong[0]['label']}",
+                "handoverTotalDelay", agg="avg", viz="bar",
+                rows=strong[0]["axis"],
+                why="Which values lose the most time between performers."))
+        specs.append(_spec(
+            f"avg hand-offs per case by {strong[0]['label']}", "handovers",
+            agg="avg", viz="bar", rows=strong[0]["axis"],
+            why=f"{strong[0]['label']} {strong[0]['reason']}: whether its "
+                "values differ in how often work changes hands."))
+    specs.append(_spec(
+        "Hand-offs per case", "handovers", viz="hist",
+        why="How the number of hand-offs spreads across cases — a long "
+            "tail is work passed around."))
     res_codes, _ = segment_keys(table, "resource")
     n_res = int(np.unique(res_codes[res_codes >= 0]).size)
     if MIN_SEGMENTS <= n_res <= MAX_RESOURCES:
@@ -816,22 +873,11 @@ def _handover(table, ctx) -> Tuple[str, List[Dict[str, Any]]]:
             why=f"{n_res} resources open cases: which of them start cases "
                 "that are passed around most. A case is attributed to the "
                 "resource of its first event."))
-    strong = [a for a in ctx["attributes"] if a["strong"]]
-    if strong:
-        specs.append(_spec(
-            f"avg hand-offs per case by {strong[0]['label']}", "handovers",
-            agg="avg", viz="bar", rows=strong[0]["axis"],
-            why=f"{strong[0]['label']} {strong[0]['reason']}: whether its "
-                "values differ in how often work changes hands."))
-        if has_delay:
-            specs.append(_spec(
-                f"avg total hand-over delay by {strong[0]['label']}",
-                "handoverTotalDelay", agg="avg", viz="bar",
-                rows=strong[0]["axis"],
-                why="Which values lose the most time between performers."))
     why = (f"Hand-offs were counted along the model for "
            f"{_pct(n_counted / n)} of cases: {avg_ho:.1f} per case on "
-           f"average, {_pct(single / 100)} of cases handled by one performer.")
+           f"average, {_pct(single / 100)} of cases handled by one performer."
+           + (f" The slowest hand-over is most often {slow_top}."
+              if slow_top else ""))
     return why, specs
 
 

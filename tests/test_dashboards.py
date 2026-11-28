@@ -2678,10 +2678,12 @@ class TestHandoverColumns:
         # c1: Ann → Bob → Bob (1 hand-off, 1 kept, 2 performers, delay 2 h)
         # c2: Ann → Ann → Ann (0 hand-offs, 2 kept, 1 performer)
         # c3: Ann → Cy (1 hand-off, delay 5 h); not fitting: B missing
+        # c4: Ann → Cy → Cy (1 hand-off, delay 6 h, slowest pair Ann → Cy)
         for cid, events in {
             "c1": [("A", "Ann", 0), ("B", "Bob", 2), ("C", "Bob", 3)],
             "c2": [("A", "Ann", 0), ("B", "Ann", 1), ("C", "Ann", 2)],
             "c3": [("A", "Ann", 0), ("C", "Cy", 5)],
+            "c4": [("A", "Ann", 0), ("B", "Cy", 6), ("C", "Cy", 7)],
         }.items():
             for act, perf, hour in events:
                 rows.append({"case:concept:name": cid, "concept:name": act,
@@ -2727,8 +2729,24 @@ class TestHandoverColumns:
         # Aggregated as a widget: the missing case leaves the denominator.
         w = compute_widget({"id": "h", "metric": "handoverSingle",
                             "viz": "kpi"}, t)
-        assert w["value"] == 50.0 and w["nCases"] == 3
+        assert w["value"] == pytest.approx(100 / 3) and w["nCases"] == 4
         assert t.to_payload()["log"]["handover"] is True
+        # The slowest hand-over of each case, as a case attribute: c1's is
+        # Ann → Bob; c2 has no hand-off and c3 was not counted, so neither
+        # has a value and both leave the denominator.
+        assert net.case_stats["c1"].slowest_pair == ("Ann", "Bob")
+        attr = t.attribute("slowest hand-over")
+        assert attr is not None and attr.values == ["Ann → Bob", "Ann → Cy"]
+        assert "median delay" in attr.descriptions["Ann → Bob"]
+        codes, labels = segment_keys(t, "attr:slowest hand-over")
+        assert labels == ["Ann → Bob", "Ann → Cy"]
+        assert codes[by["c1"]] == 0 and codes[by["c4"]] == 1
+        assert codes[by["c2"]] < 0 and codes[by["c3"]] < 0
+        w = compute_widget({"id": "s", "metric": "handoverMaxDelay",
+                            "viz": "bar", "agg": "avg",
+                            "segment": {"rows": "attr:slowest hand-over"}}, t)
+        assert [(s["label"], s["value"]) for s in w["series"]] == [
+            ("Ann → Bob", pytest.approx(2 / 24)), ("Ann → Cy", pytest.approx(6 / 24))]
 
     def test_without_a_network_the_metrics_are_missing_and_unavailable(self):
         t = build_fact_table(self._log())
@@ -2769,6 +2787,16 @@ class TestHandoverColumns:
             "handovers", "handoverSingle", "handoverPerformers"]
         assert all(s.get("why") for s in specs)
         assert "counted along the model" in dash["handover"]["why"]
+        # The widgets that locate a wait come right after the headline
+        # numbers (only ten reach the page): cases by slowest hand-over,
+        # then what each slowest hand-over costs.
+        titles = [s["title"] for s in specs]
+        i = titles.index("Cases by slowest hand-over")
+        assert titles[i + 1] == "avg longest delay by slowest hand-over"
+        assert specs[i]["segment"]["rows"] == "attr:slowest hand-over"
+        if "Hand-offs per case" in titles:
+            assert titles.index("Hand-offs per case") > i + 1
+        assert "Ann → Bob" in dash["handover"]["why"]
 
     def test_pin_names_its_dashboard(self):
         """A pin carries ``dashboard`` — an existing one by id, or a new

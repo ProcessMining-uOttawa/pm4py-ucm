@@ -103,7 +103,14 @@ the maintainer. His two decisions, taken before the work started:
   `needsHandover` availability, a sixth proposed dashboard
   (`suggest._handover`), and `pending_pin.dashboard` so a pin names its
   dashboard (both popovers get a *Pin to* selector fed by the bridge
-  snapshot). Design note: `docs/handover_dashboard.md`. `_handover_network` is cached
+  snapshot). **Fourth commit** (his feedback): the network's SVG has an
+  opaque white canvas (the dashboard card's dark theme showed through),
+  and the case attribute `slowest hand-over` (`CaseHandover.slowest_pair`,
+  buffer `ho_slow`, `contract.SLOWEST_HANDOVER_ATTRIBUTE`) lets the
+  proposed dashboard say which hand-over holds most cases longest, what
+  it costs, since when and for whom (four widgets, placed before the
+  descriptive ones because ten reach the page). Design note:
+  `docs/handover_dashboard.md`. `_handover_network` is cached
   on the mine's inputs plus a fingerprint of `mined["repaired_paths"]`,
   which `_mine` now keeps (the aligned paths, so no second alignment).
   With the replay off there are no paths and non-fitting cases are

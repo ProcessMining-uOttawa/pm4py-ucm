@@ -104,6 +104,10 @@ DEFAULT_SAMPLE_CASES = 40_000
 #: then on it is an ordinary enumeration attribute, so it segments and
 #: filters in both engines with no code of its own.
 BEHAVIOUR_ATTRIBUTE = "behavioural variant"
+#: The case attribute a mined hand-over network adds: the performer pair
+#: of the case's longest hand-over delay ("Ann → Bob"), so a dashboard
+#: can say between whom cases wait longest (``docs/handover_dashboard.md``).
+SLOWEST_HANDOVER_ATTRIBUTE = "slowest hand-over"
 
 #: Seed for the sampling RNG — a given log always yields the same sample,
 #: so an export is reproducible and two readers see identical numbers.
@@ -541,9 +545,13 @@ def _behaviour_attribute(behaviour, case_ids, taken: Sequence[str]
     return attr, _code_column(per_case, values)
 
 
-def _handover_buffers(handover, case_ids) -> Dict[str, Any]:
+def _handover_buffers(handover, case_ids, taken: Sequence[str] = ()
+                      ) -> Tuple[Dict[str, Any], Optional[CaseAttribute]]:
     """The per-case hand-over columns from a mined network's
-    :attr:`~pm4py_ucm.algo.handover.HandoverNetwork.case_stats`.
+    :attr:`~pm4py_ucm.algo.handover.HandoverNetwork.case_stats`, and the
+    :data:`SLOWEST_HANDOVER_ATTRIBUTE` case attribute (``None`` when no
+    case has a hand-over delay, or the log already has an attribute of
+    that name).
 
     A case the network did not count (no fitting or aligned path) is
     *missing* in every column — it leaves the denominators, as a case with
@@ -572,8 +580,40 @@ def _handover_buffers(handover, case_ids) -> Dict[str, Any]:
             ho_maxd[i] = min(int(round(cs.max_delay)), u32 - 1)
         if cs.total_delay is not None:
             ho_sumd[i] = min(int(round(cs.total_delay)), u32 - 1)
-    return {"ho_n": ho_n, "ho_kept": ho_kept, "ho_perf": ho_perf,
-            "ho_maxd": ho_maxd, "ho_sumd": ho_sumd}
+    buffers = {"ho_n": ho_n, "ho_kept": ho_kept, "ho_perf": ho_perf,
+               "ho_maxd": ho_maxd, "ho_sumd": ho_sumd}
+
+    # The slowest hand-over as an enumeration: its values are the pairs
+    # that are slowest in at least one case, most frequent first, labelled
+    # "from → to"; a case without a delay has no value.
+    attr = None
+    if SLOWEST_HANDOVER_ATTRIBUTE not in taken:
+        pairs = []
+        for cid in case_ids:
+            cs = stats.get(str(cid))
+            pairs.append(f"{cs.slowest_pair[0]} → {cs.slowest_pair[1]}"
+                         if cs is not None and cs.slowest_pair else None)
+        counts: Dict[str, int] = {}
+        for p in pairs:
+            if p is not None:
+                counts[p] = counts.get(p, 0) + 1
+        if counts:
+            values = sorted(counts, key=lambda p: (-counts[p], p))
+            edges = getattr(handover, "edges", {}) or {}
+            descriptions = {}
+            for p in values:
+                a, _, b = p.partition(" → ")
+                e = edges.get((a, b))
+                if e is not None and e.median_delay is not None:
+                    descriptions[p] = (
+                        f"{e.count:,} hand-offs in {e.cases:,} cases; "
+                        f"median delay {e.median_delay / 86400:.1f} d")
+            attr = CaseAttribute(
+                name=SLOWEST_HANDOVER_ATTRIBUTE,
+                label=SLOWEST_HANDOVER_ATTRIBUTE, type="enumeration",
+                values=values, buffer="ho_slow", descriptions=descriptions)
+            buffers["ho_slow"] = _code_column(pairs, values)
+    return buffers, attr
 
 
 def build_fact_table(
@@ -735,7 +775,12 @@ def build_fact_table(
 
     has_handover = False
     if handover is not None and getattr(handover, "case_stats", None):
-        buffers.update(_handover_buffers(handover, case_ids))
+        h_buffers, h_attr = _handover_buffers(
+            handover, case_ids,
+            [a.name for a in attrs] + [a.label for a in attrs])
+        buffers.update(h_buffers)
+        if h_attr is not None:
+            attrs.append(h_attr)
         has_handover = True
 
     return FactTable(

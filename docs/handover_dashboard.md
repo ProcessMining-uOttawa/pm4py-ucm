@@ -42,12 +42,18 @@ a case without a behavioural variant leaves that axis. A case with no
 hand-off has no delay (missing), but a hand-off count of 0 and
 `handoverSingle` of 1.
 
-The split between a pinned picture and per-case metrics is deliberate.
-A "performer pair" segment axis was considered and rejected: a case has
-many pairs, and a segment axis must give a case one value. The first
-hand-off's pair would be one value, but it answers a narrower question
-than it looks like it does. The network widget, with its hover text and
-table, already shows the pairs.
+A general "performer pair" segment axis was considered and rejected: a
+case has many pairs, and a segment axis must give a case one value. One
+pair per case *is* well defined and is the one a decision maker asks
+about: the pair of the case's **longest hand-over delay**. It is the
+case attribute `slowest hand-over` (values "Ann → Bob", most frequent
+first; a case without a delay has none), usable as a segment axis and a
+filter like any attribute, with each value's hand-offs and median delay
+in its hover text. Segmenting *cases* by it says between whom cases wait
+longest; segmenting the longest delay by it says what each of those
+queues costs; crossing it with a period or a case attribute says whether
+a queue is building up and whom it hits. The network widget, with its
+hover text and table, still shows every pair.
 
 ## 2. The per-case columns
 
@@ -101,11 +107,17 @@ In the proposer's usual order — name what matters, then show everything:
 | the network (pinned `handover` widget) | always |
 | avg hand-offs per case, single-performer cases, avg performers per case (KPI) | always |
 | P90 longest hand-over delay (KPI, switched-off baseline target) | some hand-off has a delay |
-| hand-offs per case (histogram) | always |
-| total hand-over delay (histogram) | some hand-off has a delay |
+| cases by slowest hand-over (bar) | some hand-off has a delay |
+| avg longest delay by slowest hand-over (bar, switched-off baseline target) | some hand-off has a delay |
+| P90 longest delay, slowest hand-over × *period* (heatmap) | a delay and a period |
+| cases, slowest hand-over × the strongest case attribute (heatmap) | a delay and an attribute that separates the cases |
 | avg hand-offs per case by *period* (line) | a period exists |
-| avg hand-offs per case by resource (bar) | 2–24 resources open cases |
-| avg hand-offs, and avg total delay, by the strongest case attribute (bar) | an attribute separates the cases |
+| avg total delay, and avg hand-offs, by the strongest case attribute (bar) | an attribute separates the cases |
+| hand-offs per case (histogram); avg hand-offs per case by resource (bar) | always; 2–24 resources open cases — last, since ten widgets reach the page |
+
+The order is the decision maker's: after the headline numbers come the
+widgets that **locate** a problem (which hand-over, what it costs, since
+when, for whom), before the ones that describe the spread.
 
 Each widget's `why` is written from the numbers ("A case changes hands
 2.4 times on average"; "31% of cases never change hands"), and the

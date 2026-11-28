@@ -32,8 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as five columns, read by six new catalog metrics (`handovers`,
   `handoverKept`, `handoverPerformers`, `handoverSingle`,
   `handoverMaxDelay`, `handoverTotalDelay`; unavailable, with the reason,
-  until the network is mined). `suggest_dashboards` proposes a sixth
-  dashboard, *Hand-over of work*, when the table carries them. Design in
+  until the network is mined), and the case attribute **`slowest
+  hand-over`** (the performer pair of the case's longest hand-over
+  delay), a segment axis and filter like any other. `suggest_dashboards`
+  proposes a sixth dashboard, *Hand-over of work*, when the table carries
+  them: after the headline numbers, which hand-over holds most cases
+  longest, what each costs, since when and for whom. Design in
   `docs/handover_dashboard.md`.
 - **A pin chooses its dashboard.** *Pin to dashboard* (model and network)
   has a *Pin to* selector: an existing dashboard, or a new one the pin
