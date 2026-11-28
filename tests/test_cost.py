@@ -231,8 +231,70 @@ def test_family_cell_cost_per_case():
     y = next(v for k, v in by_label.items() if "y" in k)
     assert x.cost["total"] == 17.5 and x.cost["n"] == 1
     assert y.cost["total"] == 1.0
+    assert set(x.cost) >= {"mean", "median", "min", "max", "p90", "p95",
+                           "total"}
     plain = pm4py_ucm.compute_family_stats(fam)
     assert all(not c.cost for c in plain.cells)
+    assert plain.has_cost is False and stats.has_cost is True
+    assert "cost_total" not in plain.process_frame().columns
+
+
+def _cost_family(log, timestamps=True):
+    import pm4py_ucm
+    log = log.copy()
+    log["case:kind"] = log["case:concept:name"].map({"c1": "x", "c2": "y"})
+    fam = pm4py_ucm.discover_ucm_family(log, ["case:kind"], min_cases=1,
+                                        parameters={"resource_attribute": False})
+    if not timestamps:
+        # The miner needs timestamps; the statistics do not — exercise
+        # their frequency-only branch on the mined family.
+        fam.log_df = fam.log_df.drop(columns=["time:timestamp"])
+    stats = pm4py_ucm.compute_family_stats(
+        fam, parameters={"cost_columns": ["ResourceCost", "FixedCost"],
+                         "currency": "CAD"})
+    x = next(c for c in stats.cells if "x" in c.label)
+    y = next(c for c in stats.cells if "y" in c.label)
+    return fam, stats, x, y
+
+
+def test_family_activity_cost_and_frames():
+    """Compare and the report read the per-activity cost_* entries, the
+    process frame's cost columns, and the currency; a log without
+    timestamps gets the same (the frequency-only branch)."""
+    pytest.importorskip("pm4py")
+    for timestamps in (True, False):
+        fam, stats, x, y = _cost_family(_log(), timestamps)
+        assert stats.has_timestamps is timestamps
+        assert stats.has_cost and stats.currency == "CAD"
+        # c1: A costs 12.5, B costs 5; c2: A no cost, B 1.
+        assert x.activity["A"]["cost_total"] == 12.5
+        assert x.activity["A"]["cost_mean"] == 12.5
+        assert x.activity["B"]["cost_max"] == 5.0
+        assert "cost_total" not in y.activity["A"]      # no costed execution
+        assert y.activity["B"]["cost_total"] == 1.0
+        assert "cost_std" not in x.activity["A"]        # one execution
+        frame = stats.process_frame()
+        assert list(c for c in frame.columns if c.startswith("cost_")) == [
+            "cost_mean", "cost_median", "cost_p90", "cost_max", "cost_total"]
+        assert frame.loc[x.label, "cost_total"] == 17.5
+        assert stats.activity_frame("cost_total").loc["A", x.label] == 12.5
+        d = stats.to_dict()
+        assert d["hasCost"] is True and d["currency"] == "CAD"
+        assert d["cells"][0]["cost"]
+
+
+def test_family_report_carries_cost():
+    pytest.importorskip("pm4py")
+    from pm4py_ucm.algo.discovery.families.report import family_report_html
+    fam, stats, x, y = _cost_family(_log())
+    html = family_report_html(fam, stats=stats, images=False)
+    assert '"hasCost":true' in html and '"currency":"CAD"' in html
+    assert "cost_total" in html and "fmtCost" in html
+    # The app overrides the label with its sidebar's.
+    html2 = family_report_html(fam, stats=stats, images=False, currency="€")
+    assert '"currency":"€"' in html2
+    html3 = family_report_html(fam, stats=stats, images=False, currency="")
+    assert '"currency":""' in html3
 
 
 # ---- the heat-map ramp ---------------------------------------------------------------

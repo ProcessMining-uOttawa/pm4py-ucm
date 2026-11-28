@@ -3221,10 +3221,11 @@ def _build_family_report(
     node_metric: Optional[str] = None,
     edge_metric: Optional[str] = None,
     heat_scope: str = "local",
+    currency: str = "",
 ) -> Tuple[Optional[bytes], Optional[str]]:
     """Build the self-contained interactive HTML report (embedded
     per-cell images in the given notation). Cached on
-    ``(mine_fingerprint, style, heat-map settings)`` — same convention as
+    ``(mine_fingerprint, style, heat-map settings, currency)`` — same convention as
     :func:`_render_family_grid`: switching notation re-renders images
     but never re-mines. The embedded model images carry the heat-map when it
     is on, so the report matches the on-screen views. Returns
@@ -3236,6 +3237,7 @@ def _build_family_report(
                 _family, stats=_stats, style=style,
                 heat=_heat_svg_kwargs(
                     _family, heatmap, node_metric, edge_metric, heat_scope),
+                currency=currency,
             )
         except TypeError as _te:
             # An older pm4py_ucm.report without the `heat` kwarg — most often a
@@ -3246,7 +3248,8 @@ def _build_family_report(
             # the whole download.
             if "heat" not in str(_te):
                 raise
-            html = family_report_html(_family, stats=_stats, style=style)
+            html = family_report_html(_family, stats=_stats, style=style,
+                                      currency=currency)
         return html.encode("utf-8"), None
     except Exception as exc:  # pragma: no cover - depends on env
         return None, f"{type(exc).__name__}: {exc}"
@@ -8195,7 +8198,7 @@ if _view == "Family":
                         _zip = _family_zip_bytes(_fam_fp, fam["family"])
                         _report_bytes, _report_error = _build_family_report(
                             _fam_fp, style, fam["family"], fam["stats"],
-                            **_view_heat_args())
+                            currency=currency, **_view_heat_args())
                         _grid_png, _, _grid_png_err = _render_family_grid(
                             _fam_fp, style, fam["family"], **_view_heat_args())
                         try:
@@ -8330,9 +8333,18 @@ if _view == "Compare":
             "**Family overview** — one row per combination; click a "
             "column header to rank. Durations are per case; "
             "`duration_total_s` is the **total** across all of the "
-            "cell's cases."
+            "cell's cases"
+            + (", and so are the costs (`cost_total`)."
+               if getattr(_stats, "has_cost", False) else ".")
         )
         _proc = _stats.process_frame()
+
+        def _fmt_cost_v(value) -> str:
+            """A cost figure with the sidebar's currency label."""
+            from pm4py_ucm.algo.cost import format_cost
+            if value is None or pd.isna(value):
+                return "—"
+            return format_cost(float(value), currency)
         # Explicit format per column — raw floats would print with
         # full precision (e.g. 13.929231); never show more than two
         # decimals.
@@ -8340,6 +8352,8 @@ if _view == "Compare":
         for _c in _proc.columns:
             if _c.startswith("duration_"):
                 _proc_fmts[_c] = _fmt_duration_s
+            elif _c.startswith("cost_"):
+                _proc_fmts[_c] = _fmt_cost_v
             elif _c.startswith("events_per_case"):
                 _proc_fmts[_c] = "{:.2f}"
             elif _c == "rework_case_fraction":
@@ -8399,6 +8413,15 @@ if _view == "Compare":
                  _fmt_duration_s, "inverse"),
                 ("TOTAL duration", lambda c: c.duration.get("total"),
                  _fmt_duration_s, "inverse"),
+            ]
+        if getattr(_stats, "has_cost", False):
+            _card_defs[-1:-1] = [
+                ("Mean cost / case", lambda c: c.cost.get("mean"),
+                 _fmt_cost_v, "inverse"),
+                ("Median cost / case", lambda c: c.cost.get("median"),
+                 _fmt_cost_v, "inverse"),
+                ("TOTAL cost", lambda c: c.cost.get("total"),
+                 _fmt_cost_v, "inverse"),
             ]
         # Rows of three — six side-by-side columns truncate the
         # "A -> B" values on ordinary screens.
@@ -8494,7 +8517,7 @@ if _view == "Compare":
                          row_name):
             """Rows: A value, B value, Δ, ratio for every named entry
             present in either cell; returns (frame, formats). ``kind``
-            is ``"count"`` | ``"time"`` | ``"ratio"``."""
+            is ``"count"`` | ``"time"`` | ``"ratio"`` | ``"cost"``."""
             is_time = kind == "time"
             rows = []
             for name in names:
@@ -8523,6 +8546,9 @@ if _view == "Compare":
             frame = pd.DataFrame(rows).set_index(row_name)
             if is_time:
                 fmts = {c: _fmt_duration_s for c in frame.columns
+                        if c != "ratio B/A"}
+            elif kind == "cost":
+                fmts = {c: _fmt_cost_v for c in frame.columns
                         if c != "ratio B/A"}
             elif kind == "ratio":
                 fmts = {c: "{:.1%}" for c in frame.columns
@@ -8570,6 +8596,18 @@ if _view == "Compare":
                 ("sojourn_p90_time", "P90 sojourn time", "time"),
                 ("sojourn_p95_time", "P95 sojourn time", "time"),
                 ("sojourn_total_time", "total sojourn time", "time"),
+            ]
+        if getattr(_stats, "has_cost", False):
+            # The overlay's eight cost aggregates per execution.
+            _metric_opts += [
+                ("cost_mean", "mean cost (per execution)", "cost"),
+                ("cost_median", "median cost", "cost"),
+                ("cost_min", "min cost", "cost"),
+                ("cost_max", "max cost", "cost"),
+                ("cost_std", "std cost", "cost"),
+                ("cost_p90", "P90 cost", "cost"),
+                ("cost_p95", "P95 cost", "cost"),
+                ("cost_total", "total cost", "cost"),
             ]
         ac1, ac2 = st.columns([2, 1])
         _m_label = ac1.selectbox(
@@ -8688,7 +8726,7 @@ if _view == "Compare":
         st.divider()
         _rep_bytes, _rep_err = _build_family_report(
             _cmp_fp, style, _cmp_fam["family"], _stats,
-            **_view_heat_args(),
+            currency=currency, **_view_heat_args(),
         )
         if _rep_bytes is not None:
             st.download_button(

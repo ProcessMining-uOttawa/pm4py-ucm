@@ -915,7 +915,7 @@ def _family_fn() -> str:
         "    pm4py_ucm.write_ucm(\n"
         '        umbrella, str(OUT_DIR / "family_umbrella.jucm"))\n'
         "    stats = pm4py_ucm.compute_family_stats(\n"
-        "        family, parameters=cost_params())\n"
+        "        family, parameters={**cost_params(), \"currency\": CURRENCY})\n"
         "    pm4py_ucm.write_family_report(\n"
         '        family, str(OUT_DIR / "family_report.html"),\n'
         "        stats=stats, style=NOTATION, heat=report_heat(family))\n"

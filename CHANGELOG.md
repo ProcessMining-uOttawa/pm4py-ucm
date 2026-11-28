@@ -20,8 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`build_fact_table(cost_columns=…, currency=…)`), a cost per cell in
   the family statistics (`compute_family_stats(parameters={"cost_columns":
   …})`), the cost of the work received in the hand-over network
-  (`discover_handover(cost_columns=…)`), and a *Costs by performer*
-  table in the Model view. `pm4py_ucm.algo.cost` holds the column
+  (`discover_handover(cost_columns=…)`), the cost metrics of each
+  activity per cell for the **Compare** view's activity comparison and
+  the family report (with cost per case in the ranking table and the
+  A/B cards; `parameters={"currency": …}` labels them), and a *Costs
+  by performer* table in the Model view. `pm4py_ucm.algo.cost` holds the column
   detection and the per-event sum; definitions in `docs/metrics.md`
   §11. No rates and no calendar yet (stages 1 and 2).
 - **Two drift guards for project settings** (`tests/test_session_param_drift.py`):

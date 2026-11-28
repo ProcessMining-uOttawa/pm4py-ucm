@@ -82,8 +82,18 @@ number, then every consumer aggregates it as it aggregates time:
   decimals with separators in both engines — JS uses
   `toLocaleString("en-US")`), metrics `caseCost` / `actCost` with
   `needsCost` availability, and a seventh proposed dashboard, *Costs*;
-- `CellStats.cost` (per-case cost aggregates per cell;
-  `compute_family_stats(parameters={"cost_columns": …})`);
+- `CellStats.cost` (per-case cost aggregates per cell) and the
+  overlay's `cost_*` entries in `CellStats.activity` (through
+  `compute_performance_stats(cost_columns=)` on timestamped logs, by hand
+  on the frequency-only branch); `FamilyStats.has_cost` / `.currency`
+  (`compute_family_stats(parameters={"cost_columns": …, "currency": …})`),
+  `process_frame()` cost columns, `to_dict()` `hasCost` / `currency` /
+  cell `cost`; the report's `fmtCost`, cost `ACT_METRICS`, `PROC_COLS`
+  and A/B cards, `family_report_html(currency=)` (the app passes its
+  sidebar label, so `_build_family_report` is cached on it too); the
+  Compare view's cards, ranking columns and activity metric kind
+  `"cost"`. The maintainer noticed the gap on first use: stage 0 had
+  computed the per-cell cost and shown it nowhere;
 - `HandoverEdge.cost` (the receiving events' costs), `PerformerStats.cost`,
   `HandoverNetwork.costed`; `to_rows` adds `received_cost` only then.
 - App: a *Costs* sidebar section (`cfg_cost_cols` multiselect seeded once

@@ -620,7 +620,8 @@ denominator below; a column that is set to 0 is a cost of 0.
 | performance overlay (§2 style) | `cost_mean`, `cost_median`, `cost_min`, `cost_max`, `cost_std`, `cost_p90`, `cost_p95`, `cost_total` | the eight aggregates of the time metrics, over the costed executions of the activity, **event-weighted**; `std` is the sample standard deviation (absent below two executions); percentiles by linear interpolation |
 | dashboards (§4 of `dashboards.md`) | `caseCost` | the sum of the case's costed events; no value for a case with none |
 | dashboards | `actCost` | the sum of the activity's costed executions in the case, **case-weighted**; no value for a case that skips the activity |
-| family statistics | `CellStats.cost` | the same eight aggregates of the cell's per-case cost, over the cases with a costed event |
+| family statistics | `CellStats.cost` | the same eight aggregates of the cell's per-case cost, over the cases with a costed event; `FamilyStats.process_frame()` carries `cost_mean/median/p90/max/total` per cell |
+| family statistics | `CellStats.activity[a]["cost_*"]` | the overlay's eight aggregates per execution of activity `a` within the cell (event-weighted), so the Compare view and the report can put an activity's cost in A against B |
 | hand-over network (§10) | `HandoverEdge.cost`, `PerformerStats.cost` | the cost of the work received (the receiving events' costs), and the cost of a performer's own events |
 | cost by performer (`cost_by`) | total, share, and the eight aggregates per event | per value of a performer attribute; share = the value's part of the log's total cost |
 
