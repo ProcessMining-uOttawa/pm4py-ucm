@@ -456,8 +456,12 @@ Downloads:
   path the replay found; an activity the alignment inserted has no
   performer, and pairs touching it are reported as *unattributed*. A
   **Heat-map on delay** switch colours edges by median delay; a slider
-  hides the rare edges. Needs a resource attribute under **Performers**;
-  not shown on a split model. Definitions in
+  hides the rare edges. Mined **on request** (**Mine the hand-over
+  network**), since it replays every distinct sequence once more; cached
+  for the log and settings afterwards. **Pin to dashboard ▦** adds the
+  network to the Dashboards view as a live widget, like the model. Needs
+  a resource attribute under **Performers**; not shown on a split model.
+  Definitions in
   [`docs/metrics.md` §10](../docs/metrics.md#10-hand-over-of-work-performer-network).
 - **Event-log export** — **⬇ Prepare log export** → **Download XES** /
   **Download CSV**: the log the model was mined from, with the active

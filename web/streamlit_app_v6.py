@@ -1035,6 +1035,44 @@ def _handover_network(log_bytes: bytes, log_kind: str, csv_columns,
         repaired_paths=_repaired_paths if _repaired_paths is not None else {})
 
 
+def _handover_flag(file_hash: str) -> str:
+    """Session key: the hand-over network was asked for on this log."""
+    return f"ho_mined::{file_hash}"
+
+
+def _handover_svg_for_dashboard(mined, log_bytes, log_kind, csv_columns,
+                                noise_threshold, filter_spec, prune_spec,
+                                resource_attribute, file_hash) -> str:
+    """The network's SVG for a pinned ``handover`` widget, or ``""``.
+
+    Mined only when the user asked for it in the Model view this session,
+    or a saved dashboard already pins it (the snapshot the bridge keeps
+    names the widget kind); otherwise the widget shows a placeholder that
+    says where to mine it. Heat-map and threshold follow the Model view's
+    sticky switches.
+    """
+    if not resource_attribute.strip() or mined is None:
+        return ""
+    wanted = bool(st.session_state.get(_handover_flag(file_hash)))
+    if not wanted:
+        snap = st.session_state.get("dashboards_snapshot")
+        wanted = bool(snap) and '"handover"' in _json.dumps(snap)
+    if not wanted:
+        return ""
+    paths = mined.get("repaired_paths")
+    fp = _arg_fingerprint(sorted(paths.items()) if paths else None)
+    try:
+        net = _handover_network(
+            log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
+            prune_spec, resource_attribute, fp, paths, file_hash)
+        from pm4py_ucm.visualization.handover import handover_svg
+        return handover_svg(
+            net, heatmap=bool(_sticky_get("ho_heat", False)),
+            min_count=int(_sticky_get("ho_min", 1) or 1))
+    except Exception:
+        return ""
+
+
 #: Most values an attribute may have to be offered as a split.
 _SPLIT_MAX_VALUES = 200
 
@@ -2438,7 +2476,8 @@ def _dashboard_html_cached(_table, specs_json: str, name: str,
                            family_report: str = "",
                            filter_spec: Tuple = (),
                            suggestions_json: str = "[]",
-                           behaviour_noise: Optional[float] = None) -> str:
+                           behaviour_noise: Optional[float] = None,
+                           handover_svg: str = "") -> str:
     """The dashboard artifact.
 
     ``_table`` is underscore-prefixed so Streamlit does not try to hash a
@@ -2477,6 +2516,8 @@ def _dashboard_html_cached(_table, specs_json: str, name: str,
         # The mined family's statistics report (empty when none), embedded
         # in the session report as a Family section.
         family_report=family_report or None,
+        # The hand-over network for a pinned widget ("" when not mined).
+        handover_svg=handover_svg or None,
         # Dashboards the page offers behind its Suggest button.
         suggestions=_json.loads(suggestions_json),
     )
@@ -6473,6 +6514,19 @@ if _view == "Model":
     elif not resource_attribute.strip():
         st.caption("Set a *Resource attribute* under **Performers** in the "
                    "sidebar to see who hands work to whom.")
+    elif not st.session_state.get(_handover_flag(file_hash)):
+        # Mined on request (the maintainer's choice): a second replay of
+        # every distinct sequence is not free on a large log, and most
+        # sessions never open this view.
+        st.caption("Who hands work to whom, how often, and with what delay "
+                   "— the organisational view behind the model's "
+                   "components, counted along the replayed model.")
+        if st.button("Mine the hand-over network", key="ho_mine",
+                     help="Replays each distinct activity sequence once "
+                          "more to place every hand-off on the model's "
+                          "edges. Cached for this log and settings."):
+            st.session_state[_handover_flag(file_hash)] = True
+            st.rerun()
     else:
         _ho_paths = mined.get("repaired_paths")
         _ho_fp = _arg_fingerprint(sorted(_ho_paths.items())
@@ -6562,7 +6616,7 @@ if _view == "Model":
                              height=min(400, 38 + 35 * len(_ho_show)))
                 _ho_stem = _safe_download_name(
                     f"{Path(log_name).stem}_handover", "")
-                hd1, hd2 = st.columns(2)
+                hd1, hd2, hd3 = st.columns(3)
                 if _ho_svg:
                     hd1.download_button(
                         "Download network SVG", data=_ho_svg.encode("utf-8"),
@@ -6573,6 +6627,27 @@ if _view == "Model":
                     data=_ho_df.to_csv(index=False).encode("utf-8"),
                     file_name=f"{_ho_stem}.csv", mime="text/csv",
                     key="ho_dl_csv", width="stretch")
+                with hd3.popover("Pin to dashboard ▦", width="stretch"):
+                    st.caption(
+                        "Adds the hand-over network to the Dashboards view "
+                        "as a widget. The pin is live: it shows the network "
+                        "as currently mined, heat-map included.")
+                    _ho_pin_title = st.text_input(
+                        "Widget title",
+                        value=f"Hand-over of work — {Path(log_name).stem}",
+                        key=f"ho_pin_title_{_arg_fingerprint(filter_spec)}")
+                    if st.button("Pin ▦", type="primary", key="ho_pin_go"):
+                        st.session_state["pending_pin"] = {
+                            "id": uuid.uuid4().hex,
+                            "spec": {
+                                "id": f"pin-{uuid.uuid4().hex[:8]}",
+                                "title": _ho_pin_title or "Hand-over of work",
+                                "metric": "duration",
+                                "viz": "handover",
+                            },
+                        }
+                        st.session_state["goto_view"] = "Dashboards"
+                        st.rerun()
 
     # ---- Event-log export (XES / CSV) --------------------------------------
     # The exact log the model was mined from — the FILTERED log when a filter
@@ -8200,6 +8275,11 @@ if _view == "Dashboards":
     _sugg = _json.loads(_sugg_json)
     _specs_json = _json.dumps(_sugg[0]["specs"] if _sugg
                               else _DEFAULT_DASHBOARD_SPECS)
+    # The hand-over network, when the Model view mined it or a saved
+    # dashboard pins it (see _handover_svg_for_dashboard).
+    _ho_dash_svg = _handover_svg_for_dashboard(
+        mined, log_bytes, log_kind, csv_columns, noise_threshold,
+        filter_spec, prune_spec, resource_attribute, file_hash)
     _html = _dashboard_html_cached(
         _ft, _specs_json, "Overview",
         tuple(sorted(_renders.items())), file_hash, False, _theme,
@@ -8212,6 +8292,7 @@ if _view == "Dashboards":
         _sugg_json,
         # The behavioural variants are relative to the pruned tree.
         (_bv_noise, prune_spec),
+        handover_svg=_ho_dash_svg,
     )
 
     # A pin carries a fresh id per click, so it must not reach the cache

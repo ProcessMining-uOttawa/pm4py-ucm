@@ -22,7 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `view_handover` / `save_vis_handover` draw the network (nodes coloured
   like the UCM's components, edge width by count, optional heat-map on
   delay, hover text in SVG). The web app's Model view gets a **Hand-over
-  of work** panel with the network, a table and SVG / CSV downloads.
+  of work** section, mined on request, with the network, a table, SVG /
+  CSV downloads and **Pin to dashboard**: a pinned `handover` widget shows
+  the live network in the Dashboards view and the session report (the
+  exported script mines it for the page when a dashboard pins it).
   Definitions in `docs/metrics.md` §10.
 - `choice_signature.replay(..., coarsen_loops=KEEP_REDO)` keeps the
   `redo` fragments in a fine loop signature.

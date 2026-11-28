@@ -351,6 +351,9 @@ def test_dashboards_emitted_when_the_project_carries_them():
     # The mined UCM's SVG is embedded only when a dashboard pins the model.
     assert 'w.get("viz") == "model"' in src and "needs_model" in src
     assert "model_svg=model_svg" in src and "renders=renders" in src
+    # A pinned hand-over network is mined for the page too (issue #161).
+    assert 'w.get("viz") == "handover"' in src and "needs_handover" in src
+    assert "handover_svg=handover_svg" in src
     compile(src, "dash.py", "exec")
     # And absent when the project has none, or when explicitly excluded.
     assert "def run_dashboards" not in generate_script(_doc({}))

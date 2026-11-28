@@ -912,13 +912,32 @@ def _dashboards_fn() -> str:
         '            renders[_style] = ("data:image/svg+xml;base64,"\n'
         "                + base64.b64encode("
         '_svg.encode("utf-8")).decode("ascii"))\n'
+        "    # A pinned hand-over network is mined here the way the app "
+        "does it:\n"
+        "    # along the model, with the sidebar's resource attribute.\n"
+        "    handover_svg = None\n"
+        '    needs_handover = any(w.get("viz") == "handover"\n'
+        '                         for d in DASHBOARDS for w in (d.get("specs")'
+        " or []))\n"
+        '    _res = resource_params().get("resource_attribute")\n'
+        "    if needs_handover and _res:\n"
+        "        from pm4py_ucm.visualization.handover import handover_svg "
+        "as _hsvg\n"
+        "        _tree = pm4py.discover_process_tree_inductive(\n"
+        "            df, noise_threshold=NOISE_THRESHOLD)\n"
+        "        _tree, _hdf = prune_tree(_tree, df)\n"
+        "        try:\n"
+        "            handover_svg = _hsvg(pm4py_ucm.discover_handover(\n"
+        "                _hdf, _res, tree=_tree))\n"
+        "        except Exception as exc:\n"
+        '            print(f"[warn] hand-over network skipped: {exc}")\n'
         '    out = OUT_DIR / "dashboards.html"\n'
         "    write_dashboard(\n"
         "        str(out), table, dashboards=DASHBOARDS,\n"
         '        active=DASHBOARDS[0].get("id"),\n'
         '        name=DASHBOARDS[0].get("name") or "Dashboards",\n'
         "        read_only=True, renders=renders or None,\n"
-        "        model_svg=model_svg or None)\n"
+        "        model_svg=model_svg or None, handover_svg=handover_svg)\n"
         '    print(f"[dashboards] wrote {out} ({len(DASHBOARDS)} dashboard(s), "\n'
         "          f\"{sum(len(d.get('specs') or []) for d in DASHBOARDS)} "
         'widget(s))")\n'

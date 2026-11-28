@@ -1375,7 +1375,27 @@ class TestView:
         """A pinned model has no metric/segment/target for the
         metric-based composer to edit."""
         ui = (ASSETS / "dash-ui.js").read_text(encoding="utf8")
-        assert 'if (w.viz !== "model")' in ui
+        assert 'if (!PINNED_VIZ.includes(w.viz))' in ui
+        assert 'const PINNED_VIZ = ["model", "handover"]' in ui
+
+    def test_pinned_handover_widget_renders_the_embedded_network(self):
+        """A hand-over network pinned from the Model view (issue #161) is
+        a pinned widget like the model: the engines compute nothing for
+        it, the island draws the embedded SVG on the live stage, and the
+        report gets a Hand-over section and hands the SVG down to its
+        dashboard sections."""
+        ui = (ASSETS / "dash-ui.js").read_text(encoding="utf8")
+        assert "this.handoverSvg = opts.handoverSvg" in ui
+        assert 'w.viz === "handover"' in ui and "_handoverBody(w)" in ui
+        assert "Hand-over network not mined" in ui
+        eng = (ASSETS / "dash-engine.js").read_text(encoding="utf8")
+        assert 'out.viz === "model" || out.viz === "handover"' in eng
+        report = (ASSETS / "dash-report.js").read_text(encoding="utf8")
+        assert "handoverSvg: this.handoverSvg" in report
+        assert '{ id: "handover", label: "Hand-over" }' in report
+        assert "_handoverSection()" in report
+        css = (ASSETS / "dash-styles.css").read_text(encoding="utf8")
+        assert ".pm-w--model, .pm-w--handover { grid-column: span 4" in css
 
     def test_pinned_model_widget_is_zoomable(self):
         """The model widget renders a live, pannable diagram — inline SVG
@@ -1478,6 +1498,20 @@ class TestSessionReport:
         assert 'cfg.mode === "report"' in html
         assert "new Report(el, cfg)" in html
         assert "new Dashboard(el, cfg)" in html
+
+    def test_handover_svg_travels_into_the_page(self, table):
+        svg = "<svg xmlns='http://www.w3.org/2000/svg'><title>p0</title></svg>"
+        def _payload(html):
+            return json.loads(html.split('id="pm-data">', 1)[1]
+                              .split("</script>", 1)[0].replace("\u003c", "<"))
+
+        cfg = _payload(dashboard_html(table, handover_svg=svg))
+        assert cfg["handoverSvg"] == svg
+        assert _payload(dashboard_html(table))["handoverSvg"] == ""
+        # The Python engine skips a pinned hand-over widget like a model.
+        out = compute_widget({"id": "h", "title": "Hand-over",
+                              "metric": "duration", "viz": "handover"}, table)
+        assert out["viz"] == "handover" and "value" not in out
 
     def test_model_svg_travels_into_the_page(self, table):
         svg = {"ucm": "<svg id='u'></svg>", "bpmn": "<svg id='b'></svg>"}

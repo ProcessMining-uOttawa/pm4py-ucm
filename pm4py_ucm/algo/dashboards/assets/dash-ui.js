@@ -150,6 +150,10 @@ const BAR_CAP = 24;
 //: real segment axis (it produces a `date` filter, not a `segment` one).
 const DATE_AXIS = "__date";
 
+//: Widgets that are pinned from the Model view rather than composed: they
+//: carry a render, not a metric, so the composer never opens on them.
+const PINNED_VIZ = ["model", "handover"];
+
 //: What each visualisation says, shown beside the composer's Chart picker.
 const VIZ_NOTE = {
   kpi: "a single headline number",
@@ -223,6 +227,9 @@ export class Dashboard {
     // crisp at any zoom and its stubs remain clickable. Absent (a page
     // built with only `renders`) the widget falls back to the <img>.
     this.modelSvg = opts.modelSvg || {};
+    // The hand-over network (one inline SVG), for a pinned "handover"
+    // widget; "" when the Model view has not mined it.
+    this.handoverSvg = opts.handoverSvg || "";
 
     // Multiple named dashboards persist in one registry entry per log; the
     // active one's name/specs/filters are the live fields the rest of the
@@ -1262,10 +1269,10 @@ export class Dashboard {
       }, "⠿");
       this._wireReorder(grip, card, i);
       tools.append(grip);
-      // A model widget is pinned, not composed — it has no metric,
-      // segmentation or target to edit — so it gets reorder/resize/remove
-      // but not the composer.
-      if (w.viz !== "model") {
+      // A model or hand-over widget is pinned, not composed — it has no
+      // metric, segmentation or target to edit — so it gets
+      // reorder/resize/remove but not the composer.
+      if (!PINNED_VIZ.includes(w.viz)) {
         tools.append(h("button", {
           class: "pm-w__tool", title: "Edit widget",
           onclick: () => this._openComposer(spec, i),
@@ -1300,6 +1307,8 @@ export class Dashboard {
       body.append(h("div", { class: "pm-preview__err" }, w.error));
     } else if (w.viz === "model") {
       body.append(this._modelBody(w));
+    } else if (w.viz === "handover") {
+      body.append(this._handoverBody(w));
     } else if (w.viz === "table") {
       body.append(this._tableBody(w, spec));
     } else if (w.series) {
@@ -1812,6 +1821,25 @@ export class Dashboard {
     return box;
   }
 
+  _handoverBody(w) {
+    // The hand-over network pinned from the Model view: the same live
+    // zoom/pan stage as a model widget, over the SVG the backend embedded.
+    const svg = this.handoverSvg;
+    if (svg) {
+      const stage = h("div", { class: "pm-model pm-model--live" });
+      const pan = h("div", { class: "pm-model__pan" });
+      pan.innerHTML = svg;
+      stage.append(pan);
+      panZoom(pan, { fit: true });
+      return stage;
+    }
+    const box = h("div", { class: "pm-model" });
+    box.append(h("span", { class: "pm-model__cap" },
+      "Hand-over network not mined — mine it under Hand-over of work in "
+      + "the Model view"));
+    return box;
+  }
+
   // -- interactions ---------------------------------------------------
 
   _drill(axis, label, quiet) {
@@ -2120,7 +2148,8 @@ export class Dashboard {
   /** The default grid span for a widget that has never been resized. */
   _defaultSpan(card) {
     const cl = card.classList;
-    if (cl.contains("pm-w--model") || cl.contains("pm-w--wide")) return { w: 4, h: 2 };
+    if (cl.contains("pm-w--model") || cl.contains("pm-w--handover")
+        || cl.contains("pm-w--wide")) return { w: 4, h: 2 };
     if (cl.contains("pm-w--kpi")) return { w: 1, h: 1 };
     return { w: 2, h: 2 };   // bar / line / table / hist / box
   }

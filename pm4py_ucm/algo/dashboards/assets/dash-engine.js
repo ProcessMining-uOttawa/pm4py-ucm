@@ -1420,7 +1420,7 @@ export function computeWidget(spec, t, catalog, dashboardFilters) {
     viz: spec.viz || "kpi", unit, resultType: metric.resultType,
     nCases, agg: aggKind, sampled: t.sampled,
   };
-  if (out.viz === "model") return out;
+  if (out.viz === "model" || out.viz === "handover") return out;
 
   if (SERIES_METRICS.includes(spec.metric)) {
     const pts = seriesValues(t, spec.metric, mask);

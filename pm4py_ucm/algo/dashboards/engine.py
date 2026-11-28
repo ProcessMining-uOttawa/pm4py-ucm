@@ -1147,7 +1147,7 @@ def compute_widget(spec: Dict[str, Any], table: FactTable, *,
         "sampled": table.sampled,
     }
 
-    if out["viz"] == "model":
+    if out["viz"] in ("model", "handover"):
         return out  # the diagram render carries the value; nothing to compute
 
     if metric_id in SERIES_METRICS:

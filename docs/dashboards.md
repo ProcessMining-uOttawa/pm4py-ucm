@@ -730,8 +730,12 @@ The host has two ways in, both through the page config, because it
 cannot reach the widgets directly:
 
 * `pending_pin` — `{id, spec}`, a widget to add, as *Pin to dashboard*
-  on the Model view does. The config is re-sent on every rerun, so `id`
-  must be fresh per request; the page remembers the ids it has applied.
+  on the Model view does for the model (`viz: "model"`) and for the
+  hand-over network (`viz: "handover"`). Both are *pinned* widgets: they
+  carry a render, not a metric, so the engines compute nothing for them
+  and the composer never opens on them. The config is re-sent on every
+  rerun, so `id` must be fresh per request; the page remembers the ids it
+  has applied.
 * `suggestions` — dashboards to offer behind **✦ Suggest**
   ([`dashboard_suggestions.md`](dashboard_suggestions.md) §2.4).
 
@@ -880,7 +884,10 @@ widgets rather than the seed dashboard. The one thing the browser cannot
 produce is the model render, so Python embeds both notations as SVG in
 the page config (`model_svg`) for the report to lift; a multi-map
 (decomposed) model has no single SVG, so it falls back to the PNG the
-model widgets already use.
+model widgets already use. The **hand-over network** travels the same way
+(`handover_svg`, one SVG) for a pinned `handover` widget and the report's
+Hand-over section; it is empty when the Model view has not mined it, and
+the widget then says where to.
 
 Each dashboard section is drawn by the very same `Dashboard`, `headless`
 (no per-section header) and read-only, sharing the report's filters — so

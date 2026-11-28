@@ -86,7 +86,16 @@ the maintainer. His two decisions, taken before the work started:
   what the first did (it is the same search); on the claims sample the
   whole network takes a few seconds.
 - **App**: a *Hand-over of work* section in the Model view between the
-  download row and the event-log export. `_handover_network` is cached
+  download row and the event-log export, **mined on request** (a button
+  sets `ho_mined::<hash>` in session state; the maintainer's instruction,
+  2026-11-28) and **pinnable to the dashboard** (`viz: "handover"`, the
+  model's own pin mechanism: `pending_pin`, a pinned widget the engines
+  skip and the composer never opens; transport `handover_svg` →
+  `handoverSvg`, with a Hand-over section in the session report).
+  `_handover_svg_for_dashboard` supplies the SVG when the flag is set or
+  the bridge's `dashboards_snapshot` names a `handover` widget, so a
+  resumed project with a pinned network mines it without a visit to the
+  Model view. `_handover_network` is cached
   on the mine's inputs plus a fingerprint of `mined["repaired_paths"]`,
   which `_mine` now keeps (the aligned paths, so no second alignment).
   With the replay off there are no paths and non-fitting cases are
