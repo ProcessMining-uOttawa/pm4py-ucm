@@ -218,6 +218,10 @@ class FactTable:
     #: not, the UI should say so rather than let the reader assume the
     #: dashboard covers the whole log.
     dropped_events: int = 0
+    #: True when the table carries the per-case hand-over columns
+    #: (``ho_n``, ``ho_kept``, ``ho_perf``, ``ho_maxd``, ``ho_sumd``): built
+    #: with ``handover=`` a mined :class:`~pm4py_ucm.algo.handover.HandoverNetwork`.
+    handover: bool = False
     #: The case-id values, in the table's case order (buffer row *i* is
     #: ``case_ids[i]``). Kept **server-side only** — never serialised into
     #: :meth:`to_payload` — so a caller (e.g. a ƒ attribute log-filter) can
@@ -240,6 +244,7 @@ class FactTable:
                 "interval": self.interval_log,
                 "sampled_from": self.sampled_from,
                 "dropped_events": self.dropped_events,
+                "handover": bool(self.handover),
             },
             "activities": self.activities,
             "resources": self.resources,
@@ -536,6 +541,41 @@ def _behaviour_attribute(behaviour, case_ids, taken: Sequence[str]
     return attr, _code_column(per_case, values)
 
 
+def _handover_buffers(handover, case_ids) -> Dict[str, Any]:
+    """The per-case hand-over columns from a mined network's
+    :attr:`~pm4py_ucm.algo.handover.HandoverNetwork.case_stats`.
+
+    A case the network did not count (no fitting or aligned path) is
+    *missing* in every column — it leaves the denominators, as a case with
+    no behavioural variant does. Delays are whole seconds; the dtype's
+    maximum is the missing sentinel, as for ``sdt``.
+    """
+    import numpy as np
+
+    stats = getattr(handover, "case_stats", None) or {}
+    n = len(case_ids)
+    u16 = np.iinfo(np.uint16).max
+    u32 = np.iinfo(np.uint32).max
+    ho_n = np.full(n, u16, dtype=np.uint16)
+    ho_kept = np.full(n, u16, dtype=np.uint16)
+    ho_perf = np.full(n, u16, dtype=np.uint16)
+    ho_maxd = np.full(n, u32, dtype=np.uint32)
+    ho_sumd = np.full(n, u32, dtype=np.uint32)
+    for i, cid in enumerate(case_ids):
+        cs = stats.get(str(cid))
+        if cs is None:
+            continue
+        ho_n[i] = min(cs.handovers, u16 - 1)
+        ho_kept[i] = min(cs.kept, u16 - 1)
+        ho_perf[i] = min(cs.performers, u16 - 1)
+        if cs.max_delay is not None:
+            ho_maxd[i] = min(int(round(cs.max_delay)), u32 - 1)
+        if cs.total_delay is not None:
+            ho_sumd[i] = min(int(round(cs.total_delay)), u32 - 1)
+    return {"ho_n": ho_n, "ho_kept": ho_kept, "ho_perf": ho_perf,
+            "ho_maxd": ho_maxd, "ho_sumd": ho_sumd}
+
+
 def build_fact_table(
     log_df,
     *,
@@ -549,6 +589,7 @@ def build_fact_table(
     max_payload_bytes: int = DEFAULT_MAX_PAYLOAD_BYTES,
     sample_cases: int = DEFAULT_SAMPLE_CASES,
     behaviour=None,
+    handover=None,
 ) -> FactTable:
     """Build the client-side fact table for ``log_df``.
 
@@ -575,6 +616,13 @@ def build_fact_table(
         distinguishes every activity *sequence*, it folds the interleavings
         of parallel activities into one variant — relative to the process
         tree the clustering replayed on.
+    handover
+        Optional :class:`~pm4py_ucm.algo.handover.HandoverNetwork` mined on
+        this same log. When given, each counted case gets its hand-over
+        figures as five per-case columns (hand-offs, kept, distinct
+        performers, longest and total hand-over delay), which the
+        ``handover*`` catalog metrics read; :attr:`FactTable.handover` is
+        then true. See ``docs/handover_dashboard.md``.
 
     Returns
     -------
@@ -685,6 +733,11 @@ def build_fact_table(
             attrs.append(b_attr)
             buffers[b_attr.buffer] = b_buffer
 
+    has_handover = False
+    if handover is not None and getattr(handover, "case_stats", None):
+        buffers.update(_handover_buffers(handover, case_ids))
+        has_handover = True
+
     return FactTable(
         log_name=log_name,
         activities=activities,
@@ -696,5 +749,6 @@ def build_fact_table(
         interval_log=interval,
         sampled_from=sampled_from,
         dropped_events=dropped_events,
+        handover=has_handover,
         case_ids=list(case_ids),
     )

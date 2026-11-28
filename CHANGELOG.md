@@ -27,6 +27,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the live network in the Dashboards view and the session report (the
   exported script mines it for the page when a dashboard pins it).
   Definitions in `docs/metrics.md` §10.
+- **Hand-over metrics and a Hand-over of work dashboard.**
+  `build_fact_table(handover=net)` adds the network's per-case figures
+  as five columns, read by six new catalog metrics (`handovers`,
+  `handoverKept`, `handoverPerformers`, `handoverSingle`,
+  `handoverMaxDelay`, `handoverTotalDelay`; unavailable, with the reason,
+  until the network is mined). `suggest_dashboards` proposes a sixth
+  dashboard, *Hand-over of work*, when the table carries them. Design in
+  `docs/handover_dashboard.md`.
+- **A pin chooses its dashboard.** *Pin to dashboard* (model and network)
+  has a *Pin to* selector: an existing dashboard, or a new one the pin
+  creates and opens (`pending_pin.dashboard`).
 - `choice_signature.replay(..., coarsen_loops=KEEP_REDO)` keeps the
   `redo` fragments in a fine loop signature.
 

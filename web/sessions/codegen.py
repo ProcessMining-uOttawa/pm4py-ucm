@@ -893,8 +893,29 @@ def _dashboards_fn() -> str:
         "            from pm4py_ucm.algo.discovery.variants import "
         "clustering as _cl\n"
         "            behaviour = _cl.cluster(df, tree)\n"
+        "    # A hand-over network when a dashboard pins it or reads its "
+        "metrics\n"
+        "    # (docs/handover_dashboard.md): mined the way the app does it, "
+        "along the\n"
+        "    # model with the sidebar's resource attribute.\n"
+        "    handover = None\n"
+        '    needs_handover = any(w.get("viz") == "handover" or\n'
+        '                         str(w.get("metric", "")).startswith('
+        '"handover")\n'
+        '                         for d in DASHBOARDS for w in (d.get("specs")'
+        " or []))\n"
+        '    _res = resource_params().get("resource_attribute")\n'
+        "    if needs_handover and _res:\n"
+        "        _tree = pm4py.discover_process_tree_inductive(\n"
+        "            df, noise_threshold=NOISE_THRESHOLD)\n"
+        "        _tree, _hdf = prune_tree(_tree, df)\n"
+        "        try:\n"
+        "            handover = pm4py_ucm.discover_handover(_hdf, _res, "
+        "tree=_tree)\n"
+        "        except Exception as exc:\n"
+        '            print(f"[warn] hand-over network skipped: {exc}")\n'
         "    table = build_fact_table(df, log_name=Path(DEFAULT_LOG).stem,\n"
-        "                             behaviour=behaviour)\n"
+        "                             behaviour=behaviour, handover=handover)\n"
         "    # Embed the model SVG only when a dashboard actually pins the "
         "model\n"
         "    # (one per notation, with the same heat-map as the Model view).\n"
@@ -912,25 +933,15 @@ def _dashboards_fn() -> str:
         '            renders[_style] = ("data:image/svg+xml;base64,"\n'
         "                + base64.b64encode("
         '_svg.encode("utf-8")).decode("ascii"))\n'
-        "    # A pinned hand-over network is mined here the way the app "
-        "does it:\n"
-        "    # along the model, with the sidebar's resource attribute.\n"
+        "    # The pinned network's picture, from the same network.\n"
         "    handover_svg = None\n"
-        '    needs_handover = any(w.get("viz") == "handover"\n'
-        '                         for d in DASHBOARDS for w in (d.get("specs")'
-        " or []))\n"
-        '    _res = resource_params().get("resource_attribute")\n'
-        "    if needs_handover and _res:\n"
+        "    if handover is not None:\n"
         "        from pm4py_ucm.visualization.handover import handover_svg "
         "as _hsvg\n"
-        "        _tree = pm4py.discover_process_tree_inductive(\n"
-        "            df, noise_threshold=NOISE_THRESHOLD)\n"
-        "        _tree, _hdf = prune_tree(_tree, df)\n"
         "        try:\n"
-        "            handover_svg = _hsvg(pm4py_ucm.discover_handover(\n"
-        "                _hdf, _res, tree=_tree))\n"
+        "            handover_svg = _hsvg(handover)\n"
         "        except Exception as exc:\n"
-        '            print(f"[warn] hand-over network skipped: {exc}")\n'
+        '            print(f"[warn] hand-over picture skipped: {exc}")\n'
         '    out = OUT_DIR / "dashboards.html"\n'
         "    write_dashboard(\n"
         "        str(out), table, dashboards=DASHBOARDS,\n"

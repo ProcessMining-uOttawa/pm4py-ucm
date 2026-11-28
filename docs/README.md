@@ -28,6 +28,7 @@ reading. Each says which it is under its title.
 | how to define a dashboard widget, or what the engine computes for it | [`dashboards.md`](dashboards.md) |
 | why a dashboard was proposed for your log, and what the rules are | [`dashboard_suggestions.md`](dashboard_suggestions.md) |
 | how to compare a process across case attributes | [`model_families.md`](model_families.md) |
+| how the hand-over of work reaches a dashboard, and where a pin lands | [`handover_dashboard.md`](handover_dashboard.md) |
 | how to simplify a model by removing the paths few cases take | [`infrequent_paths.md`](infrequent_paths.md) |
 | how a UCM becomes a BPMN 2.0 diagram, element by element | [`bpmn_export.md`](bpmn_export.md) |
 | why a log is slow to mine or replay, and what actually helps | [`miner_performance.md`](miner_performance.md) |
@@ -46,6 +47,8 @@ reading. Each says which it is under its title.
 | [`metrics.md`](metrics.md) | Contract | Every activity, edge, process, replay and traversal metric, and the hand-over of work between performers: its definition, its denominator, the order of aggregation, and the semantics decisions (what counts as rework, how concurrency is treated, how a hand-off is counted along the model). | [`test_metric_validation.py`](../tests/test_metric_validation.py), with hand-computed expectations; [`test_handover.py`](../tests/test_handover.py) for §10 |
 | [`dashboards.md`](dashboards.md) | Contract | The per-case fact table, the metric catalog and the ƒ formula language, segmentation (including the Activity axis and behavioural variants), chart types and their guards, targets, and the widget spec a dashboard file is made of. | [`test_dashboards.py`](../tests/test_dashboards.py), including Python–JavaScript engine parity |
 | [`dashboard_suggestions.md`](dashboard_suggestions.md) | Design note + proposal | How whole dashboards are proposed from the log alone (tier 1, built), and the designs for having an external LLM write a dashboard definition (tier 2) and deriving one from a goal model (tier 3). | [`test_dashboard_suggestions.py`](../tests/test_dashboard_suggestions.py) for tier 1 |
+
+| [`handover_dashboard.md`](handover_dashboard.md) | Design note (built, unreleased) | The hand-over of work on a dashboard: the six per-case metrics and their columns, when the network is mined for the dashboards, the proposed Hand-over of work dashboard, and the `dashboard` target of a pin. | [`test_dashboards.py`](../tests/test_dashboards.py) (`TestHandoverColumns`) |
 
 Notebook: [`dashboards_tutorial.ipynb`](../demo/dashboards_tutorial.ipynb).
 

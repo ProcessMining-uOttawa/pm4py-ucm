@@ -108,6 +108,7 @@ without the decoder caring:
 | `res` | event | index into `resources` (absent when the log has no resource column) |
 | `sdt` | event | start timestamp, seconds since the case's `start` (interval logs only) |
 | `attr<i>`, `behaviour` | case | one column per case attribute: a dictionary index, or the raw number for a numeric attribute |
+| `ho_n`, `ho_kept`, `ho_perf`, `ho_maxd`, `ho_sumd` | case | the hand-over figures of a counted case (hand-offs, kept, performers, longest and total delay in seconds) — present only on a table built with a mined hand-over network; see [`handover_dashboard.md`](handover_dashboard.md) |
 
 Integer columns reserve their dtype's maximum as the *missing* sentinel;
 float columns use `NaN`. Both engines read either as "no value". The
@@ -263,6 +264,9 @@ reconcile — and the composer surfaces it on the affected metrics.
 | `arrivalRate` / `completionRate` | process | rate | cases starting / ending within each month (flows). |
 | `eventCount` | process | count | events in the case. |
 | `rework` | process | percent | 1 when any activity occurs more than once in the case. |
+| `handovers` / `handoverKept` / `handoverPerformers` | process | count | hand-offs between different performers along the model edges the case walks / edges the same performer kept / distinct performers in the case. **Need the hand-over network** ([`handover_dashboard.md`](handover_dashboard.md)); a case the network did not count has no value. |
+| `handoverSingle` | process | percent | 1 when the case has no hand-off. Needs the hand-over network. |
+| `handoverMaxDelay` / `handoverTotalDelay` | process | time | the case's longest / total hand-over delay. Needs the hand-over network; no value for a case with no hand-off. |
 | `actFreq` | activity | count | occurrences of the activity within the case. |
 | `actPresence` | activity | percent | 1 when the case contains the activity. |
 | `actRepeats` | activity | count | occurrences beyond the first; 0 when it runs once *and* when it never runs. |
@@ -308,7 +312,8 @@ counts and presence are 0, times are missing.
 
 Interval-only metrics stay **visible** in the composer on a
 single-timestamp log, marked unavailable with a reason, rather than
-leaving a hole where a user expects service time to be.
+leaving a hole where a user expects service time to be. The hand-over
+metrics do the same on a table without the network (`needsHandover`).
 
 ### ƒ Custom formulas
 
@@ -729,13 +734,16 @@ set wins.
 The host has two ways in, both through the page config, because it
 cannot reach the widgets directly:
 
-* `pending_pin` — `{id, spec}`, a widget to add, as *Pin to dashboard*
-  on the Model view does for the model (`viz: "model"`) and for the
-  hand-over network (`viz: "handover"`). Both are *pinned* widgets: they
-  carry a render, not a metric, so the engines compute nothing for them
-  and the composer never opens on them. The config is re-sent on every
-  rerun, so `id` must be fresh per request; the page remembers the ids it
-  has applied.
+* `pending_pin` — `{id, spec, dashboard?}`, a widget to add, as *Pin to
+  dashboard* on the Model view does for the model (`viz: "model"`) and
+  for the hand-over network (`viz: "handover"`). Both are *pinned*
+  widgets: they carry a render, not a metric, so the engines compute
+  nothing for them and the composer never opens on them. `dashboard`
+  says where: `{"id"}` an existing dashboard, `{"name"}` a new one the
+  pin creates and opens, absent the active one
+  ([`handover_dashboard.md` §5](handover_dashboard.md#5-where-a-pin-lands)).
+  The config is re-sent on every rerun, so `id` must be fresh per
+  request; the page remembers the ids it has applied.
 * `suggestions` — dashboards to offer behind **✦ Suggest**
   ([`dashboard_suggestions.md`](dashboard_suggestions.md) §2.4).
 

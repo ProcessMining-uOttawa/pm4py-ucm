@@ -589,3 +589,11 @@ handing activity completed; it is kept as measured.
 `repaired_cases`, `unexplained_cases`, the totals `handovers`, `kept` and
 `unattributed`, and per performer its events, cases, hand-offs out and in.
 Read the counts with the coverage, as for §9.3.
+
+### 10.6 Per case
+
+`HandoverNetwork.case_stats` holds, for every counted case, its hand-offs,
+kept edges, distinct performers, and longest and total hand-over delay
+(negative delays counting as zero). These are the dashboards' hand-over
+columns and the `handover*` metrics; see
+[`handover_dashboard.md`](handover_dashboard.md).

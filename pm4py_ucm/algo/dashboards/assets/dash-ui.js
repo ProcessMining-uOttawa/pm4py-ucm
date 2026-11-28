@@ -286,6 +286,26 @@ export class Dashboard {
     } catch (e) { /* a corrupt store just means we might re-pin once */ }
     if (applied.includes(pin.id)) return;
 
+    // Where the widget goes (docs/dashboards.md §9): an existing dashboard
+    // by id, or a new one by name, else the active one. A named target
+    // that is gone (deleted since the host listed it) falls back to a new
+    // dashboard of that name rather than landing somewhere unexpected.
+    const target = pin.dashboard || {};
+    if (this._multi && (target.id || target.name)) {
+      this._save();
+      let d = target.id
+        ? this._reg.dashboards.find((x) => x.id === target.id) : null;
+      if (!d && target.name) {
+        d = this._reg.dashboards.find((x) => x.name === target.name);
+      }
+      if (!d) {
+        d = { id: this._uid(), name: target.name || "Dashboard",
+              specs: [], filters: [] };
+        this._reg.dashboards.push(d);
+      }
+      this._reg.active = d.id;
+      this._activate();
+    }
     this.specs.push(pin.spec);
     this._save();
     try {

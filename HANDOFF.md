@@ -92,10 +92,18 @@ the maintainer. His two decisions, taken before the work started:
   model's own pin mechanism: `pending_pin`, a pinned widget the engines
   skip and the composer never opens; transport `handover_svg` →
   `handoverSvg`, with a Hand-over section in the session report).
-  `_handover_svg_for_dashboard` supplies the SVG when the flag is set or
-  the bridge's `dashboards_snapshot` names a `handover` widget, so a
-  resumed project with a pinned network mines it without a visit to the
-  Model view. `_handover_network` is cached
+  `_handover_net_for_dashboard` supplies the network when the flag is
+  set or the bridge's `dashboards_snapshot` names a `handover` widget or
+  metric (`_handover_wanted`), so a resumed project with a pinned network
+  mines it without a visit to the Model view; the Dashboards view offers
+  the mining button otherwise. **Third commit** (the maintainer's asks of
+  2026-11-28, afternoon): the network's per-case figures
+  (`HandoverNetwork.case_stats`) become five fact-table columns
+  (`build_fact_table(handover=)`), six `handover*` catalog metrics with
+  `needsHandover` availability, a sixth proposed dashboard
+  (`suggest._handover`), and `pending_pin.dashboard` so a pin names its
+  dashboard (both popovers get a *Pin to* selector fed by the bridge
+  snapshot). Design note: `docs/handover_dashboard.md`. `_handover_network` is cached
   on the mine's inputs plus a fingerprint of `mined["repaired_paths"]`,
   which `_mine` now keeps (the aligned paths, so no second alignment).
   With the replay off there are no paths and non-fitting cases are

@@ -97,6 +97,23 @@ class PerformerStats:
 
 
 @dataclass
+class CaseHandover:
+    """One counted case's hand-over figures (the dashboards' per-case
+    columns; see ``docs/handover_dashboard.md``)."""
+
+    #: Hand-offs between distinct performers, and hand-offs kept.
+    handovers: int = 0
+    kept: int = 0
+    #: Distinct performers among the case's events that have one.
+    performers: int = 0
+    #: Longest and total hand-over delay, seconds, over the case's
+    #: hand-offs with both timestamps (``None`` when there is none). A
+    #: negative delay (a parallel branch that started early) counts as 0.
+    max_delay: Optional[float] = None
+    total_delay: Optional[float] = None
+
+
+@dataclass
 class HandoverNetwork:
     """The hand-over network of a log: performers and the hand-offs
     between them, with the coverage needed to read the numbers."""
@@ -110,6 +127,9 @@ class HandoverNetwork:
     interval: bool = False
     performers: Dict[str, PerformerStats] = field(default_factory=dict)
     edges: Dict[Tuple[str, str], HandoverEdge] = field(default_factory=dict)
+    #: ``{case_id: CaseHandover}`` for every **counted** case (fitting or
+    #: along its aligned path); a case that was not counted is absent.
+    case_stats: Dict[str, CaseHandover] = field(default_factory=dict)
 
     #: Cases in the log, and how they were counted (``mode="model"``;
     #: in trace mode every case fits).
@@ -495,6 +515,8 @@ def discover_handover(
             net.fitting_cases += 1
         else:
             net.repaired_cases += 1
+        cs = net.case_stats[cid] = CaseHandover(
+            performers=len({p for p in perfs if p is not None}))
         for i, j in pairs:
             ei, ej = event_at[i], event_at[j]
             if ei is None or ej is None:
@@ -507,7 +529,9 @@ def discover_handover(
             if a == b:
                 performer(a).kept += 1
                 net.kept += 1
+                cs.kept += 1
                 continue
+            cs.handovers += 1
             key = (a, b)
             edge = net.edges.get(key)
             if edge is None:
@@ -524,6 +548,9 @@ def discover_handover(
                   else ends[ej])
             if t0 is not None and t1 is not None:
                 edge_delays.setdefault(key, []).append(t1 - t0)
+                d = max(0.0, t1 - t0)
+                cs.max_delay = d if cs.max_delay is None else max(cs.max_delay, d)
+                cs.total_delay = d + (cs.total_delay or 0.0)
 
     for key, edge in net.edges.items():
         edge.cases = len(edge_cases.get(key, ()))

@@ -205,6 +205,18 @@ def _df_steps(table: FactTable, src: int, tgt: int):
 # Per-case values
 # ---------------------------------------------------------------------------
 
+#: ``metric id → (buffer, kind)`` for the hand-over metrics; ``kind`` says
+#: how the raw column becomes the per-case value.
+_HANDOVER_METRICS = {
+    "handovers": ("ho_n", "count"),
+    "handoverKept": ("ho_kept", "count"),
+    "handoverPerformers": ("ho_perf", "count"),
+    "handoverSingle": ("ho_n", "single"),
+    "handoverMaxDelay": ("ho_maxd", "time"),
+    "handoverTotalDelay": ("ho_sumd", "time"),
+}
+
+
 def per_case_values(table: FactTable, metric: str,
                     params: Optional[Dict[str, Any]] = None):
     """``[n_cases]`` float array of the metric's per-case value.
@@ -232,6 +244,24 @@ def per_case_values(table: FactTable, metric: str,
 
     if metric == "eventCount":
         return _counts(table).astype(np.float64)
+
+    if metric in _HANDOVER_METRICS:
+        # The per-case hand-over columns (docs/handover_dashboard.md): the
+        # dtype's maximum is the missing sentinel, delays are seconds.
+        key, kind = _HANDOVER_METRICS[metric]
+        raw = table.buffers.get(key)
+        out = np.full(n, np.nan)
+        if raw is None:
+            return out
+        present = raw != np.iinfo(raw.dtype).max
+        vals = raw.astype(np.float64)
+        if kind == "time":
+            out[present] = vals[present] / DAY
+        elif kind == "single":
+            out[present] = (vals[present] == 0).astype(np.float64)
+        else:
+            out[present] = vals[present]
+        return out
 
     if metric == "timeBetween":
         a = _first_occurrence(table, _act_code(table, p.get("from", "")))

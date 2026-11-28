@@ -8,6 +8,7 @@ names the broken semantic rather than just a changed number.
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -2658,3 +2659,122 @@ def _norm(obj):
     if isinstance(obj, (int, float)):
         return round(float(obj), 9)
     return obj
+
+
+# ---------------------------------------------------------------------------
+# Hand-over of work: per-case columns, metrics, the suggestion, the pin target
+# (docs/handover_dashboard.md)
+# ---------------------------------------------------------------------------
+
+class TestHandoverColumns:
+    """The fact table built with a mined hand-over network carries five
+    per-case columns, read by the ``handover*`` metrics in both engines;
+    a case the network did not count is missing, not zero."""
+
+    @staticmethod
+    def _log():
+        rows = []
+        stamp = pd.Timestamp("2024-01-01", tz="UTC")
+        # c1: Ann → Bob → Bob (1 hand-off, 1 kept, 2 performers, delay 2 h)
+        # c2: Ann → Ann → Ann (0 hand-offs, 2 kept, 1 performer)
+        # c3: Ann → Cy (1 hand-off, delay 5 h); not fitting: B missing
+        for cid, events in {
+            "c1": [("A", "Ann", 0), ("B", "Bob", 2), ("C", "Bob", 3)],
+            "c2": [("A", "Ann", 0), ("B", "Ann", 1), ("C", "Ann", 2)],
+            "c3": [("A", "Ann", 0), ("C", "Cy", 5)],
+        }.items():
+            for act, perf, hour in events:
+                rows.append({"case:concept:name": cid, "concept:name": act,
+                             "org:resource": perf,
+                             "time:timestamp": stamp + pd.Timedelta(hours=hour)})
+        return pd.DataFrame(rows)
+
+    @staticmethod
+    def _tree():
+        from pm4py_ucm.algo.handover import discover_handover  # noqa: F401
+
+        class T:
+            def __init__(self, operator=None, label=None, children=None):
+                self.operator, self.label = operator, label
+                self.children = children or []
+        return T("->", children=[T(label="A"), T(label="B"), T(label="C")])
+
+    def _table(self, repair=False):
+        from pm4py_ucm.algo.handover import discover_handover
+        log = self._log()
+        net = discover_handover(log, "org:resource", tree=self._tree(),
+                                repair=repair)
+        return build_fact_table(log, handover=net), net
+
+    def test_columns_and_metrics_by_hand(self):
+        t, net = self._table()
+        assert t.handover and {"ho_n", "ho_kept", "ho_perf", "ho_maxd",
+                               "ho_sumd"} <= set(t.buffers)
+        assert net.case_stats["c1"].handovers == 1
+        assert net.case_stats["c1"].kept == 1
+        assert net.case_stats["c1"].performers == 2
+        assert net.case_stats["c1"].max_delay == 2 * 3600
+        assert "c3" not in net.case_stats          # not counted (repair off)
+        by = {cid: i for i, cid in enumerate(t.case_ids)}
+        v = per_case_values(t, "handovers")
+        assert (v[by["c1"]], v[by["c2"]]) == (1, 0) and math.isnan(v[by["c3"]])
+        assert list(per_case_values(t, "handoverKept")[[by["c1"], by["c2"]]]) == [1, 2]
+        assert list(per_case_values(t, "handoverPerformers")[[by["c1"], by["c2"]]]) == [2, 1]
+        assert list(per_case_values(t, "handoverSingle")[[by["c1"], by["c2"]]]) == [0, 1]
+        d = per_case_values(t, "handoverMaxDelay")
+        assert d[by["c1"]] == pytest.approx(2 / 24) and math.isnan(d[by["c2"]])
+        assert per_case_values(t, "handoverTotalDelay")[by["c1"]] == pytest.approx(2 / 24)
+        # Aggregated as a widget: the missing case leaves the denominator.
+        w = compute_widget({"id": "h", "metric": "handoverSingle",
+                            "viz": "kpi"}, t)
+        assert w["value"] == 50.0 and w["nCases"] == 3
+        assert t.to_payload()["log"]["handover"] is True
+
+    def test_without_a_network_the_metrics_are_missing_and_unavailable(self):
+        t = build_fact_table(self._log())
+        assert not t.handover and "ho_n" not in t.buffers
+        assert all(math.isnan(x) for x in per_case_values(t, "handovers"))
+        cat = {m["id"]: m for m in catalog_json(interval_log=False)}
+        assert cat["handovers"]["needsHandover"] and not cat["handovers"]["available"]
+        assert "Hand-over of work" in cat["handovers"]["unavailableReason"]
+        cat = {m["id"]: m for m in catalog_json(interval_log=False, handover=True)}
+        assert cat["handovers"]["available"]
+        assert cat["duration"]["needsHandover"] is False
+
+    def test_js_parity_on_the_handover_metrics(self, tmp_path):
+        t, _ = self._table()
+        specs = [{"id": f"h{i}", "metric": m, "viz": "kpi", "agg": agg}
+                 for i, (m, agg) in enumerate([
+                     ("handovers", "avg"), ("handoverKept", "sum"),
+                     ("handoverPerformers", "max"), ("handoverSingle", "share"),
+                     ("handoverMaxDelay", "avg"), ("handoverTotalDelay", "p90")])]
+        js = _run_js(t.to_payload(), specs, [[]],
+                     catalog_json(interval_log=False, handover=True), tmp_path)
+        for spec, out in zip(specs, js):
+            assert "error" not in out, out.get("error")
+            py = compute_widget(spec, t)
+            assert out["value"] == pytest.approx(py["value"]), spec["metric"]
+            assert out["nCases"] == py["nCases"]
+
+    def test_suggested_only_with_a_network_and_opens_on_it(self):
+        from pm4py_ucm.algo.dashboards import suggest_dashboards
+        keys = [d["key"] for d in suggest_dashboards(build_fact_table(self._log()))]
+        assert "handover" not in keys
+        t, _ = self._table()
+        dash = {d["key"]: d for d in suggest_dashboards(t)}
+        assert "handover" in dash
+        specs = dash["handover"]["specs"]
+        assert specs[0]["viz"] == "handover"
+        assert [s["metric"] for s in specs[1:4]] == [
+            "handovers", "handoverSingle", "handoverPerformers"]
+        assert all(s.get("why") for s in specs)
+        assert "counted along the model" in dash["handover"]["why"]
+
+    def test_pin_names_its_dashboard(self):
+        """A pin carries ``dashboard`` — an existing one by id, or a new
+        one by name — and the island creates and opens it; without one the
+        pin lands on the active dashboard as before."""
+        ui = (ASSETS / "dash-ui.js").read_text(encoding="utf8")
+        assert "const target = pin.dashboard || {};" in ui
+        assert "x.id === target.id" in ui and "x.name === target.name" in ui
+        assert "this._reg.dashboards.push(d);" in ui

@@ -232,6 +232,16 @@ points on a line, a 2 × 2 table) — an axis chosen from the log's shape can
 still be nearly empty for one widget's metric. `max_widgets` truncates each
 dashboard in the order above.
 
+**Hand-over of work** — when the table was built with a mined hand-over
+network (`build_fact_table(handover=…)`; the Model view's or the
+Dashboards view's *Mine the hand-over network*). Its rules, and the
+per-case metrics it charts, are in
+[`handover_dashboard.md` §4](handover_dashboard.md#4-the-proposed-dashboard):
+the pinned network first, then hand-offs and performers per case and the
+share of single-performer cases as KPIs, the P90 longest delay, the two
+distributions, and hand-offs by period, by resource and by the strongest
+case attribute.
+
 ### 2.3 Targets: prefilled, switched off
 
 A suggested KPI on a "less is better" metric (case duration, sojourn,
