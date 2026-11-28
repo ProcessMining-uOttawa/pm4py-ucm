@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.5] — 2026-11-28
+
+Two features from the November 2026 tool comparison. Nothing that existed
+changes behaviour; the release ships at patch level at the maintainer's
+request.
+
 ### Added
 
 - **Hand-over of work between performers** (issue #161).
