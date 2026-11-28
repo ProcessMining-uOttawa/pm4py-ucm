@@ -91,20 +91,27 @@ def event_costs(log_df, cost_columns: Sequence[str]):
 
 
 def cost_stats(values) -> Dict[str, float]:
-    """``{"mean", "median", "p90", "max", "total", "n"}`` of the present
-    values of a cost Series (the same aggregates the time metrics use;
-    P90 by linear interpolation, as pandas computes it)."""
+    """The eight aggregates the time metrics use — ``mean``, ``median``,
+    ``min``, ``max``, ``std``, ``p90``, ``p95``, ``total`` — plus ``n``,
+    over the present values of a cost Series. ``std`` is the sample
+    standard deviation and is left out below two values; the percentiles
+    use linear interpolation, as pandas computes them."""
     v = values.dropna()
     if len(v) == 0:
         return {}
-    return {
+    out = {
         "mean": float(v.mean()),
         "median": float(v.median()),
-        "p90": float(v.quantile(0.9)),
+        "min": float(v.min()),
         "max": float(v.max()),
+        "p90": float(v.quantile(0.9)),
+        "p95": float(v.quantile(0.95)),
         "total": float(v.sum()),
         "n": int(len(v)),
     }
+    if len(v) > 1:
+        out["std"] = float(v.std())
+    return out
 
 
 def cost_by(log_df, cost_columns: Sequence[str], by: str,

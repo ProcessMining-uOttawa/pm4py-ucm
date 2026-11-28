@@ -56,10 +56,15 @@ def test_detect_and_sum_cost_columns():
     assert costmod.resolve_cost_columns(df, ["ResourceCost"]) == ["ResourceCost"]
     c = costmod.event_costs(df, ["ResourceCost", "FixedCost"])
     assert list(c[:2]) == [12.5, 5.0] and math.isnan(c[2]) and c[3] == 1.0
-    assert costmod.cost_stats(c) == {
+    agg = costmod.cost_stats(c)
+    assert agg == {
         "mean": pytest.approx((12.5 + 5 + 1) / 3), "median": 5.0,
-        "p90": pytest.approx(5.0 + 0.8 * 7.5), "max": 12.5,
+        "min": 1.0, "max": 12.5, "std": pytest.approx(c.std()),
+        "p90": pytest.approx(5.0 + 0.8 * 7.5),
+        "p95": pytest.approx(5.0 + 0.9 * 7.5),
         "total": 18.5, "n": 3}
+    # One value: no sample standard deviation.
+    assert "std" not in costmod.cost_stats(c.iloc[:1])
     by = costmod.cost_by(df, ["ResourceCost", "FixedCost"], "org:resource")
     assert by["Ann"]["total"] == 12.5 and by["Ann"]["n"] == 1
     assert by["Bob"]["total"] == 6.0 and by["Bob"]["cases"] == 2
@@ -79,6 +84,10 @@ def test_overlay_cost_metrics_are_event_weighted():
     assert a["cost_mean"] == 12.5 and a["cost_total"] == 12.5
     assert b["cost_mean"] == 3.0 and b["cost_total"] == 6.0
     assert b["cost_max"] == 5.0 and b["cost_median"] == 3.0
+    assert b["cost_min"] == 1.0 and b["cost_p95"] == pytest.approx(4.8)
+    assert b["cost_std"] == pytest.approx((2 ** 2 + 2 ** 2) ** 0.5)  # sample sd of 5, 1
+    assert "cost_std" not in a                                   # one execution
+    assert len(COST_METRICS) == 8
     none = compute_performance_stats(_log())
     assert "cost_mean" not in none.activity["A"]
 

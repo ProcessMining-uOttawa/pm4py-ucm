@@ -30,10 +30,11 @@ Activities (:data:`NODE_METRICS`):
   *previous* event (≈ waiting + service attributed to the activity).
   Derivable from any timestamped log, so single-timestamp logs get
   activity-level time overlays too;
-* ``cost_mean`` / ``cost_median`` / ``cost_p90`` / ``cost_max`` /
-  ``cost_total`` — the cost of an execution of the activity, from the
-  log's own cost columns (:mod:`pm4py_ucm.algo.cost`; pass
-  ``cost_columns`` in ``parameters``). Event-weighted like the time
+* ``cost_mean`` / ``cost_median`` / ``cost_min`` / ``cost_max`` /
+  ``cost_std`` / ``cost_p90`` / ``cost_p95`` / ``cost_total`` — the cost
+  of an execution of the activity (the same eight aggregates as the time
+  metrics), from the log's own cost columns (:mod:`pm4py_ucm.algo.cost`;
+  pass ``cost_columns`` in ``parameters``). Event-weighted like the time
   metrics. Absent when no cost column is given.
 
 Edges (:data:`EDGE_METRICS`):
@@ -99,11 +100,13 @@ NODE_METRICS = (
     "sojourn_min_time", "sojourn_max_time",
     "sojourn_std_time", "sojourn_p90_time", "sojourn_p95_time",
     "sojourn_total_time",
-    "cost_mean", "cost_median", "cost_p90", "cost_max", "cost_total",
+    "cost_mean", "cost_median", "cost_min", "cost_max",
+    "cost_std", "cost_p90", "cost_p95", "cost_total",
 )
 #: The activity metrics read from the log's cost columns.
 COST_METRICS = frozenset(
-    {"cost_mean", "cost_median", "cost_p90", "cost_max", "cost_total"})
+    {"cost_mean", "cost_median", "cost_min", "cost_max",
+     "cost_std", "cost_p90", "cost_p95", "cost_total"})
 EDGE_METRICS = (
     "traversal_frequency", "traversal_percentage",
     "frequency", "case_frequency", "relative_frequency", "percentage",
@@ -241,8 +244,10 @@ def compute_performance_stats(
                 agg = _cost_stats(g)
                 if entry is None or not agg:
                     continue
-                for key in ("mean", "median", "p90", "max", "total"):
-                    entry[f"cost_{key}"] = agg[key]
+                for key in ("mean", "median", "min", "max", "std",
+                            "p90", "p95", "total"):
+                    if key in agg:
+                        entry[f"cost_{key}"] = agg[key]
 
     # Directly-follows pairs with waiting time (completion of the
     # first to start — or completion — of the second).
@@ -343,8 +348,9 @@ _TIME_PREFIX = {"mean_time": "avg", "median_time": "med",
                 "sojourn_total_time": "soj sum"}
 
 _COST_PREFIX = {"cost_mean": "cost avg", "cost_median": "cost med",
-                "cost_p90": "cost p90", "cost_max": "cost max",
-                "cost_total": "cost sum"}
+                "cost_min": "cost min", "cost_max": "cost max",
+                "cost_std": "cost sd", "cost_p90": "cost p90",
+                "cost_p95": "cost p95", "cost_total": "cost sum"}
 
 
 def _format_cost(value: Optional[float]) -> Optional[str]:

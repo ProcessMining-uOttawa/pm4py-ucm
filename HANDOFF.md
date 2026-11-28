@@ -72,7 +72,7 @@ reading of Apromore's and IBM's features). `pm4py_ucm/algo/cost.py`:
 set → `NaN`, never 0), `cost_stats`, `cost_by`, `format_cost`. One
 number, then every consumer aggregates it as it aggregates time:
 
-- overlay `cost_mean/median/p90/max/total` (`COST_METRICS`,
+- overlay `cost_{mean,median,min,max,std,p90,p95,total}` (`COST_METRICS`,
   event-weighted; `annotate_performance(parameters={"cost_columns": …})`;
   the family assembly forwards `cell_parameters["cost_columns"]` to its
   two overlay calls, so the split model gets them too);

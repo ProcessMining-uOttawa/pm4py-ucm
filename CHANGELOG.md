@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #175). The sidebar's new **Costs** section names the log's cost
   columns (numeric columns named like a cost are proposed; their sum is
   the event's cost) and a currency label. From that one number: the
-  overlay's `cost_mean` / `cost_median` / `cost_p90` / `cost_max` /
-  `cost_total` activity metrics (`annotate_performance(...,
+  overlay's `cost_*` activity metrics (the eight aggregates of the time
+  metrics: mean, median, min, max, std, p90, p95, total) (`annotate_performance(...,
   parameters={"cost_columns": …})`), the dashboards' `caseCost` /
   `actCost` metrics and a proposed **Costs** dashboard
   (`build_fact_table(cost_columns=…, currency=…)`), a cost per cell in

@@ -494,8 +494,8 @@ Downloads:
   you; their sum is the event's cost), an expander under the counts lists
   what each performer costs: total, share of the log's cost, and the
   mean, median and P90 cost of one execution. The overlay gains
-  `cost_mean` / `cost_median` / `cost_p90` / `cost_max` / `cost_total`
-  on activities, the dashboards gain `caseCost` / `actCost` and a
+  `cost_*` on activities (the same eight aggregates as the time
+  metrics: mean, median, min, max, std, p90, p95, total), the dashboards gain `caseCost` / `actCost` and a
   **Costs** suggestion, the family statistics a cost per cell, and the
   hand-over table the cost of the work received. Definitions in
   [`docs/metrics.md` §11](../docs/metrics.md#11-cost-the-logs-own-cost-columns).
