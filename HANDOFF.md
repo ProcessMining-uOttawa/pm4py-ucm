@@ -1,6 +1,17 @@
-# Handoff — after 0.9.4
+# Handoff — after 0.9.5
 
-**0.9.4 is released.** It adds the **removal of infrequent paths**
+**0.9.5 is released.** Two features from the November 2026 tool
+comparison, both in the library and the web app: **event logs as Excel
+workbooks and Parquet files** (issue #162, PR #168) and the **hand-over
+of work between performers** (issue #161, PR #169: the network, counted
+along the replayed model with self-loops folded; its section in the Model
+view, mined on request and pinnable; six per-case `handover*` dashboard
+metrics, the `slowest hand-over` case axis and a proposed *Hand-over of
+work* dashboard; a pin that names its dashboard). PR #170 added the
+screenshot and the tutorial sections. Nothing that existed changes
+behaviour; it ships at patch level at the maintainer's request.
+
+Before it, 0.9.4 added the **removal of infrequent paths**
 (`prune_infrequent_paths`, and the web app's *Infrequent paths* section:
 PR #156), in one model, a split model and a family, with the choice of
 keeping or dropping the cases concerned. It also changes how non-fitting
@@ -51,11 +62,11 @@ parse), and 0.8.0–0.8.3 delivered scenario simulation, coverage and A/B compar
 the validation gates, the variant-filtered log export, and the release
 tooling described below.
 
-## Unreleased: hand-over of work between performers (issue #161)
+## What 0.9.5 did: hand-over of work between performers (issue #161, PR #169)
 
 Built in one session (2026-11-28), on a branch from `main` beside the
-Excel / Parquet import (PR #168, also unreleased); not yet reviewed by
-the maintainer. His two decisions, taken before the work started:
+Excel / Parquet import (PR #168); the maintainer drove the design through
+four rounds of feedback but did not review the code. His two decisions, taken before the work started:
 **self-loops are folded** into the performer's node, and hand-offs are
 **counted along the replayed model**, not between consecutive events.
 
@@ -131,10 +142,10 @@ the maintainer. His two decisions, taken before the work started:
   are not registry parameters, so they are not saved), and the Cloud.
 - **Not deterministic on a poorly fitting model**, for the same reason as
   the pruning counts: the aligned paths depend on the alignment budget.
-## Unreleased: event logs as Excel workbooks and Parquet files (issue #162)
+## What 0.9.5 did: event logs as Excel workbooks and Parquet files (issue #162, PR #168)
 
-Built in one session (2026-11-28) from the issue's own brief; not yet
-reviewed by the maintainer, not yet released.
+Built in one session (2026-11-28) from the issue's own brief; the code
+was not reviewed by the maintainer.
 
 - **The app reads `.xlsx` / `.xlsm` / `.xls` and `.parquet`**, zipped or
   not, through the same mapping panel as a CSV. `log_kind` gained the
@@ -310,27 +321,36 @@ that.
 
 ## State on arrival
 
-- `main` carries 0.9.4. **Check the tag and PyPI
+- `main` carries 0.9.5. **Check the tag and PyPI
   before assuming it is live**: `git tag --sort=-v:refname | head -1` and
   `pip index versions pm4py-ucm`. The upload waits at the `pypi`
   environment gate for the maintainer's approval, so `main` can read
-  0.9.4 while PyPI still serves 0.9.3.
-- **Unreleased, on branches**: the Excel / Parquet import (PR #168) and
-  the hand-over of work (issue #161, see "Unreleased" above); both add a
-  `### Added` block under `CHANGELOG.md`'s `[Unreleased]`, so the second
-  to merge has a one-line conflict there.
-- **Unreleased on `main` after 0.9.4**: the Excel / Parquet import (see
-  "Unreleased" above); `CHANGELOG.md`'s `[Unreleased]` describes it.
+  0.9.5 while PyPI still serves 0.9.4.
+- 0.9.5 holds PRs #168, #169 and #170 (see the two "What 0.9.5 did"
+  sections). The two feature PRs were merged the same day; the second
+  needed a merge of `main` to resolve `CHANGELOG.md` and `HANDOFF.md`,
+  both resolved by keeping both sides.
 - 0.9.4 holds PR #156 (see "What 0.9.4 did").
 - 0.9.3 holds PRs #150, #151 and #154 (see "What 0.9.3 did").
 - 0.9.2 holds the sample logs (PR #148) and a `.gitattributes` that pins
   `tests/fixtures/*.jucm` to LF.
 - 0.9.1 holds the `docs/` index (PR #143), the documentation audit
   (PR #145) and the fixes for the code defects it reported (PR #146).
-- All three version sites read **0.9.4** and are kept in lock-step by a test:
+- All three version sites read **0.9.5** and are kept in lock-step by a test:
   `pyproject.toml`, `pm4py_ucm/__init__.py`, `web/sessions/codegen.py`
   (`GENERATOR_VERSION`).
-- `CHANGELOG.md`'s `[Unreleased]` holds the Excel / Parquet import.
+- `CHANGELOG.md`'s `[Unreleased]` is empty.
+- **Open on the repository**: the merged feature branches
+  `feature/xlsx-parquet-import`, `feature/performer-handover` and
+  `docs/0.9.5-screenshot-tutorials` were not deleted (the session's
+  permission layer refused the push); delete them by hand.
+- **Not built, from issue #161**: clicking a performer to highlight its
+  component on the map (the two SVGs live in separate `st.iframe`
+  islands; the network's nodes already carry `#pm-performer-<name>`
+  anchors), hand-off counts in the family statistics. Not checked: the
+  Cloud deployment (it needs `openpyxl` and `pyarrow` from
+  `web/requirements.txt` on its next build), `.xls` (needs `xlrd`, not an
+  extra), a project save/resume of a worksheet mapping.
 - **The fixes were checked in the running app** on the claims sample
   before the release: average case duration 15.1 d, service time of
   *Register Claim* 3.5 h, a histogram and a box plot under a per-case
@@ -346,10 +366,10 @@ that.
   implemented" headers since before they shipped; a design note's status
   line is prose, so nothing guards it — update it in the PR that ships the
   feature.
-- Suite: **1612 passed, 0 failed** in the main checkout (~3 min; one
+- Suite: **1678 passed, 0 failed** in the main checkout (~3.5 min; one
   test needs the untracked `demo/ClaimsPaymentLog.xes` and is skipped in a
   fresh worktree); CI green on Python 3.10–3.14. `requires-python` is
-  `>=3.10`.
+  `>=3.10`. The JS-engine parity tests need `node`.
 - **Checked in the running app before the release**, on a 55-service
   mixed log (77,551 events, 431 activities): the split by `service` (55
   stubs with their case counts, 176 maps at threshold 0.20); saving a
@@ -358,9 +378,16 @@ that.
   fallback; the Family view offering the 55-value attribute; the
   late-start warning; *Add all* in the gallery. **Not checked there**: the
   PNG and BPMN downloads of a split model.
-- `demo/sessions_tutorial.ipynb` and `demo/model_families_tutorial.ipynb`
-  were **re-executed** for 0.9.3 (the second gained section 6b, the split
-  model). The other three notebooks were not re-run.
+- `demo/pm4py_ucm_tutorial.ipynb` (new 1.3 Parquet round trip, 4.3 the
+  hand-over network) and `demo/dashboards_tutorial.ipynb` (new section 10,
+  the hand-over on the dashboard; later sections renumbered) were
+  **re-executed** for 0.9.5 with `jupyter nbconvert --execute --inplace`
+  from `demo/`. `sessions_tutorial.ipynb` and
+  `model_families_tutorial.ipynb` were last re-executed for 0.9.3; the
+  scenario notebook earlier still.
+- **The web screenshot `web/PM4Py-UCM-Handover.png`** is the
+  maintainer's own capture (dark theme, 800 px wide), supplied in chat;
+  the other screenshots are his too.
 - **One deployment.** https://pm4py-ucm.streamlit.app/ serves V6 through the
   `streamlit_app.py` shim. The second deployment
   (`pm4py-ucm-scenarios`, which served the frozen V2) has been **deleted** —
