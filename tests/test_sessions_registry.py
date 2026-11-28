@@ -33,7 +33,7 @@ FULL_VALUES = {
     "prune_min_share": 0.05,
     "prune_drop_cases": True,
     "handover_mined": True,
-    "handover_heatmap": False,
+    "handover_colour": "delay",
     "handover_min_count": 3,
     "cost_columns": ["ResourceCost", "FixedCost"],
     "currency": "CAD",

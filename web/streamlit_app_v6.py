@@ -1311,7 +1311,7 @@ def _handover_svg_for_dashboard(net) -> str:
         return ""
     try:
         from pm4py_ucm.visualization.handover import handover_svg
-        return handover_svg(net, heatmap=bool(_sticky_get("ho_heat", False)),
+        return handover_svg(net, colour_by=str(_sticky_get("ho_colour", "count")),
                             currency=currency)
     except Exception:
         return ""
@@ -4437,8 +4437,11 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     # mirrors, since the Model view may not be the one rendering now).
     if cfg.get("handover_mined"):
         ss[_handover_flag(fh)] = True
-    if "handover_heatmap" in cfg:
-        _sticky_seed("ho_heat", bool(cfg["handover_heatmap"]))
+    if "handover_colour" in cfg:
+        _sticky_seed("ho_colour", str(cfg["handover_colour"] or "count"))
+    elif cfg.get("handover_heatmap"):
+        # A project saved by the boolean heat-map switch this replaced.
+        _sticky_seed("ho_colour", "delay")
     if "handover_min_count" in cfg:
         _sticky_seed("ho_min", max(1, int(cfg["handover_min_count"] or 1)))
     # The cost columns: a sidebar multiselect, clamped to the log's columns
@@ -6589,7 +6592,7 @@ with st.sidebar:
             # the Model view).
             "handover_mined": bool(st.session_state.get(
                 _handover_flag(file_hash))),
-            "handover_heatmap": bool(_sticky_get("ho_heat", False)),
+            "handover_colour": str(_sticky_get("ho_colour", "count")),
             "handover_min_count": int(_sticky_get("ho_min", 1) or 1),
             # The cost columns as chosen (an empty list is "none"), and
             # the currency label.
@@ -7104,13 +7107,21 @@ if _view == "Model":
                    ". Delays run between the two events' completions.")
             )
             st.caption(_ho_cov)
-            hc1, hc2 = st.columns([1, 2])
-            _sticky("ho_heat", lambda: False)
-            _ho_heat = hc1.checkbox(
-                "Heat-map on delay", key="ho_heat",
-                help="Colour each hand-off by its median delay, pale to "
-                     "dark red, on this diagram's own scale.")
-            _sticky_save("ho_heat")
+            hc1, hc2 = st.columns([1, 1])
+            from pm4py_ucm.visualization.handover import (
+                COLOUR_BY_LABELS, colour_options)
+            _ho_opts = colour_options(_ho_net)
+            _sticky("ho_colour", lambda: "count", options=_ho_opts)
+            _ho_colour = hc1.radio(
+                "Colour hand-offs by", _ho_opts, key="ho_colour",
+                format_func=lambda k: COLOUR_BY_LABELS[k], horizontal=True,
+                help="Edge width always follows the number of hand-offs; "
+                     "the colour ramp, pale to dark on this diagram's own "
+                     "scale, shows that count (blue), the median delay "
+                     "(red) or the cost of the work received per hand-off "
+                     "(brown, with cost columns) — the model heat-map's "
+                     "colours.")
+            _sticky_save("ho_colour")
             _ho_max = max((e.count for e in _ho_net.edges.values()),
                           default=1)
             _sticky("ho_min", lambda: 1, options=None)
@@ -7124,7 +7135,7 @@ if _view == "Model":
             _sticky_save("ho_min")
             from pm4py_ucm.visualization.handover import handover_svg
             try:
-                _ho_svg = handover_svg(_ho_net, heatmap=_ho_heat,
+                _ho_svg = handover_svg(_ho_net, colour_by=_ho_colour,
                                        min_count=_ho_min, currency=currency)
             except Exception as _ho_exc:
                 _ho_svg = None
@@ -7133,8 +7144,12 @@ if _view == "Model":
                 _svg_viewer(_ho_svg, height=420, key="handover_svg")
                 st.caption(
                     "Nodes are coloured like the performers' components on "
-                    "the model; edge width follows the number of hand-offs. "
-                    "Hover a node or an edge for its numbers.")
+                    "the model; edge width follows the number of hand-offs"
+                    + {"count": ", and so does the blue.",
+                       "delay": "; red = median delay.",
+                       "cost": "; brown = cost of the work received per "
+                               "hand-off."}[_ho_colour]
+                    + " Hover a node or an edge for its numbers.")
             _ho_rows = _ho_net.to_rows()
             if _ho_rows:
                 _ho_df = pd.DataFrame(_ho_rows)
@@ -7143,19 +7158,21 @@ if _view == "Model":
                     "cases": "Cases", "median_delay_s": "Median delay",
                     "p90_delay_s": "P90 delay", "mean_delay_s": "Mean delay",
                     "activity_pairs": "Mostly via",
-                    "received_cost": "Cost of work received"})
+                    "received_cost": "Cost of work received",
+                    "cost_per_handover": "Cost per hand-off"})
                 for _c in ("Median delay", "P90 delay", "Mean delay"):
                     _ho_show[_c] = _ho_show[_c].map(_fmt_duration_s)
                 if "Cost of work received" in _ho_show.columns:
                     # Next to the delays: what the receiving performer's
                     # work on these hand-offs costs (the log's cost
-                    # columns), so a slow AND expensive hand-over stands out.
-                    _ho_show["Cost of work received"] = _ho_show[
-                        "Cost of work received"].map(
-                            lambda v: _fmt_cost_v(v, currency))
+                    # columns), in all and per hand-off, so a slow AND
+                    # expensive hand-over stands out.
                     _cols = list(_ho_show.columns)
-                    _cols.insert(_cols.index("Mean delay") + 1, _cols.pop(
-                        _cols.index("Cost of work received")))
+                    for _cc in ("Cost per hand-off", "Cost of work received"):
+                        _ho_show[_cc] = _ho_show[_cc].map(
+                            lambda v: _fmt_cost_v(v, currency))
+                        _cols.insert(_cols.index("Mean delay") + 1,
+                                     _cols.pop(_cols.index(_cc)))
                     _ho_show = _ho_show[_cols]
                 st.dataframe(_ho_show, hide_index=True, width="stretch",
                              height=min(400, 38 + 35 * len(_ho_show)))

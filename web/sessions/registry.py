@@ -92,10 +92,12 @@ REGISTRY: Tuple[Param, ...] = (
     Param("family_include_values", "family", None),
     Param("family_dedup", "family", False),
     # Hand-over of work (the Model view's section): whether the network was
-    # mined this session, and its picture's heat-map and threshold. A
-    # resumed project with the first set mines it again without a click.
+    # mined this session, and its picture's edge colouring ("count",
+    # "delay" or "cost") and threshold. A resumed project with the first
+    # set mines it again without a click. An older project's boolean
+    # ``handover_heatmap`` (true = "delay") is still read on restore.
     Param("handover_mined", "handover", False),
-    Param("handover_heatmap", "handover", False),
+    Param("handover_colour", "handover", "count"),
     Param("handover_min_count", "handover", 1),
     # Costs (stage 0, issue #175): the log's cost columns as chosen in the
     # sidebar (None = not chosen yet, detect; [] = none) and the currency
@@ -142,7 +144,7 @@ WIDGET_PARAMS: Dict[str, str] = {
     "sim_cov_picks": "simulation_scenarios",
     "sim_a": "simulation_a",
     "sim_b": "simulation_b",
-    "ho_heat": "handover_heatmap",
+    "ho_colour": "handover_colour",
     "ho_min": "handover_min_count",
     "cfg_cost_cols": "cost_columns",
     "cfg_currency": "currency",
