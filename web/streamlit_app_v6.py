@@ -1255,14 +1255,17 @@ def _handover_net_for_dashboard(mined, log_bytes, log_kind, csv_columns,
 
 def _handover_svg_for_dashboard(net) -> str:
     """The network's SVG for a pinned ``handover`` widget, or ``""``.
-    Heat-map and threshold follow the Model view's sticky switches."""
+
+    The **whole** network, with the Model view's heat-map setting: the
+    "hide hand-offs below" threshold is a reading aid of the Model view's
+    picture, not a property of the network, so a dashboard shows every
+    hand-off (the exported page does the same).
+    """
     if net is None:
         return ""
     try:
         from pm4py_ucm.visualization.handover import handover_svg
-        return handover_svg(
-            net, heatmap=bool(_sticky_get("ho_heat", False)),
-            min_count=int(_sticky_get("ho_min", 1) or 1))
+        return handover_svg(net, heatmap=bool(_sticky_get("ho_heat", False)))
     except Exception:
         return ""
 
@@ -4171,10 +4174,18 @@ def _sticky_get(key, default):
     another view (e.g. the sidebar while the Model view is open) still sees
     the Family view's real values rather than the widget defaults."""
     ss = st.session_state
+    # The widget's own key is the live value whenever it exists: Streamlit
+    # keeps it while the widget renders, and a click updates it BEFORE the
+    # rerun, so a gather in the sidebar (which runs earlier in the script
+    # than the Model view's _sticky_save) reads what the user just set, not
+    # the previous run's mirror: a settings file saved right after ticking
+    # the hand-over heat-map used to say it was off.
+    if key in ss:
+        return ss[key]
     keep = f"_keep::{key}"
     if keep in ss:
         return ss[keep]
-    return ss.get(key, default)
+    return default
 
 
 def _sticky_seed(key, value):
@@ -4284,6 +4295,15 @@ def _apply_project_config(cfg, fh, csv_columns=None):
         ss[_pk] = _pv
         _sticky_seed(_pk, _pv)
     ss["cfg_prune_on"] = bool(_pr_share or _pr_cases)
+    # The hand-over section: the mined flag is keyed by the log, the two
+    # picture settings are sticky main-area widgets (seeded through their
+    # mirrors, since the Model view may not be the one rendering now).
+    if cfg.get("handover_mined"):
+        ss[_handover_flag(fh)] = True
+    if "handover_heatmap" in cfg:
+        _sticky_seed("ho_heat", bool(cfg["handover_heatmap"]))
+    if "handover_min_count" in cfg:
+        _sticky_seed("ho_min", max(1, int(cfg["handover_min_count"] or 1)))
     if "notation" in cfg:
         ss["cfg_notation"] = "BPMN" if cfg["notation"] == "bpmn" else "UCM"
     if "decomposition" in cfg:
@@ -6363,6 +6383,13 @@ with st.sidebar:
             # The checkbox itself, so it survives both thresholds at 0.
             "prune_drop_cases": bool(_prune_drop),
             "resource_attribute": resource_attribute,
+            # The hand-over section: mined this session, and its picture's
+            # settings (sticky mirrors, since the widgets only render in
+            # the Model view).
+            "handover_mined": bool(st.session_state.get(
+                _handover_flag(file_hash))),
+            "handover_heatmap": bool(_sticky_get("ho_heat", False)),
+            "handover_min_count": int(_sticky_get("ho_min", 1) or 1),
             # The picks, not the replay-off fallbacks — see the comment at
             # the opt-out checkbox.
             "overlay_nodes": list(overlay_nodes_picked),

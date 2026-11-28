@@ -592,6 +592,14 @@ def _config(
         "them.",
         f"PRUNE_DROP_CASES = {bool(cfg['prune_drop_cases'])!r}",
         f"RESOURCE_ATTRIBUTE = {cfg['resource_attribute']!r}",
+        "# The hand-over of work between performers (the Model view's "
+        "section):",
+        "# mined when True, drawn with a heat-map on median delay, hiding "
+        "the",
+        "# pairs with fewer hand-offs than the threshold.",
+        f"HANDOVER_MINED = {bool(cfg['handover_mined'])!r}",
+        f"HANDOVER_HEATMAP = {bool(cfg['handover_heatmap'])!r}",
+        f"HANDOVER_MIN_COUNT = {int(cfg['handover_min_count'])!r}",
         f"OVERLAY_NODES = {list(cfg['overlay_nodes'])!r}",
         f"OVERLAY_EDGES = {list(cfg['overlay_edges'])!r}",
         f"OVERLAY_REPLAY = {bool(cfg['overlay_replay'])!r}",
@@ -987,7 +995,7 @@ def _dashboards_fn() -> str:
         "        from pm4py_ucm.visualization.handover import handover_svg "
         "as _hsvg\n"
         "        try:\n"
-        "            handover_svg = _hsvg(handover)\n"
+        "            handover_svg = _hsvg(handover, heatmap=HANDOVER_HEATMAP)\n"
         "        except Exception as exc:\n"
         '            print(f"[warn] hand-over picture skipped: {exc}")\n'
         '    out = OUT_DIR / "dashboards.html"\n'
@@ -1004,6 +1012,45 @@ def _dashboards_fn() -> str:
     )
 
 
+def _handover_fn() -> str:
+    return (
+        "def run_handover(log):\n"
+        '    """The hand-over of work between performers, as the Model view\n'
+        "    showed it: counted along the replayed model (every model edge a\n"
+        "    case walks; non-fitting cases along their closest path), with a\n"
+        "    performer handing work to itself folded into its node. Writes\n"
+        "    handover.svg (the picture, with the session's heat-map and\n"
+        "    threshold) and handover.csv (every pair). Returns the network, or\n"
+        '    None when the session never mined it or has no performers."""\n'
+        "    if not HANDOVER_MINED or SPLIT_ATTRIBUTE:\n"
+        '        print("[handover] skipped: not mined in the session")\n'
+        "        return None\n"
+        '    res = resource_params().get("resource_attribute")\n'
+        "    if not res:\n"
+        '        print("[handover] skipped: no resource attribute")\n'
+        "        return None\n"
+        "    from pm4py_ucm.visualization.handover import handover_svg\n"
+        "    tree = pm4py.discover_process_tree_inductive(\n"
+        "        log, noise_threshold=NOISE_THRESHOLD)\n"
+        "    tree, log = prune_tree(tree, log)\n"
+        "    net = pm4py_ucm.discover_handover(log, res, tree=tree)\n"
+        '    (OUT_DIR / "handover.svg").write_text(\n'
+        "        handover_svg(net, heatmap=HANDOVER_HEATMAP,\n"
+        "                     min_count=HANDOVER_MIN_COUNT),\n"
+        '        encoding="utf-8")\n'
+        '    pd.DataFrame(net.to_rows()).to_csv(OUT_DIR / "handover.csv", '
+        "index=False)\n"
+        '    print(f"[handover] {len(net.performers)} performers, "\n'
+        '          f"{net.handovers:,} hand-offs, {net.kept:,} kept; counted "\n'
+        '          f"for {net.counted_cases:,} of {net.total_cases:,} cases "\n'
+        '          f"-> {OUT_DIR / \'handover.svg\'}")\n'
+        "    for e in net.top_edges(5):\n"
+        '        print(f"    {e.source} -> {e.target}: {e.count:,} hand-offs"\n'
+        '              f" in {e.cases:,} cases")\n'
+        "    return net"
+    )
+
+
 def _run_fn(include_scenarios: bool, include_family: bool,
             include_dashboards: bool = False) -> str:
     body = [
@@ -1014,6 +1061,7 @@ def _run_fn(include_scenarios: bool, include_family: bool,
         "    log = read_log(log_path)",
         "    log = apply_log_filters(log, FILTER_SPEC)",
         "    ucm = run_model(log)",
+        "    run_handover(log)",
     ]
     if include_scenarios:
         # The simulation consumes the synthesized model AND the clustering
@@ -1073,6 +1121,7 @@ def _blocks(
                            include_family, include_dashboards, dashboards)),
         ("helpers", _HELPERS.rstrip("\n")),
         ("model", _model_fn()),
+        ("handover", _handover_fn()),
     ]
     if include_scenarios:
         blocks.append(("scenarios", _scenarios_fn()))
@@ -1223,6 +1272,14 @@ def generate_notebook(
         _nb_code(_model_fn() + "\n\nucm = run_model(log)"),
         _nb_md("The mined model, previewed inline (SVG when available):"),
         _nb_code('preview("model") or ucm'),
+        _nb_md("## 3b · Hand-over of work\n\nWho hands work to whom, how "
+               "often and with what delay, counted along the model the way "
+               "the Model view did (self hand-offs folded into the performer). "
+               "Writes `handover.svg` and `handover.csv`; skipped when the "
+               "session never mined it."),
+        _nb_code(_handover_fn() + "\n\nhandover = run_handover(log)"),
+        _nb_md("The network — hover a performer or an edge for its numbers:"),
+        _nb_code('preview("handover")'),
     ]
     if include_scenarios:
         cells += [

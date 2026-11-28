@@ -970,3 +970,59 @@ def test_generated_reader_matches_the_app_on_a_workbook(tmp_path):
     keys = ["case:concept:name", "concept:name", "time:timestamp", "start_timestamp"]
     pd.testing.assert_frame_equal(
         script[keys].reset_index(drop=True), app[keys].reset_index(drop=True))
+
+
+# ---------------------------------------------------------------------------
+# The hand-over section travels with the export (a 0.9.5 follow-up).
+# ---------------------------------------------------------------------------
+
+def test_handover_settings_are_emitted_and_gate_the_step():
+    src = generate_script(_doc({"handover_mined": True, "handover_heatmap": True,
+                                "handover_min_count": 25}))
+    assert "HANDOVER_MINED = True" in src
+    assert "HANDOVER_HEATMAP = True" in src
+    assert "HANDOVER_MIN_COUNT = 25" in src
+    assert "def run_handover(log):" in src and "    run_handover(log)" in src
+    assert "min_count=HANDOVER_MIN_COUNT" in src
+    # The pinned dashboard network is the whole network, heat-map included.
+    src_d = generate_script(_doc({}), include_dashboards=True)
+    assert "_hsvg(handover, heatmap=HANDOVER_HEATMAP)" in src_d
+    nb = generate_notebook(_doc({}))
+    assert "Hand-over of work" in nb and "run_handover(log)" in nb
+
+
+def test_generated_run_handover_writes_the_picture_and_the_pairs(tmp_path):
+    pd = pytest.importorskip("pandas")
+    pytest.importorskip("pm4py")
+    ns = {"__name__": "codegen_test"}
+    src = generate_script(_doc({"handover_mined": True, "handover_min_count": 1,
+                                "resource_attribute": "org:resource"}),
+                          out_dir=str(tmp_path / "out"))
+    exec(compile(src, "gen.py", "exec"), ns)
+    stamp = pd.Timestamp("2024-01-01", tz="UTC")
+    rows = []
+    for cid, events in {"c1": [("A", "Ann", 0), ("B", "Bob", 2)],
+                        "c2": [("A", "Ann", 0), ("B", "Ann", 1)]}.items():
+        for act, perf, h in events:
+            rows.append({"case:concept:name": cid, "concept:name": act,
+                         "org:resource": perf,
+                         "time:timestamp": stamp + pd.Timedelta(hours=h)})
+    log = pd.DataFrame(rows)
+    ns["OUT_DIR"].mkdir(parents=True, exist_ok=True)
+    try:
+        net = ns["run_handover"](log)
+    except Exception as exc:  # no dot binary
+        if "dot" in str(exc).lower() or "graphviz" in str(exc).lower():
+            pytest.skip(f"graphviz unavailable: {exc}")
+        raise
+    assert net is not None and net.handovers == 1 and net.kept == 1
+    assert (ns["OUT_DIR"] / "handover.svg").read_text(encoding="utf-8").startswith("<")
+    csv = pd.read_csv(ns["OUT_DIR"] / "handover.csv")
+    assert list(csv["from"]) == ["Ann"] and list(csv["to"]) == ["Bob"]
+    # Not mined in the session: the step is skipped, nothing written.
+    ns2 = {"__name__": "codegen_test"}
+    exec(compile(generate_script(_doc({}), out_dir=str(tmp_path / "out2")),
+                 "gen.py", "exec"), ns2)
+    ns2["OUT_DIR"].mkdir(parents=True, exist_ok=True)
+    assert ns2["run_handover"](log) is None
+    assert not (ns2["OUT_DIR"] / "handover.svg").exists()

@@ -91,6 +91,12 @@ REGISTRY: Tuple[Param, ...] = (
     Param("family_bins", "family", 4),
     Param("family_include_values", "family", None),
     Param("family_dedup", "family", False),
+    # Hand-over of work (the Model view's section): whether the network was
+    # mined this session, and its picture's heat-map and threshold. A
+    # resumed project with the first set mines it again without a click.
+    Param("handover_mined", "handover", False),
+    Param("handover_heatmap", "handover", False),
+    Param("handover_min_count", "handover", 1),
     # Compare.
     Param("compare_a", "compare", None),
     Param("compare_b", "compare", None),

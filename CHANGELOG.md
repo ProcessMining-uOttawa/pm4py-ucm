@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The hand-over section travels with the project and the export.** A
+  project now records whether the hand-over network was mined and its
+  picture's heat-map and "hide hand-offs below" threshold
+  (`handover_mined`, `handover_heatmap`, `handover_min_count`); resuming
+  it mines the network again and restores the picture. The exported
+  script and notebook gain a `run_handover` step that writes
+  `handover.svg` (with those settings) and `handover.csv`; before, only a
+  dashboard that pinned the network made the export mine it. A pinned
+  network on a dashboard is the whole network, as the export's was.
+- **A settings file saved right after changing a sticky main-area widget
+  recorded the previous value** (the hand-over heat-map, the Family
+  view's options): the sidebar's gather read the widget's mirror, which
+  the view refreshes later in the same run. It now reads the live widget
+  value when the widget is rendered and the mirror otherwise.
+
 ## [0.9.5] — 2026-11-28
 
 Two features from the November 2026 tool comparison. Nothing that existed

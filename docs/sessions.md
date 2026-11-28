@@ -131,6 +131,16 @@ Example entries — **not a catalogue**; the registry is the list:
   `false` keeps them in the log, `true` drops them. The exported script
   carries them as `PRUNE_MIN_CASES` / `PRUNE_MIN_SHARE` /
   `PRUNE_DROP_CASES`. See [`infrequent_paths.md`](infrequent_paths.md).
+- `handover_mined` / `handover_heatmap` / `handover_min_count` — the
+  **Hand-over of work** section of the Model view: whether the network was
+  mined in the session (a resumed project with `true` mines it again
+  without a click), and its picture's heat-map switch and "hide hand-offs
+  below" threshold. The two picture settings are sticky main-area widgets
+  (§7), restored through their mirrors. The exported script carries them
+  as `HANDOVER_MINED` / `HANDOVER_HEATMAP` / `HANDOVER_MIN_COUNT` and
+  reproduces the picture in `run_handover`; a dashboard's pinned network
+  is the whole network, since the threshold is a reading aid of the
+  picture, not a property of the network.
 - `csv_columns` — the column mapping of a table log (CSV, Excel or Parquet:
   case, activity, timestamp, role, resource, and an optional tail: a sixth
   day-first flag, a seventh naming the start-timestamp column, in which
