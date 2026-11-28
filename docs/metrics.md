@@ -524,3 +524,68 @@ what saves the replay itself) and again per concurrency-aware signature
 once per distinct non-fitting sequence. A caller that also clusters the
 log into behavioural variants can replay once and pass the shared
 `parses` table to `compute_traversal_stats`.
+
+## 10. Hand-over of work (performer network)
+
+`pm4py_ucm.discover_handover(log, resource_attribute, tree=…)` mines who
+hands work to whom, how often, and with what delay. It is held to the
+code by [`test_handover.py`](../tests/test_handover.py), on hand-computed
+logs. Two decisions shape it (issue #161):
+
+### 10.1 Performers
+
+The performer of an event is the first set attribute in a priority list —
+`org:resource`, then `org:role`, then `org:group` unless the caller names
+others — the same rule that picks the UCM's components, so the network's
+nodes are the model's components. An event with none of them set has no
+performer.
+
+### 10.2 Counted along the replayed model
+
+A hand-off is **not** a directly-follows pair. Each case is replayed on the
+process tree (§9) and the parse induces a partial order on the case's
+events: a sequence orders its children, a parallel block leaves its
+branches unordered, a loop chains its iterations (`do`, `redo`, `do`, …),
+a chosen branch replaces its choice, and a silent branch is transparent.
+A hand-off is counted on every **covering pair** of that order — exactly
+the model edges the case walks. In `X -> (A || B) -> Y`, the trace
+`X B A Y` hands work from X to A *and* to B, and from both to Y; the
+consecutive-events definition would instead count B → A, an edge the
+model does not have. Summed over performer pairs, the hand-offs on a model
+edge therefore equal that edge's `traversal_frequency` (§9.2) among the
+counted cases.
+
+A non-fitting case is counted along its aligned path (§9.3, the same
+`repaired_paths` the traversal counts use). An activity the alignment
+inserted has no event and no performer: a pair touching it is reported as
+**unattributed**, never guessed. A case with no aligned path (repair off,
+budget exhausted) is **not counted** and reported as such.
+
+`mode="trace"` gives the consecutive-events count instead, for comparison
+with PM4Py's `discover_handover_of_work_network`; on a sequential model
+the two modes agree.
+
+### 10.3 Self-loops folded
+
+A pair whose two events have the same performer is **not an edge**. It is
+counted on the performer as work it **kept** (`PerformerStats.kept`), so
+the diagram shows the organisation's boundaries and a node says how often
+work stayed inside.
+
+### 10.4 Delay
+
+For each hand-off, the time from the handing event's completion to the
+receiving event's **start** on an interval log (a `start_timestamp`
+column), to its **completion** otherwise — the same convention as the
+edge waiting times (§3). Per performer pair: mean, median, P90 (linear
+interpolation, as pandas computes it), min and max, over the hand-offs
+whose two timestamps are present. A hand-off on a parallel block can
+have a negative delay when the receiving branch started before the
+handing activity completed; it is kept as measured.
+
+### 10.5 Coverage
+
+`HandoverNetwork` carries `total_cases`, `fitting_cases`,
+`repaired_cases`, `unexplained_cases`, the totals `handovers`, `kept` and
+`unattributed`, and per performer its events, cases, hand-offs out and in.
+Read the counts with the coverage, as for §9.3.

@@ -51,6 +51,63 @@ parse), and 0.8.0–0.8.3 delivered scenario simulation, coverage and A/B compar
 the validation gates, the variant-filtered log export, and the release
 tooling described below.
 
+## Unreleased: hand-over of work between performers (issue #161)
+
+Built in one session (2026-11-28), on a branch from `main` beside the
+Excel / Parquet import (PR #168, also unreleased); not yet reviewed by
+the maintainer. His two decisions, taken before the work started:
+**self-loops are folded** into the performer's node, and hand-offs are
+**counted along the replayed model**, not between consecutive events.
+
+- `pm4py_ucm/algo/handover.py`: `discover_handover(log,
+  resource_attribute, tree=, mode=, traversal= | repaired_paths=)` →
+  `HandoverNetwork` (`performers`, `edges`, coverage and totals;
+  `top_edges`, `to_rows`, `performer_rows`). Public through
+  `pm4py_ucm.discover_handover` / `view_handover` / `save_vis_handover`.
+  Renderer in `pm4py_ucm/visualization/handover.py` (`handover_graph`,
+  `handover_svg`): nodes coloured by `component_color`, edge width by
+  count, `heatmap=True` colours edges by median delay, hover text through
+  `svg._inject_tooltips`. Definitions in `docs/metrics.md` §10; tests in
+  `tests/test_handover.py` (hand-computed logs; `mode="trace"` agrees
+  with PM4Py's network).
+- **How "along the model" is computed.** Each distinct sequence is
+  replayed once more with `coarsen_loops=choice_signature.KEEP_REDO`, a
+  new option that keeps the `redo` fragments in a `LOOP_FINE` (the
+  default fine signature drops them, so the loop's events could not be
+  mapped back to positions). `_order_of` walks that signature over the
+  trace positions and collects the covering pairs of the induced partial
+  order: a sequence joins its children's last and first positions, a
+  parallel block projects the window onto each branch by label (exact
+  under disjoint sibling alphabets, the replay's own assumption), a
+  silent fragment is transparent. A non-fitting sequence uses its aligned
+  path (`TraversalStats.repaired_paths`) replayed the same way, matched to
+  the trace by LCS: path positions without an event are model moves, and
+  a pair touching one is `unattributed`. The second replay costs about
+  what the first did (it is the same search); on the claims sample the
+  whole network takes a few seconds.
+- **App**: a *Hand-over of work* section in the Model view between the
+  download row and the event-log export. `_handover_network` is cached
+  on the mine's inputs plus a fingerprint of `mined["repaired_paths"]`,
+  which `_mine` now keeps (the aligned paths, so no second alignment).
+  With the replay off there are no paths and non-fitting cases are
+  reported as not counted. Not shown on a split model (the network is
+  mined on the whole-log tree) or without a resource attribute. The
+  heat-map checkbox and the min-count slider are `_sticky`. The SVG goes
+  through `_svg_viewer`, so it has its own height slider.
+- **Checked in the running app** on the claims sample (org:role): 10
+  performers, 53,488 hand-offs, 19,038 kept, 2,440 unattributed over all
+  5,600 cases (4,990 fitting, 610 on their closest path); the network
+  draws with coloured nodes and weighted edges, the table lists the pairs
+  with median and P90 delays, the heat-map recolours the edges.
+  **Not built / not checked**: clicking a performer to highlight its
+  component on the map (the issue's wish; the two SVGs live in separate
+  `st.iframe` islands, so it needs a bridge like the dashboards one),
+  hand-off counts in the family statistics (the issue's optional item),
+  the downloads, a project save/resume of the two sticky widgets (they
+  are not registry parameters, so they are not saved), and the Cloud.
+- **Not deterministic on a poorly fitting model**, for the same reason as
+  the pruning counts: the aligned paths depend on the alignment budget.
+
 ## What 0.9.4 did: removing infrequent paths (PR #156)
 
 Built in one session (2026-11-16 and 17) from the maintainer's request and
@@ -178,6 +235,10 @@ that.
   `pip index versions pm4py-ucm`. The upload waits at the `pypi`
   environment gate for the maintainer's approval, so `main` can read
   0.9.4 while PyPI still serves 0.9.3.
+- **Unreleased, on branches**: the Excel / Parquet import (PR #168) and
+  the hand-over of work (issue #161, see "Unreleased" above); both add a
+  `### Added` block under `CHANGELOG.md`'s `[Unreleased]`, so the second
+  to merge has a one-line conflict there.
 - 0.9.4 holds PR #156 (see "What 0.9.4 did").
 - 0.9.3 holds PRs #150, #151 and #154 (see "What 0.9.3 did").
 - 0.9.2 holds the sample logs (PR #148) and a `.gitattributes` that pins

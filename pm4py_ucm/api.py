@@ -41,6 +41,7 @@ from .algo.discovery.scenarios.synthesis import (  # noqa: F401
 from .algo.discovery.scenarios import reports as _scenario_reports
 from .algo.discovery import families as _families
 from .algo import performance as _performance
+from .algo import handover as _handover
 
 
 # ---------------------------------------------------------------------------
@@ -1109,6 +1110,69 @@ def write_family_report(
         family, path, stats=stats, title=title,
         images=images, style=style, heat=heat,
     )
+
+
+def discover_handover(
+    log,
+    resource_attribute=None,
+    *,
+    tree=None,
+    mode: str = "model",
+    **kwargs,
+) -> "_handover.HandoverNetwork":
+    """Mine the hand-over of work between performers.
+
+    Who hands work to whom, how often, in how many cases, and with what
+    delay (median and P90) — the organisational view behind the UCM's
+    components. Performers are read from ``resource_attribute`` (a name,
+    a comma-separated priority list, or a list; ``None`` tries
+    ``org:resource``, ``org:role``, ``org:group``, the UCM's own order).
+
+    By default (``mode="model"``) hand-offs are counted **along the
+    replayed model**: pass ``tree``, the process tree the model was mined
+    from (``discover_scenarios`` and the web app keep it). Each case is
+    replayed and a hand-off is counted on every model edge the case
+    walks, so a parallel block hands work from the fork's predecessor to
+    every branch and the counts conserve with the traversal counts; a
+    non-fitting case is counted along its aligned path. A performer
+    handing work to itself is folded into the node (``kept``), not drawn
+    as an edge. ``mode="trace"`` counts consecutive events instead, the
+    directly-follows definition PM4Py's social network uses. See
+    :mod:`pm4py_ucm.algo.handover`.
+
+    Typical use::
+
+        tree = pm4py.discover_process_tree_inductive(log, noise_threshold=0.2)
+        net = pm4py_ucm.discover_handover(log, "org:role", tree=tree)
+        for edge in net.top_edges(10):
+            print(edge.source, "→", edge.target, edge.count, edge.median_delay)
+        pm4py_ucm.save_vis_handover(net, "handover.svg", heatmap=True)
+    """
+    return _handover.discover_handover(
+        log, resource_attribute, tree=tree, mode=mode, **kwargs)
+
+
+def view_handover(net, **kwargs) -> None:
+    """Render a hand-over network (see :func:`discover_handover`) and open
+    it in the system viewer. Keyword arguments go to
+    :func:`pm4py_ucm.visualization.handover.handover_graph`
+    (``heatmap=True`` colours edges by median delay; ``min_count`` and
+    ``top`` thin the edges)."""
+    from .visualization import handover as _hviz
+    _visualizer.view(_hviz.handover_graph(net, **kwargs))
+
+
+def save_vis_handover(net, file_path: str, **kwargs) -> str:
+    """Render a hand-over network to ``file_path``. An ``.svg`` target gets
+    hover text on every performer and hand-off; any other extension
+    (``.png``, ``.pdf`` …) goes through graphviz. Keyword arguments as in
+    :func:`view_handover`."""
+    from .visualization import handover as _hviz
+    if Path(file_path).suffix.lower() == ".svg":
+        Path(file_path).write_text(_hviz.handover_svg(net, **kwargs),
+                                   encoding="utf-8")
+        return file_path
+    return _visualizer.save(_hviz.handover_graph(net, **kwargs), file_path)
 
 
 def save_vis_ucm(

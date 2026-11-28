@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Hand-over of work between performers** (issue #161).
+  `discover_handover(log, resource_attribute, tree=…)` returns a
+  `HandoverNetwork`: for each ordered pair of performers the number of
+  hand-offs, the number of cases, and the mean, median, P90, min and max
+  delay, plus per-performer totals. Hand-offs are counted **along the
+  replayed model** (on every model edge a case walks, so they conserve
+  with the traversal counts; non-fitting cases along their aligned path)
+  and a performer handing work to itself is **folded into its node**
+  (`kept`), the maintainer's two decisions; `mode="trace"` gives the
+  consecutive-events count that agrees with PM4Py's network.
+  `view_handover` / `save_vis_handover` draw the network (nodes coloured
+  like the UCM's components, edge width by count, optional heat-map on
+  delay, hover text in SVG). The web app's Model view gets a **Hand-over
+  of work** panel with the network, a table and SVG / CSV downloads.
+  Definitions in `docs/metrics.md` §10.
+- `choice_signature.replay(..., coarsen_loops=KEEP_REDO)` keeps the
+  `redo` fragments in a fine loop signature.
+
 ## [0.9.4] — 2026-11-17
 
 **Upgrade notes.** This is a patch release that adds a feature and changes

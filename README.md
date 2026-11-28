@@ -70,7 +70,9 @@ log before the miner is started. The full walkthrough is in
   **attribute filter** written in the ƒ metric language — e.g.
   `attr("Channel") == "Web" and duration() > 5`) and **rename or merge
   activities**
-  before mining, preview the diagram in UCM or BPMN notation, and download
+  before mining, preview the diagram in UCM or BPMN notation, see the
+  **hand-over of work** between performers (who hands work to whom, how
+  often, with what delay, counted along the model), and download
   the rendered PNG, the `.jucm` file, a standard **BPMN 2.0** file, or the
   **filtered log itself** as XES/CSV. The filter and rename are global — every view below (and its
   exports) mines the same transformed log.
@@ -444,6 +446,33 @@ In the rendered diagram and the exported `.jucm`, each activity now
 appears inside the rectangle of the team that owns it. See
 [Definitions vs references](#definitions-vs-references) below for the
 data-model story.
+
+### Who hands work to whom — the hand-over network
+
+The components say who does what; the hand-over network says who passes
+work to whom, how often, and how long it waits. Hand-offs are counted
+**along the replayed model** (every model edge a case walks, so a parallel
+block hands work from the fork's predecessor to each branch and the counts
+add up with the traversal counts), and a performer handing work to itself
+is folded into its node rather than drawn as a loop:
+
+```python
+import pm4py
+import pm4py_ucm
+
+log = pm4py.read_xes("log.xes")
+tree = pm4py.discover_process_tree_inductive(log, noise_threshold=0.2)
+net = pm4py_ucm.discover_handover(log, "org:role", tree=tree)
+for edge in net.top_edges(5):
+    print(f"{edge.source} -> {edge.target}: {edge.count} hand-offs in "
+          f"{edge.cases} cases, median delay {edge.median_delay:.0f} s")
+print(net.performers["Clerk"].kept)          # hand-offs the Clerk kept
+pm4py_ucm.save_vis_handover(net, "handover.svg", heatmap=True)
+```
+
+`mode="trace"` counts consecutive events instead (PM4Py's definition).
+The web app shows the same network under the Model view. Definitions in
+[`docs/metrics.md` §10](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md#10-hand-over-of-work-performer-network).
 
 ### Read an existing jUCMNav file
 

@@ -1001,12 +1001,38 @@ def _mine(
             # can be read as the budget decision it is.
             "repair_budget_s": _repair_budget,
         }
+        # The aligned paths of the non-fitting sequences, so the hand-over
+        # network can count those cases along the same paths the traversal
+        # counts use without aligning them again.
+        out["repaired_paths"] = dict(traversal.repaired_paths)
     if prune_spec:
         # A cache hit: _model_tree above has just computed it.
         _, out["prune"], out["dropped_case_ids"], _ = _pruned_tree(
             log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
             prune_spec, _file_hash)
     return out
+
+
+@st.cache_data(show_spinner="Mining the hand-over network...")
+def _handover_network(log_bytes: bytes, log_kind: str, csv_columns,
+                      noise_threshold: float, filter_spec: Tuple,
+                      prune_spec: Tuple, resource_attribute: str,
+                      paths_fp: str, _repaired_paths, _file_hash: str):
+    """The hand-over of work between performers, counted along the model
+    the Model view shows (issue #161; see ``pm4py_ucm.algo.handover``).
+
+    ``_repaired_paths`` are the aligned paths of the non-fitting sequences
+    the mine kept (``mined["repaired_paths"]``), so those cases are
+    counted along the same paths as the traversal counts without a second
+    alignment; ``paths_fp`` stands in for them in the cache key. With the
+    replay off there are none, and the non-fitting cases are reported as
+    not counted rather than aligned here.
+    """
+    log, tree = _model_tree(log_bytes, log_kind, csv_columns, noise_threshold,
+                            filter_spec, _file_hash, prune_spec)
+    return pm4py_ucm.discover_handover(
+        log, resource_attribute, tree=tree,
+        repaired_paths=_repaired_paths if _repaired_paths is not None else {})
 
 
 #: Most values an attribute may have to be offered as a split.
@@ -6434,6 +6460,119 @@ if _view == "Model":
             }
             st.session_state["goto_view"] = "Dashboards"
             st.rerun()
+
+    # ---- Hand-over of work (issue #161) ------------------------------------
+    # The organisational view behind the components: who hands work to whom,
+    # counted along the replayed model (so it conserves with the traversal
+    # counts) with self hand-offs folded into the performer's node — the
+    # maintainer's two decisions. Needs the sidebar's resource attribute.
+    st.markdown("**Hand-over of work**")
+    if split_attribute:
+        st.caption("Not available on a split model: the hand-over network "
+                   "is mined on the single whole-log model.")
+    elif not resource_attribute.strip():
+        st.caption("Set a *Resource attribute* under **Performers** in the "
+                   "sidebar to see who hands work to whom.")
+    else:
+        _ho_paths = mined.get("repaired_paths")
+        _ho_fp = _arg_fingerprint(sorted(_ho_paths.items())
+                                  if _ho_paths else None)
+        try:
+            _ho_net = _handover_network(
+                log_bytes, log_kind, csv_columns, noise_threshold,
+                filter_spec, prune_spec, resource_attribute, _ho_fp,
+                _ho_paths, file_hash)
+        except Exception as _ho_exc:
+            _ho_net = None
+            st.warning(f"The hand-over network could not be mined: {_ho_exc}")
+        if _ho_net is not None and not _ho_net.performers:
+            st.caption(f"No event carries `{resource_attribute}`, so there "
+                       "are no performers to hand work between.")
+        elif _ho_net is not None:
+            h1, h2, h3, h4 = st.columns(4)
+            h1.metric("Performers", f"{len(_ho_net.performers):,}")
+            h2.metric("Hand-offs", f"{_ho_net.handovers:,}",
+                      help="Work passed between two different performers, "
+                           "counted on every model edge a case walks.")
+            h3.metric("Kept", f"{_ho_net.kept:,}",
+                      help="Edges where the same performer did both "
+                           "activities. Folded into the performer's node "
+                           "rather than drawn as a loop.")
+            h4.metric("Unattributed", f"{_ho_net.unattributed:,}",
+                      help="Edges where one side has no performer: the "
+                           "event lacks the attribute, or the activity was "
+                           "inserted by the alignment of a non-fitting case.")
+            _ho_cov = (
+                f"Counted along the replayed model for "
+                f"{_ho_net.counted_cases:,} of {_ho_net.total_cases:,} cases "
+                f"({_ho_net.fitting_cases:,} fitting"
+                + (f", {_ho_net.repaired_cases:,} on their closest path"
+                   if _ho_net.repaired_cases else "")
+                + (f"; {_ho_net.unexplained_cases:,} not counted"
+                   if _ho_net.unexplained_cases else "")
+                + "). Performers read from `"
+                + "`, `".join(_ho_net.attributes) + "`"
+                + (". Delays run from the handing event's completion to the "
+                   "receiving event's start." if _ho_net.interval else
+                   ". Delays run between the two events' completions.")
+            )
+            st.caption(_ho_cov)
+            hc1, hc2 = st.columns([1, 2])
+            _sticky("ho_heat", lambda: False)
+            _ho_heat = hc1.checkbox(
+                "Heat-map on delay", key="ho_heat",
+                help="Colour each hand-off by its median delay, pale to "
+                     "dark red, on this diagram's own scale.")
+            _sticky_save("ho_heat")
+            _ho_max = max((e.count for e in _ho_net.edges.values()),
+                          default=1)
+            _sticky("ho_min", lambda: 1, options=None)
+            if st.session_state.get("ho_min", 1) > max(_ho_max, 1):
+                st.session_state["ho_min"] = 1
+            _ho_min = hc2.slider(
+                "Hide hand-offs below", min_value=1,
+                max_value=max(_ho_max, 2), key="ho_min",
+                help="Edges with fewer hand-offs than this are not drawn; "
+                     "the numbers above and the table still count them.")
+            _sticky_save("ho_min")
+            from pm4py_ucm.visualization.handover import handover_svg
+            try:
+                _ho_svg = handover_svg(_ho_net, heatmap=_ho_heat,
+                                       min_count=_ho_min)
+            except Exception as _ho_exc:
+                _ho_svg = None
+                st.warning(f"Could not draw the network: {_ho_exc}")
+            if _ho_svg:
+                _svg_viewer(_ho_svg, height=420, key="handover_svg")
+                st.caption(
+                    "Nodes are coloured like the performers' components on "
+                    "the model; edge width follows the number of hand-offs. "
+                    "Hover a node or an edge for its numbers.")
+            _ho_rows = _ho_net.to_rows()
+            if _ho_rows:
+                _ho_df = pd.DataFrame(_ho_rows)
+                _ho_show = _ho_df.rename(columns={
+                    "from": "From", "to": "To", "handovers": "Hand-offs",
+                    "cases": "Cases", "median_delay_s": "Median delay",
+                    "p90_delay_s": "P90 delay", "mean_delay_s": "Mean delay",
+                    "activity_pairs": "Mostly via"})
+                for _c in ("Median delay", "P90 delay", "Mean delay"):
+                    _ho_show[_c] = _ho_show[_c].map(_fmt_duration_s)
+                st.dataframe(_ho_show, hide_index=True, width="stretch",
+                             height=min(400, 38 + 35 * len(_ho_show)))
+                _ho_stem = _safe_download_name(
+                    f"{Path(log_name).stem}_handover", "")
+                hd1, hd2 = st.columns(2)
+                if _ho_svg:
+                    hd1.download_button(
+                        "Download network SVG", data=_ho_svg.encode("utf-8"),
+                        file_name=f"{_ho_stem}.svg", mime="image/svg+xml",
+                        key="ho_dl_svg", width="stretch")
+                hd2.download_button(
+                    "Download hand-offs CSV",
+                    data=_ho_df.to_csv(index=False).encode("utf-8"),
+                    file_name=f"{_ho_stem}.csv", mime="text/csv",
+                    key="ho_dl_csv", width="stretch")
 
     # ---- Event-log export (XES / CSV) --------------------------------------
     # The exact log the model was mined from — the FILTERED log when a filter
