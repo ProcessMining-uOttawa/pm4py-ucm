@@ -37,6 +37,8 @@ Result types
     percentage. No other aggregation applies.
 ``rate``
     Events per unit time; produced as a series, not a per-case value.
+``cost``
+    A sum of money, in the log's currency. Aggregations as for ``time``.
 """
 
 from __future__ import annotations
@@ -63,6 +65,7 @@ AGGS_BY_TYPE: Dict[str, Tuple[str, ...]] = {
     "count": ("avg", "median", "p90", "sum", "min", "max"),
     "percent": ("share",),
     "rate": ("avg", "median", "p90", "max"),
+    "cost": ("avg", "median", "p90", "sum", "min", "max"),
 }
 
 # Which visualisation a widget takes is not a property of the metric: it
@@ -117,6 +120,9 @@ class MetricSpec:
     #: True when the metric reads the per-case hand-over columns, present
     #: only on a table built with a mined hand-over network.
     needs_handover: bool = False
+    #: True when the metric reads the per-event ``cost`` buffer, present
+    #: only on a table built with the log's cost columns.
+    needs_cost: bool = False
 
     @property
     def aggs(self) -> Tuple[str, ...]:
@@ -134,6 +140,7 @@ class MetricSpec:
             "help": self.help,
             "needsInterval": self.needs_interval,
             "needsHandover": self.needs_handover,
+            "needsCost": self.needs_cost,
         }
         if self.case_weighted:
             out["weightingNote"] = WEIGHTING_NOTE
@@ -186,6 +193,21 @@ CATALOG: Tuple[MetricSpec, ...] = (
         id="rework", level="process", label="Rework rate",
         result_type="percent", default_agg="share",
         help="Share of cases in which any activity occurs more than once.",
+    ),
+    # -- cost (the log's own cost columns) ---------------------------------
+    MetricSpec(
+        id="caseCost", level="process", label="Case cost",
+        result_type="cost", default_agg="avg", needs_cost=True,
+        help="The sum of the case's event costs, from the log's cost "
+             "columns. A case with no costed event has no value.",
+    ),
+    MetricSpec(
+        id="actCost", level="activity", label="Activity cost",
+        result_type="cost",
+        params=[Param("activity", "activity", "activity")],
+        default_agg="avg", needs_cost=True, case_weighted=True,
+        help="What the activity cost the case: the sum of its costed "
+             "executions in the case. Cases that skip it have no value.",
     ),
     # -- hand-over of work (per-case columns of a mined network) ---------
     MetricSpec(
@@ -313,7 +335,8 @@ BY_ID: Dict[str, MetricSpec] = {m.id: m for m in CATALOG}
 
 
 def catalog_json(*, interval_log: bool,
-                 handover: bool = False) -> List[Dict[str, object]]:
+                 handover: bool = False,
+                 cost: bool = False) -> List[Dict[str, object]]:
     """The catalog as the client payload sees it.
 
     Neither flag filters the list — entries stay visible so the composer
@@ -329,6 +352,9 @@ def catalog_json(*, interval_log: bool,
         elif m.needs_handover and not handover:
             reason = ("Needs the hand-over network: mine it under "
                       "Hand-over of work in the Model view.")
+        elif m.needs_cost and not cost:
+            reason = ("Needs a cost column: pick one under Costs in the "
+                      "sidebar (a numeric column of the log).")
         out.append({**m.to_json(), "available": not reason,
                     "unavailableReason": reason})
     return out

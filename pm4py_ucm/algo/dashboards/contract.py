@@ -222,6 +222,11 @@ class FactTable:
     #: not, the UI should say so rather than let the reader assume the
     #: dashboard covers the whole log.
     dropped_events: int = 0
+    #: True when the table carries a per-event ``cost`` buffer (built
+    #: with ``cost_columns=``): the ``caseCost`` / ``actCost`` metrics.
+    cost: bool = False
+    #: The label shown after a cost ("CAD"); display only.
+    currency: str = ""
     #: True when the table carries the per-case hand-over columns
     #: (``ho_n``, ``ho_kept``, ``ho_perf``, ``ho_maxd``, ``ho_sumd``): built
     #: with ``handover=`` a mined :class:`~pm4py_ucm.algo.handover.HandoverNetwork`.
@@ -249,6 +254,8 @@ class FactTable:
                 "sampled_from": self.sampled_from,
                 "dropped_events": self.dropped_events,
                 "handover": bool(self.handover),
+                "cost": bool(self.cost),
+                "currency": self.currency or "",
             },
             "activities": self.activities,
             "resources": self.resources,
@@ -630,6 +637,8 @@ def build_fact_table(
     sample_cases: int = DEFAULT_SAMPLE_CASES,
     behaviour=None,
     handover=None,
+    cost_columns=None,
+    currency: str = "",
 ) -> FactTable:
     """Build the client-side fact table for ``log_df``.
 
@@ -663,6 +672,12 @@ def build_fact_table(
         performers, longest and total hand-over delay), which the
         ``handover*`` catalog metrics read; :attr:`FactTable.handover` is
         then true. See ``docs/handover_dashboard.md``.
+    cost_columns, currency
+        The log's cost columns (:mod:`pm4py_ucm.algo.cost`): their sum
+        per event becomes the ``cost`` buffer (``NaN`` where no column is
+        set), read by the ``caseCost`` / ``actCost`` metrics;
+        :attr:`FactTable.cost` is then true. ``currency`` is the label
+        shown after a cost.
 
     Returns
     -------
@@ -773,6 +788,15 @@ def build_fact_table(
             attrs.append(b_attr)
             buffers[b_attr.buffer] = b_buffer
 
+    has_cost = False
+    if cost_columns:
+        from ..cost import event_costs, resolve_cost_columns
+        cols = resolve_cost_columns(df, cost_columns)
+        if cols:
+            buffers["cost"] = event_costs(df, cols).to_numpy(
+                dtype=np.float64, copy=True)
+            has_cost = True
+
     has_handover = False
     if handover is not None and getattr(handover, "case_stats", None):
         h_buffers, h_attr = _handover_buffers(
@@ -795,5 +819,7 @@ def build_fact_table(
         sampled_from=sampled_from,
         dropped_events=dropped_events,
         handover=has_handover,
+        cost=has_cost,
+        currency=str(currency or ""),
         case_ids=list(case_ids),
     )

@@ -490,7 +490,10 @@ statistics designed for *comparison across cells* (definitions:
 - **Process level** — case count and share of the log, event count,
   events per case (min/mean/median/max), **case duration
   min/mean/median/max, std, P90/P95 and the TOTAL across the cell's
-  cases**, distinct activities, rework (share of cases repeating an
+  cases**, **cost per case** (mean/median/min/max, std, P90/P95 and
+  the cell's total, when `parameters={"cost_columns": …}` names the
+  log's cost columns — [`metrics.md` §11](metrics.md)), distinct
+  activities, rework (share of cases repeating an
   activity, mean repeats per case), start and end activities, the
   concurrency-aware behavioural variant count beside the plain
   sequence-variant count, and replay fitness. Variants are counted with
@@ -502,8 +505,9 @@ statistics designed for *comparison across cells* (definitions:
   event ≈ waiting + service — derivable from *any* timestamped log, so
   single-timestamp logs get activity-level time statistics too), and
   (for interval logs carrying a `start_timestamp` column) service
-  time, each as min/mean/median/max/std/P90/P95/total. Metrics the log
-  cannot support are omitted, never fabricated.
+  time, each as min/mean/median/max/std/P90/P95/total, and — with cost
+  columns — the cost per execution with the same eight aggregates.
+  Metrics the log cannot support are omitted, never fabricated.
 - **Edge level** — directly-follows activity pairs (`Register Claim →
   Quick Assessment`) with frequency, distinct-case frequency, relative
   frequency and the same waiting-time aggregates, ordered by
@@ -541,10 +545,12 @@ external assets: it opens offline in any browser and can be archived
 as supplementary material for a paper. Six views:
 
 - **Overview** — sortable process-level table (click a header to
-  rank) with per-column heat-mapping; the duration columns give the
-  per-case aggregates *and* the cell total.
+  rank) with per-column heat-mapping; the duration columns (and the
+  cost columns, when the statistics carry costs) give the per-case
+  aggregates *and* the cell total.
 - **Compare** — pick any two family members: headline delta cards
-  (absolute and percent change), the two model images side by side
+  (absolute and percent change; durations and costs per case among
+  them), the two model images side by side
   (click to zoom, or open in a separate browser tab), activity and
   edge delta tables (Δ and ratio, diverging color scale, optional
   per-case normalisation), and the two members' choice bars aligned.

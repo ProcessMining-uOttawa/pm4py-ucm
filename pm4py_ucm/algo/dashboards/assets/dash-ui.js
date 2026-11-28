@@ -178,6 +178,7 @@ const AGGS_BY_TYPE = {
   count: ["avg", "median", "p90", "sum", "min", "max"],
   percent: ["share"],
   rate: ["avg", "median", "p90", "max"],
+  cost: ["avg", "median", "p90", "sum", "min", "max"],
 };
 const CUSTOM_DEFAULT_AGG = { percent: "share", time: "avg", count: "avg" };
 

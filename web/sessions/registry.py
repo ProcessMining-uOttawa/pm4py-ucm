@@ -97,6 +97,11 @@ REGISTRY: Tuple[Param, ...] = (
     Param("handover_mined", "handover", False),
     Param("handover_heatmap", "handover", False),
     Param("handover_min_count", "handover", 1),
+    # Costs (stage 0, issue #175): the log's cost columns as chosen in the
+    # sidebar (None = not chosen yet, detect; [] = none) and the currency
+    # label shown after a cost.
+    Param("cost_columns", "cost", None),
+    Param("currency", "cost", ""),
     # Compare.
     Param("compare_a", "compare", None),
     Param("compare_b", "compare", None),
@@ -139,6 +144,8 @@ WIDGET_PARAMS: Dict[str, str] = {
     "sim_b": "simulation_b",
     "ho_heat": "handover_heatmap",
     "ho_min": "handover_min_count",
+    "cfg_cost_cols": "cost_columns",
+    "cfg_currency": "currency",
     # Session flags (functions keyed by the log's hash), by their name.
     "_handover_flag": "handover_mined",
 }

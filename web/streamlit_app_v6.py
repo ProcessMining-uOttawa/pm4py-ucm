@@ -991,8 +991,12 @@ def _mine(
     _progress=None,
     _parses=None,
     prune_spec: Tuple = (),
+    cost_columns: Tuple = (),
 ) -> Dict[str, Any]:
     """Mine a UCM from the event log. Returns .jucm bytes + metadata.
+
+    ``cost_columns`` are the log's cost columns (the sidebar's *Costs*
+    section); the overlay's ``cost_*`` metrics read their sum per event.
 
     The log read, the log filters and the process-tree discovery are
     delegated to :func:`_log_and_tree`, which is cached on the log + noise
@@ -1095,6 +1099,7 @@ def _mine(
             node_metrics=list(overlay_nodes),
             edge_metrics=list(overlay_edges),
             traversal=traversal, tree=tree,
+            parameters=_cost_params(cost_columns),
         )
 
     _phase("Writing .jucm...")
@@ -1159,7 +1164,8 @@ def _mine(
 def _handover_network(log_bytes: bytes, log_kind: str, csv_columns,
                       noise_threshold: float, filter_spec: Tuple,
                       prune_spec: Tuple, resource_attribute: str,
-                      paths_fp: str, _repaired_paths, _file_hash: str):
+                      paths_fp: str, _repaired_paths, _file_hash: str,
+                      cost_columns: Tuple = ()):
     """The hand-over of work between performers, counted along the model
     the Model view shows (issue #161; see ``pm4py_ucm.algo.handover``).
 
@@ -1174,7 +1180,8 @@ def _handover_network(log_bytes: bytes, log_kind: str, csv_columns,
                             filter_spec, _file_hash, prune_spec)
     return pm4py_ucm.discover_handover(
         log, resource_attribute, tree=tree,
-        repaired_paths=_repaired_paths if _repaired_paths is not None else {})
+        repaired_paths=_repaired_paths if _repaired_paths is not None else {},
+        cost_columns=list(cost_columns) or None)
 
 
 def _pin_target_picker(key: str, new_name: str):
@@ -1212,6 +1219,42 @@ def _pin_target_picker(key: str, new_name: str):
     return None
 
 
+def _cost_params(cost_columns) -> Dict[str, Any]:
+    """The ``parameters`` entry that hands the log's cost columns to the
+    overlay, the family statistics and the split miner (``{}`` without)."""
+    return {"cost_columns": list(cost_columns)} if cost_columns else {}
+
+
+@st.cache_data(show_spinner=False)
+def _cost_column_options(log_bytes: bytes, log_kind: str, csv_columns,
+                         filter_spec: Tuple, _file_hash: str):
+    """``(numeric columns, detected cost columns)`` of the loaded log, for
+    the sidebar's *Costs* section (``pm4py_ucm.algo.cost``)."""
+    from pm4py_ucm.algo.cost import detect_cost_columns
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    numeric = [str(c) for c in df.columns
+               if pd.api.types.is_numeric_dtype(df[c])
+               and not pd.api.types.is_bool_dtype(df[c])
+               and str(c) not in ("case:concept:name", "concept:name")]
+    detected = detect_cost_columns(df)
+    for c in detected:
+        if c not in numeric:
+            numeric.append(c)
+    return numeric, detected
+
+
+@st.cache_data(show_spinner=False)
+def _cost_by_performer(log_bytes: bytes, log_kind: str, csv_columns,
+                       filter_spec: Tuple, _file_hash: str,
+                       cost_columns: Tuple, attribute: str):
+    """Cost per value of ``attribute`` (a performer attribute) on the
+    filtered log — the components' side of the cost picture."""
+    from pm4py_ucm.algo.cost import cost_by
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    return cost_by(df, list(cost_columns), attribute)
+
+
 def _handover_flag(file_hash: str) -> str:
     """Session key: the hand-over network was asked for on this log."""
     return f"ho_mined::{file_hash}"
@@ -1230,7 +1273,8 @@ def _handover_wanted(file_hash: str) -> bool:
 
 def _handover_net_for_dashboard(mined, log_bytes, log_kind, csv_columns,
                                 noise_threshold, filter_spec, prune_spec,
-                                resource_attribute, file_hash):
+                                resource_attribute, file_hash,
+                                cost_columns: Tuple = ()):
     """``(network, fingerprint)`` for the dashboards, or ``(None, "")``.
 
     Mined only when :func:`_handover_wanted`; otherwise a pinned widget
@@ -1246,11 +1290,13 @@ def _handover_net_for_dashboard(mined, log_bytes, log_kind, csv_columns,
     try:
         net = _handover_network(
             log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
-            prune_spec, resource_attribute, fp, paths, file_hash)
+            prune_spec, resource_attribute, fp, paths, file_hash,
+            cost_columns)
     except Exception:
         return None, ""
     return net, _arg_fingerprint(file_hash, filter_spec, prune_spec,
-                                 noise_threshold, resource_attribute, fp)
+                                 noise_threshold, resource_attribute, fp,
+                                 cost_columns)
 
 
 def _handover_svg_for_dashboard(net) -> str:
@@ -1316,6 +1362,7 @@ def _mine_split(
     _status=None,
     _progress=None,
     prune_spec: Tuple = (),
+    cost_columns: Tuple = (),
 ) -> Dict[str, Any]:
     """Mine the model split along ``split_attribute``. Same result shape as
     :func:`_mine`, plus a ``split`` entry.
@@ -1344,6 +1391,7 @@ def _mine_split(
     decomp_arg = ("off" if decomposition_spec == "off"
                   else dict(decomposition_spec))
     fit: Dict[str, int] = {}
+    params.update(_cost_params(cost_columns))
     ucm, family = pm4py_ucm.discover_ucm_by_attribute(
         df, split_attribute,
         decomposition=decomp_arg,
@@ -2610,7 +2658,8 @@ def _fact_table(log_bytes: bytes, log_kind: str, csv_columns,
                 log_name: str, filter_spec: Tuple, _file_hash: str,
                 behaviour_noise: Optional[float] = None,
                 prune_spec: Tuple = (), handover_fp: str = "",
-                _handover=None):
+                _handover=None, cost_columns: Tuple = (),
+                currency: str = ""):
     """The per-case fact table the Dashboards view computes over.
 
     ``behaviour_noise`` is the miner's noise threshold when the cases'
@@ -2651,7 +2700,9 @@ def _fact_table(log_bytes: bytes, log_kind: str, csv_columns,
             # The dashboard is still worth having without the extra axis.
             behaviour = None
     return build_fact_table(df, log_name=log_name, behaviour=behaviour,
-                            handover=_handover)
+                            handover=_handover,
+                            cost_columns=list(cost_columns) or None,
+                            currency=currency)
 
 
 @st.cache_data(show_spinner=False)
@@ -2660,7 +2711,8 @@ def _dashboard_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
                            _file_hash: str,
                            behaviour_noise: Optional[float] = None,
                            prune_spec: Tuple = (), handover_fp: str = "",
-                           _handover=None) -> str:
+                           _handover=None, cost_columns: Tuple = (),
+                           currency: str = "") -> str:
     """Dashboards proposed from the log itself, as JSON (``"[]"`` if none).
 
     Takes ``_fact_table``'s own arguments rather than the table, so the key
@@ -2676,10 +2728,27 @@ def _dashboard_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
     try:
         table = _fact_table(log_bytes, log_kind, csv_columns, log_name,
                             filter_spec, _file_hash, behaviour_noise,
-                            prune_spec, handover_fp, _handover)
+                            prune_spec, handover_fp, _handover,
+                            cost_columns, currency)
         return _json.dumps(suggest_dashboards(table))
     except Exception:
         return "[]"
+
+
+def _heat_colour_words(node_metric, edge_metric) -> str:
+    """"red = time", "brown = cost", "blue = counts" — the ramps the
+    heat-map's metrics colour with (``classic.heat_kind``), each named
+    once, in the order shown."""
+    from pm4py_ucm.visualization.ucm.variants.classic import heat_kind
+    words = {"time": "red = time", "cost": "brown = cost",
+             "count": "blue = counts"}
+    seen = []
+    for m in (node_metric, edge_metric):
+        if m:
+            k = heat_kind(m)
+            if k not in seen:
+                seen.append(k)
+    return ", ".join(words[k] for k in seen) or "blue = counts"
 
 
 @st.cache_data(show_spinner=False)
@@ -2861,6 +2930,7 @@ def _mine_family(
     _status=None,
     _progress=None,
     prune_spec: Tuple = (),
+    cost_columns: Tuple = (),
 ) -> Dict[str, Any]:
     """Mine the family and its comparative statistics.
 
@@ -2962,6 +3032,7 @@ def _mine_family(
                 node_metrics=list(overlay_nodes),
                 edge_metrics=list(overlay_edges),
                 traversal=cell_traversal, tree=cell.tree,
+                parameters=_cost_params(cost_columns),
             )
 
     summary_rows = family.summary_rows()
@@ -2973,6 +3044,7 @@ def _mine_family(
     _phase("Computing family statistics...")
     family_stats = pm4py_ucm.compute_family_stats(
         family, progress_callback=_progress,
+        parameters=_cost_params(cost_columns),
     )
 
     # The statistics above were the last consumer of the full log for the
@@ -3149,10 +3221,11 @@ def _build_family_report(
     node_metric: Optional[str] = None,
     edge_metric: Optional[str] = None,
     heat_scope: str = "local",
+    currency: str = "",
 ) -> Tuple[Optional[bytes], Optional[str]]:
     """Build the self-contained interactive HTML report (embedded
     per-cell images in the given notation). Cached on
-    ``(mine_fingerprint, style, heat-map settings)`` — same convention as
+    ``(mine_fingerprint, style, heat-map settings, currency)`` — same convention as
     :func:`_render_family_grid`: switching notation re-renders images
     but never re-mines. The embedded model images carry the heat-map when it
     is on, so the report matches the on-screen views. Returns
@@ -3164,6 +3237,7 @@ def _build_family_report(
                 _family, stats=_stats, style=style,
                 heat=_heat_svg_kwargs(
                     _family, heatmap, node_metric, edge_metric, heat_scope),
+                currency=currency,
             )
         except TypeError as _te:
             # An older pm4py_ucm.report without the `heat` kwarg — most often a
@@ -3174,7 +3248,8 @@ def _build_family_report(
             # the whole download.
             if "heat" not in str(_te):
                 raise
-            html = family_report_html(_family, stats=_stats, style=style)
+            html = family_report_html(_family, stats=_stats, style=style,
+                                      currency=currency)
         return html.encode("utf-8"), None
     except Exception as exc:  # pragma: no cover - depends on env
         return None, f"{type(exc).__name__}: {exc}"
@@ -3303,9 +3378,8 @@ def _heat_note(node_metric, edge_metric, scope):
         bits.append(f"edges by **{edge_metric}**")
     scale = {"global": "whole-model scale", "family": "family-wide scale",
              "local": "per-map scale"}.get(scope, "per-map scale")
-    is_time = any(m and m.endswith("_time") for m in (node_metric, edge_metric))
     return (" Heat-map on: " + " and ".join(bits) + f" ({scale}; "
-            + ("red = time" if is_time else "blue")
+            + _heat_colour_words(node_metric, edge_metric)
             + ", darker/thicker = higher).")
 
 
@@ -3486,16 +3560,28 @@ def _open_image_in_tab_button(png_b64: str, label: str = "Open image "
 #: toward the cursor, as do the − / + / Fit buttons; dragging pans, and a
 #: stub click scrolls to its plug-in.
 #:
-#: A PLAIN wheel must stay the browser's: it scrolls the stage and, at the
-#: stage's end, chains to the Streamlit page. The viewer is routinely as
+#: A PLAIN wheel must never be swallowed: it scrolls the stage and, at the
+#: stage's end, goes on to the Streamlit page. The viewer is routinely as
 #: tall as the window (the height slider goes to 1600 px), so a viewer that
 #: swallows the plain wheel — as this one did up to 0.9.2, zooming on every
 #: notch — leaves no wheel route to the rest of the diagram or to the
-#: download row under it. Hence no ``preventDefault`` without Ctrl/Cmd, no
-#: ``overscroll-behavior: contain`` (it stops the chain to the page), and
-#: ``touch-action: pan-x pan-y`` rather than ``none`` so a finger can still
-#: scroll the page through the viewer. ``tests/test_svg_viewer_scroll.py``
-#: pins all three.
+#: download row under it. Hence no ``preventDefault`` on a plain wheel the
+#: stage can take, no ``overscroll-behavior: contain``, and ``touch-action:
+#: pan-x pan-y`` rather than ``none`` so a finger can still scroll the page
+#: through the viewer.
+#:
+#: Leaving the hand-off to the browser's own scroll chaining is not enough
+#: (0.9.3–0.9.5): Chrome latches a wheel gesture to the scroller it starts
+#: on, and once the stage reaches its end the rest of that gesture is
+#: dropped, not chained — with the diagram a few pixels taller than the
+#: stage, every gesture over it died at once and the page seemed stuck
+#: (the built-in Chromium of the desktop app chains; desktop Chrome 158
+#: does not). So the listener keeps the gesture's own running target for
+#: the stage (Chrome scrolls smoothly, so ``scrollTop`` lags the ticks
+#: already queued) and, for the part the stage cannot take, cancels the
+#: event and scrolls the nearest scrollable ancestor of the iframe itself
+#: — Streamlit's main section. ``tests/test_svg_viewer_scroll.py`` pins
+#: all of it.
 _SVG_VIEWER_TEMPLATE = r"""
 <style>
   /* The host iframe (st.iframe) hardcodes scrolling — suppress the root's
@@ -3645,14 +3731,52 @@ _SVG_VIEWER_TEMPLATE = r"""
     stage.scrollTop = oy * f - cy;
   };
   // Ctrl/Cmd + wheel (and a trackpad pinch, which arrives as ctrl+wheel)
-  // zooms toward the cursor. A plain wheel is left to the browser, so it
-  // scrolls the stage and then the page — see the template's comment.
+  // zooms toward the cursor. A plain wheel scrolls the stage, and what the
+  // stage cannot take is handed to the page by hand — see the template's
+  // comment for why the browser's own chaining cannot be relied on.
+  const pageScroller = () => {
+    // The nearest scrollable ancestor of this iframe, in the parent
+    // document (same-origin: st.iframe uses srcdoc). Null when none, or
+    // when the parent is out of reach.
+    try {
+      let el = window.frameElement;
+      while (el && (el = el.parentElement)) {
+        const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+        if (/(auto|scroll)/.test(cs.overflowY)
+            && el.scrollHeight > el.clientHeight) return el;
+      }
+    } catch (_) { /* cross-origin: nothing to forward to */ }
+    return null;
+  };
+  // The gesture's running target for the stage: ticks arrive faster than
+  // the smooth scroll moves scrollTop, so the live value under-reports
+  // what is already queued. A pause longer than the browser's own gesture
+  // latch resets it to the real position.
+  let wheelTarget = 0, wheelAt = -1e9;
   stage.addEventListener("wheel", (e) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      const r = stage.getBoundingClientRect();
+      zoomAt(e.deltaY < 0 ? 1.1 : 1 / 1.1,
+             e.clientX - r.left, e.clientY - r.top);
+      return;
+    }
+    let dy = e.deltaY;
+    if (!dy) return;
+    if (e.deltaMode === 1) dy *= 16;
+    else if (e.deltaMode === 2) dy *= stage.clientHeight;
+    if (e.timeStamp - wheelAt > 300) wheelTarget = stage.scrollTop;
+    wheelAt = e.timeStamp;
+    const max = stage.scrollHeight - stage.clientHeight;
+    const next = Math.min(max, Math.max(0, wheelTarget + dy));
+    const taken = next - wheelTarget, rest = dy - taken;
+    wheelTarget = next;
+    if (Math.abs(rest) < 1) return;        // the stage takes it all
+    const page = pageScroller();
+    if (!page) return;                     // nothing to hand it to
     e.preventDefault();
-    const r = stage.getBoundingClientRect();
-    zoomAt(e.deltaY < 0 ? 1.1 : 1 / 1.1,
-           e.clientX - r.left, e.clientY - r.top);
+    if (taken) stage.scrollTop = next;
+    page.scrollBy(0, rest);
   }, { passive: false });
   // The buttons zoom about the centre of what is showing.
   const zoomCentre = (factor) =>
@@ -4079,6 +4203,9 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
     # ... and the split names one of its attributes.
     st.session_state.pop("cfg_split_attr", None)
     st.session_state.pop("_keep::cfg_split_attr", None)
+    # The cost columns are re-detected on the new log (unless a project
+    # restore sets them, which happens after this).
+    st.session_state.pop("cfg_cost_cols", None)
     if kind in _TABLE_KINDS:
         for k, _, _ in _CSV_AUTOPICK:
             st.session_state.pop(k, None)
@@ -4304,6 +4431,13 @@ def _apply_project_config(cfg, fh, csv_columns=None):
         _sticky_seed("ho_heat", bool(cfg["handover_heatmap"]))
     if "handover_min_count" in cfg:
         _sticky_seed("ho_min", max(1, int(cfg["handover_min_count"] or 1)))
+    # The cost columns: a sidebar multiselect, clamped to the log's columns
+    # when it renders; None (an older project) leaves the detection to run.
+    if cfg.get("cost_columns") is not None:
+        ss["cfg_cost_cols"] = [str(c) for c in cfg["cost_columns"]]
+        ss[f"cost_cols_seeded::{fh}"] = True
+    if "currency" in cfg:
+        ss["cfg_currency"] = str(cfg["currency"] or "")
     if "notation" in cfg:
         ss["cfg_notation"] = "BPMN" if cfg["notation"] == "bpmn" else "UCM"
     if "decomposition" in cfg:
@@ -4815,9 +4949,58 @@ with st.sidebar:
         disabled=_min_support_disabled,
     )
 
+    # ---- Costs (stage 0 of cost analysis, issue #175): the log's own cost
+    # columns, summed per event. Their choice is seeded per log from the
+    # numeric columns named like a cost; a project keeps the choice.
+    _cost_exp = st.expander("Costs", expanded=False,
+                            icon=":material/payments:")
+    cost_columns: Tuple[str, ...] = ()
+    _cost_ready = ("log_bytes" in st.session_state and (
+        st.session_state.get("log_kind") not in _TABLE_KINDS
+        or st.session_state.get("applied_csv_columns") is not None))
+    if _cost_ready:
+        try:
+            _cost_opts, _cost_detected = _cost_column_options(
+                st.session_state["log_bytes"],
+                st.session_state.get("log_kind", ""),
+                st.session_state.get("applied_csv_columns"), (),
+                st.session_state.get("log_hash", ""))
+        except Exception:
+            _cost_opts, _cost_detected = [], []
+        _cost_hash_key = f"cost_cols_seeded::{st.session_state.get('log_hash')}"
+        if _cost_hash_key not in st.session_state:
+            # Seed once per log: the detected columns, unless a project
+            # restore already set the choice.
+            st.session_state[_cost_hash_key] = True
+            if "cfg_cost_cols" not in st.session_state:
+                st.session_state["cfg_cost_cols"] = list(_cost_detected)
+        # A restored or stale choice may name columns this log lacks.
+        st.session_state["cfg_cost_cols"] = [
+            c for c in st.session_state.get("cfg_cost_cols", []) or []
+            if c in _cost_opts]
+        if _cost_opts:
+            _picked = _cost_exp.multiselect(
+                "Cost columns", options=_cost_opts, key="cfg_cost_cols",
+                help="Numeric columns of the log that hold a cost per "
+                     "event; their sum is the event's cost. Columns named "
+                     "like a cost are picked for you. Feeds the overlay's "
+                     "cost_* metrics, the dashboards' cost metrics, the "
+                     "family statistics and the hand-over table.")
+            cost_columns = tuple(_picked)
+        else:
+            _cost_exp.caption("This log has no numeric column to read a "
+                              "cost from.")
+    else:
+        _cost_exp.caption("Load a log to pick its cost columns.")
+    st.session_state.setdefault("cfg_currency", "")
+    currency = _cost_exp.text_input(
+        "Currency label", key="cfg_currency", max_chars=12,
+        help="Shown after cost figures (e.g. CAD). Display only.").strip()
+
     _ovl_exp = st.expander("Performance overlay", expanded=False,
                            icon=":material/speed:")
     from pm4py_ucm.algo.performance import (
+        COST_METRICS as _COST_METRICS,
         EDGE_METRICS as _EDGE_METRICS,
         NODE_METRICS as _NODE_METRICS,
     )
@@ -4871,9 +5054,15 @@ with st.sidebar:
     # The metric multiselects only STAGE a choice; picking a metric
     # re-annotates the model, so changes are batched behind an Apply button
     # (below) instead of re-mining after every single pick.
+    # The cost metrics are offered only while the log has cost columns.
+    if not cost_columns and st.session_state.get(_node_key):
+        st.session_state[_node_key] = [
+            m for m in st.session_state[_node_key] if m not in _COST_METRICS]
     _staged_nodes = _ovl_exp.multiselect(
         "On activities (max 2)",
-        options=list(_NODE_METRICS), key=_node_key,
+        options=[m for m in _NODE_METRICS
+                 if cost_columns or m not in _COST_METRICS],
+        key=_node_key,
         help=(
             "traversal_frequency = how often the log walks this activity "
             "in the model (replayed on the process tree) — it matches the "
@@ -6249,6 +6438,7 @@ try:
                 _status=status,
                 _progress=_ProgressUI(status),
                 prune_spec=prune_spec,
+                cost_columns=cost_columns,
             )
         else:
             mined = _mine(
@@ -6262,6 +6452,7 @@ try:
                 _parses=_shared_parses,
                 _progress=_ProgressUI(status),
                 prune_spec=prune_spec,
+                cost_columns=cost_columns,
             )
         status.update(label="Done.", state="complete")
 except Exception as exc:
@@ -6390,6 +6581,10 @@ with st.sidebar:
                 _handover_flag(file_hash))),
             "handover_heatmap": bool(_sticky_get("ho_heat", False)),
             "handover_min_count": int(_sticky_get("ho_min", 1) or 1),
+            # The cost columns as chosen (an empty list is "none"), and
+            # the currency label.
+            "cost_columns": list(cost_columns),
+            "currency": currency,
             # The picks, not the replay-off fallbacks — see the comment at
             # the opt-out checkbox.
             "overlay_nodes": list(overlay_nodes_picked),
@@ -6575,6 +6770,42 @@ if _view == "Model":
             f"{_csv_start_caption(csv_columns, _late)}."
         )
 
+    # The cost picture from the log's own cost columns: what each performer
+    # (component) costs, beside the overlay's per-activity cost_* metrics.
+    if cost_columns and resource_attribute.strip() and not split_attribute:
+        _cost_attr = (resource_attribute.replace(",", " ").split() or [""])[0]
+        try:
+            _cost_rows = _cost_by_performer(
+                log_bytes, log_kind, csv_columns, filter_spec, file_hash,
+                cost_columns, _cost_attr)
+        except Exception:
+            _cost_rows = {}
+        if _cost_rows:
+            _cost_total = sum(v["total"] for v in _cost_rows.values())
+            with st.expander(
+                    f"Costs by performer — {_cost_total:,.2f}"
+                    f"{' ' + currency if currency else ''} in all",
+                    expanded=False, icon=":material/payments:"):
+                st.caption(
+                    f"The sum of `{'`, `'.join(cost_columns)}` per event, by "
+                    f"`{_cost_attr}`. Share = the performer's part of the "
+                    "log's total cost; the per-event figures are the mean, "
+                    "median and P90 cost of one execution.")
+                _cost_df = pd.DataFrame([
+                    {"Performer": k, "Total": v["total"], "Share": v["share"],
+                     "Events": v["n"], "Cases": v["cases"],
+                     "Mean per event": v["mean"], "Median": v["median"],
+                     "P90": v["p90"]}
+                    for k, v in sorted(_cost_rows.items(),
+                                       key=lambda kv: -kv[1]["total"])])
+                st.dataframe(
+                    _cost_df.style.format({
+                        "Total": "{:,.2f}", "Mean per event": "{:,.2f}",
+                        "Median": "{:,.2f}", "P90": "{:,.2f}",
+                        "Share": "{:.1%}"}),
+                    hide_index=True, width="stretch",
+                    height=min(400, 38 + 35 * len(_cost_df)))
+
     # What the replay-based counts describe. Shown right under the counts
     # they qualify, so the coverage is read together with the numbers.
     _split_info = mined.get("split")
@@ -6627,10 +6858,9 @@ if _view == "Model":
                 " Heat-map on: " + " and ".join(_heat_bits)
                 + (" (whole-model scale; " if overlay_heatmap_global
                    else " (per-diagram scale; ")
-                + ("red = time" if any(
-                    _m and _m[0].endswith("_time")
-                    for _m in (overlay_nodes, overlay_edges) if _m)
-                   else "blue")
+                + _heat_colour_words(
+                    overlay_nodes[0] if overlay_nodes else None,
+                    overlay_edges[0] if overlay_edges else None)
                 + ", darker/thicker = higher)."
             )
         # Name the measure. A number on a diagram is ambiguous until you
@@ -6828,7 +7058,7 @@ if _view == "Model":
             _ho_net = _handover_network(
                 log_bytes, log_kind, csv_columns, noise_threshold,
                 filter_spec, prune_spec, resource_attribute, _ho_fp,
-                _ho_paths, file_hash)
+                _ho_paths, file_hash, cost_columns)
         except Exception as _ho_exc:
             _ho_net = None
             st.warning(f"The hand-over network could not be mined: {_ho_exc}")
@@ -7773,6 +8003,7 @@ if _view == "Family":
                             _status=status,
                             _progress=_ProgressUI(status),
                             prune_spec=prune_spec,
+                            cost_columns=cost_columns,
                         )
                         status.update(label="Done.", state="complete")
                     st.session_state["family_fp"] = _family_fp
@@ -7967,7 +8198,7 @@ if _view == "Family":
                         _zip = _family_zip_bytes(_fam_fp, fam["family"])
                         _report_bytes, _report_error = _build_family_report(
                             _fam_fp, style, fam["family"], fam["stats"],
-                            **_view_heat_args())
+                            currency=currency, **_view_heat_args())
                         _grid_png, _, _grid_png_err = _render_family_grid(
                             _fam_fp, style, fam["family"], **_view_heat_args())
                         try:
@@ -8102,9 +8333,18 @@ if _view == "Compare":
             "**Family overview** — one row per combination; click a "
             "column header to rank. Durations are per case; "
             "`duration_total_s` is the **total** across all of the "
-            "cell's cases."
+            "cell's cases"
+            + (", and so are the costs (`cost_total`)."
+               if getattr(_stats, "has_cost", False) else ".")
         )
         _proc = _stats.process_frame()
+
+        def _fmt_cost_v(value) -> str:
+            """A cost figure with the sidebar's currency label."""
+            from pm4py_ucm.algo.cost import format_cost
+            if value is None or pd.isna(value):
+                return "—"
+            return format_cost(float(value), currency)
         # Explicit format per column — raw floats would print with
         # full precision (e.g. 13.929231); never show more than two
         # decimals.
@@ -8112,6 +8352,8 @@ if _view == "Compare":
         for _c in _proc.columns:
             if _c.startswith("duration_"):
                 _proc_fmts[_c] = _fmt_duration_s
+            elif _c.startswith("cost_"):
+                _proc_fmts[_c] = _fmt_cost_v
             elif _c.startswith("events_per_case"):
                 _proc_fmts[_c] = "{:.2f}"
             elif _c == "rework_case_fraction":
@@ -8171,6 +8413,15 @@ if _view == "Compare":
                  _fmt_duration_s, "inverse"),
                 ("TOTAL duration", lambda c: c.duration.get("total"),
                  _fmt_duration_s, "inverse"),
+            ]
+        if getattr(_stats, "has_cost", False):
+            _card_defs[-1:-1] = [
+                ("Mean cost / case", lambda c: c.cost.get("mean"),
+                 _fmt_cost_v, "inverse"),
+                ("Median cost / case", lambda c: c.cost.get("median"),
+                 _fmt_cost_v, "inverse"),
+                ("TOTAL cost", lambda c: c.cost.get("total"),
+                 _fmt_cost_v, "inverse"),
             ]
         # Rows of three — six side-by-side columns truncate the
         # "A -> B" values on ordinary screens.
@@ -8266,7 +8517,7 @@ if _view == "Compare":
                          row_name):
             """Rows: A value, B value, Δ, ratio for every named entry
             present in either cell; returns (frame, formats). ``kind``
-            is ``"count"`` | ``"time"`` | ``"ratio"``."""
+            is ``"count"`` | ``"time"`` | ``"ratio"`` | ``"cost"``."""
             is_time = kind == "time"
             rows = []
             for name in names:
@@ -8295,6 +8546,9 @@ if _view == "Compare":
             frame = pd.DataFrame(rows).set_index(row_name)
             if is_time:
                 fmts = {c: _fmt_duration_s for c in frame.columns
+                        if c != "ratio B/A"}
+            elif kind == "cost":
+                fmts = {c: _fmt_cost_v for c in frame.columns
                         if c != "ratio B/A"}
             elif kind == "ratio":
                 fmts = {c: "{:.1%}" for c in frame.columns
@@ -8342,6 +8596,18 @@ if _view == "Compare":
                 ("sojourn_p90_time", "P90 sojourn time", "time"),
                 ("sojourn_p95_time", "P95 sojourn time", "time"),
                 ("sojourn_total_time", "total sojourn time", "time"),
+            ]
+        if getattr(_stats, "has_cost", False):
+            # The overlay's eight cost aggregates per execution.
+            _metric_opts += [
+                ("cost_mean", "mean cost (per execution)", "cost"),
+                ("cost_median", "median cost", "cost"),
+                ("cost_min", "min cost", "cost"),
+                ("cost_max", "max cost", "cost"),
+                ("cost_std", "std cost", "cost"),
+                ("cost_p90", "P90 cost", "cost"),
+                ("cost_p95", "P95 cost", "cost"),
+                ("cost_total", "total cost", "cost"),
             ]
         ac1, ac2 = st.columns([2, 1])
         _m_label = ac1.selectbox(
@@ -8460,7 +8726,7 @@ if _view == "Compare":
         st.divider()
         _rep_bytes, _rep_err = _build_family_report(
             _cmp_fp, style, _cmp_fam["family"], _stats,
-            **_view_heat_args(),
+            currency=currency, **_view_heat_args(),
         )
         if _rep_bytes is not None:
             st.download_button(
@@ -8503,7 +8769,8 @@ if _view == "Dashboards":
     # serves a pinned widget. Otherwise offer to mine it here.
     _ho_net, _ho_fp = _handover_net_for_dashboard(
         mined, log_bytes, log_kind, csv_columns, noise_threshold,
-        filter_spec, prune_spec, resource_attribute, file_hash)
+        filter_spec, prune_spec, resource_attribute, file_hash,
+        cost_columns)
     if (_ho_net is None and resource_attribute.strip() and mined is not None
             and not split_attribute):
         if st.button("Mine the hand-over network", key="ho_mine_dash",
@@ -8517,7 +8784,7 @@ if _view == "Dashboards":
     try:
         _ft = _fact_table(log_bytes, log_kind, csv_columns, log_name,
                           filter_spec, file_hash, _bv_noise, prune_spec,
-                          _ho_fp, _ho_net)
+                          _ho_fp, _ho_net, cost_columns, currency)
     except Exception as exc:
         st.error(
             f"Could not prepare dashboard data: {type(exc).__name__}: {exc}"
@@ -8586,7 +8853,7 @@ if _view == "Dashboards":
     _sugg_json = _dashboard_suggestions(log_bytes, log_kind, csv_columns,
                                         log_name, filter_spec, file_hash,
                                         _bv_noise, prune_spec, _ho_fp,
-                                        _ho_net)
+                                        _ho_net, cost_columns, currency)
     _sugg = _json.loads(_sugg_json)
     _specs_json = _json.dumps(_sugg[0]["specs"] if _sugg
                               else _DEFAULT_DASHBOARD_SPECS)

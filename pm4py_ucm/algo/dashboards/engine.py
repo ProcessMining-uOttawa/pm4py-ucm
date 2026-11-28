@@ -245,6 +245,35 @@ def per_case_values(table: FactTable, metric: str,
     if metric == "eventCount":
         return _counts(table).astype(np.float64)
 
+    if metric == "caseCost":
+        # The sum of the case's costed events; a case with none has no
+        # value (docs/metrics.md §11).
+        cost = table.buffers.get("cost")
+        out = np.full(n, np.nan)
+        if cost is None:
+            return out
+        has = np.isfinite(cost)
+        case_of = _case_of_event(table)
+        sums = np.bincount(case_of[has], weights=cost[has], minlength=n)
+        counts = np.bincount(case_of[has], minlength=n)
+        out[counts > 0] = sums[counts > 0]
+        return out
+
+    if metric == "actCost":
+        # What the activity cost the case: the sum of its costed
+        # executions; a case that skips it has no value.
+        cost = table.buffers.get("cost")
+        out = np.full(n, np.nan)
+        if cost is None:
+            return out
+        code = _act_code(table, p.get("activity", ""))
+        has = np.isfinite(cost) & (table.act_codes == code)
+        case_of = _case_of_event(table)
+        sums = np.bincount(case_of[has], weights=cost[has], minlength=n)
+        counts = np.bincount(case_of[has], minlength=n)
+        out[counts > 0] = sums[counts > 0]
+        return out
+
     if metric in _HANDOVER_METRICS:
         # The per-case hand-over columns (docs/handover_dashboard.md): the
         # dtype's maximum is the missing sentinel, delays are seconds.
@@ -1042,7 +1071,8 @@ def series_values(table: FactTable, metric: str,
 # ---------------------------------------------------------------------------
 
 #: Display unit per result type.
-UNIT_BY_TYPE = {"time": "d", "percent": "%", "count": "n", "rate": "n"}
+UNIT_BY_TYPE = {"time": "d", "percent": "%", "count": "n", "rate": "n",
+                "cost": "cost"}
 
 
 def round_half_away(value: float, digits: int = 0) -> float:
@@ -1100,6 +1130,10 @@ def fmt(value: Optional[float], unit: str) -> str:
         return f"{round_half_away(value, 1):.1f}%"
     if unit == "d":
         return fmt_days(value)
+    if unit == "cost":
+        # Money keeps its cents, with thousands separators; the currency
+        # is the table's label, shown by the UI beside the value.
+        return f"{round_half_away(value, 2):,.2f}"
     return f"{int(round_half_away(value)):,}"
 
 

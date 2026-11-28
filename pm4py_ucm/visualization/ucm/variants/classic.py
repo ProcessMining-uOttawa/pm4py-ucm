@@ -417,11 +417,18 @@ _HEAT_EDGE_PW = {STYLE_UCM: (2.6, 6.5), STYLE_BPMN: (1.33, 6.0)}
 #: Contour / marker ramp endpoints (light = lowest value, dark = highest), RGB.
 _HEAT_RED = ((250, 170, 170), (127, 20, 20))    # pinkish → dark red
 _HEAT_BLUE = ((150, 195, 250), (20, 55, 140))   # light blue → dark blue
+_HEAT_BROWN = ((225, 190, 150), (95, 50, 15))   # tan → dark brown (cost)
 #: FILL ramp for BPMN activity boxes — a paler wash than the contour ramp, so
 #: the box interior reads as tinted (with value) while the border stays the
 #: stronger signal. Endpoints kept lighter than the contour endpoints above.
 _HEAT_RED_FILL = ((253, 236, 236), (244, 176, 176))   # near-white → pastel red
 _HEAT_BLUE_FILL = ((235, 242, 253), (176, 202, 244))  # near-white → pastel blue
+_HEAT_BROWN_FILL = ((250, 243, 232), (225, 200, 165))  # near-white → pastel tan
+#: Ramps by metric kind: time (red), cost (brown), everything else — counts,
+#: coverage, shares — blue.
+_HEAT_RAMPS = {"time": (_HEAT_RED, _HEAT_RED_FILL),
+               "cost": (_HEAT_BROWN, _HEAT_BROWN_FILL),
+               "count": (_HEAT_BLUE, _HEAT_BLUE_FILL)}
 #: UCM responsibility marker: square side (inches) at the lowest and highest
 #: value. The marker grows with the value so a hot responsibility is easy to
 #: spot; the small fixed 0.10 marker was hard to see.
@@ -437,13 +444,30 @@ def _metric_is_time(metric: "Optional[str]") -> bool:
     return bool(metric) and metric.endswith("_time")
 
 
+def heat_kind(metric: "Optional[str]", time_flag=None) -> str:
+    """The ramp a metric colours with: ``"time"`` for the ``*_time``
+    aggregates (red), ``"cost"`` for the ``cost_*`` ones (brown), else
+    ``"count"`` (blue). ``time_flag`` is the legacy ``(metric, time_based)``
+    boolean callers still pass; a string is taken as the kind itself."""
+    if isinstance(time_flag, str) and time_flag in _HEAT_RAMPS:
+        return time_flag
+    if metric and metric.startswith("cost_"):
+        return "cost"
+    if time_flag is True or _metric_is_time(metric):
+        return "time"
+    return "count"
+
+
 def _parse_perf_value(text: "Optional[str]") -> "Optional[float]":
     """A numeric value from a formatted ``perf_<metric>`` string
     (``"42"``, ``"50.0%"``, ``"15.2d"``). The display rounding is immaterial
     to a visual gradient, so it is accepted rather than stored exactly."""
     if not text:
         return None
-    s = text.strip()
+    # Thousands separators ("20,359.32", a cost): without this the costly
+    # activity parsed to nothing and was drawn at the cold end while the
+    # cheap one carried the whole scale.
+    s = text.strip().replace(",", "")
     if not s:
         return None
     if s.endswith("%"):
@@ -574,14 +598,25 @@ def _lerp_rgb(lo, hi, t: float) -> str:
         f"{round(lo[i] + (hi[i] - lo[i]) * t):02x}" for i in range(3))
 
 
-def _heat_color(t: float, time_based: bool) -> str:
-    """Contour / marker colour: the stronger ramp (light → dark)."""
-    return _lerp_rgb(*(_HEAT_RED if time_based else _HEAT_BLUE), t)
+def _ramp_of(kind):
+    """``(contour ramp, fill ramp)`` for a kind, or for the legacy boolean
+    (``True`` = time)."""
+    if kind is True:
+        kind = "time"
+    elif kind is False or kind is None:
+        kind = "count"
+    return _HEAT_RAMPS.get(kind, _HEAT_RAMPS["count"])
 
 
-def _heat_fill_color(t: float, time_based: bool) -> str:
+def _heat_color(t: float, kind) -> str:
+    """Contour / marker colour: the stronger ramp (light → dark). ``kind``
+    is :func:`heat_kind`'s result, or the legacy time boolean."""
+    return _lerp_rgb(*_ramp_of(kind)[0], t)
+
+
+def _heat_fill_color(t: float, kind) -> str:
     """BPMN activity-box fill: a paler wash than the contour, tinted by value."""
-    return _lerp_rgb(*(_HEAT_RED_FILL if time_based else _HEAT_BLUE_FILL), t)
+    return _lerp_rgb(*_ramp_of(kind)[1], t)
 
 
 def heat_span(models, node_metric=None, edge_metric=None):
@@ -870,6 +905,7 @@ def _emit_map(
     node_heat_time = False
     if heatmap_node:
         _metric, node_heat_time = heatmap_node
+        node_heat_time = heat_kind(_metric, node_heat_time)
         _nvals = {
             id(n): _perf_metric_value(n, _metric)
             for n in ucm_map.nodes
@@ -881,6 +917,7 @@ def _emit_map(
     edge_heat_time = False
     if heatmap_edge:
         _metric, edge_heat_time = heatmap_edge
+        edge_heat_time = heat_kind(_metric, edge_heat_time)
         # Each arc takes its whole segment's value (propagated across empty
         # points), so a path reads as one coloured/thick line up to the next
         # real node rather than only its first arc being emphasised.

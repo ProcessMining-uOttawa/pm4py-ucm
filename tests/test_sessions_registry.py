@@ -35,6 +35,8 @@ FULL_VALUES = {
     "handover_mined": True,
     "handover_heatmap": False,
     "handover_min_count": 3,
+    "cost_columns": ["ResourceCost", "FixedCost"],
+    "currency": "CAD",
     "resource_attribute": "org:resource",
     "overlay_nodes": ["frequency", "sojourn_median_time"],
     "overlay_edges": ["percentage", "frequency"],

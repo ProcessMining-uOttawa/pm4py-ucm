@@ -386,8 +386,9 @@ the opt-out are saved with a project and with the exported Python script (as
 
 **Heat-map emphasis** (on by default once a metric is shown) additionally
 colours and thickens activities and edges by the value of the **first**
-metric of each layer: a **time** metric drives a **red** ramp, any other a
-**blue** one, with lighter/thinner = lower and darker/thicker = higher. It
+metric of each layer: a **time** metric drives a **red** ramp, a **cost**
+metric a **brown** one, any other a **blue** one, with lighter/thinner =
+lower and darker/thicker = higher. It
 applies across the **Model, Family and Compare** views. The **Heat-map
 scale** is three-way:
 
@@ -489,6 +490,16 @@ Downloads:
 
   ![Hand-over of work dashboard](PM4Py-UCM-Handover.png)
 
+- **Costs by performer** — when the sidebar's **Costs** section names cost
+  columns (numeric columns of the log named like a cost are picked for
+  you; their sum is the event's cost), an expander under the counts lists
+  what each performer costs: total, share of the log's cost, and the
+  mean, median and P90 cost of one execution. The overlay gains
+  `cost_*` on activities (the same eight aggregates as the time
+  metrics: mean, median, min, max, std, p90, p95, total), the dashboards gain `caseCost` / `actCost` and a
+  **Costs** suggestion, the family statistics a cost per cell, and the
+  hand-over table the cost of the work received. Definitions in
+  [`docs/metrics.md` §11](../docs/metrics.md#11-cost-the-logs-own-cost-columns).
 - **Event-log export** — **⬇ Prepare log export** → **Download XES** /
   **Download CSV**: the log the model was mined from, with the active
   filters applied.

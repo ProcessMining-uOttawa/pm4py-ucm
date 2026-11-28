@@ -11,11 +11,13 @@ each with a different pair selected).
 Six views:
 
 * **Overview** — sortable process-level table (cases, events, events
-  per case, case-duration min/median/mean/max/**total**, variants,
-  fitness) with per-column heat-mapping;
-* **Compare** — pick any two cells: headline delta cards, the two
-  model images side by side, an activity delta table (Δ and ratio,
-  diverging color scale, optional per-case normalisation), and
+  per case, case-duration min/median/mean/max/**total**, cost per case
+  when the statistics carry one, variants, fitness) with per-column
+  heat-mapping;
+* **Compare** — pick any two cells: headline delta cards (durations
+  and costs among them), the two model images side by side, an
+  activity delta table (Δ and ratio, diverging color scale, optional
+  per-case normalisation; the cost metrics with the others), and
   aligned choice bars;
 * **Activities** — activities × cells matrix for any metric,
   row/column/global heat-mapping;
@@ -130,6 +132,7 @@ def family_report_html(
     style: str = "ucm",
     image_max_width: int = DEFAULT_IMAGE_MAX_WIDTH,
     heat: Optional[Dict[str, Any]] = None,
+    currency: Optional[str] = None,
 ) -> str:
     """Build the report and return it as an HTML string.
 
@@ -140,12 +143,16 @@ def family_report_html(
     omits the embedded per-cell model images; the statistics views are
     unaffected. The images are now vector SVG, so ``image_max_width`` is
     accepted for backward compatibility but ignored (a vector has no
-    resolution to cap). The output is deterministic for a given family —
-    no timestamps are embedded."""
+    resolution to cap). ``currency`` overrides the label the statistics
+    carry for the cost figures (the app passes its sidebar's). The
+    output is deterministic for a given family — no timestamps are
+    embedded."""
     if stats is None:
         stats = compute_family_stats(family)
 
     data: Dict[str, Any] = stats.to_dict()
+    if currency is not None:
+        data["currency"] = str(currency)
     data["title"] = title or (
         "Model family — by " + " × ".join(stats.attribute_names)
     )
@@ -183,6 +190,7 @@ def write_family_report(
     style: str = "ucm",
     image_max_width: int = DEFAULT_IMAGE_MAX_WIDTH,
     heat: Optional[Dict[str, Any]] = None,
+    currency: Optional[str] = None,
 ) -> str:
     """Write the interactive family report to ``path`` (see
     :func:`family_report_html`). ``heat`` forwards heat-map kwargs to the
@@ -190,6 +198,7 @@ def write_family_report(
     html = family_report_html(
         family, stats=stats, title=title, images=images,
         style=style, image_max_width=image_max_width, heat=heat,
+        currency=currency,
     )
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
@@ -444,6 +453,15 @@ function fmtPct(x, dec) {
 
 // ---------- metric registry ------------------------------------------------
 const hasT = DATA.hasTimestamps, hasI = DATA.hasIntervals;
+// Costs: present when the statistics were computed with the log's cost
+// columns; two decimals with separators, then the currency label.
+const hasC = !!DATA.hasCost, CUR = DATA.currency || "";
+function fmtCost(x) {
+  if (x == null || isNaN(x)) return "—";
+  const t = x.toLocaleString("en-US",
+    {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  return CUR ? t + " " + CUR : t;
+}
 // Ratio (0..1) formatted as a percentage.
 function fmtRatio(x) {
   return (x == null || isNaN(x)) ? "—" : (x * 100).toFixed(1) + "%";
@@ -482,6 +500,15 @@ if (hasT) {
       ["sojourn_total_time","total sojourn time"]])
     ACT_METRICS.push({key: k, label: lab, fmt: fmtDur, perCase: false});
 }
+if (hasC) {
+  // The overlay's eight cost aggregates per execution of the activity.
+  for (const [k, lab] of [["cost_mean","mean cost (per execution)"],
+      ["cost_median","median cost"], ["cost_min","min cost"],
+      ["cost_max","max cost"], ["cost_std","std cost"],
+      ["cost_p90","P90 cost"], ["cost_p95","P95 cost"],
+      ["cost_total","total cost"]])
+    ACT_METRICS.push({key: k, label: lab, fmt: fmtCost, perCase: false});
+}
 const EDGE_METRICS = [
   {key: "frequency", label: "frequency (traversals)", fmt: fmtNum,
    perCase: true},
@@ -515,6 +542,12 @@ const PROC_COLS = (() => {
         ["std","std"],["total","TOTAL"]])
       c.push({key: "dur_" + k, label: "duration " + lab,
               get: x => x.duration[k], fmt: fmtDur});
+  }
+  if (hasC) {
+    for (const [k, lab] of [["mean","mean"],["median","median"],
+        ["p90","P90"],["max","max"],["total","TOTAL"]])
+      c.push({key: "cost_" + k, label: "cost " + lab,
+              get: x => x.cost ? x.cost[k] : null, fmt: fmtCost});
   }
   c.push({key: "rework", label: "rework (cases w/ repeat)",
           get: x => x.rework ? x.rework.case_fraction : null,
@@ -611,6 +644,7 @@ function renderTable(el, id, cols, rows, opts) {
   if (DATA.skipped.length) chips.push(DATA.skipped.length + " small cells skipped");
   chips.push(hasI ? "interval log — service times available"
     : (hasT ? "single timestamps — no service times" : "no timestamps"));
+  if (hasC) chips.push("costs from the log" + (CUR ? " (" + esc(CUR) + ")" : ""));
   document.getElementById("chips").innerHTML =
     chips.map(c => '<span class="chip">' + c + "</span>").join("");
 })();
@@ -646,7 +680,7 @@ function showView(id) {
     '<p class="hint">Click a column header to rank the processes. ' +
     'Colors are scaled per column (darker = larger). Durations are per ' +
     'case; <b>duration TOTAL</b> is the sum over all of the cell’s ' +
-    'cases.</p>' +
+    'cases' + (hasC ? ', and so are the costs' : '') + '.</p>' +
     '<div class="controls"><label class="toggle">' +
     '<input type="checkbox" id="ov-heat" checked> heatmap</label></div>' +
     '<div id="ov-table"></div>' +
@@ -782,6 +816,13 @@ function showView(id) {
       defs.push(["median duration", c => c.duration.median, fmtDur]);
       defs.push(["P90 duration", c => c.duration.p90, fmtDur]);
       defs.push(["TOTAL duration", c => c.duration.total, fmtDur]);
+    }
+    if (hasC) {
+      const cost = (c, k) => c.cost ? c.cost[k] : null;
+      defs.push(["mean cost / case", c => cost(c, "mean"), fmtCost]);
+      defs.push(["median cost / case", c => cost(c, "median"), fmtCost]);
+      defs.push(["P90 cost / case", c => cost(c, "p90"), fmtCost]);
+      defs.push(["TOTAL cost", c => cost(c, "total"), fmtCost]);
     }
     defs.push(["rework rate", c => c.rework ? c.rework.case_fraction : null,
                fmtRatio]);

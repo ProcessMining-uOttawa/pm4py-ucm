@@ -976,6 +976,21 @@ def test_generated_reader_matches_the_app_on_a_workbook(tmp_path):
 # The hand-over section travels with the export (a 0.9.5 follow-up).
 # ---------------------------------------------------------------------------
 
+def test_cost_columns_and_currency_are_emitted():
+    src = generate_script(_doc({"cost_columns": ["ResourceCost", "FixedCost"],
+                                "currency": "CAD"}), include_dashboards=True,
+                          include_family=True)
+    assert "COST_COLUMNS = ['ResourceCost', 'FixedCost']" in src
+    assert "CURRENCY = 'CAD'" in src and "def cost_params():" in src
+    assert "parameters=cost_params())" in src           # the overlay
+    assert ('family, parameters={**cost_params(), "currency": CURRENCY})'
+            in src)                                      # the statistics
+    assert "cost_columns=COST_COLUMNS, currency=CURRENCY" in src  # the table
+    assert "cost_columns=COST_COLUMNS)" in src           # the hand-over
+    none = generate_script(_doc({}))
+    assert "COST_COLUMNS = None" in none
+
+
 def test_handover_settings_are_emitted_and_gate_the_step():
     src = generate_script(_doc({"handover_mined": True, "handover_heatmap": True,
                                 "handover_min_count": 25}))

@@ -76,6 +76,12 @@ class CellStats:
     #: "total", "std", "p90", "p95"}`` — absent (empty) when the log has
     #: no timestamps.
     duration: Dict[str, float] = field(default_factory=dict)
+    #: cost per case in the log's currency: the eight aggregates of the
+    #: time metrics, ``{"mean", "median", "min", "max", "std", "p90",
+    #: "p95", "total"}`` plus ``"n"``, over the cases with a costed event
+    #: — present only when the statistics were computed with
+    #: ``cost_columns`` (:mod:`pm4py_ucm.algo.cost`).
+    cost: Dict[str, float] = field(default_factory=dict)
     #: rework / repetition: ``{"case_fraction"``: share of cases with at
     #: least one repeated activity, ``"mean_repeats_per_case"``: mean
     #: over cases of Σ(count−1) repeat executions ``}``.
@@ -91,10 +97,13 @@ class CellStats:
     #: replayed cleanly.
     variants: Dict[str, float] = field(default_factory=dict)
     #: per-activity statistics: ``{activity: {"frequency",
-    #: "case_coverage", "mean_time", ..., "sojourn_mean_time", ...}}``.
+    #: "case_coverage", "mean_time", ..., "sojourn_mean_time", ...,
+    #: "cost_mean", ...}}``.
     #: Plain ``*_time`` entries are service times (interval logs
     #: only); ``sojourn_*_time`` entries are the time since the case's
-    #: previous event (any timestamped log).
+    #: previous event (any timestamped log); ``cost_*`` entries (the
+    #: eight aggregates, event-weighted like the overlay's) are present
+    #: only with ``cost_columns``.
     activity: Dict[str, Dict[str, float]] = field(default_factory=dict)
     #: per-edge (directly-follows activity pair) statistics, keyed by
     #: the display label ``"A → B"``: ``{"frequency", "mean_time",
@@ -165,6 +174,11 @@ class FamilyStats:
     #: labels), ordered by descending family-wide frequency so the
     #: busiest handovers list first. Empty without timestamps.
     edge_names: List[str] = field(default_factory=list)
+    #: At least one cell carries a cost (the statistics were computed
+    #: with ``cost_columns`` the log has).
+    has_cost: bool = False
+    #: The currency label the costs are displayed with (may be empty).
+    currency: str = ""
 
     @property
     def cell_labels(self) -> List[str]:
@@ -183,7 +197,8 @@ class FamilyStats:
     def process_frame(self):
         """One row per cell: the process-level metrics side by side.
         Durations are in seconds; ``coverage`` and ``fitness`` in
-        percent."""
+        percent; the ``cost_*`` columns (per case, in the log's
+        currency) are present only when :attr:`has_cost`."""
         import pandas as pd
 
         rows = []
@@ -200,6 +215,9 @@ class FamilyStats:
             for k in ("mean", "median", "min", "max", "total",
                       "std", "p90", "p95"):
                 row[f"duration_{k}_s"] = c.duration.get(k)
+            if self.has_cost:
+                for k in ("mean", "median", "p90", "max", "total"):
+                    row[f"cost_{k}"] = c.cost.get(k)
             row["rework_case_fraction"] = c.rework.get("case_fraction")
             row["rework_mean_repeats"] = c.rework.get("mean_repeats_per_case")
             row["variants"] = c.variants.get("n_variants")
@@ -272,6 +290,8 @@ class FamilyStats:
             "attributes": list(self.attribute_names),
             "hasIntervals": self.has_intervals,
             "hasTimestamps": self.has_timestamps,
+            "hasCost": self.has_cost,
+            "currency": self.currency,
             "totalCases": self.total_cases,
             "coveredCases": self.covered_cases,
             "droppedCases": self.dropped_cases,
@@ -292,6 +312,7 @@ class FamilyStats:
                     "activities": c.n_activities,
                     "eventsPerCase": dict(c.events_per_case),
                     "duration": dict(c.duration),
+                    "cost": dict(c.cost),
                     "rework": dict(c.rework),
                     "startActivities": dict(c.start_activities),
                     "endActivities": dict(c.end_activities),
@@ -567,8 +588,15 @@ def compute_family_stats(
     start_timestamp_col: str = "start_timestamp",
     coarsen_loops: bool = True,
     progress_callback=None,
+    cost_columns=None,
+    currency: str = "",
 ) -> FamilyStats:
     """Compute :class:`FamilyStats` for a mined family.
+
+    ``cost_columns`` (the log's cost columns, see
+    :mod:`pm4py_ucm.algo.cost`) adds each cell's cost per case
+    (:attr:`CellStats.cost`) and the ``cost_*`` activity metrics of
+    each cell; ``currency`` is the label the report displays them with.
 
     ``progress_callback(stage, done, total)`` (optional) fires per
     processed cell — the per-cell replay dominates this pass. See
@@ -621,6 +649,16 @@ def compute_family_stats(
             cell_df, case_id_col, activity_col,
             timestamp_col, start_timestamp_col,
         )
+        cell_cost: Dict[str, float] = {}
+        if cost_columns:
+            from ...cost import cost_stats as _cost_stats
+            from ...cost import event_costs as _event_costs
+            from ...cost import resolve_cost_columns as _resolve_cost
+            _cc = _resolve_cost(cell_df, cost_columns)
+            if _cc:
+                _per_case = _event_costs(cell_df, _cc).groupby(
+                    cell_df[case_id_col].astype(str)).sum(min_count=1)
+                cell_cost = _cost_stats(_per_case)
 
         edge_stats: Dict[str, Dict[str, float]] = {}
         if has_timestamps:
@@ -630,6 +668,7 @@ def compute_family_stats(
                 activity_col=activity_col,
                 timestamp_col=timestamp_col,
                 start_timestamp_col=start_timestamp_col,
+                cost_columns=cost_columns or None,
             )
             activity_stats = {
                 act: dict(entry) for act, entry in perf.activity.items()
@@ -657,6 +696,22 @@ def compute_family_stats(
                 }
                 for a in freq.index
             }
+            if cost_columns:
+                # The overlay's cost_* activity metrics, which the
+                # timestamped branch gets from compute_performance_stats.
+                from ...cost import cost_stats as _cost_stats
+                from ...cost import event_costs as _event_costs
+                from ...cost import resolve_cost_columns as _resolve_cost
+                _cc = _resolve_cost(cell_df, cost_columns)
+                if _cc:
+                    for act, g in _event_costs(cell_df, _cc).groupby(acts):
+                        agg = _cost_stats(g)
+                        entry = activity_stats.get(str(act))
+                        if agg and entry is not None:
+                            for key in ("mean", "median", "min", "max",
+                                        "std", "p90", "p95", "total"):
+                                if key in agg:
+                                    entry[f"cost_{key}"] = agg[key]
         all_activities.update(activity_stats)
 
         rework = _rework_stats(cell_df, case_id_col, activity_col)
@@ -706,6 +761,7 @@ def compute_family_stats(
                         counts[branch] += int(count)
 
         cells.append(CellStats(
+            cost=cell_cost,
             labels=cell.labels,
             label=cell.label,
             file_stem=family.file_stem(cell),
@@ -746,6 +802,8 @@ def compute_family_stats(
         edge_names=edge_names,
         has_intervals=has_intervals,
         has_timestamps=has_timestamps,
+        has_cost=any(c.cost for c in cells),
+        currency=str(currency or ""),
         total_cases=family.total_cases,
         covered_cases=family.covered_cases,
         dropped_cases=family.dropped_cases,

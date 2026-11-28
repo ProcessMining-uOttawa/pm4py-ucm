@@ -10,11 +10,21 @@ the diagram the wheel could neither scroll to the rest of the diagram nor
 move the page on to the download / export / pin row under it. The page
 simply seemed stuck.
 
+Relying on the browser to chain the scroll out of the iframe was the
+second, quieter version of the same bug (0.9.3–0.9.5): Chrome latches a
+wheel gesture to the scroller it starts on and drops, rather than chains,
+what that scroller cannot take, so a diagram a few pixels taller than the
+stage ate every gesture that began over it. The viewer now hands the
+remainder to the page itself.
+
 The contract these tests pin:
 
-* a **plain wheel belongs to the browser** — the listener returns before
-  ``preventDefault`` unless Ctrl/Cmd is held (a trackpad pinch arrives as
-  ctrl+wheel, so pinch still zooms);
+* a **plain wheel is never swallowed** — ``preventDefault`` runs only in
+  the Ctrl/Cmd branch (a trackpad pinch arrives as ctrl+wheel, so pinch
+  still zooms) or right before the remainder is forwarded to the page;
+* the **remainder goes to the page by hand** — the listener finds the
+  iframe's nearest scrollable ancestor and ``scrollBy``s it; and it keeps
+  its own running target rather than trusting the lagging ``scrollTop``;
 * the scroll may **chain out to the page** — no ``overscroll-behavior:
   contain`` on the stage, which would stop it at the stage's edge;
 * a **finger can scroll through** the viewer — no ``touch-action: none``;
@@ -81,15 +91,41 @@ def test_there_is_a_wheel_listener_to_check(template):
 
 
 def test_plain_wheel_is_not_swallowed(template):
-    """``preventDefault`` only after a Ctrl/Cmd guard has let plain wheels go."""
+    """``preventDefault`` only inside the Ctrl/Cmd zoom branch, or right
+    before the stage's remainder is forwarded to the page."""
     for body in _wheel_listeners(template):
-        assert "preventDefault" in body
-        guard = re.search(
-            r"if\s*\(\s*!\s*\(\s*e\.ctrlKey\s*\|\|\s*e\.metaKey\s*\)\s*\)"
-            r"\s*return\s*;", body)
-        assert guard, "the wheel listener has no Ctrl/Cmd guard"
-        assert guard.end() <= body.index("preventDefault"), \
-            "preventDefault runs before the Ctrl/Cmd guard"
+        calls = [m.start() for m in re.finditer(r"preventDefault", body)]
+        assert calls, "the listener never cancels the Ctrl/Cmd wheel"
+        zoom = re.search(
+            r"if\s*\(\s*e\.ctrlKey\s*\|\|\s*e\.metaKey\s*\)\s*\{", body)
+        assert zoom, "the wheel listener has no Ctrl/Cmd branch"
+        zoom_end = body.index("return;", zoom.end())
+        for at in calls:
+            if zoom.end() <= at <= zoom_end:
+                continue                        # the zoom branch
+            # Forwarding: the remainder is computed and found non-trivial,
+            # a page scroller is found, THEN the event is cancelled and
+            # the page scrolled.
+            before, after = body[:at], body[at:]
+            assert "rest" in before and "pageScroller()" in before, \
+                "a plain wheel is cancelled before its remainder is known"
+            assert re.search(r"if\s*\(\s*!page\s*\)\s*return", before), \
+                "a plain wheel is cancelled with nothing to forward to"
+            assert re.search(r"page\.scrollBy\(", after), \
+                "a plain wheel is cancelled without scrolling the page"
+
+
+def test_remainder_is_forwarded_to_the_page(template):
+    """The hand-off does not rely on the browser: the listener walks up from
+    ``window.frameElement`` to a scrollable ancestor and scrolls it, and
+    keeps a running target instead of reading the lagging ``scrollTop``."""
+    (body,) = _wheel_listeners(template)
+    js = template
+    assert "window.frameElement" in js and "parentElement" in js
+    assert re.search(r"overflowY", js), "scrollability is not checked"
+    assert "page.scrollBy(0, rest)" in body
+    assert "wheelTarget" in body and "stage.scrollTop" in body
+    assert "deltaMode" in body, "line/page wheel deltas are not converted"
 
 
 def test_scroll_can_chain_to_the_page(template):
@@ -129,3 +165,13 @@ def test_guard_fails_on_the_0_9_2_listener():
            '  }, { passive: false });')
     with pytest.raises(AssertionError):
         test_plain_wheel_is_not_swallowed(old)
+
+
+def test_guard_fails_on_the_0_9_5_listener():
+    """… and the one that left the hand-off to the browser."""
+    old = ('stage.addEventListener("wheel", (e) => {\n'
+           '    if (!(e.ctrlKey || e.metaKey)) return;\n'
+           '    e.preventDefault();\n'
+           '  }, { passive: false });')
+    with pytest.raises(AssertionError):
+        test_remainder_is_forwarded_to_the_page(old)

@@ -316,6 +316,12 @@ def apply_log_filters(log, filter_spec):
     return df
 
 
+def cost_params():
+    """The ``parameters`` entry that hands the cost columns to the overlay,
+    the family statistics and the split miner ({} without)."""
+    return {"cost_columns": list(COST_COLUMNS)} if COST_COLUMNS else {}
+
+
 def resource_params():
     """Build the ``parameters`` resource keys the way the app does."""
     params = {}
@@ -600,6 +606,11 @@ def _config(
         f"HANDOVER_MINED = {bool(cfg['handover_mined'])!r}",
         f"HANDOVER_HEATMAP = {bool(cfg['handover_heatmap'])!r}",
         f"HANDOVER_MIN_COUNT = {int(cfg['handover_min_count'])!r}",
+        "# The log's cost columns (their sum per event is the event's cost) "
+        "and the",
+        "# currency label; None or [] = no cost metrics.",
+        f"COST_COLUMNS = {list(cfg['cost_columns']) if cfg['cost_columns'] else None!r}",
+        f"CURRENCY = {str(cfg['currency'] or '')!r}",
         f"OVERLAY_NODES = {list(cfg['overlay_nodes'])!r}",
         f"OVERLAY_EDGES = {list(cfg['overlay_edges'])!r}",
         f"OVERLAY_REPLAY = {bool(cfg['overlay_replay'])!r}",
@@ -659,7 +670,8 @@ def _model_fn() -> str:
         "            log, SPLIT_ATTRIBUTE, decomposition=DECOMPOSITION,\n"
         "            noise_threshold=NOISE_THRESHOLD,\n"
         "            node_metrics=NODE_METRICS, edge_metrics=EDGE_METRICS,\n"
-        "            parameters=resource_params(), prune=prune_arg())\n"
+        "            parameters={**resource_params(), **cost_params()},\n"
+        "            prune=prune_arg())\n"
         "    else:\n"
         "        tree = pm4py.discover_process_tree_inductive(\n"
         "            log, noise_threshold=NOISE_THRESHOLD)\n"
@@ -675,7 +687,8 @@ def _model_fn() -> str:
         "                ucm, log,\n"
         "                node_metrics=NODE_METRICS,\n"
         "                edge_metrics=EDGE_METRICS,\n"
-        "                traversal=traversal, tree=tree)\n"
+        "                traversal=traversal, tree=tree,\n"
+        "                parameters=cost_params())\n"
         '    pm4py_ucm.write_ucm(ucm, str(OUT_DIR / "model.jucm"))\n'
         "    _save_image(pm4py_ucm.save_vis_ucm, ucm,\n"
         '                str(OUT_DIR / "model.png"), style=NOTATION,\n'
@@ -887,7 +900,8 @@ def _family_fn() -> str:
         "                cell.ucm, cell_df,\n"
         "                node_metrics=NODE_METRICS,\n"
         "                edge_metrics=EDGE_METRICS,\n"
-        "                traversal=cell_traversal, tree=cell.tree)\n"
+        "                traversal=cell_traversal, tree=cell.tree,\n"
+        "                parameters=cost_params())\n"
         '    pm4py_ucm.write_ucm_family(family, str(OUT_DIR / "family.zip"))\n'
         "    _save_image(pm4py_ucm.save_vis_ucm_family, family,\n"
         '                str(OUT_DIR / "family_grid.png"), style=NOTATION,\n'
@@ -900,7 +914,8 @@ def _family_fn() -> str:
         "        node_metrics=NODE_METRICS, edge_metrics=EDGE_METRICS)\n"
         "    pm4py_ucm.write_ucm(\n"
         '        umbrella, str(OUT_DIR / "family_umbrella.jucm"))\n'
-        "    stats = pm4py_ucm.compute_family_stats(family)\n"
+        "    stats = pm4py_ucm.compute_family_stats(\n"
+        "        family, parameters={**cost_params(), \"currency\": CURRENCY})\n"
         "    pm4py_ucm.write_family_report(\n"
         '        family, str(OUT_DIR / "family_report.html"),\n'
         "        stats=stats, style=NOTATION, heat=report_heat(family))\n"
@@ -966,12 +981,14 @@ def _dashboards_fn() -> str:
         "            df, noise_threshold=NOISE_THRESHOLD)\n"
         "        _tree, _hdf = prune_tree(_tree, df)\n"
         "        try:\n"
-        "            handover = pm4py_ucm.discover_handover(_hdf, _res, "
-        "tree=_tree)\n"
+        "            handover = pm4py_ucm.discover_handover(\n"
+        "                _hdf, _res, tree=_tree, cost_columns=COST_COLUMNS)\n"
         "        except Exception as exc:\n"
         '            print(f"[warn] hand-over network skipped: {exc}")\n'
         "    table = build_fact_table(df, log_name=Path(DEFAULT_LOG).stem,\n"
-        "                             behaviour=behaviour, handover=handover)\n"
+        "                             behaviour=behaviour, handover=handover,\n"
+        "                             cost_columns=COST_COLUMNS, "
+        "currency=CURRENCY)\n"
         "    # Embed the model SVG only when a dashboard actually pins the "
         "model\n"
         "    # (one per notation, with the same heat-map as the Model view).\n"
@@ -1033,7 +1050,8 @@ def _handover_fn() -> str:
         "    tree = pm4py.discover_process_tree_inductive(\n"
         "        log, noise_threshold=NOISE_THRESHOLD)\n"
         "    tree, log = prune_tree(tree, log)\n"
-        "    net = pm4py_ucm.discover_handover(log, res, tree=tree)\n"
+        "    net = pm4py_ucm.discover_handover(log, res, tree=tree,\n"
+        "                                     cost_columns=COST_COLUMNS)\n"
         '    (OUT_DIR / "handover.svg").write_text(\n'
         "        handover_svg(net, heatmap=HANDOVER_HEATMAP,\n"
         "                     min_count=HANDOVER_MIN_COUNT),\n"

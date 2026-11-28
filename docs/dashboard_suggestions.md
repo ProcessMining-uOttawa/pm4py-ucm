@@ -242,6 +242,14 @@ share of single-performer cases as KPIs, the P90 longest delay, the two
 distributions, and hand-offs by period, by resource and by the strongest
 case attribute.
 
+**Costs** — when the table was built with the log's cost columns
+(`build_fact_table(cost_columns=…)`; the sidebar's *Costs* section).
+Total cost, average and P90 cost per case (the last two with a
+switched-off baseline target), cost by activity (every activity, as
+bars), the case-cost distribution, then total cost by *period*, average
+cost by resource and by the strongest case attribute, and an activity ×
+period cost heatmap. Definitions in [`metrics.md` §11](metrics.md#11-cost-the-logs-own-cost-columns).
+
 ### 2.3 Targets: prefilled, switched off
 
 A suggested KPI on a "less is better" metric (case duration, sojourn,

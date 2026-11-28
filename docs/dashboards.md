@@ -108,6 +108,7 @@ without the decoder caring:
 | `res` | event | index into `resources` (absent when the log has no resource column) |
 | `sdt` | event | start timestamp, seconds since the case's `start` (interval logs only) |
 | `attr<i>`, `behaviour` | case | one column per case attribute: a dictionary index, or the raw number for a numeric attribute |
+| `cost` | event | the event's cost (the sum of the log's cost columns; `NaN` where none is set) — present only on a table built with `cost_columns`; see [`metrics.md` §11](metrics.md#11-cost-the-logs-own-cost-columns) |
 | `ho_n`, `ho_kept`, `ho_perf`, `ho_maxd`, `ho_sumd`, `ho_slow` | case | the hand-over figures of a counted case (hand-offs, kept, performers, longest and total delay in seconds, and the `slowest hand-over` attribute's dictionary index) — present only on a table built with a mined hand-over network; see [`handover_dashboard.md`](handover_dashboard.md) |
 
 Integer columns reserve their dtype's maximum as the *missing* sentinel;
@@ -264,6 +265,8 @@ reconcile — and the composer surfaces it on the affected metrics.
 | `arrivalRate` / `completionRate` | process | rate | cases starting / ending within each month (flows). |
 | `eventCount` | process | count | events in the case. |
 | `rework` | process | percent | 1 when any activity occurs more than once in the case. |
+| `caseCost` | process | cost | the sum of the case's costed events. **Needs cost columns**; no value for a case with none. |
+| `actCost` | activity | cost | the sum of the activity's costed executions in the case; no value for a case that skips it. Needs cost columns. |
 | `handovers` / `handoverKept` / `handoverPerformers` | process | count | hand-offs between different performers along the model edges the case walks / edges the same performer kept / distinct performers in the case. **Need the hand-over network** ([`handover_dashboard.md`](handover_dashboard.md)); a case the network did not count has no value. |
 | `handoverSingle` | process | percent | 1 when the case has no hand-off. Needs the hand-over network. |
 | `handoverMaxDelay` / `handoverTotalDelay` | process | time | the case's longest / total hand-over delay. Needs the hand-over network; no value for a case with no hand-off. |
@@ -292,6 +295,7 @@ Result types, which fix the unit and the aggregations offered:
 | `count` | a cardinality | `n` | `avg` `median` `p90` `sum` `min` `max` |
 | `percent` | a 0/1 indicator | `%` | `share` only — any other `agg` in a spec is overridden |
 | `rate` | none: a monthly series | `n` | `avg` `median` `p90` `max`, over the months |
+| `cost` | a sum of money, two decimals | the log's currency label | `avg` `median` `p90` `sum` `min` `max` |
 
 The three `rate` metrics are **series metrics**. They are not per-case
 values but one point per calendar month from the first case start to the

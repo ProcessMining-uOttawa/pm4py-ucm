@@ -272,7 +272,8 @@ def dashboard_html(
     cfg = {
         "payload": table.to_payload(),
         "catalog": catalog_json(interval_log=table.interval_log,
-                                handover=bool(getattr(table, "handover", False))),
+                                handover=bool(getattr(table, "handover", False)),
+                                cost=bool(getattr(table, "cost", False))),
         "specs": list(specs or []),
         "filters": list(filters or []),
         "name": name,

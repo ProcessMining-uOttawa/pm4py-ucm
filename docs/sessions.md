@@ -131,6 +131,10 @@ Example entries — **not a catalogue**; the registry is the list:
   `false` keeps them in the log, `true` drops them. The exported script
   carries them as `PRUNE_MIN_CASES` / `PRUNE_MIN_SHARE` /
   `PRUNE_DROP_CASES`. See [`infrequent_paths.md`](infrequent_paths.md).
+- `cost_columns` / `currency` — the **Costs** section: the log's cost
+  columns as chosen (`null` in a project saved before the user touched
+  them, which lets the detection run; `[]` is none) and the currency
+  label. The exported script carries them as `COST_COLUMNS` / `CURRENCY`.
 - `handover_mined` / `handover_heatmap` / `handover_min_count` — the
   **Hand-over of work** section of the Model view: whether the network was
   mined in the session (a resumed project with `true` mines it again

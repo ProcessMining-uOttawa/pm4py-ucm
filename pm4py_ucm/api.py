@@ -1056,7 +1056,10 @@ def compute_family_stats(family, parameters: Optional[Dict[str, Any]] = None,
     stays small). ``parameters`` may override the column names
     (``case_id_col``, ``activity_col``, ``timestamp_col``,
     ``start_timestamp_col``); the case-id column defaults to the one the
-    family was mined with. ``coarsen_loops`` (default ``True``) counts
+    family was mined with, and name the log's ``cost_columns`` (see
+    :mod:`pm4py_ucm.algo.cost`) to add each cell's cost per case and
+    per activity, with a ``currency`` label for the report.
+    ``coarsen_loops`` (default ``True``) counts
     behavioural variants with loop iterations collapsed to
     ``{0, 1, >=2}``, as :func:`discover_scenarios` does; pass ``False`` to
     tell every iteration count apart. Returns a
@@ -1076,6 +1079,8 @@ def compute_family_stats(family, parameters: Optional[Dict[str, Any]] = None,
             "start_timestamp_col", "start_timestamp"),
         coarsen_loops=coarsen_loops,
         progress_callback=progress_callback,
+        cost_columns=params.get("cost_columns"),
+        currency=str(params.get("currency") or ""),
     )
 
 

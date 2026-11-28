@@ -881,6 +881,77 @@ def _handover(table, ctx) -> Tuple[str, List[Dict[str, Any]]]:
     return why, specs
 
 
+def _costs(table, ctx) -> Tuple[str, List[Dict[str, Any]]]:
+    """The **Costs** dashboard — proposed only when the table carries the
+    log's cost columns (``build_fact_table(cost_columns=…)``): what the
+    process costs, where the money goes (which activities), and how it
+    varies by period, resource and the strongest case attribute."""
+    import numpy as np
+
+    if not getattr(table, "cost", False):
+        return "", []
+    per_case = per_case_values(table, "caseCost")
+    costed = np.isfinite(per_case)
+    n_costed = int(costed.sum())
+    if n_costed < MIN_SEGMENTS:
+        return "", []
+    total = float(np.nansum(per_case))
+    avg = float(np.nanmean(per_case))
+    med = float(np.nanmedian(per_case))
+    p90 = percentile(per_case[costed], 0.9)
+    cur = (f" {table.currency}" if getattr(table, "currency", "") else "")
+    specs = [
+        _spec("total cost", "caseCost", agg="sum",
+              why=f"{total:,.0f}{cur} over {n_costed:,} costed cases."),
+        _spec("avg cost per case", "caseCost", agg="avg",
+              target=_baseline_target(avg),
+              why=f"A case costs {avg:,.2f}{cur} on average, {med:,.2f}{cur} "
+                  "at the median."),
+        _spec("P90 cost per case", "caseCost", agg="p90",
+              target=_baseline_target(p90),
+              why="One case in ten costs more than this — the tail the "
+                  "average hides."),
+        _spec("Cost by activity", "actCost", agg="sum", viz="bar",
+              rows=ACTIVITY_AXIS,
+              why="Where the money goes: the total cost of every activity "
+                  "side by side."),
+        _spec("Case cost distribution", "caseCost", viz="hist",
+              why="Whether cases cost about the same or fall into groups."),
+    ]
+    if ctx["period"]:
+        specs.append(_spec(
+            f"total cost by {ctx['period']}", "caseCost", agg="sum",
+            viz="line", rows=ctx["period"],
+            why=f"How spending moves by {ctx['period']} of case start."))
+    res_codes, _ = segment_keys(table, "resource")
+    n_res = int(np.unique(res_codes[res_codes >= 0]).size)
+    if MIN_SEGMENTS <= n_res <= MAX_RESOURCES:
+        specs.append(_spec(
+            "avg cost per case by resource", "caseCost", agg="avg",
+            viz="bar", rows="resource",
+            why=f"{n_res} resources open cases: which of them start the "
+                "costly ones. A case is attributed to the resource of its "
+                "first event."))
+    strong = [a for a in ctx["attributes"] if a["strong"]]
+    if strong:
+        specs.append(_spec(
+            f"avg cost per case by {strong[0]['label']}", "caseCost",
+            agg="avg", viz="bar", rows=strong[0]["axis"],
+            why=f"{strong[0]['label']} {strong[0]['reason']}: whether its "
+                "values differ in what a case costs."))
+    if len(table.activities) <= MAX_HEATMAP_ROWS and ctx["period"]:
+        specs.append(_spec(
+            f"Cost, activity × {ctx['period']}", "actCost", agg="sum",
+            viz="table", rows=ACTIVITY_AXIS, cols=ctx["period"],
+            size=_heatmap_size(len(table.activities)),
+            why="Every activity's spend by period: a row that darkens to "
+                "the right is a cost building up."))
+    why = (f"The log carries costs for {_pct(n_costed / table.n_cases)} of "
+           f"cases: {total:,.0f}{cur} in all, {avg:,.2f}{cur} per case on "
+           "average.")
+    return why, specs
+
+
 def _draws(table: FactTable, spec: Dict[str, Any]) -> bool:
     """Whether a segmented widget has enough segments to say anything.
 
@@ -909,6 +980,7 @@ _DASHBOARDS = (
     ("segments", "Segments", _segments),
     ("variants", "Behavioural variants", _variants),
     ("handover", "Hand-over of work", _handover),
+    ("costs", "Costs", _costs),
 )
 
 
