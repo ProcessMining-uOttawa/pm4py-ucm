@@ -62,6 +62,24 @@ parse), and 0.8.0–0.8.3 delivered scenario simulation, coverage and A/B compar
 the validation gates, the variant-filtered log export, and the release
 tooling described below.
 
+## Unreleased: two drift guards for project settings
+
+The maintainer asked how to stop the recurring gap (a new app widget
+that never becomes a registry parameter, so projects and exports miss
+it). `tests/test_session_param_drift.py` looks from the widget side: it
+scans the app for `key="cfg_…"` widgets, `_sticky("…")` keys and
+`def _…_flag(` session flags and fails unless each is in
+`registry.WIDGET_PARAMS` (widget key → parameter id) or
+`registry.NOT_PERSISTED` (with a reason); and it runs the sliced
+`_apply_project_config` on `FULL_VALUES` and fails for any parameter
+that leaves no trace (`_TRACES` in the test says where each restore
+writes). **Rules this imposes**: a settings control must use a `cfg_`
+key or `_sticky`, or the guard cannot see it; a new parameter needs a
+`_TRACES` entry. The slice runs with permissive globals (`_Globals`),
+whose `__missing__` must raise for builtin names or `tuple` and friends
+become mocks. The medium-term fix the maintainer may still want: carry
+the widget key on `Param` and make gather and restore generic.
+
 ## Unreleased: the hand-over section in projects and exports
 
 The maintainer's first use of 0.9.5 (2026-11-28, evening): a project
