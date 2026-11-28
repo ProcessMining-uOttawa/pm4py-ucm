@@ -249,3 +249,42 @@ def test_cost_metrics_colour_with_their_own_ramp():
     assert len({brown, red, blue}) == 3
     assert brown == "#5f320f" and c._heat_color(1.0, True) == red
     assert c._heat_fill_color(0.0, "cost") == "#faf3e8"
+
+
+def test_cost_heat_map_emphasises_the_costly_activity():
+    """Regression: the renderer reads a value back from the formatted
+    metadata, and a cost with a thousands separator did not parse, so the
+    expensive activity was drawn cold and the cheap one hot."""
+    pm4py = pytest.importorskip("pm4py")
+    pytest.importorskip("graphviz")
+    import pm4py_ucm
+    from pm4py_ucm.visualization.ucm.variants import classic as c
+    assert c._parse_perf_value("20,359.32") == 20359.32
+    assert c._parse_perf_value("730.68") == 730.68
+    rows = []
+    for i in range(30):
+        rows += [("c%d" % i, "Cheap", 0, 1.0), ("c%d" % i, "Costly", 1, 700.0)]
+    log = pd.DataFrame([{
+        "case:concept:name": cid, "concept:name": act,
+        "time:timestamp": _T0 + pd.Timedelta(hours=h), "Cost": v}
+        for cid, act, h, v in rows])
+    ucm = pm4py_ucm.discover_ucm_inductive(log, parameters={"resource_attribute": False})
+    pm4py_ucm.annotate_performance(ucm, log, node_metrics=["cost_total"],
+                                   edge_metrics=[], parameters={"cost_columns": ["Cost"]})
+    vals = {}
+    for m in ucm.maps:
+        for n in m.nodes:
+            if getattr(n, "resp_def", None) is not None:
+                vals[n.resp_def.name] = c._perf_metric_value(n, "cost_total")
+    assert vals["Costly"] == 21000.0 and vals["Cheap"] == 30.0
+    try:
+        from pm4py_ucm.visualization.ucm.svg import model_to_svg
+        svg = model_to_svg(ucm, "bpmn", heatmap=True, node_metric="cost_total")
+    except Exception as exc:  # no dot binary
+        pytest.skip(f"graphviz unavailable: {exc}")
+    hot, cold = c._heat_color(1.0, "cost"), c._heat_color(0.0, "cost")
+    i_costly, i_cheap = svg.index("Costly"), svg.index("Cheap")
+    # The hot contour colour appears near the costly activity's box, the
+    # cold one near the cheap activity's.
+    assert hot in svg[max(0, i_costly - 600):i_costly + 200]
+    assert cold in svg[max(0, i_cheap - 600):i_cheap + 200]

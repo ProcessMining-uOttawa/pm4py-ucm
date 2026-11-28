@@ -464,7 +464,10 @@ def _parse_perf_value(text: "Optional[str]") -> "Optional[float]":
     to a visual gradient, so it is accepted rather than stored exactly."""
     if not text:
         return None
-    s = text.strip()
+    # Thousands separators ("20,359.32", a cost): without this the costly
+    # activity parsed to nothing and was drawn at the cold end while the
+    # cheap one carried the whole scale.
+    s = text.strip().replace(",", "")
     if not s:
         return None
     if s.endswith("%"):
