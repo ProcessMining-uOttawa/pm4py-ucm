@@ -41,6 +41,16 @@ const STATE_ORDER = ["missed", "risk", "met"];
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const TIME_AXES = ["year", "quarter", "month", "weekday"];
 export const SERIES_METRICS = ["wip", "arrivalRate", "completionRate"];
+//: metric id → [buffer, kind] for the hand-over metrics (mirrors
+//: engine._HANDOVER_METRICS).
+const HANDOVER_METRICS = {
+  handovers: ["ho_n", "count"],
+  handoverKept: ["ho_kept", "count"],
+  handoverPerformers: ["ho_perf", "count"],
+  handoverSingle: ["ho_n", "single"],
+  handoverMaxDelay: ["ho_maxd", "time"],
+  handoverTotalDelay: ["ho_sumd", "time"],
+};
 //: The one axis that does not partition cases: it varies an activity-level
 //: metric's `activity` parameter over every activity (see byActivity).
 export const ACTIVITY_AXIS = "activity";
@@ -93,6 +103,7 @@ export function decodePayload(payload) {
     intervalLog: payload.log.interval,
     sampledFrom: payload.log.sampled_from,
     droppedEvents: payload.log.dropped_events || 0,
+    handover: !!payload.log.handover,
     activities: payload.activities,
     resources: payload.resources || [],
     attributes: payload.attributes || [],
@@ -208,6 +219,27 @@ export function perCaseValues(t, metric, params) {
     }
     case "eventCount": {
       for (let i = 0; i < n; i++) out[i] = t.off[i + 1] - t.off[i];
+      return out;
+    }
+    case "handovers":
+    case "handoverKept":
+    case "handoverPerformers":
+    case "handoverSingle":
+    case "handoverMaxDelay":
+    case "handoverTotalDelay": {
+      // The per-case hand-over columns (docs/handover_dashboard.md): the
+      // dtype's maximum is the missing sentinel, delays are seconds.
+      const [key, kind] = HANDOVER_METRICS[metric];
+      const raw = t.buffers[key];
+      if (!raw) return out;
+      const missing = SENTINEL[raw.constructor === Uint16Array ? "uint16"
+        : raw.constructor === Uint32Array ? "uint32" : "uint8"];
+      for (let i = 0; i < n; i++) {
+        if (raw[i] === missing) continue;
+        if (kind === "time") out[i] = raw[i] / DAY;
+        else if (kind === "single") out[i] = raw[i] === 0 ? 1 : 0;
+        else out[i] = raw[i];
+      }
       return out;
     }
     case "timeBetween": {
@@ -1420,7 +1452,7 @@ export function computeWidget(spec, t, catalog, dashboardFilters) {
     viz: spec.viz || "kpi", unit, resultType: metric.resultType,
     nCases, agg: aggKind, sampled: t.sampled,
   };
-  if (out.viz === "model") return out;
+  if (out.viz === "model" || out.viz === "handover") return out;
 
   if (SERIES_METRICS.includes(spec.metric)) {
     const pts = seriesValues(t, spec.metric, mask);

@@ -51,6 +51,86 @@ parse), and 0.8.0–0.8.3 delivered scenario simulation, coverage and A/B compar
 the validation gates, the variant-filtered log export, and the release
 tooling described below.
 
+## Unreleased: hand-over of work between performers (issue #161)
+
+Built in one session (2026-11-28), on a branch from `main` beside the
+Excel / Parquet import (PR #168, also unreleased); not yet reviewed by
+the maintainer. His two decisions, taken before the work started:
+**self-loops are folded** into the performer's node, and hand-offs are
+**counted along the replayed model**, not between consecutive events.
+
+- `pm4py_ucm/algo/handover.py`: `discover_handover(log,
+  resource_attribute, tree=, mode=, traversal= | repaired_paths=)` →
+  `HandoverNetwork` (`performers`, `edges`, coverage and totals;
+  `top_edges`, `to_rows`, `performer_rows`). Public through
+  `pm4py_ucm.discover_handover` / `view_handover` / `save_vis_handover`.
+  Renderer in `pm4py_ucm/visualization/handover.py` (`handover_graph`,
+  `handover_svg`): nodes coloured by `component_color`, edge width by
+  count, `heatmap=True` colours edges by median delay, hover text through
+  `svg._inject_tooltips`. Definitions in `docs/metrics.md` §10; tests in
+  `tests/test_handover.py` (hand-computed logs; `mode="trace"` agrees
+  with PM4Py's network).
+- **How "along the model" is computed.** Each distinct sequence is
+  replayed once more with `coarsen_loops=choice_signature.KEEP_REDO`, a
+  new option that keeps the `redo` fragments in a `LOOP_FINE` (the
+  default fine signature drops them, so the loop's events could not be
+  mapped back to positions). `_order_of` walks that signature over the
+  trace positions and collects the covering pairs of the induced partial
+  order: a sequence joins its children's last and first positions, a
+  parallel block projects the window onto each branch by label (exact
+  under disjoint sibling alphabets, the replay's own assumption), a
+  silent fragment is transparent. A non-fitting sequence uses its aligned
+  path (`TraversalStats.repaired_paths`) replayed the same way, matched to
+  the trace by LCS: path positions without an event are model moves, and
+  a pair touching one is `unattributed`. The second replay costs about
+  what the first did (it is the same search); on the claims sample the
+  whole network takes a few seconds.
+- **App**: a *Hand-over of work* section in the Model view between the
+  download row and the event-log export, **mined on request** (a button
+  sets `ho_mined::<hash>` in session state; the maintainer's instruction,
+  2026-11-28) and **pinnable to the dashboard** (`viz: "handover"`, the
+  model's own pin mechanism: `pending_pin`, a pinned widget the engines
+  skip and the composer never opens; transport `handover_svg` →
+  `handoverSvg`, with a Hand-over section in the session report).
+  `_handover_net_for_dashboard` supplies the network when the flag is
+  set or the bridge's `dashboards_snapshot` names a `handover` widget or
+  metric (`_handover_wanted`), so a resumed project with a pinned network
+  mines it without a visit to the Model view; the Dashboards view offers
+  the mining button otherwise. **Third commit** (the maintainer's asks of
+  2026-11-28, afternoon): the network's per-case figures
+  (`HandoverNetwork.case_stats`) become five fact-table columns
+  (`build_fact_table(handover=)`), six `handover*` catalog metrics with
+  `needsHandover` availability, a sixth proposed dashboard
+  (`suggest._handover`), and `pending_pin.dashboard` so a pin names its
+  dashboard (both popovers get a *Pin to* selector fed by the bridge
+  snapshot). **Fourth commit** (his feedback): the network's SVG has an
+  opaque white canvas (the dashboard card's dark theme showed through),
+  and the case attribute `slowest hand-over` (`CaseHandover.slowest_pair`,
+  buffer `ho_slow`, `contract.SLOWEST_HANDOVER_ATTRIBUTE`) lets the
+  proposed dashboard say which hand-over holds most cases longest, what
+  it costs, since when and for whom (four widgets, placed before the
+  descriptive ones because ten reach the page). Design note:
+  `docs/handover_dashboard.md`. `_handover_network` is cached
+  on the mine's inputs plus a fingerprint of `mined["repaired_paths"]`,
+  which `_mine` now keeps (the aligned paths, so no second alignment).
+  With the replay off there are no paths and non-fitting cases are
+  reported as not counted. Not shown on a split model (the network is
+  mined on the whole-log tree) or without a resource attribute. The
+  heat-map checkbox and the min-count slider are `_sticky`. The SVG goes
+  through `_svg_viewer`, so it has its own height slider.
+- **Checked in the running app** on the claims sample (org:role): 10
+  performers, 53,488 hand-offs, 19,038 kept, 2,440 unattributed over all
+  5,600 cases (4,990 fitting, 610 on their closest path); the network
+  draws with coloured nodes and weighted edges, the table lists the pairs
+  with median and P90 delays, the heat-map recolours the edges.
+  **Not built / not checked**: clicking a performer to highlight its
+  component on the map (the issue's wish; the two SVGs live in separate
+  `st.iframe` islands, so it needs a bridge like the dashboards one),
+  hand-off counts in the family statistics (the issue's optional item),
+  the downloads, a project save/resume of the two sticky widgets (they
+  are not registry parameters, so they are not saved), and the Cloud.
+- **Not deterministic on a poorly fitting model**, for the same reason as
+  the pruning counts: the aligned paths depend on the alignment budget.
 ## Unreleased: event logs as Excel workbooks and Parquet files (issue #162)
 
 Built in one session (2026-11-28) from the issue's own brief; not yet
@@ -235,6 +315,10 @@ that.
   `pip index versions pm4py-ucm`. The upload waits at the `pypi`
   environment gate for the maintainer's approval, so `main` can read
   0.9.4 while PyPI still serves 0.9.3.
+- **Unreleased, on branches**: the Excel / Parquet import (PR #168) and
+  the hand-over of work (issue #161, see "Unreleased" above); both add a
+  `### Added` block under `CHANGELOG.md`'s `[Unreleased]`, so the second
+  to merge has a one-line conflict there.
 - **Unreleased on `main` after 0.9.4**: the Excel / Parquet import (see
   "Unreleased" above); `CHANGELOG.md`'s `[Unreleased]` describes it.
 - 0.9.4 holds PR #156 (see "What 0.9.4 did").

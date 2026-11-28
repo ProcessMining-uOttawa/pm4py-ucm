@@ -9,6 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Hand-over of work between performers** (issue #161).
+  `discover_handover(log, resource_attribute, tree=…)` returns a
+  `HandoverNetwork`: for each ordered pair of performers the number of
+  hand-offs, the number of cases, and the mean, median, P90, min and max
+  delay, plus per-performer totals. Hand-offs are counted **along the
+  replayed model** (on every model edge a case walks, so they conserve
+  with the traversal counts; non-fitting cases along their aligned path)
+  and a performer handing work to itself is **folded into its node**
+  (`kept`), the maintainer's two decisions; `mode="trace"` gives the
+  consecutive-events count that agrees with PM4Py's network.
+  `view_handover` / `save_vis_handover` draw the network (nodes coloured
+  like the UCM's components, edge width by count, optional heat-map on
+  delay, hover text in SVG). The web app's Model view gets a **Hand-over
+  of work** section, mined on request, with the network, a table, SVG /
+  CSV downloads and **Pin to dashboard**: a pinned `handover` widget shows
+  the live network in the Dashboards view and the session report (the
+  exported script mines it for the page when a dashboard pins it).
+  Definitions in `docs/metrics.md` §10.
+- **Hand-over metrics and a Hand-over of work dashboard.**
+  `build_fact_table(handover=net)` adds the network's per-case figures
+  as five columns, read by six new catalog metrics (`handovers`,
+  `handoverKept`, `handoverPerformers`, `handoverSingle`,
+  `handoverMaxDelay`, `handoverTotalDelay`; unavailable, with the reason,
+  until the network is mined), and the case attribute **`slowest
+  hand-over`** (the performer pair of the case's longest hand-over
+  delay), a segment axis and filter like any other. `suggest_dashboards`
+  proposes a sixth dashboard, *Hand-over of work*, when the table carries
+  them: after the headline numbers, which hand-over holds most cases
+  longest, what each costs, since when and for whom. Design in
+  `docs/handover_dashboard.md`.
+- **A pin chooses its dashboard.** *Pin to dashboard* (model and network)
+  has a *Pin to* selector: an existing dashboard, or a new one the pin
+  creates and opens (`pending_pin.dashboard`).
+- `choice_signature.replay(..., coarsen_loops=KEEP_REDO)` keeps the
+  `redo` fragments in a fine loop signature.
 - **Event logs as Excel workbooks and Parquet files** (issue #162). The
   web app's uploader accepts `.xlsx` / `.xlsm` / `.xls` and `.parquet`,
   each zipped or not, and a zip around one `.csv`; they go through the

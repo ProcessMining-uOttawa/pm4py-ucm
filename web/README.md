@@ -459,6 +459,30 @@ Downloads:
 - **Pin to dashboard** — adds the live model as a widget in the Dashboards
   view. The pinned widget is itself a zoom / pan viewer, not a flat image,
   and follows a re-mine.
+- **Hand-over of work** — who hands work to whom, how often, in how many
+  cases, and with what delay (median and P90), as a network of the
+  sidebar's performers (nodes coloured like their components on the model,
+  edge width by count) and a table, with SVG and CSV downloads. Hand-offs
+  are counted **along the replayed model** — on every model edge a case
+  walks, so a parallel block hands work from the fork's predecessor to
+  every branch and the counts add up with the traversal counts — and a
+  performer handing work to itself is folded into its node ("keeps") rather
+  than drawn as a loop. Non-fitting cases are counted along the closest
+  path the replay found; an activity the alignment inserted has no
+  performer, and pairs touching it are reported as *unattributed*. A
+  **Heat-map on delay** switch colours edges by median delay; a slider
+  hides the rare edges. Mined **on request** (**Mine the hand-over
+  network**), since it replays every distinct sequence once more; cached
+  for the log and settings afterwards. **Pin to dashboard ▦** adds the
+  network to the Dashboards view as a live widget, like the model, on the
+  dashboard you pick under **Pin to** (an existing one, or a new one the
+  pin creates). Once mined, the Dashboards view also gets six **hand-over
+  metrics** per case (hand-offs, kept, performers, single-performer cases,
+  longest and total delay) and proposes a **Hand-over of work** dashboard
+  under ✦ Suggest; the Dashboards view offers the same mining button.
+  Needs a resource attribute under **Performers**; not shown on a split
+  model. Definitions in
+  [`docs/metrics.md` §10](../docs/metrics.md#10-hand-over-of-work-performer-network).
 - **Event-log export** — **⬇ Prepare log export** → **Download XES** /
   **Download CSV**: the log the model was mined from, with the active
   filters applied.

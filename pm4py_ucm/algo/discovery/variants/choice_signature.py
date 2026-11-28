@@ -70,6 +70,14 @@ _PARALLEL_OPS = {_PARALLEL, _INTERLEAVING}
 #: cleanly on the tree (a model-fitness failure).
 NOFIT = "NOFIT"
 
+#: Pass as ``coarsen_loops`` to get the full per-iteration signature
+#: **including the redo fragments**: a ``LOOP_FINE`` then carries
+#: ``(do, redo, do, redo, do, …)``, every event of the loop in order, so
+#: a consumer can map the fragment back onto trace positions
+#: (:mod:`pm4py_ucm.algo.handover`). ``False`` keeps only the ``do``
+#: fragments, which is what the scenario synthesis reads.
+KEEP_REDO = "keep_redo"
+
 
 # ---------------------------------------------------------------------------
 # Tree introspection helpers (duck-typed)
@@ -175,7 +183,8 @@ def replay(
         When ``True`` (default), loop signature is the coarsened
         iteration count (``0`` / ``1`` / ``2`` for "2 or more"). When
         ``False``, every iteration contributes its full body signature
-        to the result.
+        to the result (the ``do`` fragments only); :data:`KEEP_REDO`
+        also keeps the ``redo`` fragments between them.
     loop_iter_counts
         Optional dict populated during replay. For every LOOP node
         encountered, ``loop_iter_counts[node_id]`` is the **maximum**
@@ -732,7 +741,7 @@ def _replay_loop(
         # ACROSS visits happen in the callers via _merge_loop.
         prev_max, prev_total = out_loop.get(nid, (0, 0))
         out_loop[nid] = (max(prev_max, iter_count), prev_total + iter_count)
-        if coarsen_loops:
+        if coarsen_loops and coarsen_loops != KEEP_REDO:
             coarse = 0 if iter_count == 0 else (1 if iter_count == 1 else 2)
             return (("LOOP", nid, coarse), out_loop, xor_d)
         return (
@@ -805,7 +814,9 @@ def _loop_continue(
                 trace, s, e, do_end, redo_tree, do_tree, redo_alpha, do_alpha,
                 node_ids, alpha_cache, coarsen_loops, budget, memo,
                 iter_count=iter_count + 1,
-                iter_frags=iter_frags + [do_frag],
+                iter_frags=iter_frags + (
+                    [_redo_frag, do_frag] if coarsen_loops == KEEP_REDO
+                    else [do_frag]),
                 loop_d=new_loop, xor_d=new_xor,
             )
             if result is not None:

@@ -35,6 +35,7 @@ export class Report {
       : [{ name: cfg.name || "Dashboard", specs: cfg.specs || [] }];
     this.filters = (cfg.filters || []).slice();
     this.modelSvg = cfg.modelSvg || {};
+    this.handoverSvg = cfg.handoverSvg || "";
     this.renders = cfg.renders || {};
     // The full family statistics report (a self-contained HTML document
     // from families/report.py), embedded as an <iframe> — the browser
@@ -76,6 +77,7 @@ export class Report {
     if (Object.keys(this.modelSvg).length || Object.keys(this.renders).length) {
       secs.push({ id: "model", label: "Process model" });
     }
+    if (this.handoverSvg) secs.push({ id: "handover", label: "Hand-over" });
     if (this.familyReport) secs.push({ id: "family", label: "Family" });
     return secs;
   }
@@ -90,6 +92,7 @@ export class Report {
         this._scorecardSection(),
         ...this.dashboards.map((d, i) => this._dashboardSection(d, i)),
         this._modelSection(),
+        this._handoverSection(),
         this._familySection()),
     );
   }
@@ -183,6 +186,7 @@ export class Report {
       table: this.table, payload: this.cfg.payload, catalog: this.catalog,
       specs: d.specs, name: d.name, readOnly: true, headless: true,
       dark: this.dark, renders: this.renders, modelSvg: this.modelSvg,
+      handoverSvg: this.handoverSvg,
       filters: this.filters,
       onDrill: (axis, label) => this._drill(axis, label),
     });
@@ -238,6 +242,20 @@ export class Report {
     const wrap = h("div", {}, head, stage);
     draw();
     return this._section("model", "Process model", wrap);
+  }
+
+  _handoverSection() {
+    if (!this.handoverSvg) return document.createComment("no handover");
+    const box = h("div", { class: "pm-model__pan" });
+    box.innerHTML = this.handoverSvg;
+    const stage = h("div", { class: "pm-model__stage" }, box);
+    panZoom(box);
+    const head = h("div", { class: "pm-model__bar" },
+      h("span", { class: "pm-model__hint" },
+        "who hands work to whom, counted along the model · scroll to zoom, "
+        + "drag to pan · hover for the numbers"));
+    return this._section("handover", "Hand-over of work",
+                         h("div", {}, head, stage));
   }
 
   _familySection() {

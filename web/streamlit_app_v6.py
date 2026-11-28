@@ -1143,12 +1143,128 @@ def _mine(
             # can be read as the budget decision it is.
             "repair_budget_s": _repair_budget,
         }
+        # The aligned paths of the non-fitting sequences, so the hand-over
+        # network can count those cases along the same paths the traversal
+        # counts use without aligning them again.
+        out["repaired_paths"] = dict(traversal.repaired_paths)
     if prune_spec:
         # A cache hit: _model_tree above has just computed it.
         _, out["prune"], out["dropped_case_ids"], _ = _pruned_tree(
             log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
             prune_spec, _file_hash)
     return out
+
+
+@st.cache_data(show_spinner="Mining the hand-over network...")
+def _handover_network(log_bytes: bytes, log_kind: str, csv_columns,
+                      noise_threshold: float, filter_spec: Tuple,
+                      prune_spec: Tuple, resource_attribute: str,
+                      paths_fp: str, _repaired_paths, _file_hash: str):
+    """The hand-over of work between performers, counted along the model
+    the Model view shows (issue #161; see ``pm4py_ucm.algo.handover``).
+
+    ``_repaired_paths`` are the aligned paths of the non-fitting sequences
+    the mine kept (``mined["repaired_paths"]``), so those cases are
+    counted along the same paths as the traversal counts without a second
+    alignment; ``paths_fp`` stands in for them in the cache key. With the
+    replay off there are none, and the non-fitting cases are reported as
+    not counted rather than aligned here.
+    """
+    log, tree = _model_tree(log_bytes, log_kind, csv_columns, noise_threshold,
+                            filter_spec, _file_hash, prune_spec)
+    return pm4py_ucm.discover_handover(
+        log, resource_attribute, tree=tree,
+        repaired_paths=_repaired_paths if _repaired_paths is not None else {})
+
+
+def _pin_target_picker(key: str, new_name: str):
+    """A *Pin to* selectbox over the dashboards the island has saved, plus
+    "New dashboard: <new_name>"; returns the ``dashboard`` entry of a
+    ``pending_pin`` (``{"id"}`` for an existing one, ``{"name"}`` for a new
+    one, or ``None`` for the active dashboard when none is known yet).
+
+    The names come from the bridge's snapshot of the island's registry
+    (``dashboards_snapshot``), which the main area refreshes on every run,
+    so a dashboard made a moment ago is offered.
+    """
+    snap = st.session_state.get("dashboards_snapshot") or {}
+    reg = (snap.get("registry") if isinstance(snap, dict) else None) or {}
+    boards = [d for d in (reg.get("dashboards") or [])
+              if isinstance(d, dict) and d.get("id")]
+    new_label = f"New dashboard: {new_name}"
+    options = [new_label] + [str(d.get("name") or "Dashboard") for d in boards]
+    active = reg.get("active")
+    default = 0
+    for i, d in enumerate(boards):
+        if d.get("id") == active:
+            default = i + 1
+            break
+    if not any(str(d.get("name")) == new_name for d in boards):
+        default = 0 if not boards else default
+    choice = st.selectbox("Pin to", options=options, index=default, key=key,
+                          help="An existing dashboard, or a new one that "
+                               "the pin creates and opens.")
+    if choice == new_label:
+        return {"name": new_name}
+    for d in boards:
+        if str(d.get("name") or "Dashboard") == choice:
+            return {"id": d["id"], "name": choice}
+    return None
+
+
+def _handover_flag(file_hash: str) -> str:
+    """Session key: the hand-over network was asked for on this log."""
+    return f"ho_mined::{file_hash}"
+
+
+def _handover_wanted(file_hash: str) -> bool:
+    """Whether the dashboards should carry the hand-over network: the user
+    asked for it in the Model view this session, or a saved dashboard
+    already uses it (the snapshot the bridge keeps names the widget kind
+    or a ``handover*`` metric)."""
+    if st.session_state.get(_handover_flag(file_hash)):
+        return True
+    snap = st.session_state.get("dashboards_snapshot")
+    return bool(snap) and '"handover' in _json.dumps(snap)
+
+
+def _handover_net_for_dashboard(mined, log_bytes, log_kind, csv_columns,
+                                noise_threshold, filter_spec, prune_spec,
+                                resource_attribute, file_hash):
+    """``(network, fingerprint)`` for the dashboards, or ``(None, "")``.
+
+    Mined only when :func:`_handover_wanted`; otherwise a pinned widget
+    shows a placeholder that says where to mine it and the hand-over
+    metrics stay unavailable in the composer.
+    """
+    if not resource_attribute.strip() or mined is None:
+        return None, ""
+    if not _handover_wanted(file_hash):
+        return None, ""
+    paths = mined.get("repaired_paths")
+    fp = _arg_fingerprint(sorted(paths.items()) if paths else None)
+    try:
+        net = _handover_network(
+            log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
+            prune_spec, resource_attribute, fp, paths, file_hash)
+    except Exception:
+        return None, ""
+    return net, _arg_fingerprint(file_hash, filter_spec, prune_spec,
+                                 noise_threshold, resource_attribute, fp)
+
+
+def _handover_svg_for_dashboard(net) -> str:
+    """The network's SVG for a pinned ``handover`` widget, or ``""``.
+    Heat-map and threshold follow the Model view's sticky switches."""
+    if net is None:
+        return ""
+    try:
+        from pm4py_ucm.visualization.handover import handover_svg
+        return handover_svg(
+            net, heatmap=bool(_sticky_get("ho_heat", False)),
+            min_count=int(_sticky_get("ho_min", 1) or 1))
+    except Exception:
+        return ""
 
 
 #: Most values an attribute may have to be offered as a split.
@@ -2490,7 +2606,8 @@ def _behaviour_clustering(log_bytes: bytes, log_kind: str, csv_columns,
 def _fact_table(log_bytes: bytes, log_kind: str, csv_columns,
                 log_name: str, filter_spec: Tuple, _file_hash: str,
                 behaviour_noise: Optional[float] = None,
-                prune_spec: Tuple = ()):
+                prune_spec: Tuple = (), handover_fp: str = "",
+                _handover=None):
     """The per-case fact table the Dashboards view computes over.
 
     ``behaviour_noise`` is the miner's noise threshold when the cases'
@@ -2499,6 +2616,11 @@ def _fact_table(log_bytes: bytes, log_kind: str, csv_columns,
     not the clustering itself because the variants are relative to the
     mined tree: the threshold, with the log and its filter, is what
     determines them, so it is what belongs in the cache key.
+
+    ``_handover`` is the mined hand-over network (``None`` when the user has
+    not asked for it), whose per-case figures become the table's hand-over
+    columns (docs/handover_dashboard.md); ``handover_fp`` stands in for it
+    in the cache key.
 
     Cached on the log + filter, not on any widget: the browser recomputes
     every widget itself, so this runs once per (log, filter) rather than once
@@ -2525,7 +2647,8 @@ def _fact_table(log_bytes: bytes, log_kind: str, csv_columns,
         except Exception:
             # The dashboard is still worth having without the extra axis.
             behaviour = None
-    return build_fact_table(df, log_name=log_name, behaviour=behaviour)
+    return build_fact_table(df, log_name=log_name, behaviour=behaviour,
+                            handover=_handover)
 
 
 @st.cache_data(show_spinner=False)
@@ -2533,7 +2656,8 @@ def _dashboard_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
                            log_name: str, filter_spec: Tuple,
                            _file_hash: str,
                            behaviour_noise: Optional[float] = None,
-                           prune_spec: Tuple = ()) -> str:
+                           prune_spec: Tuple = (), handover_fp: str = "",
+                           _handover=None) -> str:
     """Dashboards proposed from the log itself, as JSON (``"[]"`` if none).
 
     Takes ``_fact_table``'s own arguments rather than the table, so the key
@@ -2549,7 +2673,7 @@ def _dashboard_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
     try:
         table = _fact_table(log_bytes, log_kind, csv_columns, log_name,
                             filter_spec, _file_hash, behaviour_noise,
-                            prune_spec)
+                            prune_spec, handover_fp, _handover)
         return _json.dumps(suggest_dashboards(table))
     except Exception:
         return "[]"
@@ -2564,7 +2688,8 @@ def _dashboard_html_cached(_table, specs_json: str, name: str,
                            family_report: str = "",
                            filter_spec: Tuple = (),
                            suggestions_json: str = "[]",
-                           behaviour_noise: Optional[float] = None) -> str:
+                           behaviour_noise: Optional[float] = None,
+                           handover_svg: str = "") -> str:
     """The dashboard artifact.
 
     ``_table`` is underscore-prefixed so Streamlit does not try to hash a
@@ -2603,6 +2728,8 @@ def _dashboard_html_cached(_table, specs_json: str, name: str,
         # The mined family's statistics report (empty when none), embedded
         # in the session report as a Family section.
         family_report=family_report or None,
+        # The hand-over network for a pinned widget ("" when not mined).
+        handover_svg=handover_svg or None,
         # Dashboards the page offers behind its Suggest button.
         suggestions=_json.loads(suggestions_json),
     )
@@ -6619,6 +6746,7 @@ if _view == "Model":
             "Widget title", value=_pin_default,
             key=f"pin_title_{_arg_fingerprint(filter_spec)}",
         )
+        _pin_target = _pin_target_picker("pin_target_model", "Process model")
         if st.button("Pin ▦", type="primary", key="pin_go"):
             # The island cannot be reached directly — the iframe embedding
             # is one-way — so the request travels in its config on the next
@@ -6635,9 +6763,160 @@ if _view == "Model":
                     "metric": "duration",
                     "viz": "model",
                 },
+                "dashboard": _pin_target,
             }
             st.session_state["goto_view"] = "Dashboards"
             st.rerun()
+
+    # ---- Hand-over of work (issue #161) ------------------------------------
+    # The organisational view behind the components: who hands work to whom,
+    # counted along the replayed model (so it conserves with the traversal
+    # counts) with self hand-offs folded into the performer's node — the
+    # maintainer's two decisions. Needs the sidebar's resource attribute.
+    st.markdown("**Hand-over of work**")
+    if split_attribute:
+        st.caption("Not available on a split model: the hand-over network "
+                   "is mined on the single whole-log model.")
+    elif not resource_attribute.strip():
+        st.caption("Set a *Resource attribute* under **Performers** in the "
+                   "sidebar to see who hands work to whom.")
+    elif not st.session_state.get(_handover_flag(file_hash)):
+        # Mined on request (the maintainer's choice): a second replay of
+        # every distinct sequence is not free on a large log, and most
+        # sessions never open this view.
+        st.caption("Who hands work to whom, how often, and with what delay "
+                   "— the organisational view behind the model's "
+                   "components, counted along the replayed model.")
+        if st.button("Mine the hand-over network", key="ho_mine",
+                     help="Replays each distinct activity sequence once "
+                          "more to place every hand-off on the model's "
+                          "edges. Cached for this log and settings."):
+            st.session_state[_handover_flag(file_hash)] = True
+            st.rerun()
+    else:
+        _ho_paths = mined.get("repaired_paths")
+        _ho_fp = _arg_fingerprint(sorted(_ho_paths.items())
+                                  if _ho_paths else None)
+        try:
+            _ho_net = _handover_network(
+                log_bytes, log_kind, csv_columns, noise_threshold,
+                filter_spec, prune_spec, resource_attribute, _ho_fp,
+                _ho_paths, file_hash)
+        except Exception as _ho_exc:
+            _ho_net = None
+            st.warning(f"The hand-over network could not be mined: {_ho_exc}")
+        if _ho_net is not None and not _ho_net.performers:
+            st.caption(f"No event carries `{resource_attribute}`, so there "
+                       "are no performers to hand work between.")
+        elif _ho_net is not None:
+            h1, h2, h3, h4 = st.columns(4)
+            h1.metric("Performers", f"{len(_ho_net.performers):,}")
+            h2.metric("Hand-offs", f"{_ho_net.handovers:,}",
+                      help="Work passed between two different performers, "
+                           "counted on every model edge a case walks.")
+            h3.metric("Kept", f"{_ho_net.kept:,}",
+                      help="Edges where the same performer did both "
+                           "activities. Folded into the performer's node "
+                           "rather than drawn as a loop.")
+            h4.metric("Unattributed", f"{_ho_net.unattributed:,}",
+                      help="Edges where one side has no performer: the "
+                           "event lacks the attribute, or the activity was "
+                           "inserted by the alignment of a non-fitting case.")
+            _ho_cov = (
+                f"Counted along the replayed model for "
+                f"{_ho_net.counted_cases:,} of {_ho_net.total_cases:,} cases "
+                f"({_ho_net.fitting_cases:,} fitting"
+                + (f", {_ho_net.repaired_cases:,} on their closest path"
+                   if _ho_net.repaired_cases else "")
+                + (f"; {_ho_net.unexplained_cases:,} not counted"
+                   if _ho_net.unexplained_cases else "")
+                + "). Performers read from `"
+                + "`, `".join(_ho_net.attributes) + "`"
+                + (". Delays run from the handing event's completion to the "
+                   "receiving event's start." if _ho_net.interval else
+                   ". Delays run between the two events' completions.")
+            )
+            st.caption(_ho_cov)
+            hc1, hc2 = st.columns([1, 2])
+            _sticky("ho_heat", lambda: False)
+            _ho_heat = hc1.checkbox(
+                "Heat-map on delay", key="ho_heat",
+                help="Colour each hand-off by its median delay, pale to "
+                     "dark red, on this diagram's own scale.")
+            _sticky_save("ho_heat")
+            _ho_max = max((e.count for e in _ho_net.edges.values()),
+                          default=1)
+            _sticky("ho_min", lambda: 1, options=None)
+            if st.session_state.get("ho_min", 1) > max(_ho_max, 1):
+                st.session_state["ho_min"] = 1
+            _ho_min = hc2.slider(
+                "Hide hand-offs below", min_value=1,
+                max_value=max(_ho_max, 2), key="ho_min",
+                help="Edges with fewer hand-offs than this are not drawn; "
+                     "the numbers above and the table still count them.")
+            _sticky_save("ho_min")
+            from pm4py_ucm.visualization.handover import handover_svg
+            try:
+                _ho_svg = handover_svg(_ho_net, heatmap=_ho_heat,
+                                       min_count=_ho_min)
+            except Exception as _ho_exc:
+                _ho_svg = None
+                st.warning(f"Could not draw the network: {_ho_exc}")
+            if _ho_svg:
+                _svg_viewer(_ho_svg, height=420, key="handover_svg")
+                st.caption(
+                    "Nodes are coloured like the performers' components on "
+                    "the model; edge width follows the number of hand-offs. "
+                    "Hover a node or an edge for its numbers.")
+            _ho_rows = _ho_net.to_rows()
+            if _ho_rows:
+                _ho_df = pd.DataFrame(_ho_rows)
+                _ho_show = _ho_df.rename(columns={
+                    "from": "From", "to": "To", "handovers": "Hand-offs",
+                    "cases": "Cases", "median_delay_s": "Median delay",
+                    "p90_delay_s": "P90 delay", "mean_delay_s": "Mean delay",
+                    "activity_pairs": "Mostly via"})
+                for _c in ("Median delay", "P90 delay", "Mean delay"):
+                    _ho_show[_c] = _ho_show[_c].map(_fmt_duration_s)
+                st.dataframe(_ho_show, hide_index=True, width="stretch",
+                             height=min(400, 38 + 35 * len(_ho_show)))
+                _ho_stem = _safe_download_name(
+                    f"{Path(log_name).stem}_handover", "")
+                hd1, hd2, hd3 = st.columns(3)
+                if _ho_svg:
+                    hd1.download_button(
+                        "Download network SVG", data=_ho_svg.encode("utf-8"),
+                        file_name=f"{_ho_stem}.svg", mime="image/svg+xml",
+                        key="ho_dl_svg", width="stretch")
+                hd2.download_button(
+                    "Download hand-offs CSV",
+                    data=_ho_df.to_csv(index=False).encode("utf-8"),
+                    file_name=f"{_ho_stem}.csv", mime="text/csv",
+                    key="ho_dl_csv", width="stretch")
+                with hd3.popover("Pin to dashboard ▦", width="stretch"):
+                    st.caption(
+                        "Adds the hand-over network to the Dashboards view "
+                        "as a widget. The pin is live: it shows the network "
+                        "as currently mined, heat-map included.")
+                    _ho_pin_title = st.text_input(
+                        "Widget title",
+                        value=f"Hand-over of work — {Path(log_name).stem}",
+                        key=f"ho_pin_title_{_arg_fingerprint(filter_spec)}")
+                    _ho_target = _pin_target_picker(
+                        "pin_target_handover", "Hand-over of work")
+                    if st.button("Pin ▦", type="primary", key="ho_pin_go"):
+                        st.session_state["pending_pin"] = {
+                            "id": uuid.uuid4().hex,
+                            "spec": {
+                                "id": f"pin-{uuid.uuid4().hex[:8]}",
+                                "title": _ho_pin_title or "Hand-over of work",
+                                "metric": "duration",
+                                "viz": "handover",
+                            },
+                            "dashboard": _ho_target,
+                        }
+                        st.session_state["goto_view"] = "Dashboards"
+                        st.rerun()
 
     # ---- Event-log export (XES / CSV) --------------------------------------
     # The exact log the model was mined from — the FILTERED log when a filter
@@ -8191,9 +8470,27 @@ if _view == "Dashboards":
     # ran; when the user skipped that replay there is nothing to regroup,
     # and the dashboard simply has no such axis.
     _bv_noise = float(noise_threshold) if _replay_ok else None
+    # The hand-over network, when the Model view mined it or a saved
+    # dashboard uses it: its per-case figures join the fact table (the
+    # ``handover*`` metrics, the Hand-over of work suggestion) and its SVG
+    # serves a pinned widget. Otherwise offer to mine it here.
+    _ho_net, _ho_fp = _handover_net_for_dashboard(
+        mined, log_bytes, log_kind, csv_columns, noise_threshold,
+        filter_spec, prune_spec, resource_attribute, file_hash)
+    if (_ho_net is None and resource_attribute.strip() and mined is not None
+            and not split_attribute):
+        if st.button("Mine the hand-over network", key="ho_mine_dash",
+                     help="Adds the hand-over metrics (hand-offs, "
+                          "performers and delays per case) to the catalog, "
+                          "proposes a Hand-over of work dashboard, and lets "
+                          "the network be pinned. Replays each distinct "
+                          "sequence once more; cached afterwards."):
+            st.session_state[_handover_flag(file_hash)] = True
+            st.rerun()
     try:
         _ft = _fact_table(log_bytes, log_kind, csv_columns, log_name,
-                          filter_spec, file_hash, _bv_noise, prune_spec)
+                          filter_spec, file_hash, _bv_noise, prune_spec,
+                          _ho_fp, _ho_net)
     except Exception as exc:
         st.error(
             f"Could not prepare dashboard data: {type(exc).__name__}: {exc}"
@@ -8261,10 +8558,14 @@ if _view == "Dashboards":
     # project, wins.
     _sugg_json = _dashboard_suggestions(log_bytes, log_kind, csv_columns,
                                         log_name, filter_spec, file_hash,
-                                        _bv_noise, prune_spec)
+                                        _bv_noise, prune_spec, _ho_fp,
+                                        _ho_net)
     _sugg = _json.loads(_sugg_json)
     _specs_json = _json.dumps(_sugg[0]["specs"] if _sugg
                               else _DEFAULT_DASHBOARD_SPECS)
+    # The hand-over network, when the Model view mined it or a saved
+    # dashboard pins it (see _handover_svg_for_dashboard).
+    _ho_dash_svg = _handover_svg_for_dashboard(_ho_net)
     _html = _dashboard_html_cached(
         _ft, _specs_json, "Overview",
         tuple(sorted(_renders.items())), file_hash, False, _theme,
@@ -8277,6 +8578,7 @@ if _view == "Dashboards":
         _sugg_json,
         # The behavioural variants are relative to the pruned tree.
         (_bv_noise, prune_spec),
+        handover_svg=_ho_dash_svg,
     )
 
     # A pin carries a fresh id per click, so it must not reach the cache

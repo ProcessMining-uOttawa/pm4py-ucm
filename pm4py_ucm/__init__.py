@@ -47,7 +47,11 @@ from .api import (
     prune_infrequent_paths,
     suggest_decomposition,
     suggest_loop_iterations,
+    discover_handover,
+    view_handover,
+    save_vis_handover,
 )
+from .algo.handover import HandoverNetwork, HandoverEdge, PerformerStats  # noqa: E402
 
 # Scenario simulation. Note the neighbouring ``compute_traversal_stats``
 # above: despite the shared word, the two are unrelated. That one replays
@@ -111,6 +115,12 @@ __all__ = [
     "annotate_performance",
     "compute_traversal_stats",
     "prune_infrequent_paths",
+    "discover_handover",
+    "view_handover",
+    "save_vis_handover",
+    "HandoverNetwork",
+    "HandoverEdge",
+    "PerformerStats",
     # Scenario simulation — unrelated to compute_traversal_stats above.
     "ScenarioTraversalResult",
     "TraversalProblem",

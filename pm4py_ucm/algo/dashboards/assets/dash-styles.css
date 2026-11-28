@@ -355,14 +355,14 @@
 .pm-w--hist, .pm-w--box, .pm-w--pie, .pm-w--gauge {
   grid-column: span 2; grid-row: span 2;
 }
-.pm-w--model { grid-column: span 4; grid-row: span 2; }
+.pm-w--model, .pm-w--handover { grid-column: span 4; grid-row: span 2; }
 /* A table wider than five data columns needs the full grid to stay
    readable rather than scrolling in a 2-column box. */
 .pm-w--table.pm-w--wide { grid-column: span 4; }
 
 @media (max-width: 900px) {
   .pm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .pm-w--model, .pm-w--table.pm-w--wide { grid-column: span 2; }
+  .pm-w--model, .pm-w--handover, .pm-w--table.pm-w--wide { grid-column: span 2; }
 }
 
 .pm-w {

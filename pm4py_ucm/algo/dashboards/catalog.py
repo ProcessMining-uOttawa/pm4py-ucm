@@ -114,6 +114,9 @@ class MetricSpec:
     #: True when the per-case value is case-weighted in a way that
     #: diverges from the event-weighted model overlay.
     case_weighted: bool = False
+    #: True when the metric reads the per-case hand-over columns, present
+    #: only on a table built with a mined hand-over network.
+    needs_handover: bool = False
 
     @property
     def aggs(self) -> Tuple[str, ...]:
@@ -130,6 +133,7 @@ class MetricSpec:
             "defaultAgg": self.default_agg,
             "help": self.help,
             "needsInterval": self.needs_interval,
+            "needsHandover": self.needs_handover,
         }
         if self.case_weighted:
             out["weightingNote"] = WEIGHTING_NOTE
@@ -182,6 +186,46 @@ CATALOG: Tuple[MetricSpec, ...] = (
         id="rework", level="process", label="Rework rate",
         result_type="percent", default_agg="share",
         help="Share of cases in which any activity occurs more than once.",
+    ),
+    # -- hand-over of work (per-case columns of a mined network) ---------
+    MetricSpec(
+        id="handovers", level="process", label="Hand-offs per case",
+        result_type="count", default_agg="avg", needs_handover=True,
+        help="Hand-offs between different performers along the model's "
+             "edges the case walks (a performer handing to itself is not "
+             "one). Cases the replay could not place have no value.",
+    ),
+    MetricSpec(
+        id="handoverKept", level="process", label="Hand-offs kept per case",
+        result_type="count", default_agg="avg", needs_handover=True,
+        help="Model edges where the same performer did both activities.",
+    ),
+    MetricSpec(
+        id="handoverPerformers", level="process", label="Performers per case",
+        result_type="count", default_agg="avg", needs_handover=True,
+        help="Distinct performers among the case's events.",
+    ),
+    MetricSpec(
+        id="handoverSingle", level="process",
+        label="Single-performer cases", result_type="percent",
+        default_agg="share", needs_handover=True,
+        help="Share of cases with no hand-off: one performer did it all.",
+    ),
+    MetricSpec(
+        id="handoverMaxDelay", level="process",
+        label="Longest hand-over delay", result_type="time",
+        default_agg="avg", needs_handover=True,
+        help="The case's longest wait between a handing event's "
+             "completion and the receiving event's start (its completion "
+             "without start timestamps). Cases with no hand-off have no "
+             "value.",
+    ),
+    MetricSpec(
+        id="handoverTotalDelay", level="process",
+        label="Total hand-over delay", result_type="time",
+        default_agg="avg", needs_handover=True,
+        help="The sum of the case's hand-over delays — how much of the "
+             "case's time is spent between performers.",
     ),
     # -- activity --------------------------------------------------------
     MetricSpec(
@@ -268,20 +312,23 @@ CATALOG: Tuple[MetricSpec, ...] = (
 BY_ID: Dict[str, MetricSpec] = {m.id: m for m in CATALOG}
 
 
-def catalog_json(*, interval_log: bool) -> List[Dict[str, object]]:
+def catalog_json(*, interval_log: bool,
+                 handover: bool = False) -> List[Dict[str, object]]:
     """The catalog as the client payload sees it.
 
-    ``interval_log`` does not filter the list — entries stay visible so
-    the composer can explain *why* a metric is unavailable instead of
-    leaving a hole where a user expects service time to be.
+    Neither flag filters the list — entries stay visible so the composer
+    can explain *why* a metric is unavailable instead of leaving a hole
+    where a user expects service time, or the hand-over figures, to be.
     """
-    return [
-        {**m.to_json(),
-         "available": bool(interval_log or not m.needs_interval),
-         "unavailableReason": (
-             "" if interval_log or not m.needs_interval
-             else "Needs an interval log (a start_timestamp column "
-                  "alongside the completion timestamp)."
-         )}
-        for m in CATALOG
-    ]
+    out = []
+    for m in CATALOG:
+        reason = ""
+        if m.needs_interval and not interval_log:
+            reason = ("Needs an interval log (a start_timestamp column "
+                      "alongside the completion timestamp).")
+        elif m.needs_handover and not handover:
+            reason = ("Needs the hand-over network: mine it under "
+                      "Hand-over of work in the Model view.")
+        out.append({**m.to_json(), "available": not reason,
+                    "unavailableReason": reason})
+    return out

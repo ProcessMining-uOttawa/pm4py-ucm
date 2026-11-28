@@ -197,6 +197,7 @@ def dashboard_html(
     pending_pin: Optional[Dict[str, Any]] = None,
     model_svg: Optional[Dict[str, str]] = None,
     family_report: Optional[str] = None,
+    handover_svg: Optional[str] = None,
     dashboards: Optional[Sequence[Dict[str, Any]]] = None,
     active: Optional[str] = None,
     suggestions: Optional[Sequence[Dict[str, Any]]] = None,
@@ -270,7 +271,8 @@ def dashboard_html(
         )
     cfg = {
         "payload": table.to_payload(),
-        "catalog": catalog_json(interval_log=table.interval_log),
+        "catalog": catalog_json(interval_log=table.interval_log,
+                                handover=bool(getattr(table, "handover", False))),
         "specs": list(specs or []),
         "filters": list(filters or []),
         "name": name,
@@ -296,6 +298,11 @@ def dashboard_html(
         # client-built session report shows it in an <iframe>. ``None`` when
         # no family has been mined, which suppresses the section.
         "familyReport": family_report or None,
+        # The hand-over network as inline SVG, for a pinned ``handover``
+        # widget and the report's Hand-over section. Same transport as
+        # modelSvg: the browser cannot mine it. Empty when the network was
+        # not mined, which gives the widget a placeholder.
+        "handoverSvg": handover_svg or "",
     }
     return _TEMPLATE % {
         # On <html> rather than set by script: the browser paints the page
