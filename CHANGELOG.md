@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Two drift guards for project settings** (`tests/test_session_param_drift.py`):
+  every settings widget in the app must be mapped to a registry parameter
+  (`registry.WIDGET_PARAMS`) or listed as deliberately not persisted
+  (`registry.NOT_PERSISTED`), and every parameter must leave a trace when a
+  project is restored. The hand-over section's settings, missing from
+  projects and exports in 0.9.5, would have failed both.
+
 ### Fixed
 
 - **The hand-over section travels with the project and the export.** A

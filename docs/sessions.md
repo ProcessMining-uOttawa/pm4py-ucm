@@ -447,6 +447,19 @@ applied.
 
 ## 17. Maintenance checklist — "I added a setting, now what?"
 
+Two tests make the first step of this list impossible to forget
+([`test_session_param_drift.py`](../tests/test_session_param_drift.py)):
+the **widget guard** scans the app for every `key="cfg_…"` widget,
+`_sticky("…")` key and `_…_flag(` session flag and fails unless it is in
+`registry.WIDGET_PARAMS` (mapped to its parameter) or in
+`registry.NOT_PERSISTED` (with a reason); the **restore guard** runs
+`_apply_project_config` on a project that sets every parameter and fails
+for any parameter that leaves no trace in session state. Together with
+the gather and code-export guards (§6) they close the loop: a new widget
+must name its parameter, the parameter must be gathered, restored and
+exported. Use a `cfg_` key (or `_sticky`) for every settings control, or
+the first guard cannot see it.
+
 1. Give the widget a stable `key=` (and wrap it in `_sticky` if it is a
    main-area widget of a view that is not always rendered — §7).
 2. Add one `Param` to `web/sessions/registry.py` (id, category, default).

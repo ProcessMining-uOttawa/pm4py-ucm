@@ -107,6 +107,51 @@ REGISTRY: Tuple[Param, ...] = (
 _BY_ID: Dict[str, Param] = {p.id: p for p in REGISTRY}
 
 
+#: The app's settings controls, each mapped to the parameter that carries it
+#: in a project. ``tests/test_session_param_drift.py`` scans
+#: ``streamlit_app_v6.py`` for every ``key="cfg_…"`` widget, every
+#: ``_sticky("…")`` key and every ``def _…_flag(`` session flag, and fails
+#: when one is neither here nor in :data:`NOT_PERSISTED`: a new setting
+#: widget then cannot be added without deciding whether a project keeps
+#: it. Several widgets may feed one parameter.
+WIDGET_PARAMS: Dict[str, str] = {
+    "cfg_noise": "noise_threshold",
+    "cfg_min_support": "min_support",
+    "cfg_notation": "notation",
+    "cfg_decomp_preset": "decomposition",
+    "cfg_resource_choice": "resource_attribute",
+    "cfg_resource_custom": "resource_attribute",
+    "cfg_group_name": "scenario_group_name",
+    "cfg_scn_dt_depth": "scenario_decision_tree_max_depth",
+    "cfg_scn_max_loop": "scenario_max_loop_iterations",
+    "cfg_prune_cases": "prune_min_cases",
+    "cfg_prune_share": "prune_min_share",
+    "cfg_prune_drop": "prune_drop_cases",
+    "cfg_split_attr": "split_attribute",
+    "cfg_family_bins": "family_bins",
+    "cfg_family_max_values": "family_max_values",
+    "cfg_family_min_cases": "family_min_cases",
+    "cmp_cell_a": "compare_a",
+    "cmp_cell_b": "compare_b",
+    "sim_mode": "simulation_mode",
+    "sim_cov_picks": "simulation_scenarios",
+    "sim_a": "simulation_a",
+    "sim_b": "simulation_b",
+    "ho_heat": "handover_heatmap",
+    "ho_min": "handover_min_count",
+    # Session flags (functions keyed by the log's hash), by their name.
+    "_handover_flag": "handover_mined",
+}
+
+#: Settings-shaped widget keys a project deliberately does not keep, each
+#: with the reason — the other half of the same guard.
+NOT_PERSISTED: Dict[str, str] = {
+    "cfg_prune_on": "derived on restore: the Infrequent paths section is "
+                    "open exactly when prune_min_cases or prune_min_share "
+                    "is set",
+}
+
+
 def param_ids() -> List[str]:
     """All registered ids (stable order)."""
     return [p.id for p in REGISTRY]
