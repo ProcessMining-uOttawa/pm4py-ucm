@@ -1,6 +1,24 @@
-# Handoff — after 0.9.5
+# Handoff — after 0.9.6
 
-**0.9.5 is released.** Two features from the November 2026 tool
+**0.9.6 is released.** Stage 0 of **cost analysis** (issue #175; PRs
+#176, #177, #178): the costs a log already carries, read from its own
+columns and aggregated everywhere the package aggregates time — the
+overlay's eight `cost_*` metrics with a brown heat-map ramp, the
+dashboards' `caseCost` / `actCost` and a proposed *Costs* dashboard, cost
+per case per cell and per execution per activity in the family statistics
+(the Compare view and the HTML report), the cost of the work received in
+the hand-over network (table, hover text, and a three-way edge colouring
+by count / delay / cost per hand-off that replaces the heat-map switch),
+*Costs by performer* in the Model view, and a *Costs* sidebar section
+whose two registry parameters ride projects and the export. The same
+release carries the **SVG viewer's wheel fix for desktop Chrome** (PR
+#176), the **two drift guards** for project settings (PR #173) and the
+**hand-over section in projects and exports** (PR #172). It ships at
+patch level at the maintainer's request; the changelog section opens with
+the two things that change for an existing user (default edge colour,
+`handover_colour` replacing `handover_heatmap`).
+
+Before it, 0.9.5 added two features from the November 2026 tool
 comparison, both in the library and the web app: **event logs as Excel
 workbooks and Parquet files** (issue #162, PR #168) and the **hand-over
 of work between performers** (issue #161, PR #169: the network, counted
@@ -8,8 +26,7 @@ along the replayed model with self-loops folded; its section in the Model
 view, mined on request and pinnable; six per-case `handover*` dashboard
 metrics, the `slowest hand-over` case axis and a proposed *Hand-over of
 work* dashboard; a pin that names its dashboard). PR #170 added the
-screenshot and the tutorial sections. Nothing that existed changes
-behaviour; it ships at patch level at the maintainer's request.
+screenshot and the tutorial sections.
 
 Before it, 0.9.4 added the **removal of infrequent paths**
 (`prune_infrequent_paths`, and the web app's *Infrequent paths* section:
@@ -62,7 +79,7 @@ parse), and 0.8.0–0.8.3 delivered scenario simulation, coverage and A/B compar
 the validation gates, the variant-filtered log export, and the release
 tooling described below.
 
-## Unreleased: cost analysis, stage 0 (issue #175)
+## What 0.9.6 did: cost analysis, stage 0 (issue #175; PRs #176, #177, #178)
 
 The costs a log already carries, read from its own columns; no rates, no
 calendar (stages 1 and 2 of the issue, which holds the plan and the
@@ -121,7 +138,7 @@ number, then every consumer aggregates it as it aggregates time:
 - Definitions: `docs/metrics.md` §11; tests `tests/test_cost.py` (hand
   computed, JS parity included).
 
-## Unreleased: two drift guards for project settings
+## What 0.9.6 did: two drift guards for project settings (PR #173)
 
 The maintainer asked how to stop the recurring gap (a new app widget
 that never becomes a registry parameter, so projects and exports miss
@@ -139,7 +156,7 @@ whose `__missing__` must raise for builtin names or `tuple` and friends
 become mocks. The medium-term fix the maintainer may still want: carry
 the widget key on `Param` and make gather and restore generic.
 
-## Unreleased: the SVG viewer hands the wheel to the page itself
+## What 0.9.6 did: the SVG viewer hands the wheel to the page itself (PR #176)
 
 The maintainer's long-standing "cannot scroll to the bottom of the view
 in Chrome" (never reproducible in the desktop app's Chromium or in Edge)
@@ -162,7 +179,7 @@ earlier listeners. The Dashboards island was not checked for the same
 latch; its page is sized to its content, so it should have no inner
 scroller to latch to.
 
-## Unreleased: the hand-over section in projects and exports
+## What 0.9.6 did: the hand-over section in projects and exports (PR #172)
 
 The maintainer's first use of 0.9.5 (2026-11-28, evening): a project
 saved after mining the network reloaded fine (the pinned dashboard widget
@@ -442,11 +459,14 @@ that.
 
 ## State on arrival
 
-- `main` carries 0.9.5. **Check the tag and PyPI
+- `main` carries 0.9.6. **Check the tag and PyPI
   before assuming it is live**: `git tag --sort=-v:refname | head -1` and
   `pip index versions pm4py-ucm`. The upload waits at the `pypi`
   environment gate for the maintainer's approval, so `main` can read
-  0.9.5 while PyPI still serves 0.9.4.
+  0.9.6 while PyPI still serves 0.9.5.
+- 0.9.6 holds PRs #172, #173, #176, #177 and #178 (see the four "What
+  0.9.6 did" sections). Cost stages 1 (rates) and 2 (calendar) remain
+  open in issue #175; issue #174 (a declarative gather) remains open.
 - 0.9.5 holds PRs #168, #169 and #170 (see the two "What 0.9.5 did"
   sections). The two feature PRs were merged the same day; the second
   needed a merge of `main` to resolve `CHANGELOG.md` and `HANDOFF.md`,
@@ -457,14 +477,10 @@ that.
   `tests/fixtures/*.jucm` to LF.
 - 0.9.1 holds the `docs/` index (PR #143), the documentation audit
   (PR #145) and the fixes for the code defects it reported (PR #146).
-- All three version sites read **0.9.5** and are kept in lock-step by a test:
+- All three version sites read **0.9.6** and are kept in lock-step by a test:
   `pyproject.toml`, `pm4py_ucm/__init__.py`, `web/sessions/codegen.py`
   (`GENERATOR_VERSION`).
 - `CHANGELOG.md`'s `[Unreleased]` is empty.
-- **Open on the repository**: the merged feature branches
-  `feature/xlsx-parquet-import`, `feature/performer-handover` and
-  `docs/0.9.5-screenshot-tutorials` were not deleted (the session's
-  permission layer refused the push); delete them by hand.
 - **Not built, from issue #161**: clicking a performer to highlight its
   component on the map (the two SVGs live in separate `st.iframe`
   islands; the network's nodes already carry `#pm-performer-<name>`
