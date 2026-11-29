@@ -598,6 +598,20 @@ kept edges, distinct performers, and longest and total hand-over delay
 columns and the `handover*` metrics; see
 [`handover_dashboard.md`](handover_dashboard.md).
 
+### 10.x Hover text on the model
+
+Every activity and arc that carries the overlay shows its numbers on
+hover, in a compact multi-line box built from the `perf_<metric>`
+metadata (so the picture, the `.jucm` and the exported dashboards agree):
+an activity's executions and repeats (rework) and cases, its service
+time (sojourn time on a log without start timestamps) as mean, median,
+P90 and total, and — with cost columns — its cost with the same four
+aggregates; an arc's traversals and branch share (or its directly-follows
+count), and its waiting time with the same four aggregates. With a
+scenario highlight on, the coverage line comes first. The graph's own
+name, which browsers used to show wherever an element had no text of its
+own, is no longer written into the SVG.
+
 ## 11. Cost (the log's own cost columns)
 
 Stage 0 of cost analysis (issue #175): no rates and no calendar, only the

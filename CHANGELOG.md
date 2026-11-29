@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Hover text on the model's activities and arcs.** Every annotated
+  element shows the overlay's numbers on hover, in a compact multi-line
+  box: an activity's executions, repeats (rework) and cases, its service
+  time (sojourn time without start timestamps) and, with cost columns,
+  its cost — each as mean, median, P90 and total; an arc's traversals
+  and branch share (or directly-follows count) and its waiting time with
+  the same four aggregates. A scenario highlight's line comes first.
+  The graph's own name (`PM4PyDiscovery`), which browsers showed wherever
+  an element had no text of its own, is no longer written into the SVG.
+
 ## [0.9.6] — 2026-11-29
 
 Ships at patch level at the maintainer's request although it adds a

@@ -151,6 +151,129 @@ _TITLE_RE = re.compile(r"(<title>)(.*?)(</title>)", re.S)
 _INTERNAL_TITLE_RE = re.compile(
     r"^(?:n\d+(?:&#45;&gt;n\d+)?|cluster_[A-Za-z]*\d+|%\d+)$")
 
+#: The graph's own ``<title>`` — graphviz writes the graph name
+#: (``PM4PyDiscovery``, the URN's) into the ``<g class="graph">`` wrapper,
+#: and a browser shows it for every element that has no title of its own.
+#: It says nothing a reader wants, so it is dropped too.
+_GRAPH_TITLE_RE = re.compile(
+    r'(<g\s+id="[^"]*"\s+class="graph"[^>]*>\s*)<title>[^<]*</title>', re.S)
+
+
+def _perf_metadata(element) -> Dict[str, str]:
+    """``{metric: formatted value}`` from the element's ``perf_<metric>``
+    metadata (the overlay writes one entry per available metric)."""
+    out: Dict[str, str] = {}
+    for md in getattr(element, "metadata", None) or []:
+        name = getattr(md, "name", "") or ""
+        if name.startswith("perf_") and not name.startswith("perf_branch"):
+            out[name[5:]] = md.value
+    return out
+
+
+def _edge_perf_metadata(c) -> Dict[str, str]:
+    """The arc's ``perf_branch<i>_<metric>`` entries, kept on its source
+    node (jUCMNav has no metadata on connections)."""
+    try:
+        branch = c.source.succ_connections.index(c)
+    except (ValueError, AttributeError):
+        return {}
+    prefix = f"perf_branch{branch}_"
+    out: Dict[str, str] = {}
+    for md in getattr(c.source, "metadata", None) or []:
+        name = getattr(md, "name", "") or ""
+        if name.startswith(prefix):
+            out[name[len(prefix):]] = md.value
+    return out
+
+
+def _aggregates_line(label: str, values: Dict[str, str], keys) -> Optional[str]:
+    """``"<label>: mean 2.1h · median 1.5h · P90 4.0h · total 12.3d"`` from
+    the four aggregates named by ``keys`` (``(word, metric)`` pairs), or
+    ``None`` when none is present."""
+    parts = [f"{word} {values[metric]}" for word, metric in keys
+             if values.get(metric)]
+    return f"{label}: " + " · ".join(parts) if parts else None
+
+
+def _node_hover(node) -> Optional[str]:
+    """Compact multi-line hover text for a RespRef / Stub carrying the
+    overlay: the name; executions and repeats; the four time aggregates
+    (service time, or sojourn time on a log without start timestamps);
+    the four cost aggregates when the log has costs."""
+    v = _perf_metadata(node)
+    if not v:
+        return None
+    rd = getattr(node, "resp_def", None)
+    name = (rd.name if rd is not None and getattr(rd, "name", "") else
+            getattr(node, "name", "") or "")
+    lines = [name] if name else []
+    counts = []
+    if v.get("frequency"):
+        counts.append(f"{int(float(v['frequency'])):,} executions")
+    if v.get("repeat_frequency") and float(v["repeat_frequency"]) > 0:
+        counts.append(f"{int(float(v['repeat_frequency'])):,} repeats (rework)")
+    if v.get("case_coverage"):
+        counts.append(f"in {int(float(v['case_coverage'])):,} cases")
+    if counts:
+        lines.append(" · ".join(counts))
+    time = _aggregates_line("service time", v, (
+        ("mean", "mean_time"), ("median", "median_time"),
+        ("P90", "p90_time"), ("total", "total_time")))
+    if time is None:
+        time = _aggregates_line("sojourn time", v, (
+            ("mean", "sojourn_mean_time"), ("median", "sojourn_median_time"),
+            ("P90", "sojourn_p90_time"), ("total", "sojourn_total_time")))
+    if time:
+        lines.append(time)
+    cost = _aggregates_line("cost", v, (
+        ("mean", "cost_mean"), ("median", "cost_median"),
+        ("P90", "cost_p90"), ("total", "cost_total")))
+    if cost:
+        lines.append(cost)
+    return "\n".join(lines) if lines else None
+
+
+def _edge_hover(c) -> Optional[str]:
+    """Hover text for an arc: traversals (or directly-follows frequency)
+    with the branch's share when it has one, then the four waiting-time
+    aggregates."""
+    v = _edge_perf_metadata(c)
+    if not v:
+        return None
+    lines = []
+    if v.get("traversal_frequency"):
+        head = f"{int(float(v['traversal_frequency'])):,} traversals"
+        if v.get("traversal_percentage"):
+            head += f" ({v['traversal_percentage']})"
+        lines.append(head)
+    elif v.get("frequency"):
+        head = f"{int(float(v['frequency'])):,} times directly followed"
+        if v.get("percentage"):
+            head += f" ({v['percentage']} of the fork)"
+        lines.append(head)
+    wait = _aggregates_line("waiting time", v, (
+        ("mean", "mean_time"), ("median", "median_time"),
+        ("P90", "p90_time"), ("total", "total_time")))
+    if wait:
+        lines.append(wait)
+    return "\n".join(lines) if lines else None
+
+
+def perf_tooltips(ucm: "UCM") -> Dict[int, str]:
+    """Hover text per element, keyed by ``id(element)``, from the
+    performance overlay's metadata; empty for a model without it."""
+    out: Dict[int, str] = {}
+    for m in ucm.maps:
+        for node in getattr(m, "nodes", []):
+            text = _node_hover(node)
+            if text:
+                out[id(node)] = text
+        for c in getattr(m, "connections", []):
+            text = _edge_hover(c)
+            if text:
+                out[id(c)] = text
+    return out
+
 
 def _tooltip_names(ucm: "UCM", by_element_id: Dict[int, str]) -> Dict[str, str]:
     """Re-key hover text from ``id(element)`` to the graphviz object name.
@@ -203,6 +326,7 @@ def _inject_tooltips(svg: str, tips: Dict[str, str]) -> str:
             return ""
         return mo.group(0)
 
+    svg = _GRAPH_TITLE_RE.sub(r"\1", svg)
     return _TITLE_RE.sub(repl, svg)
 
 
@@ -297,7 +421,13 @@ def model_to_svg(ucm: "UCM", style: str = "ucm", *,
              "node_span": node_span if heatmap else None,
              "edge_span": edge_span if heatmap else None,
              **_cov}
-    _tips = _tooltip_names(ucm, _cov["coverage_tooltips"])
+    # Hover text: the overlay's numbers on every annotated element, under
+    # the scenario-coverage line when a highlight is on.
+    _by_id = perf_tooltips(ucm)
+    for _eid, _cov_text in _cov["coverage_tooltips"].items():
+        _by_id[_eid] = (f"{_cov_text}\n{_by_id[_eid]}" if _by_id.get(_eid)
+                        else _cov_text)
+    _tips = _tooltip_names(ucm, _by_id)
     if len(ucm.maps) <= 1:
         gviz = _visualizer.apply(ucm, parameters={"style": style, **_heat})
         return _inject_tooltips(

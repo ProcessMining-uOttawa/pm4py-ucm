@@ -559,7 +559,7 @@ Two highlight modes over the mined model:
   printout.
 
 Every element carries hover text saying what it is and whether these
-scenarios walked it. The performance overlay's heat-map is suspended while a
+scenarios walked it, above the overlay's numbers (see below). The performance overlay's heat-map is suspended while a
 highlight is on — both colour the same elements, so only one can be read at
 a time — and the app says so rather than letting it appear to vanish.
 

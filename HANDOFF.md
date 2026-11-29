@@ -79,6 +79,20 @@ parse), and 0.8.0–0.8.3 delivered scenario simulation, coverage and A/B compar
 the validation gates, the variant-filtered log export, and the release
 tooling described below.
 
+## Unreleased: hover text on the model
+
+The maintainer hovered an activity and got "PM4PyDiscovery": graphviz
+writes the graph name into the ``<g class="graph">`` wrapper's ``<title>``,
+and a browser shows the nearest ancestor title when an element has none —
+every element, since `_inject_tooltips` drops the internal names. Now
+`svg.perf_tooltips(ucm)` builds a compact multi-line box per annotated
+node and arc from the `perf_<metric>` / `perf_branch<i>_<metric>` metadata
+(counts, four time aggregates — service, else sojourn — four cost
+aggregates; arcs: traversals + share or directly-follows count, four
+waiting-time aggregates), `model_to_svg` merges it under any coverage
+line, and `_GRAPH_TITLE_RE` drops the graph title. Newlines in a
+``<title>`` render as line breaks in Chrome's native tooltip.
+
 ## What 0.9.6 did: cost analysis, stage 0 (issue #175; PRs #176, #177, #178)
 
 The costs a log already carries, read from its own columns; no rates, no
