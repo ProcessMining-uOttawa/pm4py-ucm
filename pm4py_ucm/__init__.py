@@ -145,4 +145,4 @@ __all__ = [
     "suggest_splits",
 ]
 
-__version__ = "0.9.6"
+__version__ = "0.9.7"

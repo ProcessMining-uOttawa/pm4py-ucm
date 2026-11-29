@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.7] — 2026-11-29
+
+Ships at patch level at the maintainer's request although it adds
+features. One thing changes for an existing user of the web app: the
+sidebar's **Split by attribute** selectbox is now a **button that opens
+a window** (the split advisor's suggestions and the choice); the project
+parameter `split_attribute`, saved projects and the exported script are
+unchanged. Nothing in the library changes behaviour.
+
 ### Added
 
 - **Split advisor** (issue #167): `suggest_splits(log)` /
@@ -50,6 +59,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own name (`PM4PyDiscovery`), which browsers showed wherever an element
   had no text of its own, is no longer written into the SVG.
   Definitions in `docs/metrics.md` §10.x.
+
+### Fixed
+
+- **The partition advisor failed on pandas 2.3** (Python 3.10
+  environments) on any log whose traces differ in length: it mapped the
+  variant tuples through a dict, which that pandas turns into a
+  MultiIndex. The Family view's suggestions and the new split advisor
+  both go through it; it now maps with a callable.
+- The `.jucm` writer and reader carry metadata on component references,
+  which the component hover text needs after the app's round trip.
 
 ## [0.9.6] — 2026-11-29
 
