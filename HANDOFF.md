@@ -1,6 +1,24 @@
-# Handoff — after 0.9.6
+# Handoff — after 0.9.7
 
-**0.9.6 is released.** Stage 0 of **cost analysis** (issue #175; PRs
+**0.9.7 is released.** Two features and one sidebar change: the
+**split advisor** (issue #167; PR #181 — `suggest_splits` /
+`suggest_split`, verdicts *split* / *split or family* / *weak* with a
+rationale and a *similar to* mark on near-duplicate attributes), offered
+in the app behind a **Split by attribute…** button that opens a modal
+window — the first sidebar section moved to a window, at the
+maintainer's request to relieve the rail — with the choice opening on
+the top candidate (the Family view's First attribute likewise defaults
+to the partition advisor's top suggestion); the model's **hover text**
+(PR #180 — every annotated element explains itself: counts, time, cost
+with the currency, performers; components, forks and stubs too; the
+app's viewer draws the box styled); a new bundled log,
+**CitizenJourneys** (one case per service instance across 55 Greek
+services, the split's reference); left-aligned sidebar buttons; and a
+fix to the partition advisor, which failed on pandas 2.3 on any real
+log. It ships at patch level at the maintainer's request; the changelog
+section opens with the one visible change (the split control).
+
+Before it, 0.9.6 added stage 0 of **cost analysis** (issue #175; PRs
 #176, #177, #178): the costs a log already carries, read from its own
 columns and aggregated everywhere the package aggregates time — the
 overlay's eight `cost_*` metrics with a brown heat-map ramp, the
@@ -79,7 +97,7 @@ parse), and 0.8.0–0.8.3 delivered scenario simulation, coverage and A/B compar
 the validation gates, the variant-filtered log export, and the release
 tooling described below.
 
-## Unreleased: the split advisor and the Split-by-attribute window (issue #167)
+## What 0.9.7 did: the split advisor and the Split-by-attribute window (issue #167; PR #181)
 
 The maintainer wanted #167's suggestion **user-triggered**, not shown on
 upload, and took it as the first step of moving sidebar sections into
@@ -129,7 +147,7 @@ repository** (a `.git/info/exclude` entry) and was a citizens' log (cases
 still ignores the split — the per-value cost screen from the issue is
 the next step.
 
-## Unreleased: hover text on the model
+## What 0.9.7 did: hover text on the model (PR #180)
 
 The maintainer hovered an activity and got "PM4PyDiscovery": graphviz
 writes the graph name into the ``<g class="graph">`` wrapper's ``<title>``,
@@ -549,11 +567,15 @@ that.
 
 ## State on arrival
 
-- `main` carries 0.9.6. **Check the tag and PyPI
+- `main` carries 0.9.7. **Check the tag and PyPI
   before assuming it is live**: `git tag --sort=-v:refname | head -1` and
   `pip index versions pm4py-ucm`. The upload waits at the `pypi`
   environment gate for the maintainer's approval, so `main` can read
-  0.9.6 while PyPI still serves 0.9.5.
+  0.9.7 while PyPI still serves 0.9.6.
+- 0.9.7 holds PRs #180 and #181 (see the two "What 0.9.7 did" sections).
+  Open from issue #167: the cost screen and replay estimate per value
+  under a split (the CitizenJourneys sample's 437 activities trip the
+  screen even though no service has more than a few dozen).
 - 0.9.6 holds PRs #172, #173, #176, #177 and #178 (see the four "What
   0.9.6 did" sections). Cost stages 1 (rates) and 2 (calendar) remain
   open in issue #175; issue #174 (a declarative gather) remains open.
@@ -567,7 +589,7 @@ that.
   `tests/fixtures/*.jucm` to LF.
 - 0.9.1 holds the `docs/` index (PR #143), the documentation audit
   (PR #145) and the fixes for the code defects it reported (PR #146).
-- All three version sites read **0.9.6** and are kept in lock-step by a test:
+- All three version sites read **0.9.7** and are kept in lock-step by a test:
   `pyproject.toml`, `pm4py_ucm/__init__.py`, `web/sessions/codegen.py`
   (`GENERATOR_VERSION`).
 - `CHANGELOG.md`'s `[Unreleased]` is empty.
