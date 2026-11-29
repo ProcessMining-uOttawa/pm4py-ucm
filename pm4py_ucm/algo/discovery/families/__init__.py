@@ -30,6 +30,11 @@ from .advisor import (  # noqa: F401
     AttributeScore,
     rank_partition_attributes,
 )
+from .split_advisor import (  # noqa: F401
+    SplitCandidate,
+    suggest_split,
+    suggest_splits,
+)
 from .family import FamilyCell, ModelFamily, write_family  # noqa: F401
 from .algorithm import discover  # noqa: F401
 from .assembly import (  # noqa: F401

@@ -651,6 +651,39 @@ def prune_infrequent_paths(
 # Model families (attribute-partitioned discovery)
 # ---------------------------------------------------------------------------
 
+def suggest_splits(log, **kwargs):
+    """Every case attribute a log could be **split** on, best first, with
+    the evidence that it separates different processes (issue #167): the
+    share of activities exclusive to one value, the vocabulary a value
+    uses, the control-flow divergence, and a verdict — ``"split"`` (the
+    values are separate processes: mine one model per value with
+    :func:`discover_ucm_by_attribute`), ``"split or family"`` (a shared
+    vocabulary routed differently: a split shows the models side by
+    side, a :func:`discover_ucm_family` compares them) or ``"weak"``.
+    Deterministic, no mining. Returns a list of
+    :class:`~pm4py_ucm.algo.discovery.families.split_advisor.SplitCandidate`;
+    see that module for the thresholds. ``log`` is a pandas DataFrame;
+    ``kwargs`` forward the ``*_col`` names and ``max_values``.
+    """
+    try:
+        import pm4py
+    except ImportError:  # pragma: no cover
+        pm4py = None
+    if pm4py is not None and not hasattr(log, "columns"):
+        log = pm4py.convert_to_dataframe(log)
+    return _families.suggest_splits(log, **kwargs)
+
+
+def suggest_split(log, **kwargs):
+    """The best attribute to split ``log`` on, or ``None`` when every
+    attribute would give similar models — the first candidate of
+    :func:`suggest_splits` whose verdict is not ``"weak"``."""
+    for c in suggest_splits(log, **kwargs):
+        if c.verdict != "weak" and not c.similar_to:
+            return c
+    return None
+
+
 def rank_partition_attributes(log, **kwargs):
     """Rank a log's case attributes by **discriminative power** — how much the
     process changes across each attribute's values — to advise *which* attribute

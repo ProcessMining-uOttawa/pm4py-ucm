@@ -155,6 +155,8 @@ _SAMPLE_DESCRIPTIONS = {
     "devlog": "real AI-assisted developer-activity log over two periods, rich case attributes (CSV)",
     "Procure-to-Pay": "purchasing process with start and complete timestamps, roles and resources (CSV)",
     "RefundProcess": "customer refund process across three channels (CSV)",
+    "CitizenJourneys": "2000 citizens using 55 Greek government services "
+                       "(synthetic)",
 }
 _LOGO_PATH = Path(__file__).resolve().parent / "assets" / "logo.png"
 _DISPLAY_WIDTH_PX = 1100
@@ -1345,6 +1347,19 @@ def _split_attributes(log_bytes: bytes, log_kind: str, csv_columns,
         if 2 <= n <= _SPLIT_MAX_VALUES:
             out[spec.source_name] = n
     return dict(sorted(out.items()))
+
+
+@st.cache_data(show_spinner="Looking for a mixture of processes...")
+def _split_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
+                       filter_spec: Tuple, _file_hash: str) -> List[Dict[str, Any]]:
+    """The split advisor's candidates (``suggest_splits``, issue #167) as
+    table rows, best first — computed only when the user opens the
+    *Split by attribute* dialog, never on upload."""
+    from pm4py_ucm.algo.discovery.families import suggest_splits
+
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    return [c.to_row() for c in suggest_splits(df, max_values=_SPLIT_MAX_VALUES)]
 
 
 @st.cache_data(show_spinner=False)
@@ -4071,6 +4086,13 @@ st.markdown(
         background: var(--pm-rail);
         border-right: 1px solid var(--pm-border);
       }
+      /* The rail's buttons (Rename activities…, Advanced decomposition,
+         Split by attribute…) read like its expander headers: icon and
+         text on the left, not centred. */
+      section[data-testid="stSidebar"] .stButton > button {
+        justify-content: flex-start;
+        text-align: left;
+      }
       section[data-testid="stSidebar"] h1,
       section[data-testid="stSidebar"] h2,
       section[data-testid="stSidebar"] h3 {
@@ -5380,7 +5402,10 @@ if samples:
             return stem.replace("_", " ").strip() or p.name
 
         label_to_path = {_label(p): p for p in samples}
-        labels = list(label_to_path.keys())
+        # The claims log first — the walkthrough's log — then the rest in
+        # name order.
+        labels = sorted(label_to_path.keys(),
+                        key=lambda l: (l != "ClaimsPaymentLog", l.lower()))
 
         def _sample_option(lbl: str) -> str:
             desc = _SAMPLE_DESCRIPTIONS.get(lbl)
@@ -6056,34 +6081,128 @@ with _transforms_slot:
             "filtered log.")
 
 # ---- Split by attribute (Model view) ----------------------------------------
-# Rendered into the sidebar slot left under the decomposition controls. It
-# sits here because its choices come from the filtered log. Sticky: a run
-# that stops before this point (an unapplied CSV mapping) does not render the
-# widget, and Streamlit would otherwise drop its value.
+# A button in the sidebar slot under the decomposition controls that opens
+# a modal: the split advisor's suggestions with their rationale (computed
+# on open, never on upload — the maintainer's choice), and the pick. The
+# committed choice lives in the plain session key ``cfg_split_attr`` (no
+# widget carries it any more), mirrored sticky so a project restore seeds
+# it before this point and a run that stops early keeps it.
 _split_choices = _split_attributes(log_bytes, log_kind, csv_columns,
                                    filter_spec, file_hash)
 _split_opts = [_NONE_OPT] + list(_split_choices)
 _sticky("cfg_split_attr", lambda: _NONE_OPT, options=_split_opts)
-_split_pick = _split_slot.selectbox(
-    "Split by attribute",
-    options=_split_opts, key="cfg_split_attr",
-    format_func=lambda a: (a if a == _NONE_OPT
-                           else f"{a} ({_split_choices[a]} values)"),
-    help=(
-        "For a log that mixes several processes (many services, products "
-        "or case types). The Model view then mines **one model per value** "
-        "of the attribute, each from its own cases, under a root map with "
-        "one stub per value. The decomposition above is applied to each "
-        "value's model. Nothing is shared between values, so every map's "
-        "overlay is computed from exactly its own cases. Mined as one, "
-        "such a log gives maps that follow no real boundary, whatever the "
-        "decomposition. Applies to the Model view and its downloads; the "
-        "Scenarios view still works on the single model."
-    ),
-)
 _sticky_save("cfg_split_attr")
+_split_pick = st.session_state.get("cfg_split_attr", _NONE_OPT)
 split_attribute: Optional[str] = (
     None if _split_pick == _NONE_OPT else _split_pick)
+
+
+@st.dialog("Split by attribute", width="large")
+def _split_dialog(choices: Dict[str, int], current: str, rows):
+    st.caption(
+        "For a log that mixes several processes — many services, products "
+        "or case types in one file. With a split, the Model view mines "
+        "**one model per value** of the attribute, each from its own "
+        "cases, under a root map with one stub per value; the decomposition "
+        "applies within each value, and every map's overlay comes from "
+        "exactly its own cases. Mined as one, such a log gives maps that "
+        "follow no real boundary. The Scenarios view keeps the single "
+        "model. Categorical case attributes with 2 to "
+        f"{_SPLIT_MAX_VALUES} values are offered.")
+    if rows:
+        top = rows[0]
+        if top["verdict"] == "split":
+            also = [r for r in rows[1:]
+                    if r["verdict"] == "split" and not r["similar_to"]][:3]
+            st.info(f"**Suggestion: split by `{top['attribute']}`** — this log "
+                    f"{top['rationale']}."
+                    + ("\n\nAlso separate along: "
+                       + ", ".join(f"`{r['attribute']}` ({r['values']} values)"
+                                   for r in also) + "."
+                       if also else ""), icon=":material/call_split:")
+        elif top["verdict"] == "split or family":
+            good = [r for r in rows
+                    if r["verdict"] != "weak" and not r["similar_to"]][:3]
+            dupes = [r for r in rows if r["verdict"] != "weak" and r["similar_to"]]
+            lines = "\n".join(f"- `{r['attribute']}` ({r['values']} values): "
+                              f"{r['rationale']}" for r in good)
+            st.info("**Candidates to split on** — or to compare as a "
+                    "**family** in the Family view (a split shows one model "
+                    f"per value side by side; a family compares them):\n{lines}"
+                    + (f"\n\n{len(dupes)} more attribute"
+                       f"{'s' if len(dupes) != 1 else ''} partition the cases "
+                       "much like one of these (see every candidate)."
+                       if dupes else ""),
+                    icon=":material/call_split:")
+        else:
+            st.caption("**No split suggested**: no attribute separates this "
+                       "log into different processes; the values share their "
+                       "activities and behave alike.")
+        with st.expander("Every candidate, with its evidence", expanded=False):
+            st.caption(
+                "*exclusive activities*: the share of the log's activities "
+                "that occur under one value only — separate processes have "
+                "separate vocabularies. *vocabulary per value*: how much of "
+                "the alphabet an average value uses. *control flow*: how much "
+                "the trace variant depends on the attribute (the partition "
+                "advisor). *score*: the rank key — the gradient between "
+                "candidates that share a verdict. Verdicts: **split** (separate processes), **split "
+                "or family** (shared activities, routed differently: a split "
+                "shows them side by side, a family compares them), **weak**. "
+                "*similar to*: the better-ranked attribute this one partitions "
+                "the cases like — a duplicate, not a second suggestion.")
+            st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+    else:
+        st.caption("This log has no categorical case attribute with two or "
+                   "more values to split on.")
+    opts = [_NONE_OPT] + list(choices)
+    if st.session_state.get("cfg_split_dlg_pick") not in opts:
+        st.session_state["cfg_split_dlg_pick"] = (
+            current if current in opts else _NONE_OPT)
+    pick = st.selectbox(
+        "Split by", opts, key="cfg_split_dlg_pick",
+        format_func=lambda a: (a if a == _NONE_OPT
+                               else f"{a} ({choices[a]} values)"),
+        help="(none) mines the whole log as one model. Opens on the "
+             "advisor's top candidate while no split is set.")
+    b1, b2 = st.columns(2)
+    if b1.button("Apply", type="primary", width="stretch", key="split_dlg_apply"):
+        st.session_state["cfg_split_attr"] = pick
+        st.session_state["_keep::cfg_split_attr"] = pick
+        st.rerun()
+    if b2.button("Cancel", width="stretch", key="split_dlg_cancel"):
+        st.rerun()
+
+
+_split_label = (f"Split by: {_split_pick} ({_split_choices[_split_pick]} values)"
+                if split_attribute else "Split by attribute…")
+if _split_slot.button(_split_label, width="stretch", key="open_split",
+                      icon=":material/call_split:",
+                      help="One model per value of a case attribute, for a "
+                           "log that mixes several processes. Opens a window "
+                           "with the advisor's suggestions and the choice.",
+                      disabled=not _split_choices):
+    try:
+        _split_rows = _split_suggestions(log_bytes, log_kind, csv_columns,
+                                         filter_spec, file_hash)
+    except Exception:
+        _split_rows = []
+    # Seed the dialog's pick on every open: the committed choice, or — with
+    # none set — the advisor's top distinct candidate, so Apply alone
+    # takes the suggestion (the maintainer's request).
+    _seed = _split_pick
+    if _seed == _NONE_OPT:
+        for _r in _split_rows:
+            if _r["verdict"] == "weak" or _r["similar_to"]:
+                continue
+            _hit = next((k for k in _split_choices
+                         if k == _r["attribute"] or k == f"case:{_r['attribute']}"),
+                        None)
+            if _hit:
+                _seed = _hit
+            break
+    st.session_state["cfg_split_dlg_pick"] = _seed
+    _split_dialog(_split_choices, _seed, _split_rows)
 
 # ---- Cost screen: do not spend minutes on a log without asking -------------
 # Runs before mining because that is the only moment the choice is still
@@ -7891,7 +8010,20 @@ if _view == "Family":
         # These config widgets live in the main area, so their state must be
         # made sticky (see _sticky) or navigating away and back resets them.
         pc1, pc2 = st.columns(2)
-        _sticky("family_attr1", lambda: attr_names[0], options=attr_names)
+
+        def _top_family_attribute():
+            # The partition advisor's top suggestion (when it is a real one)
+            # as the first attribute's default, so the first mine is the
+            # advised one; its rows name attributes without the ``case:``
+            # prefix the detected list keeps.
+            if _advice and _advice[0]["score"] >= 0.1:
+                top = _advice[0]["attribute"]
+                for name in attr_names:
+                    if name == top or name == f"case:{top}":
+                        return name
+            return attr_names[0]
+
+        _sticky("family_attr1", _top_family_attribute, options=attr_names)
         attr1 = pc1.selectbox(
             "First attribute", options=attr_names, key="family_attr1",
         )

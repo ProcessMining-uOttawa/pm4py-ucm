@@ -234,6 +234,52 @@ The umbrella answers "what do these variants of one process share, and
 where do they differ"; the split answers "these are different processes,
 show me each".
 
+### When to split: the split advisor
+
+A log that bundles unrelated processes (many public services in one
+file, products handled by different procedures) mines into one
+unreadable map, and nothing in the map says that splitting is the fix.
+`suggest_splits(log)` (issue #167) answers deterministically, without
+mining, for every categorical case attribute with two or more values:
+
+- **exclusive activities** — the share of the log's activities that occur
+  under one value only. Separate processes have separate vocabularies.
+- **vocabulary per value** — how much of the alphabet an average value
+  uses (small when the values are different processes).
+- **control-flow divergence** — the partition advisor's normalised mutual
+  information between the attribute and the trace variant.
+
+Verdicts: **split** when at least half of the activities are exclusive to
+one value — the values are separate processes; mine one model per value
+(`discover_ucm_by_attribute`; the bundled CitizenJourneys log by
+`service`); **split or family** when the values share their activities
+but route them differently (divergence ≥ 0.15): a split shows one model
+per value side by side, a
+model family compares them, and both are worth it (devlog by
+`primary_intent`); **weak** otherwise. The bar is deliberately low: a
+user who asks wants a candidate, and the rationale says how strong it
+is. A candidate that partitions the cases much like a better-ranked one
+(at least 60% of its entropy explained by that one, `I(c; d) / H(c)` —
+the Sepsis log's diagnostic flags all follow the same admission patterns;
+the measure is asymmetric, so a 20-valued attribute is never a duplicate
+of a boolean it merely determines) is marked `similar_to` that
+attribute and ranks below the distinct ones, so a list of near-duplicate
+flags does not read as "every attribute is recommended".
+`suggest_split(log)` returns the first distinct candidate that is not
+*weak*, or `None`. The thresholds live in
+`pm4py_ucm.algo.discovery.families.split_advisor`.
+
+```python
+for c in pm4py_ucm.suggest_splits(log):
+    print(c.label, c.verdict, c.rationale)
+best = pm4py_ucm.suggest_split(log)      # a SplitCandidate, or None
+```
+
+The web app offers this behind the **Split by attribute…** button (a
+window with the verdict, every candidate's evidence, and the choice),
+computed only when the window is opened. Not done yet from the issue: a
+cost screen per value under a split.
+
 ### The umbrella (overarching model)
 
 `assemble_ucm_family(family, mode="umbrella")` anti-unifies the

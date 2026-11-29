@@ -279,16 +279,33 @@ Model view's Activities, Cases and Events metrics then read
 
 #### Decomposition
 
-- **Split by attribute** (below the decomposition controls) — for a log
-  that mixes several processes, such as many services in one file. Pick the
-  case attribute that names the process and the Model view mines **one
-  model per value**, each from its own cases, under a root map with one
-  stub per value; click a stub to open that value's model. The
-  decomposition setting then applies within each value. No plug-in is
-  shared between values, so every map's overlay comes from its own cases,
-  and the root shows the number of cases per value. Categorical case
-  attributes with 2 to 200 values are offered. The Scenarios view keeps
-  working on the single model of the whole log.
+- **Split by attribute…** (a button below the decomposition controls) —
+  for a log that mixes several processes, such as many services in one
+  file. The button opens a window: the **split advisor**'s verdict and,
+  under *Every candidate*, each categorical case attribute with the
+  evidence that it separates different processes (the share of activities
+  exclusive to one value, the vocabulary a value uses, the control-flow
+  divergence; verdicts *split*, *split or family* or *weak*; an
+  attribute that partitions the cases like a better-ranked one is marked
+  *similar to* it and left out of the suggestion), then the choice. The
+  advisor runs only when you open the window, never on upload, and the
+  choice opens on its top candidate while no split is set (the Family
+  view's *First attribute* likewise opens on the partition advisor's top
+  suggestion). With an
+  attribute picked, the Model view mines **one model per value**, each
+  from its own cases, under a root map with one stub per value; click a
+  stub to open that value's model. The decomposition setting then applies
+  within each value. No plug-in is shared between values, so every map's
+  overlay comes from its own cases, and the root shows the number of
+  cases per value. Categorical case attributes with 2 to 200 values are
+  offered; the button reads *Split by: attribute (n values)* while a
+  split is set. The Scenarios view keeps working on the single model of
+  the whole log. A *split or family* verdict means the values share
+  their activities but route them differently: a split shows one model
+  per value side by side, the Family view compares them. The bundled
+  **CitizenJourneys** log (2000 citizens using 55 Greek government
+  services, one case per service instance) is the reference: the
+  advisor names `service` as 55 separate processes.
 
 #### Infrequent paths
 

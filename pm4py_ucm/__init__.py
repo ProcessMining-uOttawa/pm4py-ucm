@@ -35,6 +35,8 @@ from .api import (
     discover_ucm_family,
     discover_ucm_by_attribute,
     rank_partition_attributes,
+    suggest_split,
+    suggest_splits,
     write_ucm_family,
     write_bpmn_family,
     assemble_ucm_family,
@@ -139,6 +141,8 @@ __all__ = [
     "suggest_decomposition",
     "suggest_loop_iterations",
     "rank_partition_attributes",
+    "suggest_split",
+    "suggest_splits",
 ]
 
 __version__ = "0.9.6"

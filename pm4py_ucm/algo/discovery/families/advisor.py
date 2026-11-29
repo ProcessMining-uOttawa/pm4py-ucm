@@ -165,7 +165,13 @@ def _variant_codes(log_df, case_id_col, activity_col, timestamp_col):
     ranked = sig.value_counts().index
     code = {s: (i if i < _MAX_VARIANTS else _MAX_VARIANTS)
             for i, s in enumerate(ranked)}
-    return sig.map(code)
+    # A callable, not the dict: mapping through a dict keyed by tuples
+    # makes pandas 2.3 build a MultiIndex from the keys, which fails as
+    # soon as two traces differ in length ("Reindexing only valid with
+    # uniquely valued Index objects"); pandas 3 copes. Found by CI's
+    # Python 3.10 job on the split advisor; the Family view's advisor had
+    # the same latent failure on any real log there.
+    return sig.map(lambda s: code.get(s, _MAX_VARIANTS))
 
 
 def _case_durations(log_df, case_id_col, timestamp_col,
