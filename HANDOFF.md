@@ -104,7 +104,14 @@ and kept out of the window's suggestion box; the table shows the score
 so candidates sharing a verdict still read as a gradient (the cancer log
 has 18 distinct non-weak attributes: its ten activities encode the
 outcomes those booleans record, so they all route behaviour — genuine,
-not an artefact). The bundled-log list puts ClaimsPaymentLog first.
+not an artefact). The bundled-log list puts ClaimsPaymentLog first. **Found by CI's
+Python 3.10 job (pandas 2.3)**: the partition advisor's `_variant_codes`
+mapped tuples through a dict, which pandas 2.3 turns into a MultiIndex
+and fails on traces of different lengths — fixed with a callable map
+(the Family view's advisor was broken on any real log there); and the
+advisor's variant ranking breaks ties by case order, so its figures
+differ slightly across pandas versions (devlog: `primary_intent` 0.26
+vs `concern` 0.25 swap first place) — the test checks the top three.
 In the app the sidebar selectbox `cfg_split_attr` is gone: the choice is
 a plain session key (still `_sticky`-mirrored, so the drift guard keeps
 its mapping and a project restore seeds it), set by a `st.dialog` opened
