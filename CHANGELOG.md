@@ -14,7 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   along which case attribute they come apart — the share of activities
   exclusive to one value, the vocabulary a value uses, the control-flow
   divergence, and a verdict (*split* / *split or family* / *weak*) with
-  a rationale; deterministic, no mining. In the app, the sidebar's **Split
+  a rationale, and a *similar to* mark on an attribute that partitions
+  the cases like a better-ranked one; deterministic, no mining. In the
+  app, the sidebar's **Split
   by attribute** selectbox becomes a **button that opens a window**: the
   advisor's verdict, every candidate's evidence, and the choice — the
   advisor runs only when the window is opened, never on upload, and the

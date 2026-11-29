@@ -156,8 +156,7 @@ _SAMPLE_DESCRIPTIONS = {
     "Procure-to-Pay": "purchasing process with start and complete timestamps, roles and resources (CSV)",
     "RefundProcess": "customer refund process across three channels (CSV)",
     "CitizenJourneys": "2000 citizens using 55 Greek government services "
-                       "(synthetic; one case per service instance, 437 "
-                       "activities — split by service)",
+                       "(synthetic)",
 }
 _LOGO_PATH = Path(__file__).resolve().parent / "assets" / "logo.png"
 _DISPLAY_WIDTH_PX = 1100
@@ -5403,7 +5402,10 @@ if samples:
             return stem.replace("_", " ").strip() or p.name
 
         label_to_path = {_label(p): p for p in samples}
-        labels = list(label_to_path.keys())
+        # The claims log first — the walkthrough's log — then the rest in
+        # name order.
+        labels = sorted(label_to_path.keys(),
+                        key=lambda l: (l != "ClaimsPaymentLog", l.lower()))
 
         def _sample_option(lbl: str) -> str:
             desc = _SAMPLE_DESCRIPTIONS.get(lbl)
@@ -6110,7 +6112,8 @@ def _split_dialog(choices: Dict[str, int], current: str, rows):
     if rows:
         top = rows[0]
         if top["verdict"] == "split":
-            also = [r for r in rows[1:] if r["verdict"] == "split"][:3]
+            also = [r for r in rows[1:]
+                    if r["verdict"] == "split" and not r["similar_to"]][:3]
             st.info(f"**Suggestion: split by `{top['attribute']}`** — this log "
                     f"{top['rationale']}."
                     + ("\n\nAlso separate along: "
@@ -6118,12 +6121,18 @@ def _split_dialog(choices: Dict[str, int], current: str, rows):
                                    for r in also) + "."
                        if also else ""), icon=":material/call_split:")
         elif top["verdict"] == "split or family":
-            good = [r for r in rows if r["verdict"] != "weak"][:3]
+            good = [r for r in rows
+                    if r["verdict"] != "weak" and not r["similar_to"]][:3]
+            dupes = [r for r in rows if r["verdict"] != "weak" and r["similar_to"]]
             lines = "\n".join(f"- `{r['attribute']}` ({r['values']} values): "
                               f"{r['rationale']}" for r in good)
             st.info("**Candidates to split on** — or to compare as a "
                     "**family** in the Family view (a split shows one model "
-                    f"per value side by side; a family compares them):\n{lines}",
+                    f"per value side by side; a family compares them):\n{lines}"
+                    + (f"\n\n{len(dupes)} more attribute"
+                       f"{'s' if len(dupes) != 1 else ''} partition the cases "
+                       "much like one of these (see every candidate)."
+                       if dupes else ""),
                     icon=":material/call_split:")
         else:
             st.caption("**No split suggested**: no attribute separates this "
@@ -6136,9 +6145,12 @@ def _split_dialog(choices: Dict[str, int], current: str, rows):
                 "separate vocabularies. *vocabulary per value*: how much of "
                 "the alphabet an average value uses. *control flow*: how much "
                 "the trace variant depends on the attribute (the partition "
-                "advisor). Verdicts: **split** (separate processes), **split "
+                "advisor). *score*: the rank key — the gradient between "
+                "candidates that share a verdict. Verdicts: **split** (separate processes), **split "
                 "or family** (shared activities, routed differently: a split "
-                "shows them side by side, a family compares them), **weak**.")
+                "shows them side by side, a family compares them), **weak**. "
+                "*similar to*: the better-ranked attribute this one partitions "
+                "the cases like — a duplicate, not a second suggestion.")
             st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
     else:
         st.caption("This log has no categorical case attribute with two or "

@@ -93,7 +93,18 @@ API. The verdicts were reworked at the maintainer's request after a
 first cut set the bar too high: *split* (separate vocabularies),
 *split or family* (shared vocabulary routed differently — devlog's
 `primary_intent`, Sepsis' `SIRSCriteria2OrMore`, the cancer log's
-`Source`; both a split and a family make sense), *weak*.
+`Source`; both a split and a family make sense), *weak*. A second
+round added **redundancy**: the Sepsis log's diagnostic flags all got
+the same verdict, so a non-weak candidate whose partition a
+better-ranked one determines (`_determined_by` = I(c;d)/H(c) ≥
+`REDUNDANCY` 0.6 — asymmetric on purpose: the advisor's min-entropy
+coefficient had marked the cancer log's 20-valued Cancer Diagnosis as a
+duplicate of a boolean it determines) is marked `similar_to`, demoted,
+and kept out of the window's suggestion box; the table shows the score
+so candidates sharing a verdict still read as a gradient (the cancer log
+has 18 distinct non-weak attributes: its ten activities encode the
+outcomes those booleans record, so they all route behaviour — genuine,
+not an artefact). The bundled-log list puts ClaimsPaymentLog first.
 In the app the sidebar selectbox `cfg_split_attr` is gone: the choice is
 a plain session key (still `_sticky`-mirrored, so the drift guard keeps
 its mapping and a project restore seeds it), set by a `st.dialog` opened

@@ -258,8 +258,15 @@ per value side by side, a
 model family compares them, and both are worth it (devlog by
 `primary_intent`); **weak** otherwise. The bar is deliberately low: a
 user who asks wants a candidate, and the rationale says how strong it
-is. `suggest_split(log)` returns the first candidate that is not *weak*,
-or `None`. The thresholds live in
+is. A candidate that partitions the cases much like a better-ranked one
+(at least 60% of its entropy explained by that one, `I(c; d) / H(c)` —
+the Sepsis log's diagnostic flags all follow the same admission patterns;
+the measure is asymmetric, so a 20-valued attribute is never a duplicate
+of a boolean it merely determines) is marked `similar_to` that
+attribute and ranks below the distinct ones, so a list of near-duplicate
+flags does not read as "every attribute is recommended".
+`suggest_split(log)` returns the first distinct candidate that is not
+*weak*, or `None`. The thresholds live in
 `pm4py_ucm.algo.discovery.families.split_advisor`.
 
 ```python

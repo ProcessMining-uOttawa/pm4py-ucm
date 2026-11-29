@@ -125,3 +125,20 @@ def test_the_citizen_journeys_sample_splits_by_service():
     assert s is not None and s.verdict == "split"
     assert s.label == "service" and s.n_values == 55
     assert s.exclusive_share >= 0.8 and s.divergence >= 0.7
+
+
+def test_a_duplicate_attribute_is_marked_not_suggested_twice():
+    """An attribute that partitions the cases like a better-ranked one
+    (the Sepsis log's diagnostic flags) is marked similar to it, demoted,
+    and never the suggestion."""
+    df = _variants()
+    df["case:tier"] = df["case:service"].map({"gold": "premium", "basic": "standard"})
+    ranked = suggest_splits(df)
+    by = {c.label: c for c in ranked}
+    first, second = ("service", "tier") if ranked[0].label == "service" else ("tier", "service")
+    assert by[first].similar_to is None
+    assert by[second].similar_to == first
+    assert "partitions the cases much like" in by[second].rationale
+    assert ranked.index(by[second]) > ranked.index(by[first])
+    assert suggest_split(df).label == first
+    assert by[second].to_row()["similar_to"] == first

@@ -285,8 +285,9 @@ Model view's Activities, Cases and Events metrics then read
   under *Every candidate*, each categorical case attribute with the
   evidence that it separates different processes (the share of activities
   exclusive to one value, the vocabulary a value uses, the control-flow
-  divergence; verdicts *split*, *split or family* or *weak*), then the
-  choice. The
+  divergence; verdicts *split*, *split or family* or *weak*; an
+  attribute that partitions the cases like a better-ranked one is marked
+  *similar to* it and left out of the suggestion), then the choice. The
   advisor runs only when you open the window, never on upload. With an
   attribute picked, the Model view mines **one model per value**, each
   from its own cases, under a root map with one stub per value; click a

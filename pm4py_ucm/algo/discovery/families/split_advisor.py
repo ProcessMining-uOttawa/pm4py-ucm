@@ -41,6 +41,15 @@ The verdict per attribute:
 
 The bar is deliberately low: a user who opens the advisor wants a
 candidate, and the rationale says how strong it is.
+
+**Redundant attributes.** A log often carries several attributes that
+partition the cases alike — the Sepsis log's diagnostic flags all follow
+the same few admission patterns. Each would earn the same verdict on its
+own, which reads as "every attribute is recommended". A candidate whose
+partition is mostly determined by a better-ranked one (uncertainty
+coefficient at least :data:`REDUNDANCY`) is marked ``similar_to`` that
+attribute, says so in its rationale and ranks below the distinct ones;
+the app's suggestion box lists only the distinct candidates.
 """
 from __future__ import annotations
 
@@ -55,6 +64,39 @@ SPLIT_EXCLUSIVE_SHARE = 0.5
 #: The partition advisor's divergence from which shared-vocabulary values
 #: are said to route their activities differently.
 ROUTING_DIVERGENCE = 0.15
+#: A candidate whose partition of the cases is determined to this degree
+#: by a better-ranked candidate (``I(c; d) / H(c)``, the share of the
+#: candidate's own entropy the other explains) is a duplicate of it, not
+#: a second suggestion.
+REDUNDANCY = 0.6
+
+
+def _determined_by(c, d) -> float:
+    """``I(c; d) / H(c)`` for two aligned categorical Series: 0 when ``d``
+    says nothing about ``c``, 1 when ``d`` fixes ``c``. Asymmetric on
+    purpose — a boolean is fixed by a 20-valued attribute far more than
+    the reverse, and only the reverse makes the latter a duplicate."""
+    import math
+
+    import pandas as pd
+
+    both = pd.DataFrame({"c": c, "d": d}).dropna()
+    n = len(both)
+    if n == 0:
+        return 0.0
+
+    def entropy(counts) -> float:
+        return -sum((k / n) * math.log(k / n) for k in counts if k)
+
+    h_c = entropy(both["c"].value_counts().values)
+    if h_c <= 0:
+        return 1.0
+    h_cd = 0.0
+    for _, g in both.groupby("d"):
+        m = len(g)
+        h_cd += (m / n) * -sum((k / m) * math.log(k / m)
+                               for k in g["c"].value_counts().values if k)
+    return max(0.0, min(1.0, (h_c - h_cd) / h_c))
 #: Categorical attributes with more values than this are not offered (the
 #: app's own cap for the split control).
 DEFAULT_MAX_VALUES = 200
@@ -77,6 +119,9 @@ class SplitCandidate:
     score: float            #: rank key, best first
     #: ``{value: cases}`` for the largest values (at most ten).
     cases_per_value: Dict[str, int] = field(default_factory=dict)
+    #: The better-ranked attribute this one partitions the cases like
+    #: (``None`` for a distinct candidate).
+    similar_to: Optional[str] = None
 
     def to_row(self) -> Dict[str, Any]:
         """A flat dict for a table."""
@@ -87,7 +132,9 @@ class SplitCandidate:
             "exclusive_activities_%": round(self.exclusive_share * 100, 1),
             "vocabulary_per_value_%": round(self.vocabulary_share * 100, 1),
             "control_flow": round(self.divergence, 3),
+            "score": round(self.score, 3),
             "verdict": self.verdict,
+            "similar_to": self.similar_to or "",
             "rationale": self.rationale,
         }
 
@@ -132,6 +179,7 @@ def suggest_splits(
     case_ids = log_df[case_id_col].astype(str)
     n_cases = int(case_ids.nunique())
     out: List[SplitCandidate] = []
+    partitions: Dict[str, Any] = {}
     for spec in specs.values():
         col = spec.source_name
         if spec.type not in ("enumeration", "boolean") or col.startswith("@@"):
@@ -164,6 +212,7 @@ def suggest_splits(
         div = divergence.get(col, 0.0)
         cases_per_value = {str(k): int(v) for k, v in
                            present.value_counts().head(10).items()}
+        partitions[col] = values.astype(str)
 
         if exclusive_share >= SPLIT_EXCLUSIVE_SHARE:
             verdict = "split"
@@ -202,14 +251,36 @@ def suggest_splits(
             divergence=div, verdict=verdict, rationale=rationale,
             score=round(score, 4), cases_per_value=cases_per_value))
     out.sort(key=lambda c: (-c.score, c.label))
+    # Duplicates: a non-weak candidate determined by a better-ranked
+    # distinct one is marked and demoted below the distinct ones.
+    if True:
+        distinct: List[SplitCandidate] = []
+        for c in out:
+            if c.verdict == "weak":
+                continue
+            for d in distinct:
+                try:
+                    u = _determined_by(partitions[c.attribute],
+                                       partitions[d.attribute])
+                except Exception:
+                    u = 0.0
+                if u >= REDUNDANCY:
+                    c.similar_to = d.label
+                    c.rationale += (f"; partitions the cases much like "
+                                    f"{d.label} ({u:.0%} determined by it)")
+                    c.score = round(c.score * 0.5, 4)
+                    break
+            else:
+                distinct.append(c)
+        out.sort(key=lambda c: (-c.score, c.label))
     return out
 
 
 def suggest_split(log_df, **kwargs) -> Optional[SplitCandidate]:
-    """The best attribute to split the log on — the first candidate whose
-    verdict is not ``"weak"`` — or ``None`` when every attribute would
-    give similar models."""
+    """The best attribute to split the log on — the first distinct
+    candidate whose verdict is not ``"weak"`` — or ``None`` when every
+    attribute would give similar models."""
     for c in suggest_splits(log_df, **kwargs):
-        if c.verdict != "weak":
+        if c.verdict != "weak" and not c.similar_to:
             return c
     return None

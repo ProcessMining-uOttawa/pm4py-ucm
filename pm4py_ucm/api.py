@@ -679,7 +679,7 @@ def suggest_split(log, **kwargs):
     attribute would give similar models — the first candidate of
     :func:`suggest_splits` whose verdict is not ``"weak"``."""
     for c in suggest_splits(log, **kwargs):
-        if c.verdict != "weak":
+        if c.verdict != "weak" and not c.similar_to:
             return c
     return None
 
