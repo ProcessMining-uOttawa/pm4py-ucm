@@ -64,12 +64,15 @@ def test_a_shared_attribute_of_the_same_log_is_not_a_split():
     assert by["channel"].exclusive_share == 0.0
 
 
-def test_variants_of_one_process_are_a_family_or_weak_never_a_split():
-    assert suggest_split(_variants()) is None
+def test_variants_of_one_process_are_split_or_family_never_separate():
+    """Two segments sharing every activity but routed differently: worth
+    a split (side by side) or a family (compared), never 'separate
+    processes'."""
     by = {c.label: c for c in suggest_splits(_variants())}
     seg = by["service"]
-    assert seg.verdict in ("family", "weak") and seg.exclusive_share < 0.5
-    assert "share" in seg.rationale
+    assert seg.verdict == "split or family" and seg.exclusive_share < 0.5
+    assert "route them" in seg.rationale
+    assert suggest_split(_variants()).label == "service"
 
 
 def test_no_categorical_attribute_means_no_suggestion():
@@ -94,21 +97,31 @@ def _sample(name):
     return pm4py.read_xes(str(p))
 
 
-def test_the_claims_sample_is_not_a_mixture():
+def test_the_claims_sample_has_no_candidate():
+    """Every attribute of the claims sample shares the activities and
+    behaves alike: nothing to split on."""
     log = _sample("ClaimsPaymentLog.zip")
     assert suggest_split(log) is None
+    assert all(c.verdict == "weak" for c in suggest_splits(log))
 
 
-@pytest.mark.skipif(not (_ROOT / "web" / "samples" / "journey_log.xes.gz").exists(),
-                    reason="journey log not bundled")
-def test_the_journey_log_is_a_family_not_a_mixture():
-    """Citizens' journeys across 55 services: the services are the
-    activities, and every case attribute (kind, top opportunity) shares
-    that vocabulary — a family candidate, never a split. (The issue's
-    reference log, one file of 55 *processes*, is not bundled; the
-    synthetic union above stands in for it.)"""
-    log = _sample("journey_log.xes.gz")
-    assert suggest_split(log) is None
-    ranked = suggest_splits(log)
-    assert ranked and ranked[0].verdict == "family"
-    assert ranked[0].exclusive_share < 0.25
+def test_devlog_offers_primary_intent():
+    """The maintainer's reference: primary_intent routes the devlog's
+    activities differently enough to be a split (or family) candidate."""
+    log = pd.read_csv(_ROOT / "web" / "samples" / "devlog.csv")
+    log["time:timestamp"] = pd.to_datetime(log["time:timestamp"], utc=True,
+                                           format="mixed")
+    best = suggest_split(log)
+    assert best is not None and best.verdict == "split or family"
+    assert best.label == "primary_intent"
+
+
+def test_the_citizen_journeys_sample_splits_by_service():
+    """The issue's reference log: 55 government services in one file, one
+    case per service instance, 437 activities. The split advisor must
+    name ``service`` as separate processes."""
+    log = _sample("CitizenJourneys.xes.gz")
+    s = suggest_split(log)
+    assert s is not None and s.verdict == "split"
+    assert s.label == "service" and s.n_values == 55
+    assert s.exclusive_share >= 0.8 and s.divergence >= 0.7

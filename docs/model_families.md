@@ -250,12 +250,17 @@ mining, for every categorical case attribute with two or more values:
   information between the attribute and the trace variant.
 
 Verdicts: **split** when at least half of the activities are exclusive to
-one value (mine one model per value: `discover_ucm_by_attribute`);
-**family** when the values share most activities (at most a quarter
-exclusive) but route them differently (divergence ≥ 0.15): a model family
-compares them, a split would repeat one skeleton; **weak** otherwise.
-`suggest_split(log)` returns the first *split* candidate or `None`. The
-thresholds live in `pm4py_ucm.algo.discovery.families.split_advisor`.
+one value — the values are separate processes; mine one model per value
+(`discover_ucm_by_attribute`; the bundled CitizenJourneys log by
+`service`); **split or family** when the values share their activities
+but route them differently (divergence ≥ 0.15): a split shows one model
+per value side by side, a
+model family compares them, and both are worth it (devlog by
+`primary_intent`); **weak** otherwise. The bar is deliberately low: a
+user who asks wants a candidate, and the rationale says how strong it
+is. `suggest_split(log)` returns the first candidate that is not *weak*,
+or `None`. The thresholds live in
+`pm4py_ucm.algo.discovery.families.split_advisor`.
 
 ```python
 for c in pm4py_ucm.suggest_splits(log):

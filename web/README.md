@@ -285,7 +285,8 @@ Model view's Activities, Cases and Events metrics then read
   under *Every candidate*, each categorical case attribute with the
   evidence that it separates different processes (the share of activities
   exclusive to one value, the vocabulary a value uses, the control-flow
-  divergence; verdicts *split*, *family* or *weak*), then the choice. The
+  divergence; verdicts *split*, *split or family* or *weak*), then the
+  choice. The
   advisor runs only when you open the window, never on upload. With an
   attribute picked, the Model view mines **one model per value**, each
   from its own cases, under a root map with one stub per value; click a
@@ -295,9 +296,12 @@ Model view's Activities, Cases and Events metrics then read
   cases per value. Categorical case attributes with 2 to 200 values are
   offered; the button reads *Split by: attribute (n values)* while a
   split is set. The Scenarios view keeps working on the single model of
-  the whole log. A *family* verdict means the values share their
-  activities but route them differently: compare them in the Family view
-  instead.
+  the whole log. A *split or family* verdict means the values share
+  their activities but route them differently: a split shows one model
+  per value side by side, the Family view compares them. The bundled
+  **CitizenJourneys** log (2000 citizens using 55 Greek government
+  services, one case per service instance) is the reference: the
+  advisor names `service` as 55 separate processes.
 
 #### Infrequent paths
 

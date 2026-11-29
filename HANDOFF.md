@@ -88,7 +88,12 @@ modal windows (the rail is crowded). `families/split_advisor.py`:
 share, vocabulary per value, the advisor's divergence; verdict split /
 family / weak with thresholds `SPLIT_EXCLUSIVE_SHARE` 0.5,
 `FAMILY_EXCLUSIVE_SHARE` 0.25, `FAMILY_DIVERGENCE` 0.15) and
-`suggest_split` (first split verdict or None); exported through the API.
+`suggest_split` (first non-weak verdict or None); exported through the
+API. The verdicts were reworked at the maintainer's request after a
+first cut set the bar too high: *split* (separate vocabularies),
+*split or family* (shared vocabulary routed differently — devlog's
+`primary_intent`, Sepsis' `SIRSCriteria2OrMore`, the cancer log's
+`Source`; both a split and a family make sense), *weak*.
 In the app the sidebar selectbox `cfg_split_attr` is gone: the choice is
 a plain session key (still `_sticky`-mirrored, so the drift guard keeps
 its mapping and a project restore seeds it), set by a `st.dialog` opened
@@ -96,11 +101,15 @@ from a `Split by attribute…` button in `_split_slot`; the dialog's own
 selectbox is `cfg_split_dlg_pick`, listed in `NOT_PERSISTED`, seeded from
 the committed value on every open and committed on *Apply*. The
 suggestions are a cached `_split_suggestions` computed on open. **The
-bundled `journey_log.xes.gz` is not the issue's 55-service log**: its
-services are activities and its case attributes share them (a *family*
-verdict); the synthetic union in `tests/test_split_advisor.py` is the
-flagged reference. Not done from the issue: the per-value cost screen
-under a split.
+`journey_log.xes.gz` the maintainer had locally was never in the
+repository** (a `.git/info/exclude` entry) and was a citizens' log (cases
+= citizens, services = activities). It is replaced by the committed
+`web/samples/CitizenJourneys.xes.gz`, converted from the generator's
+`journeygen_2000c_seed1.zip` (cases = service instances, 437 activities,
+55 services as `case:service`): the issue's reference log, flagged
+*split* by `service`. Its 437 activities trip the cost screen, which
+still ignores the split — the per-value cost screen from the issue is
+the next step.
 
 ## Unreleased: hover text on the model
 

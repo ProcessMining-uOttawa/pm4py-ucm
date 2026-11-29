@@ -657,9 +657,10 @@ def suggest_splits(log, **kwargs):
     share of activities exclusive to one value, the vocabulary a value
     uses, the control-flow divergence, and a verdict — ``"split"`` (the
     values are separate processes: mine one model per value with
-    :func:`discover_ucm_by_attribute`), ``"family"`` (a shared vocabulary
-    routed differently: build a :func:`discover_ucm_family`) or
-    ``"weak"``. Deterministic, no mining. Returns a list of
+    :func:`discover_ucm_by_attribute`), ``"split or family"`` (a shared
+    vocabulary routed differently: a split shows the models side by
+    side, a :func:`discover_ucm_family` compares them) or ``"weak"``.
+    Deterministic, no mining. Returns a list of
     :class:`~pm4py_ucm.algo.discovery.families.split_advisor.SplitCandidate`;
     see that module for the thresholds. ``log`` is a pandas DataFrame;
     ``kwargs`` forward the ``*_col`` names and ``max_values``.
@@ -674,11 +675,11 @@ def suggest_splits(log, **kwargs):
 
 
 def suggest_split(log, **kwargs):
-    """The attribute to split ``log`` on, or ``None`` when no attribute
-    separates it into different processes — the first ``"split"`` verdict
-    of :func:`suggest_splits`."""
+    """The best attribute to split ``log`` on, or ``None`` when every
+    attribute would give similar models — the first candidate of
+    :func:`suggest_splits` whose verdict is not ``"weak"``."""
     for c in suggest_splits(log, **kwargs):
-        if c.verdict == "split":
+        if c.verdict != "weak":
             return c
     return None
 
