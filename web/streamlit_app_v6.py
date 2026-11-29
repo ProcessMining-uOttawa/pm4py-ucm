@@ -8010,7 +8010,20 @@ if _view == "Family":
         # These config widgets live in the main area, so their state must be
         # made sticky (see _sticky) or navigating away and back resets them.
         pc1, pc2 = st.columns(2)
-        _sticky("family_attr1", lambda: attr_names[0], options=attr_names)
+
+        def _top_family_attribute():
+            # The partition advisor's top suggestion (when it is a real one)
+            # as the first attribute's default, so the first mine is the
+            # advised one; its rows name attributes without the ``case:``
+            # prefix the detected list keeps.
+            if _advice and _advice[0]["score"] >= 0.1:
+                top = _advice[0]["attribute"]
+                for name in attr_names:
+                    if name == top or name == f"case:{top}":
+                        return name
+            return attr_names[0]
+
+        _sticky("family_attr1", _top_family_attribute, options=attr_names)
         attr1 = pc1.selectbox(
             "First attribute", options=attr_names, key="family_attr1",
         )

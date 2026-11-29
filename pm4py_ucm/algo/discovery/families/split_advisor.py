@@ -160,18 +160,12 @@ def suggest_splits(
     if not specs or per_case is None or per_case.empty:
         return []
 
-    # The advisor's divergence, for the shared-vocabulary verdict. Its own
-    # detection buckets attributes; we only read the score by name.
-    divergence: Dict[str, float] = {}
-    try:
-        from .advisor import rank_partition_attributes
-        for s in rank_partition_attributes(
-                log_df, case_id_col=case_id_col, activity_col=activity_col,
-                timestamp_col=timestamp_col,
-                start_timestamp_col=start_timestamp_col):
-            divergence[s.name] = float(s.divergence)
-    except Exception:  # pragma: no cover - the advisor is optional here
-        divergence = {}
+    # The control-flow divergence, computed here with the partition
+    # advisor's own primitives (bucketed attribute vs. capped variant
+    # code), so the number is the advisor's and nothing is swallowed.
+    from .advisor import _bucket, _uncertainty_coefficient, _variant_codes
+    variant = _variant_codes(log_df, case_id_col, activity_col, timestamp_col)
+    variant.index = variant.index.astype(str)
 
     activities = log_df[activity_col].astype(str)
     alphabet = set(activities.unique())
@@ -186,7 +180,8 @@ def suggest_splits(
             continue
         if col not in per_case.columns:
             continue
-        values = per_case[col]
+        values = per_case[col].copy()
+        values.index = values.index.astype(str)
         present = values.dropna()
         n_values = int(present.nunique())
         if n_values < 2 or n_values > max_values:
@@ -209,7 +204,9 @@ def suggest_splits(
         exclusive_share = exclusive / n_alpha if n_alpha else 0.0
         vocabulary_share = (sum(len(s) for s in sets.values())
                             / (len(sets) * n_alpha)) if sets and n_alpha else 0.0
-        div = divergence.get(col, 0.0)
+        aligned = values.reindex(variant.index)
+        div = float(_uncertainty_coefficient(_bucket(aligned, spec.type),
+                                             variant))
         cases_per_value = {str(k): int(v) for k, v in
                            present.value_counts().head(10).items()}
         partitions[col] = values.astype(str)

@@ -289,7 +289,9 @@ Model view's Activities, Cases and Events metrics then read
   attribute that partitions the cases like a better-ranked one is marked
   *similar to* it and left out of the suggestion), then the choice. The
   advisor runs only when you open the window, never on upload, and the
-  choice opens on its top candidate while no split is set. With an
+  choice opens on its top candidate while no split is set (the Family
+  view's *First attribute* likewise opens on the partition advisor's top
+  suggestion). With an
   attribute picked, the Model view mines **one model per value**, each
   from its own cases, under a root map with one stub per value; click a
   stub to open that value's model. The decomposition setting then applies
