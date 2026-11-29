@@ -6163,7 +6163,8 @@ def _split_dialog(choices: Dict[str, int], current: str, rows):
         "Split by", opts, key="cfg_split_dlg_pick",
         format_func=lambda a: (a if a == _NONE_OPT
                                else f"{a} ({choices[a]} values)"),
-        help="(none) mines the whole log as one model.")
+        help="(none) mines the whole log as one model. Opens on the "
+             "advisor's top candidate while no split is set.")
     b1, b2 = st.columns(2)
     if b1.button("Apply", type="primary", width="stretch", key="split_dlg_apply"):
         st.session_state["cfg_split_attr"] = pick
@@ -6181,14 +6182,27 @@ if _split_slot.button(_split_label, width="stretch", key="open_split",
                            "log that mixes several processes. Opens a window "
                            "with the advisor's suggestions and the choice.",
                       disabled=not _split_choices):
-    # Seed the dialog's pick from the committed choice on every open.
-    st.session_state["cfg_split_dlg_pick"] = _split_pick
     try:
         _split_rows = _split_suggestions(log_bytes, log_kind, csv_columns,
                                          filter_spec, file_hash)
     except Exception:
         _split_rows = []
-    _split_dialog(_split_choices, _split_pick, _split_rows)
+    # Seed the dialog's pick on every open: the committed choice, or — with
+    # none set — the advisor's top distinct candidate, so Apply alone
+    # takes the suggestion (the maintainer's request).
+    _seed = _split_pick
+    if _seed == _NONE_OPT:
+        for _r in _split_rows:
+            if _r["verdict"] == "weak" or _r["similar_to"]:
+                continue
+            _hit = next((k for k in _split_choices
+                         if k == _r["attribute"] or k == f"case:{_r['attribute']}"),
+                        None)
+            if _hit:
+                _seed = _hit
+            break
+    st.session_state["cfg_split_dlg_pick"] = _seed
+    _split_dialog(_split_choices, _seed, _split_rows)
 
 # ---- Cost screen: do not spend minutes on a log without asking -------------
 # Runs before mining because that is the only moment the choice is still
