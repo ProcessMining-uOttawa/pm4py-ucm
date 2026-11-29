@@ -164,13 +164,18 @@ def suggest_splits(
     # advisor's own primitives (bucketed attribute vs. capped variant
     # code), so the number is the advisor's and nothing is swallowed.
     from .advisor import _bucket, _uncertainty_coefficient, _variant_codes
-    variant = _variant_codes(log_df, case_id_col, activity_col, timestamp_col)
-    variant.index = variant.index.astype(str)
+
+    # One string case id keys everything below (the detector's per-case
+    # table and the variant codes index cases differently across pandas
+    # versions; aligning on it raised on pandas 2.3).
+    case_ids = log_df[case_id_col].astype(str)
+    keyed = log_df.assign(**{case_id_col: case_ids})
+    variant = _variant_codes(keyed, case_id_col, activity_col, timestamp_col)
+    variant = variant[~variant.index.duplicated()]
 
     activities = log_df[activity_col].astype(str)
     alphabet = set(activities.unique())
     n_alpha = len(alphabet)
-    case_ids = log_df[case_id_col].astype(str)
     n_cases = int(case_ids.nunique())
     out: List[SplitCandidate] = []
     partitions: Dict[str, Any] = {}
@@ -178,10 +183,10 @@ def suggest_splits(
         col = spec.source_name
         if spec.type not in ("enumeration", "boolean") or col.startswith("@@"):
             continue
-        if col not in per_case.columns:
+        if col not in log_df.columns:
             continue
-        values = per_case[col].copy()
-        values.index = values.index.astype(str)
+        # The case's value: the first set one (case-constant by detection).
+        values = keyed.groupby(case_id_col, sort=False)[col].first()
         present = values.dropna()
         n_values = int(present.nunique())
         if n_values < 2 or n_values > max_values:
