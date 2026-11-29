@@ -982,7 +982,7 @@ def test_cost_columns_and_currency_are_emitted():
                           include_family=True)
     assert "COST_COLUMNS = ['ResourceCost', 'FixedCost']" in src
     assert "CURRENCY = 'CAD'" in src and "def cost_params():" in src
-    assert "parameters=cost_params())" in src           # the overlay
+    assert "parameters={**cost_params(), **resource_params()})" in src   # the overlay
     assert ('family, parameters={**cost_params(), "currency": CURRENCY})'
             in src)                                      # the statistics
     assert "cost_columns=COST_COLUMNS, currency=CURRENCY" in src  # the table

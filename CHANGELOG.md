@@ -9,15 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Hover text on the model's activities and arcs.** Every annotated
-  element shows the overlay's numbers on hover, in a compact multi-line
-  box: an activity's executions, repeats (rework) and cases, its service
-  time (sojourn time without start timestamps) and, with cost columns,
-  its cost — each as mean, median, P90 and total; an arc's traversals
-  and branch share (or directly-follows count) and its waiting time with
-  the same four aggregates. A scenario highlight's line comes first.
-  The graph's own name (`PM4PyDiscovery`), which browsers showed wherever
-  an element had no text of its own, is no longer written into the SVG.
+- **Hover text on the model.** Every annotated element shows the
+  overlay's numbers on hover, in a compact multi-line box in one order —
+  name, counts, time, cost, who: an activity's executions, repeats
+  (rework) and cases, its service time (sojourn time without start
+  timestamps) and, with cost columns, its cost labelled with the currency
+  — each as mean, median, P90 and total — and its **performers** (the
+  modal one's share, and the others); an arc's traversals and branch
+  share (or directly-follows count) and its waiting time, saying when it
+  combines several activity pairs or has nothing before it; a **fork**'s
+  branch split; a **component**'s events, cases, the activities it owns
+  and also performs elsewhere, and its cost share; a **stub**'s plug-in
+  (activities, cases entering, time and cost inside, per case) or, when
+  dynamic, how the cases split between its plug-ins. The app's viewer
+  draws the box itself, name in bold and categories in bold italic. The
+  performer lines come from the sidebar's resource attribute, passed to
+  `annotate_performance` as `resource_attribute` (the exported script
+  passes it too). A scenario highlight's line comes first. The graph's
+  own name (`PM4PyDiscovery`), which browsers showed wherever an element
+  had no text of its own, is no longer written into the SVG.
+  Definitions in `docs/metrics.md` §10.x.
 
 ## [0.9.6] — 2026-11-29
 

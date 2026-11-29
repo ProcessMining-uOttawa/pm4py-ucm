@@ -1072,6 +1072,10 @@ def _emit_cont_ref(
     if cr.parent is not None:
         attrs.append(("parent", str(cr.parent.id)))
     w.open("contRefs", attrs)
+    # Metadata first, as on nodes (jUCMNav's child order); a plain model
+    # has none, so its output is byte-identical to before.
+    for md in cr.metadata:
+        w.empty("metadata", [("name", md.name), ("value", md.value)])
     w.empty("label", [])
     w.close("contRefs")
 

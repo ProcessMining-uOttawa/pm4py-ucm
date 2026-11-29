@@ -93,6 +93,32 @@ waiting-time aggregates), `model_to_svg` merges it under any coverage
 line, and `_GRAPH_TITLE_RE` drops the graph title. Newlines in a
 ``<title>`` render as line breaks in Chrome's native tooltip.
 
+Then, at the maintainer's request, the box grew into the picture's way
+of explaining itself (order: name, counts, time, cost, who): the
+**performer** line on activities (`perf_performer` /
+`perf_other_performers`, from a per-activity performer distribution the
+performance pass now computes — `compute_performance_stats(...,
+resource_attribute=)`, `PerformanceStats.performers_by_activity` /
+`.performers`; the app and the exported script pass the sidebar's
+attribute in `parameters`), **components** (`perf_events` / `perf_cases`
+/ `perf_activities` / `perf_cost` on `ComponentRef`, written by
+`_annotate_performers`; `_strip_perf` strips `cont_refs` too; the SVG
+key is `cluster_c<id(cr)>`), **forks** (branch split from the arcs'
+counts), **stubs** (`_stub_hover`: a static stub sums its plug-in's
+activities' totals — not a span, which the replay does not keep — and
+walks from the plug-in's start point to the first counted element for
+the cases entering; a dynamic one splits by those entry counts), arcs
+that **say why** a waiting time is missing (several pairs merged → mean
+and total only; nothing before the arc), and `cost (CAD):` labels
+(`model_to_svg(currency=)`, threaded through the app's three SVG
+renderers, the report's images and the exported script). The app's
+viewer draws the box itself (`#pm-tip`: the `<title>`s become
+`data-pm-tip`; first line bold, "category:" bold italic) — a native
+tooltip cannot be styled, and the downloaded SVG keeps its `<title>`s.
+Tests: `tests/test_hover_text.py`, on a log with artificial `▶ start` /
+`■ end` activities (no sojourn for a case's first event; a zero one for
+the last).
+
 ## What 0.9.6 did: cost analysis, stage 0 (issue #175; PRs #176, #177, #178)
 
 The costs a log already carries, read from its own columns; no rates, no
