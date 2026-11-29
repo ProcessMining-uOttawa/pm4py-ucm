@@ -1099,7 +1099,8 @@ def _mine(
             node_metrics=list(overlay_nodes),
             edge_metrics=list(overlay_edges),
             traversal=traversal, tree=tree,
-            parameters=_cost_params(cost_columns),
+            parameters={**_cost_params(cost_columns),
+                        "resource_attribute": resource_attribute or False},
         )
 
     _phase("Writing .jucm...")
@@ -1539,9 +1540,10 @@ def _render_svg_cached(jucm_bytes: bytes, style: str,
                        heatmap: bool = False,
                        node_metric: Optional[str] = None,
                        edge_metric: Optional[str] = None,
-                       heatmap_global: bool = False) -> str:
+                       heatmap_global: bool = False,
+                       currency: str = "") -> str:
     """The model as one inline SVG string (cached per ``jucm`` + notation
-    + heat-map settings).
+    + heat-map settings + currency label).
 
     SVG zooms and pans crisply where a raster does not, and its text is
     selectable. Decomposed models stack their maps and hyperlink each
@@ -1558,7 +1560,7 @@ def _render_svg_cached(jucm_bytes: bytes, style: str,
         return _svgmod.model_to_svg(
             ucm, style, heatmap=heatmap,
             node_metric=node_metric, edge_metric=edge_metric,
-            heatmap_global=heatmap_global)
+            heatmap_global=heatmap_global, currency=currency)
 
 
 def _render_png(ucm, style: str, out_path: str,
@@ -2061,7 +2063,8 @@ def _render_failure(exc: Exception) -> str:
 
 @st.cache_data(show_spinner=False)
 def _simulation_svg(synth_fingerprint: str, style: str, mode: str,
-                    picks: Tuple[str, ...], _ucm, _results):
+                    picks: Tuple[str, ...], _ucm, _results,
+                    currency: str = ""):
     """The model rendered with a coverage or A/B highlight.
 
     Keyed on what the user chose, not on the (unhashable) results — those
@@ -2084,8 +2087,8 @@ def _simulation_svg(synth_fingerprint: str, style: str, mode: str,
         render = _sc.coverage_render(_ucm, cov)
         payload = cov
     try:
-        return (_svgmod.model_to_svg(_ucm, style, coverage=render), payload,
-                "")
+        return (_svgmod.model_to_svg(_ucm, style, coverage=render,
+                                     currency=currency), payload, "")
     except Exception as exc:                     # pragma: no cover - env
         return None, payload, _render_failure(exc)
 
@@ -3033,7 +3036,8 @@ def _mine_family(
                 node_metrics=list(overlay_nodes),
                 edge_metrics=list(overlay_edges),
                 traversal=cell_traversal, tree=cell.tree,
-                parameters=_cost_params(cost_columns),
+                parameters={**_cost_params(cost_columns),
+                            "resource_attribute": resource_attribute or False},
             )
 
     summary_rows = family.summary_rows()
@@ -3394,6 +3398,7 @@ def _render_family_cell_svg(
     node_metric: Optional[str] = None,
     edge_metric: Optional[str] = None,
     heat_scope: str = "local",
+    currency: str = "",
 ) -> Optional[str]:
     """One cell's model as a navigable inline SVG for the Compare tab.
 
@@ -3410,7 +3415,8 @@ def _render_family_cell_svg(
         return _svgmod.model_to_svg(
             _family.cells[cell_index].ucm, style,
             heatmap=heatmap, node_metric=node_metric, edge_metric=edge_metric,
-            heatmap_global=hglobal, node_span=node_span, edge_span=edge_span)
+            heatmap_global=hglobal, node_span=node_span, edge_span=edge_span,
+            currency=currency)
     except Exception:  # pragma: no cover - depends on env
         return None
 
@@ -3608,6 +3614,16 @@ _SVG_VIEWER_TEMPLATE = r"""
   #tools button:hover { background: #f4f1ea; }
   #canvas { position: relative; width: max-content; }
   #canvas svg { display: block; user-select: none; max-width: none; }
+  /* The hover box: the SVG's <title> text drawn by the viewer (the name
+     in bold, a line's category in bold italic) instead of the browser's
+     plain native tooltip. */
+  #pm-tip { position: absolute; z-index: 40; display: none;
+    pointer-events: none; max-width: 440px; padding: 6px 9px;
+    background: #fffdf8; color: #1f1b16; border: 1px solid #cfc9bf;
+    border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.18);
+    font: 11.5px/1.45 Arial, sans-serif; white-space: pre-wrap; }
+  #pm-tip b.pm-name { font-size: 12.5px; }
+  #pm-tip i.pm-cat { font-weight: 700; }
   /* Dynamic-stub picker: a plug-in chooser shown at the click. */
   .pm-menu { position: absolute; z-index: 20; min-width: 180px;
     max-width: 320px; background: #fff; border: 1px solid #cfc9bf;
@@ -3790,6 +3806,44 @@ _SVG_VIEWER_TEMPLATE = r"""
     closeMenu(); zoom = 1; applyZoom();
     stage.scrollLeft = 0; stage.scrollTop = 0;
   });
+  // Hover text, styled: every <title> graphviz left in the SVG becomes a
+  // data attribute on its element and a box the viewer draws itself —
+  // first line (the name) bold, a line's "category:" bold italic — so a
+  // reader gets more than the browser's plain tooltip. The downloaded
+  // SVG keeps the <title>s; this only touches the viewer's copy.
+  const tip = document.createElement("div");
+  tip.id = "pm-tip";
+  wrap.appendChild(tip);
+  const escHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+  svg.querySelectorAll("title").forEach((t) => {
+    const host = t.parentElement;
+    if (host && t.textContent.trim()) host.dataset.pmTip = t.textContent;
+    t.remove();
+  });
+  const tipHtml = (text) => {
+    const lines = text.split("\n");
+    if (lines.length === 1) return escHtml(lines[0]);
+    return lines.map((l, i) => {
+      if (i === 0) return '<b class="pm-name">' + escHtml(l) + "</b>";
+      const m = /^([^:]{1,40}):\s(.*)$/.exec(l);
+      return m ? '<i class="pm-cat">' + escHtml(m[1]) + ":</i> " + escHtml(m[2])
+               : escHtml(l);
+    }).join("\n");
+  };
+  let tipHost = null;
+  stage.addEventListener("mousemove", (e) => {
+    const host = e.target.closest ? e.target.closest("[data-pm-tip]") : null;
+    if (!host) { tip.style.display = "none"; tipHost = null; return; }
+    if (host !== tipHost) { tip.innerHTML = tipHtml(host.dataset.pmTip); tipHost = host; }
+    const r = wrap.getBoundingClientRect();
+    tip.style.display = "block";
+    let x = e.clientX - r.left + 14, y = e.clientY - r.top + 16;
+    if (x + tip.offsetWidth > r.width - 8) x = Math.max(4, e.clientX - r.left - tip.offsetWidth - 10);
+    if (y + tip.offsetHeight > r.height - 8) y = Math.max(4, e.clientY - r.top - tip.offsetHeight - 10);
+    tip.style.left = x + "px"; tip.style.top = y + "px";
+  });
+  stage.addEventListener("mouseleave", () => { tip.style.display = "none"; tipHost = null; });
   // Drag pans by scrolling — so the native scrollbars and the drag agree.
   // Mouse / pen only: a finger pans natively (touch-action: pan-x pan-y),
   // which also lets it scroll the page past the viewer.
@@ -6852,7 +6906,8 @@ if _view == "Model":
     )
     try:
         with st.spinner(f"Rendering {notation} diagram..."):
-            _svg = _render_svg_cached(mined["jucm"], style, **_heat_kwargs)
+            _svg = _render_svg_cached(mined["jucm"], style, currency=currency,
+                                      **_heat_kwargs)
         _svg_err = None
     except Exception as _exc:
         _svg = None
@@ -7631,7 +7686,7 @@ if _view == "Scenarios":
             else:
                 _svg_cov, _payload, _svg_cov_err = _simulation_svg(
                     _synth_fp, style, _sim_mode_key, _picks,
-                    synth["ucm"], _sim_results)
+                    synth["ucm"], _sim_results, currency=currency)
 
                 if _sim_mode_key == "coverage" and _payload is not None:
                     # Split rather than one number: a run can walk every
@@ -8499,7 +8554,7 @@ if _view == "Compare":
                 )
                 _csvg = _render_family_cell_svg(
                     _cmp_fp, style, _idx, _cmp_fam["family"],
-                    **_view_heat_args(),
+                    currency=currency, **_view_heat_args(),
                 )
                 if _csvg is not None:
                     _svg_viewer(_csvg, height=460, key=f"cmpsvg{_tag}")
@@ -8852,7 +8907,8 @@ if _view == "Dashboards":
     _dash_heat = _model_heat_kwargs()
     for _style, _label in (("ucm", "ucm"), ("bpmn", "bpmn")):
         try:
-            _svg = _render_svg_cached(mined["jucm"], _style, **_dash_heat)
+            _svg = _render_svg_cached(mined["jucm"], _style, currency=currency,
+                                      **_dash_heat)
             _model_svgs[_label] = _svg
             _renders[_label] = (
                 "data:image/svg+xml;base64,"

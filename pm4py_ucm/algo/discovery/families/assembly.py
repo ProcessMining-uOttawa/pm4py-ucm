@@ -261,7 +261,11 @@ def _annotate_maps(
                     # The log's cost columns, when the caller named them
                     # (the overlay's cost_* metrics; docs/metrics.md §11).
                     "cost_columns": (family.cell_parameters or {}).get(
-                        "cost_columns")},
+                        "cost_columns"),
+                    # The performer attribute: the hover text's performer
+                    # lines and the components' numbers.
+                    "resource_attribute": (family.cell_parameters or {}).get(
+                        "resource_attribute", False)},
     )
     return traversal
 
@@ -508,7 +512,11 @@ def _annotate_split_root(container, family, root, synthetic, cells,
                     # The log's cost columns, when the caller named them
                     # (the overlay's cost_* metrics; docs/metrics.md §11).
                     "cost_columns": (family.cell_parameters or {}).get(
-                        "cost_columns")},
+                        "cost_columns"),
+                    # The performer attribute: the hover text's performer
+                    # lines and the components' numbers.
+                    "resource_attribute": (family.cell_parameters or {}).get(
+                        "resource_attribute", False)},
     )
 
 

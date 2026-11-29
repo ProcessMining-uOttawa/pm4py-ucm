@@ -288,6 +288,8 @@ def _parse_root(root: ET.Element) -> UCM:
                 by_id[cref._id] = cref
                 ucm._counter.reserve(cref._id)
             by_xpath[f"{prefix}/@contRefs.{r_idx}"] = cref
+            for md_el in cref_el.findall("metadata"):
+                cref.add_metadata(md_el.get("name", ""), md_el.get("value", ""))
 
             parent_attr = cref_el.get("parent")
             if parent_attr:

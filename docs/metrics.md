@@ -598,6 +598,51 @@ kept edges, distinct performers, and longest and total hand-over delay
 columns and the `handover*` metrics; see
 [`handover_dashboard.md`](handover_dashboard.md).
 
+### 10.x Hover text on the model
+
+Every element the overlay annotated shows its numbers on hover, in a
+compact multi-line box built from the `perf_*` metadata (so the picture,
+the `.jucm` and the exported dashboards agree). The order is the same
+everywhere: name, counts, time, cost, who.
+
+- **Activity**: executions, repeats (rework, when any) and cases; service
+  time (sojourn time on a log without start timestamps) as mean, median,
+  P90 and total; with cost columns, cost with the same four aggregates,
+  labelled with the currency (`cost (CAD):`); then the **performer**
+  line: the modal performer's share of the executions and the others
+  (`Ann 83% (5 of 6) · 1 other: Bob 17%`; at most three named). The
+  performer distribution is read from the sidebar's resource attribute
+  (`annotate_performance(..., parameters={"resource_attribute": …})`;
+  `None` looks for `org:resource`, `org:role`, `org:group`; `False` reads
+  none) and written as `perf_performer` / `perf_other_performers`.
+- **Arc**: traversals with the branch's share when it has one (or the
+  directly-follows count and its share of the fork), then waiting time
+  with the same four aggregates. An arc shared by several activity pairs
+  combines their means and totals only, and the box says so; an arc with
+  nothing before it (the path starts there) says it has no waiting time
+  rather than nothing.
+- **Fork**: the branches and how the cases split between them (OR-fork
+  shares; an AND-fork notes every case takes every branch).
+- **Component** (a performer's lane): its events and their share of the
+  log, its cases, the activities it **owns** on the map and the ones it
+  **also performs** elsewhere (named, up to three), and its cost and
+  share of the log's cost — `perf_events` / `perf_cases` /
+  `perf_activities` / `perf_cost` on the `ComponentRef`.
+- **Stub** (and a plug-in's end point): the navigation ("click: Go to
+  sub-map: …", "click: Back to parent map: …") is the last line of the
+  same box; a static one as a sub-process — the activities inside
+  (following nested static stubs), the cases entering (walked from the
+  plug-in's start point to the first counted element), the service — else
+  sojourn — time and the cost inside as totals and per entering case (sums
+  of the plug-in's activities' totals, not a span); a dynamic one as its
+  plug-ins and how the cases split between them.
+
+With a scenario highlight on, the coverage line comes first. The app's
+viewer draws the box itself (name in bold, categories in bold italic);
+a downloaded SVG or a report shows the same text as the browser's plain
+tooltip. The graph's own name, which browsers used to show wherever an
+element had no text of its own, is no longer written into the SVG.
+
 ## 11. Cost (the log's own cost columns)
 
 Stage 0 of cost analysis (issue #175): no rates and no calendar, only the

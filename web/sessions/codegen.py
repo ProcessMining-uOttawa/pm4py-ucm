@@ -461,7 +461,8 @@ def model_svg_heat():
 def model_to_svg(ucm, style):
     """One model as an inline SVG string (heat-map applied), for embedding."""
     from pm4py_ucm.visualization.ucm import svg as _svgmod
-    return _svgmod.model_to_svg(ucm, style, **model_svg_heat())
+    return _svgmod.model_to_svg(ucm, style, currency=CURRENCY,
+                                **model_svg_heat())
 
 
 def write_model_svg(ucm, path, style=None):
@@ -689,7 +690,7 @@ def _model_fn() -> str:
         "                node_metrics=NODE_METRICS,\n"
         "                edge_metrics=EDGE_METRICS,\n"
         "                traversal=traversal, tree=tree,\n"
-        "                parameters=cost_params())\n"
+        "                parameters={**cost_params(), **resource_params()})\n"
         '    pm4py_ucm.write_ucm(ucm, str(OUT_DIR / "model.jucm"))\n'
         "    _save_image(pm4py_ucm.save_vis_ucm, ucm,\n"
         '                str(OUT_DIR / "model.png"), style=NOTATION,\n'
@@ -829,7 +830,8 @@ _SIMULATION_FN = '''def run_simulation(ucm_s, clustering, log):
     # channel, so this render deliberately carries no heat kwargs.
     try:
         (OUT_DIR / "simulation.svg").write_text(
-            _svgmod.model_to_svg(ucm_s, NOTATION, coverage=render),
+            _svgmod.model_to_svg(ucm_s, NOTATION, coverage=render,
+                                 currency=CURRENCY),
             encoding="utf-8")
         print(f"[simulation] wrote {OUT_DIR / 'simulation.svg'}")
     except Exception as exc:  # noqa: BLE001 - graphviz may be absent
@@ -902,7 +904,7 @@ def _family_fn() -> str:
         "                node_metrics=NODE_METRICS,\n"
         "                edge_metrics=EDGE_METRICS,\n"
         "                traversal=cell_traversal, tree=cell.tree,\n"
-        "                parameters=cost_params())\n"
+        "                parameters={**cost_params(), **resource_params()})\n"
         '    pm4py_ucm.write_ucm_family(family, str(OUT_DIR / "family.zip"))\n'
         "    _save_image(pm4py_ucm.save_vis_ucm_family, family,\n"
         '                str(OUT_DIR / "family_grid.png"), style=NOTATION,\n'

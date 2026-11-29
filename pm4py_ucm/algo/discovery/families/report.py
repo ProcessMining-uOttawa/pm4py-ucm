@@ -76,6 +76,7 @@ def _render_cell_images(
     family: ModelFamily,
     style: str,
     heat: Optional[Dict[str, Any]] = None,
+    currency: str = "",
 ) -> Optional[List[Optional[str]]]:
     """One base64 SVG ``data:`` URI per cell (``None`` entries for cells
     that failed to render); ``None`` altogether when rendering is
@@ -104,7 +105,8 @@ def _render_cell_images(
     uris: List[Optional[str]] = []
     for cell in family.cells:
         try:
-            svg = _svg.model_to_svg(cell.ucm, style, navigable=True, **heat)
+            svg = _svg.model_to_svg(cell.ucm, style, navigable=True,
+                                    currency=currency, **heat)
             uris.append(
                 "data:image/svg+xml;base64,"
                 + base64.b64encode(svg.encode("utf-8")).decode("ascii")
@@ -159,7 +161,8 @@ def family_report_html(
     data["style"] = style
 
     image_uris = (
-        _render_cell_images(family, style, heat=heat)
+        _render_cell_images(family, style, heat=heat,
+                            currency=currency or "")
         if images else None
     )
     if image_uris is not None:

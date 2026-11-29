@@ -154,6 +154,17 @@ class PerformanceStats:
     #: ``{activity: n_cases}`` — cases whose **last** event is that
     #: activity. Values sum to :attr:`total_cases`.
     end_activities: Dict[str, int] = field(default_factory=dict)
+    #: ``{activity: {performer: events}}`` — who performed the activity,
+    #: most often first; present only when a resource attribute was
+    #: resolved (``resource_attribute``). Feeds the hover text's
+    #: performer line: the modal performer's share and the others.
+    performers_by_activity: Dict[str, Dict[str, int]] = field(
+        default_factory=dict)
+    #: ``{performer: {"events", "cases", "activities", "cost"}}`` — a
+    #: performer's part in the log (``activities`` is the sorted list of
+    #: activity names it performed; ``cost`` the cost of its events, or
+    #: ``None`` without cost columns). Feeds a component's hover text.
+    performers: Dict[str, Dict[str, Any]] = field(default_factory=dict)
 
 
 def compute_performance_stats(
@@ -164,12 +175,20 @@ def compute_performance_stats(
     timestamp_col: str = "time:timestamp",
     start_timestamp_col: str = "start_timestamp",
     cost_columns=None,
+    resource_attribute=None,
 ) -> PerformanceStats:
     """Compute :class:`PerformanceStats` from an event-log DataFrame.
 
     ``cost_columns`` (a sequence of column names, or a string) adds the
     ``cost_*`` activity metrics from the sum of those columns per event
     (:func:`pm4py_ucm.algo.cost.event_costs`); ``None`` adds none.
+
+    ``resource_attribute`` names the performer column (a string, or a
+    priority list of columns, the first set value winning, as the
+    resource miner reads them); ``None`` looks for ``org:resource``,
+    ``org:role`` then ``org:group``; ``False`` reads none. When one is
+    found, :attr:`PerformanceStats.performers_by_activity` and
+    :attr:`PerformanceStats.performers` are filled.
     """
     import pandas as pd
 
@@ -249,6 +268,42 @@ def compute_performance_stats(
                     if key in agg:
                         entry[f"cost_{key}"] = agg[key]
 
+    # Who performs what: the per-activity performer distribution and
+    # each performer's part in the log (events, cases, activities, cost).
+    _res_priority = _resource_priority(resource_attribute)
+    if _res_priority:
+        from .discovery.resources.variants.activity_attribute import (
+            _dataframe_values)
+        _acts, _perfs = _dataframe_values(log_df, _res_priority, activity_col)
+        if _acts is not None and len(_acts):
+            _pairs = pd.DataFrame({"act": _acts.values, "perf": _perfs.values},
+                                  index=_acts.index)
+            counts = _pairs.groupby(["act", "perf"]).size()
+            for (a, p), n in counts.items():
+                stats.performers_by_activity.setdefault(str(a), {})[str(p)] = int(n)
+            for a, d in stats.performers_by_activity.items():
+                stats.performers_by_activity[a] = dict(
+                    sorted(d.items(), key=lambda kv: (-kv[1], kv[0])))
+            _cases = log_df.loc[_pairs.index, case_id_col].astype(str)
+            _costv = None
+            if cost_columns:
+                from .cost import event_costs as _ec
+                from .cost import resolve_cost_columns as _rc
+                _cc = _rc(log_df, cost_columns)
+                if _cc:
+                    _costv = _ec(log_df, _cc).loc[_pairs.index]
+            for p, g in _pairs.groupby("perf"):
+                entry: Dict[str, Any] = {
+                    "events": int(len(g)),
+                    "cases": int(_cases.loc[g.index].nunique()),
+                    "activities": sorted(set(g["act"].astype(str))),
+                    "cost": None,
+                }
+                if _costv is not None:
+                    c = _costv.loc[g.index].dropna()
+                    entry["cost"] = float(c.sum()) if len(c) else None
+                stats.performers[str(p)] = entry
+
     # Directly-follows pairs with waiting time (completion of the
     # first to start — or completion — of the second).
     ordered = log_df.sort_values([case_id_col, timestamp_col])
@@ -311,6 +366,24 @@ def compute_performance_stats(
         if len(g) > 1:
             entry["sojourn_std_time"] = float(d.std())  # sample (ddof=1)
     return stats
+
+
+#: Where a performer is read from when the caller names no attribute —
+#: the resource miner's own default order.
+DEFAULT_RESOURCE_PRIORITY = ("org:resource", "org:role", "org:group")
+
+
+def _resource_priority(resource_attribute) -> List[str]:
+    """``resource_attribute`` as the priority list of columns to read a
+    performer from: ``None`` → the default order; ``False`` / ``""`` →
+    none; a string → that column; a sequence → as given."""
+    if resource_attribute is None:
+        return list(DEFAULT_RESOURCE_PRIORITY)
+    if resource_attribute is False or resource_attribute == "":
+        return []
+    if isinstance(resource_attribute, str):
+        return [resource_attribute]
+    return [str(a) for a in resource_attribute if str(a)]
 
 
 # ---------------------------------------------------------------------------
@@ -585,6 +658,84 @@ def _strip_perf(maps) -> None:
         for c in m.connections:
             c._metadata = [md for md in c.metadata
                            if not _is_perf_metadata(md.name)]
+        for cr in getattr(m, "cont_refs", []):
+            cr._metadata = [md for md in cr.metadata
+                            if not _is_perf_metadata(md.name)]
+
+
+def _performer_lines(dist: Dict[str, int]) -> Tuple[Optional[str], Optional[str]]:
+    """``("Claims Manager 51% (1,975 of 3,867)", "3 others: Funding Officer
+    30%, System 12%, Ann 7%")`` from an activity's performer distribution
+    (most frequent first); the second is ``None`` for a single performer,
+    and names at most three of the others."""
+    if not dist:
+        return None, None
+    total = sum(dist.values())
+    items = list(dist.items())
+
+    def pct(c: int) -> str:
+        share = c / total * 100 if total else 0.0
+        return "<1%" if 0 < share < 0.5 else f"{share:.0f}%"
+
+    top, n = items[0]
+    first = f"{top} {pct(n)} ({n:,} of {total:,})" if total else top
+    others = items[1:]
+    if not others:
+        return first, None
+    named = ", ".join(f"{p} {pct(c)}" for p, c in others[:3])
+    if len(others) > 3:
+        named += f", +{len(others) - 3} more"
+    word = "other" if len(others) == 1 else "others"
+    return first, f"{len(others)} {word}: {named}"
+
+
+def _annotate_performers(target_maps, stats: "PerformanceStats") -> None:
+    """The performer lines on every RespRef, and a component's part in the
+    log on every ComponentRef that stands for a performer — as
+    ``perf_*`` metadata, like every other number the hover text reads."""
+    if not stats.performers_by_activity:
+        return
+    owned: Dict[str, set] = {}
+    for m in target_maps:
+        for n in m.nodes:
+            if not isinstance(n, UCM.RespRef) or n.resp_def is None:
+                continue
+            dist = stats.performers_by_activity.get(n.resp_def.name)
+            first, others = _performer_lines(dist or {})
+            if first:
+                n.add_metadata("perf_performer", first)
+            if others:
+                n.add_metadata("perf_other_performers", others)
+            cr = getattr(n, "cont_ref", None)
+            if cr is not None and getattr(cr, "cont_def", None) is not None:
+                owned.setdefault(cr.cont_def.name, set()).add(n.resp_def.name)
+    total_events = stats.n_events or 0
+    total_cost = sum((p["cost"] or 0.0) for p in stats.performers.values())
+    for m in target_maps:
+        for cr in getattr(m, "cont_refs", []):
+            name = cr.cont_def.name if getattr(cr, "cont_def", None) else cr.name
+            p = stats.performers.get(name)
+            if not p:
+                continue
+            share = (f" ({p['events'] / total_events * 100:.1f}% of the "
+                     f"log's events)" if total_events else "")
+            cr.add_metadata("perf_events", f"{p['events']:,}{share}")
+            cases_share = (f" ({p['cases'] / stats.total_cases * 100:.0f}%)"
+                           if stats.total_cases else "")
+            cr.add_metadata("perf_cases", f"{p['cases']:,} cases{cases_share}")
+            own = owned.get(name, set())
+            elsewhere = [a for a in p["activities"] if a not in own]
+            text = f"owns {len(own)} activit{'y' if len(own) == 1 else 'ies'}"
+            if elsewhere:
+                text += (f" · also performs {len(elsewhere)} other"
+                         f"{'' if len(elsewhere) == 1 else 's'}"
+                         f" ({', '.join(elsewhere[:3])}"
+                         f"{', …' if len(elsewhere) > 3 else ''})")
+            cr.add_metadata("perf_activities", text)
+            if p["cost"] is not None:
+                cost_share = (f" ({p['cost'] / total_cost * 100:.1f}% of the "
+                              f"log's cost)" if total_cost else "")
+                cr.add_metadata("perf_cost", f"{_format_cost(p['cost'])}{cost_share}")
 
 
 def _metric_value(metric: str, entry: Dict[str, float],
@@ -726,12 +877,14 @@ def annotate_performance(
             start_timestamp_col=params.get(
                 "start_timestamp_col", "start_timestamp"),
             cost_columns=params.get("cost_columns"),
+            resource_attribute=params.get("resource_attribute"),
         )
 
     target_maps = list(maps) if maps is not None else list(ucm.maps)
     _strip_perf(target_maps)
     resolver = _SegmentResolver(ucm)
     traversals = _TraversalIndex(traversal, tree)
+    _annotate_performers(target_maps, stats)
 
     for m in target_maps:
         for n in m.nodes:

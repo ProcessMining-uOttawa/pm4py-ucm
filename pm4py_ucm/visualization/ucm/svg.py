@@ -151,6 +151,387 @@ _TITLE_RE = re.compile(r"(<title>)(.*?)(</title>)", re.S)
 _INTERNAL_TITLE_RE = re.compile(
     r"^(?:n\d+(?:&#45;&gt;n\d+)?|cluster_[A-Za-z]*\d+|%\d+)$")
 
+#: The graph's own ``<title>`` — graphviz writes the graph name
+#: (``PM4PyDiscovery``, the URN's) into the ``<g class="graph">`` wrapper,
+#: and a browser shows it for every element that has no title of its own.
+#: It says nothing a reader wants, so it is dropped too.
+_GRAPH_TITLE_RE = re.compile(
+    r'(<g\s+id="[^"]*"\s+class="graph"[^>]*>\s*)<title>[^<]*</title>', re.S)
+
+#: graphviz gives a linked node's ``<a>`` wrapper an ``xlink:title`` (its
+#: ``tooltip``, else its label), which browsers show *instead of* the
+#: element's ``<title>`` — so a stub had two hovers in the app and only the
+#: navigation one in a downloaded SVG. The navigation text is folded into
+#: the element's own hover text and the wrapper's title dropped.
+_LINK_TITLE_RE = re.compile(r'\s+xlink:title="[^"]*"')
+
+
+def _perf_metadata(element) -> Dict[str, str]:
+    """``{metric: formatted value}`` from the element's ``perf_<metric>``
+    metadata (the overlay writes one entry per available metric)."""
+    out: Dict[str, str] = {}
+    for md in getattr(element, "metadata", None) or []:
+        name = getattr(md, "name", "") or ""
+        if name.startswith("perf_") and not name.startswith("perf_branch"):
+            out[name[5:]] = md.value
+    return out
+
+
+def _edge_perf_metadata(c) -> Dict[str, str]:
+    """The arc's ``perf_branch<i>_<metric>`` entries, kept on its source
+    node (jUCMNav has no metadata on connections)."""
+    try:
+        branch = c.source.succ_connections.index(c)
+    except (ValueError, AttributeError):
+        return {}
+    prefix = f"perf_branch{branch}_"
+    out: Dict[str, str] = {}
+    for md in getattr(c.source, "metadata", None) or []:
+        name = getattr(md, "name", "") or ""
+        if name.startswith(prefix):
+            out[name[len(prefix):]] = md.value
+    return out
+
+
+def _aggregates_line(label: str, values: Dict[str, str], keys) -> Optional[str]:
+    """``"<label>: mean 2.1h · median 1.5h · P90 4.0h · total 12.3d"`` from
+    the four aggregates named by ``keys`` (``(word, metric)`` pairs), or
+    ``None`` when none is present."""
+    parts = [f"{word} {values[metric]}" for word, metric in keys
+             if values.get(metric)]
+    return f"{label}: " + " · ".join(parts) if parts else None
+
+
+def _cost_label(currency: str = "") -> str:
+    """``"cost (CAD)"`` with a currency label, else ``"cost"``."""
+    return f"cost ({currency})" if currency else "cost"
+
+
+def _node_hover(node, currency: str = "") -> Optional[str]:
+    """Compact multi-line hover text for a RespRef / Stub carrying the
+    overlay: the name; executions and repeats; the four time aggregates
+    (service time, or sojourn time on a log without start timestamps);
+    the four cost aggregates when the log has costs."""
+    v = _perf_metadata(node)
+    if not v:
+        return None
+    rd = getattr(node, "resp_def", None)
+    name = (rd.name if rd is not None and getattr(rd, "name", "") else
+            getattr(node, "name", "") or "")
+    lines = [name] if name else []
+    counts = []
+    if v.get("frequency"):
+        counts.append(f"{int(float(v['frequency'])):,} executions")
+    if v.get("repeat_frequency") and float(v["repeat_frequency"]) > 0:
+        counts.append(f"{int(float(v['repeat_frequency'])):,} repeats (rework)")
+    if v.get("case_coverage"):
+        counts.append(f"in {int(float(v['case_coverage'])):,} cases")
+    if counts:
+        lines.append(" · ".join(counts))
+    time = _aggregates_line("service time", v, (
+        ("mean", "mean_time"), ("median", "median_time"),
+        ("P90", "p90_time"), ("total", "total_time")))
+    if time is None:
+        time = _aggregates_line("sojourn time", v, (
+            ("mean", "sojourn_mean_time"), ("median", "sojourn_median_time"),
+            ("P90", "sojourn_p90_time"), ("total", "sojourn_total_time")))
+    if time:
+        lines.append(time)
+    cost = _aggregates_line(_cost_label(currency), v, (
+        ("mean", "cost_mean"), ("median", "cost_median"),
+        ("P90", "cost_p90"), ("total", "cost_total")))
+    if cost:
+        lines.append(cost)
+    if v.get("performer"):
+        who = f"performer: {v['performer']}"
+        if v.get("other_performers"):
+            who += f" · {v['other_performers']}"
+        lines.append(who)
+    return "\n".join(lines) if lines else None
+
+
+def _component_hover(cr, currency: str = "") -> Optional[str]:
+    """Hover text for a component rectangle that stands for a performer:
+    its name, its events and cases, the activities it owns on the map
+    and the ones it performs elsewhere, its cost."""
+    v = _perf_metadata(cr)
+    if not v:
+        return None
+    name = cr.cont_def.name if getattr(cr, "cont_def", None) else cr.name
+    lines = [name] if name else []
+    if v.get("events"):
+        lines.append(f"events: {v['events']}")
+    if v.get("cases"):
+        lines.append(f"cases: {v['cases']}")
+    if v.get("activities"):
+        lines.append(f"activities: {v['activities']}")
+    if v.get("cost"):
+        lines.append(f"{_cost_label(currency)}: {v['cost']}")
+    return "\n".join(lines) if len(lines) > 1 else None
+
+
+def _static_plugin(stub):
+    """The one plug-in map of a static single-binding stub, else None."""
+    if getattr(stub, "dynamic", False) or len(getattr(stub, "bindings", [])) != 1:
+        return None
+    return stub.bindings[0].plugin
+
+
+def _plugin_resp_refs(ucm_map, seen=None) -> list:
+    """The RespRefs a plug-in map reaches, following static stubs."""
+    seen = seen if seen is not None else set()
+    if id(ucm_map) in seen:
+        return []
+    seen.add(id(ucm_map))
+    out = []
+    for n in getattr(ucm_map, "nodes", []):
+        if isinstance(n, UCM.RespRef) and n.resp_def is not None:
+            out.append(n)
+        elif isinstance(n, UCM.Stub):
+            inner = _static_plugin(n)
+            if inner is not None:
+                out.extend(_plugin_resp_refs(inner, seen))
+    return out
+
+
+def _entry_count(ucm_map, seen=None) -> Optional[int]:
+    """How many cases enter a plug-in map: walked from its start points,
+    through routing nodes, to the first element the overlay counted —
+    an activity's traversals (or executions), a fork's outgoing arcs
+    summed, a nested static stub's own plug-in. ``None`` when nothing
+    counted is reached."""
+    seen = seen if seen is not None else set()
+    if id(ucm_map) in seen:
+        return None
+    seen.add(id(ucm_map))
+    total = None
+    for sp in getattr(ucm_map, "nodes", []):
+        if not isinstance(sp, UCM.StartPoint):
+            continue
+        node = sp
+        hops = 0
+        value = None
+        while node is not None and hops < 50:
+            hops += 1
+            succ = list(getattr(node, "succ_connections", []) or [])
+            if isinstance(node, UCM.RespRef):
+                v = _perf_metadata(node)
+                value = _classic._parse_perf_value(
+                    v.get("traversal_frequency") or v.get("frequency"))
+                break
+            if isinstance(node, UCM.Stub):
+                inner = _static_plugin(node)
+                value = _entry_count(inner, seen) if inner is not None else None
+                break
+            if len(succ) > 1:
+                # An OR-fork's branches add up to the cases reaching it;
+                # an AND-fork's every branch carries them all.
+                vals = []
+                for c in succ:
+                    ev = _edge_perf_metadata(c)
+                    pv = _classic._parse_perf_value(
+                        ev.get("traversal_frequency") or ev.get("frequency"))
+                    if pv is not None:
+                        vals.append(pv)
+                if vals:
+                    value = max(vals) if isinstance(node, UCM.AndFork) else sum(vals)
+                else:
+                    value = None
+                break
+            if not succ:
+                break
+            node = succ[0].target
+        if value is not None:
+            total = (total or 0) + value
+    return int(round(total)) if total is not None else None
+
+
+def _stub_hover(stub, currency: str = "") -> Optional[str]:
+    """Hover text for a stub: a static one as a sub-process (the
+    activities inside, the cases entering, the service — else sojourn —
+    time and the cost inside, as totals and per entering case); a
+    dynamic one as its plug-ins and how the cases split between them."""
+    from ...algo.performance import _format_duration
+    from ...algo.cost import format_cost
+
+    bindings = list(getattr(stub, "bindings", []) or [])
+    if not bindings:
+        return None
+    name = getattr(stub, "name", "") or ""
+    if getattr(stub, "dynamic", False) or len(bindings) > 1:
+        counts = []
+        for b in bindings:
+            plugin = getattr(b, "plugin", None)
+            if plugin is None:
+                continue
+            counts.append((plugin.name or "plug-in", _entry_count(plugin)))
+        if not counts:
+            return None
+        lines = [name] if name else []
+        lines.append(f"dynamic stub: {len(counts)} plug-ins")
+        known = [(n, c) for n, c in counts if c is not None]
+        total = sum(c for _, c in known)
+        if known and total:
+            lines.append("cases: " + " · ".join(
+                f"{n} {c / total * 100:.0f}% ({c:,})"
+                for n, c in sorted(known, key=lambda nc: -nc[1])))
+        else:
+            lines.append("plug-ins: " + " · ".join(n for n, _ in counts))
+        return "\n".join(lines)
+    plugin = bindings[0].plugin
+    refs = _plugin_resp_refs(plugin)
+    if not refs:
+        return None
+    lines = [name] if name else []
+    lines.append(f"sub-process: {len(refs)} activit{'y' if len(refs) == 1 else 'ies'}")
+    entering = _entry_count(plugin)
+    if entering is not None:
+        lines.append(f"cases entering: {entering:,}")
+
+    def total_of(key):
+        vals = [_classic._parse_perf_value(_perf_metadata(r).get(key)) for r in refs]
+        vals = [x for x in vals if x is not None]
+        return sum(vals) if vals else None
+
+    time_total, label = total_of("total_time"), "service time inside"
+    if time_total is None:
+        time_total, label = total_of("sojourn_total_time"), "sojourn time inside"
+    if time_total is not None:
+        text = f"{label}: total {_format_duration(time_total)}"
+        if entering:
+            text += f" · per case {_format_duration(time_total / entering)}"
+        lines.append(text)
+    cost_total = total_of("cost_total")
+    if cost_total is not None:
+        text = f"{_cost_label(currency)} inside: total {format_cost(cost_total)}"
+        if entering:
+            text += f" · per case {format_cost(cost_total / entering)}"
+        lines.append(text)
+    return "\n".join(lines)
+
+
+def _edge_hover(c) -> Optional[str]:
+    """Hover text for an arc: traversals (or directly-follows frequency)
+    with the branch's share when it has one, then the four waiting-time
+    aggregates."""
+    v = _edge_perf_metadata(c)
+    if not v:
+        return None
+    lines = []
+    if v.get("traversal_frequency"):
+        head = f"{int(float(v['traversal_frequency'])):,} traversals"
+        if v.get("traversal_percentage"):
+            head += f" ({v['traversal_percentage']})"
+        lines.append(head)
+    elif v.get("frequency"):
+        head = f"{int(float(v['frequency'])):,} times directly followed"
+        if v.get("percentage"):
+            head += f" ({v['percentage']} of the fork)"
+        lines.append(head)
+    wait = _aggregates_line("waiting time", v, (
+        ("mean", "mean_time"), ("median", "median_time"),
+        ("P90", "p90_time"), ("total", "total_time")))
+    if wait:
+        lines.append(wait)
+        if v.get("mean_time") and not v.get("median_time"):
+            # Several activity pairs share this arc: their means and
+            # totals combine, their medians and percentiles do not.
+            lines.append("(several activity pairs on this arc: median and "
+                         "P90 do not combine)")
+    elif lines:
+        src = getattr(c, "source", None)
+        if isinstance(src, UCM.StartPoint) or _only_routing_before(src):
+            lines.append("waiting time: none — the path starts here, "
+                         "nothing precedes this arc")
+        else:
+            lines.append("waiting time: not measured on this arc (no "
+                         "unambiguous activity pair: it crosses a stub, a "
+                         "fork or a join)")
+    return "\n".join(lines) if lines else None
+
+
+def _only_routing_before(node, hops: int = 20) -> bool:
+    """True when walking back from ``node`` through routing nodes and
+    forks reaches a start point without meeting an activity or a stub —
+    i.e. nothing precedes it that a waiting time could be measured from."""
+    seen = set()
+    while node is not None and hops > 0 and id(node) not in seen:
+        seen.add(id(node))
+        hops -= 1
+        if isinstance(node, UCM.StartPoint):
+            return True
+        if isinstance(node, (UCM.RespRef, UCM.Stub)):
+            return False
+        preds = list(getattr(node, "pred_connections", []) or [])
+        if len(preds) != 1:
+            return False
+        node = preds[0].source
+    return False
+
+
+def _fork_hover(node) -> Optional[str]:
+    """Hover text for an OR-/AND-fork: how its branches split (from the
+    arcs' traversals, else their directly-follows counts)."""
+    succ = list(getattr(node, "succ_connections", []) or [])
+    if len(succ) < 2:
+        return None
+    counts = []
+    for c in succ:
+        ev = _edge_perf_metadata(c)
+        n = _classic._parse_perf_value(
+            ev.get("traversal_frequency") or ev.get("frequency"))
+        counts.append(n)
+    if all(n is None for n in counts):
+        return None
+    kind = "OR-fork" if isinstance(node, UCM.OrFork) else (
+        "AND-fork" if isinstance(node, UCM.AndFork) else "fork")
+    # The converter names forks after their type ("OrFork"); only a name
+    # a user gave is worth a line of its own.
+    name = getattr(node, "name", "") or ""
+    lines = [kind]
+    if name and name.lower().replace("-", "") != kind.lower().replace("-", ""):
+        lines.insert(0, name)
+    known = [n for n in counts if n is not None]
+    total = sum(known)
+    parts = []
+    for i, n in enumerate(counts):
+        if n is None:
+            parts.append(f"branch {i + 1}: —")
+        elif kind == "OR-fork" and total:
+            parts.append(f"branch {i + 1}: {int(n):,} ({n / total * 100:.0f}%)")
+        else:
+            parts.append(f"branch {i + 1}: {int(n):,}")
+    lines.append(f"{len(succ)} branches · " + " · ".join(parts))
+    if kind == "AND-fork":
+        lines.append("every case takes every branch")
+    return "\n".join(lines)
+
+
+def perf_tooltips(ucm: "UCM", currency: str = "") -> Dict[int, str]:
+    """Hover text per element, keyed by ``id(element)``, from the
+    performance overlay's metadata; empty for a model without it.
+    ``currency`` labels the cost lines (``cost (CAD):``)."""
+    out: Dict[int, str] = {}
+    for m in ucm.maps:
+        for node in getattr(m, "nodes", []):
+            if isinstance(node, UCM.Stub):
+                text = _stub_hover(node, currency)
+            elif isinstance(node, (UCM.OrFork, UCM.AndFork)):
+                text = _fork_hover(node)
+            else:
+                text = _node_hover(node, currency)
+            if text:
+                out[id(node)] = text
+        for c in getattr(m, "connections", []):
+            text = _edge_hover(c)
+            if text:
+                out[id(c)] = text
+        for cr in getattr(m, "cont_refs", []):
+            text = _component_hover(cr, currency)
+            if text:
+                out[id(cr)] = text
+    return out
+
 
 def _tooltip_names(ucm: "UCM", by_element_id: Dict[int, str]) -> Dict[str, str]:
     """Re-key hover text from ``id(element)`` to the graphviz object name.
@@ -170,6 +551,10 @@ def _tooltip_names(ucm: "UCM", by_element_id: Dict[int, str]) -> Dict[str, str]:
             text = by_element_id.get(id(c))
             if text:
                 out[f"n{id(c.source)}&#45;&gt;n{id(c.target)}"] = text
+        for cr in getattr(m, "cont_refs", []):
+            text = by_element_id.get(id(cr))
+            if text:
+                out[f"cluster_c{id(cr)}"] = text
     return out
 
 
@@ -203,6 +588,8 @@ def _inject_tooltips(svg: str, tips: Dict[str, str]) -> str:
             return ""
         return mo.group(0)
 
+    svg = _GRAPH_TITLE_RE.sub(r"\1", svg)
+    svg = _LINK_TITLE_RE.sub("", svg)
     return _TITLE_RE.sub(repl, svg)
 
 
@@ -255,7 +642,8 @@ def model_to_svg(ucm: "UCM", style: str = "ucm", *,
                  heatmap_global: bool = False,
                  node_span: Optional[Tuple[float, float]] = None,
                  edge_span: Optional[Tuple[float, float]] = None,
-                 coverage: Optional[dict] = None) -> str:
+                 coverage: Optional[dict] = None,
+                 currency: str = "") -> str:
     """One model as a single inline SVG string.
 
     A single-map model renders directly. A decomposed (multi-map) model
@@ -297,8 +685,14 @@ def model_to_svg(ucm: "UCM", style: str = "ucm", *,
              "node_span": node_span if heatmap else None,
              "edge_span": edge_span if heatmap else None,
              **_cov}
-    _tips = _tooltip_names(ucm, _cov["coverage_tooltips"])
+    # Hover text: the overlay's numbers on every annotated element, under
+    # the scenario-coverage line when a highlight is on.
+    _by_id = perf_tooltips(ucm, currency)
+    for _eid, _cov_text in _cov["coverage_tooltips"].items():
+        _by_id[_eid] = (f"{_cov_text}\n{_by_id[_eid]}" if _by_id.get(_eid)
+                        else _cov_text)
     if len(ucm.maps) <= 1:
+        _tips = _tooltip_names(ucm, _by_id)
         gviz = _visualizer.apply(ucm, parameters={"style": style, **_heat})
         return _inject_tooltips(
             svg_body(_dot.pipe(gviz, "svg").decode("utf-8")), _tips)
@@ -354,6 +748,15 @@ def model_to_svg(ucm: "UCM", style: str = "ucm", *,
                     stub_links.setdefault(id(node), (
                         f"#pm-map-{id_prefix}{parent_i}",
                         f"Back to parent map: {parent_name}"))
+
+    # A linked element's navigation line ("click: Go to sub-map: …") is
+    # the last line of its one hover box; the link itself carries no title.
+    for _eid, (_href, _nav) in list(stub_links.items()):
+        if _nav:
+            _by_id[_eid] = (f"{_by_id[_eid]}\nclick: {_nav}" if _by_id.get(_eid)
+                            else f"click: {_nav}")
+        stub_links[_eid] = (_href, None)
+    _tips = _tooltip_names(ucm, _by_id)
 
     panels = []
     for idx, ucm_map in enumerate(ucm.maps):

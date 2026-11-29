@@ -348,8 +348,8 @@ def test_cost_heat_map_emphasises_the_costly_activity():
     i_costly, i_cheap = svg.index("Costly"), svg.index("Cheap")
     # The hot contour colour appears near the costly activity's box, the
     # cold one near the cheap activity's.
-    assert hot in svg[max(0, i_costly - 600):i_costly + 200]
-    assert cold in svg[max(0, i_cheap - 600):i_cheap + 200]
+    assert hot in svg[max(0, i_costly - 600):i_costly + 1500]
+    assert cold in svg[max(0, i_cheap - 600):i_cheap + 1500]
 
 
 def test_handover_picture_names_the_cost():
@@ -418,3 +418,41 @@ def test_handover_edges_colour_by_count_delay_or_cost():
         plain, colour_by="count").source
     with pytest.raises(ValueError):
         hv.handover_graph(net, colour_by="size")
+
+
+
+# ---- the model's hover text ------------------------------------------------------
+
+def test_model_hover_text_carries_counts_time_and_cost():
+    """Every annotated activity and arc gets compact multi-line hover
+    text from the overlay's metadata — executions and repeats, the four
+    time aggregates (service, or sojourn without start timestamps), the
+    four cost aggregates — and the graph's own name is no longer what a
+    browser shows."""
+    pytest.importorskip("pm4py")
+    import pm4py_ucm
+    from pm4py_ucm.visualization.ucm import svg as ucm_svg
+    log = _log()
+    ucm = pm4py_ucm.discover_ucm_inductive(log, parameters={"resource_attribute": False})
+    pm4py_ucm.annotate_performance(ucm, log, node_metrics=["frequency"],
+                                   edge_metrics=["frequency"],
+                                   parameters={"cost_columns": ["ResourceCost", "FixedCost"]})
+    tips = ucm_svg.perf_tooltips(ucm)
+    by_name = {t.split("\n")[0]: t for t in tips.values() if t.startswith(("A", "B"))}
+    a = by_name["A"].split("\n")
+    assert a[1] == "2 executions · in 2 cases"           # no repeats → no rework
+    # A is every case's first event: no time since a previous event, so no
+    # sojourn line; B has one. Single timestamps: never a service time.
+    assert a[2] == "cost: mean 12.50 · median 12.50 · P90 12.50 · total 12.50"
+    b = by_name["B"].split("\n")
+    assert b[2].startswith("sojourn time: mean ") and "service time" not in by_name["B"]
+    assert "cost: mean 3.00 · median 3.00 · P90 4.60 · total 6.00" in by_name["B"]
+    edges = [t for t in tips.values() if "waiting time" in t or "traversals" in t
+             or "directly followed" in t]
+    assert edges and any(t.startswith("2 times directly followed") for t in edges)
+    import shutil
+    if shutil.which("dot"):
+        svg = ucm_svg.model_to_svg(ucm, "bpmn")
+        assert "<title>A\n2 executions" in svg
+        assert "<title>PM4PyDiscovery</title>" not in svg
+        assert 'class="graph">\n<title>' not in svg
