@@ -163,7 +163,8 @@ def suggest_splits(
     # The control-flow divergence, computed here with the partition
     # advisor's own primitives (bucketed attribute vs. capped variant
     # code), so the number is the advisor's and nothing is swallowed.
-    from .advisor import _bucket, _uncertainty_coefficient, _variant_codes
+    from .advisor import (_bucket, _uncertainty_coefficient, _variant_codes,
+                          rank_partition_attributes)
 
     # One string case id keys everything below (the detector's per-case
     # table and the variant codes index cases differently across pandas
@@ -172,6 +173,16 @@ def suggest_splits(
     keyed = log_df.assign(**{case_id_col: case_ids})
     variant = _variant_codes(keyed, case_id_col, activity_col, timestamp_col)
     variant = variant[~variant.index.duplicated()]
+    # The partition advisor's divergence, by name, so the window and the
+    # Family view quote the same number — called on the log as given, as
+    # the Family view calls it (its variant ranking breaks ties by case
+    # order, so the case id's type changes the figure); an attribute it
+    # did not score gets the same measure computed here.
+    advised: Dict[str, float] = {
+        s.name: float(s.divergence)
+        for s in rank_partition_attributes(
+            log_df, case_id_col=case_id_col, activity_col=activity_col,
+            timestamp_col=timestamp_col, start_timestamp_col=start_timestamp_col)}
 
     activities = log_df[activity_col].astype(str)
     alphabet = set(activities.unique())
@@ -209,9 +220,11 @@ def suggest_splits(
         exclusive_share = exclusive / n_alpha if n_alpha else 0.0
         vocabulary_share = (sum(len(s) for s in sets.values())
                             / (len(sets) * n_alpha)) if sets and n_alpha else 0.0
-        aligned = values.reindex(variant.index)
-        div = float(_uncertainty_coefficient(_bucket(aligned, spec.type),
-                                             variant))
+        div = advised.get(col)
+        if div is None:
+            aligned = values.reindex(variant.index)
+            div = float(_uncertainty_coefficient(_bucket(aligned, spec.type),
+                                                 variant))
         cases_per_value = {str(k): int(v) for k, v in
                            present.value_counts().head(10).items()}
         partitions[col] = values.astype(str)
