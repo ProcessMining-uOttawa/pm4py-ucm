@@ -79,6 +79,29 @@ parse), and 0.8.0–0.8.3 delivered scenario simulation, coverage and A/B compar
 the validation gates, the variant-filtered log export, and the release
 tooling described below.
 
+## Unreleased: the split advisor and the Split-by-attribute window (issue #167)
+
+The maintainer wanted #167's suggestion **user-triggered**, not shown on
+upload, and took it as the first step of moving sidebar sections into
+modal windows (the rail is crowded). `families/split_advisor.py`:
+`suggest_splits` (per categorical case attribute: exclusive-activity
+share, vocabulary per value, the advisor's divergence; verdict split /
+family / weak with thresholds `SPLIT_EXCLUSIVE_SHARE` 0.5,
+`FAMILY_EXCLUSIVE_SHARE` 0.25, `FAMILY_DIVERGENCE` 0.15) and
+`suggest_split` (first split verdict or None); exported through the API.
+In the app the sidebar selectbox `cfg_split_attr` is gone: the choice is
+a plain session key (still `_sticky`-mirrored, so the drift guard keeps
+its mapping and a project restore seeds it), set by a `st.dialog` opened
+from a `Split by attribute…` button in `_split_slot`; the dialog's own
+selectbox is `cfg_split_dlg_pick`, listed in `NOT_PERSISTED`, seeded from
+the committed value on every open and committed on *Apply*. The
+suggestions are a cached `_split_suggestions` computed on open. **The
+bundled `journey_log.xes.gz` is not the issue's 55-service log**: its
+services are activities and its case attributes share them (a *family*
+verdict); the synthetic union in `tests/test_split_advisor.py` is the
+flagged reference. Not done from the issue: the per-value cost screen
+under a split.
+
 ## Unreleased: hover text on the model
 
 The maintainer hovered an activity and got "PM4PyDiscovery": graphviz

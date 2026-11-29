@@ -1347,6 +1347,19 @@ def _split_attributes(log_bytes: bytes, log_kind: str, csv_columns,
     return dict(sorted(out.items()))
 
 
+@st.cache_data(show_spinner="Looking for a mixture of processes...")
+def _split_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
+                       filter_spec: Tuple, _file_hash: str) -> List[Dict[str, Any]]:
+    """The split advisor's candidates (``suggest_splits``, issue #167) as
+    table rows, best first — computed only when the user opens the
+    *Split by attribute* dialog, never on upload."""
+    from pm4py_ucm.algo.discovery.families import suggest_splits
+
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    return [c.to_row() for c in suggest_splits(df, max_values=_SPLIT_MAX_VALUES)]
+
+
 @st.cache_data(show_spinner=False)
 def _mine_split(
     log_bytes: bytes,
@@ -6056,34 +6069,95 @@ with _transforms_slot:
             "filtered log.")
 
 # ---- Split by attribute (Model view) ----------------------------------------
-# Rendered into the sidebar slot left under the decomposition controls. It
-# sits here because its choices come from the filtered log. Sticky: a run
-# that stops before this point (an unapplied CSV mapping) does not render the
-# widget, and Streamlit would otherwise drop its value.
+# A button in the sidebar slot under the decomposition controls that opens
+# a modal: the split advisor's suggestions with their rationale (computed
+# on open, never on upload — the maintainer's choice), and the pick. The
+# committed choice lives in the plain session key ``cfg_split_attr`` (no
+# widget carries it any more), mirrored sticky so a project restore seeds
+# it before this point and a run that stops early keeps it.
 _split_choices = _split_attributes(log_bytes, log_kind, csv_columns,
                                    filter_spec, file_hash)
 _split_opts = [_NONE_OPT] + list(_split_choices)
 _sticky("cfg_split_attr", lambda: _NONE_OPT, options=_split_opts)
-_split_pick = _split_slot.selectbox(
-    "Split by attribute",
-    options=_split_opts, key="cfg_split_attr",
-    format_func=lambda a: (a if a == _NONE_OPT
-                           else f"{a} ({_split_choices[a]} values)"),
-    help=(
-        "For a log that mixes several processes (many services, products "
-        "or case types). The Model view then mines **one model per value** "
-        "of the attribute, each from its own cases, under a root map with "
-        "one stub per value. The decomposition above is applied to each "
-        "value's model. Nothing is shared between values, so every map's "
-        "overlay is computed from exactly its own cases. Mined as one, "
-        "such a log gives maps that follow no real boundary, whatever the "
-        "decomposition. Applies to the Model view and its downloads; the "
-        "Scenarios view still works on the single model."
-    ),
-)
 _sticky_save("cfg_split_attr")
+_split_pick = st.session_state.get("cfg_split_attr", _NONE_OPT)
 split_attribute: Optional[str] = (
     None if _split_pick == _NONE_OPT else _split_pick)
+
+
+@st.dialog("Split by attribute", width="large")
+def _split_dialog(choices: Dict[str, int], current: str, rows):
+    st.caption(
+        "For a log that mixes several processes — many services, products "
+        "or case types in one file. With a split, the Model view mines "
+        "**one model per value** of the attribute, each from its own "
+        "cases, under a root map with one stub per value; the decomposition "
+        "applies within each value, and every map's overlay comes from "
+        "exactly its own cases. Mined as one, such a log gives maps that "
+        "follow no real boundary. The Scenarios view keeps the single "
+        "model. Categorical case attributes with 2 to "
+        f"{_SPLIT_MAX_VALUES} values are offered.")
+    if rows:
+        top = rows[0]
+        if top["verdict"] == "split":
+            st.info(f"**Suggestion: split by `{top['attribute']}`** — this log "
+                    f"{top['rationale']}.", icon=":material/call_split:")
+        elif top["verdict"] == "family":
+            st.info(f"**No split suggested.** `{top['attribute']}`: "
+                    f"{top['rationale']} — see the **Family** view.",
+                    icon=":material/groups:")
+        else:
+            st.caption("**No split suggested**: no attribute separates this "
+                       "log into different processes; the values share their "
+                       "activities and behave alike.")
+        with st.expander("Every candidate, with its evidence", expanded=False):
+            st.caption(
+                "*exclusive activities*: the share of the log's activities "
+                "that occur under one value only — separate processes have "
+                "separate vocabularies. *vocabulary per value*: how much of "
+                "the alphabet an average value uses. *control flow*: how much "
+                "the trace variant depends on the attribute (the partition "
+                "advisor). Verdicts: **split** (separate processes), "
+                "**family** (shared activities, routed differently — compare "
+                "them in the Family view), **weak**.")
+            st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+    else:
+        st.caption("This log has no categorical case attribute with two or "
+                   "more values to split on.")
+    opts = [_NONE_OPT] + list(choices)
+    if st.session_state.get("cfg_split_dlg_pick") not in opts:
+        st.session_state["cfg_split_dlg_pick"] = (
+            current if current in opts else _NONE_OPT)
+    pick = st.selectbox(
+        "Split by", opts, key="cfg_split_dlg_pick",
+        format_func=lambda a: (a if a == _NONE_OPT
+                               else f"{a} ({choices[a]} values)"),
+        help="(none) mines the whole log as one model.")
+    b1, b2 = st.columns(2)
+    if b1.button("Apply", type="primary", width="stretch", key="split_dlg_apply"):
+        st.session_state["cfg_split_attr"] = pick
+        st.session_state["_keep::cfg_split_attr"] = pick
+        st.rerun()
+    if b2.button("Cancel", width="stretch", key="split_dlg_cancel"):
+        st.rerun()
+
+
+_split_label = (f"Split by: {_split_pick} ({_split_choices[_split_pick]} values)"
+                if split_attribute else "Split by attribute…")
+if _split_slot.button(_split_label, width="stretch", key="open_split",
+                      icon=":material/call_split:",
+                      help="One model per value of a case attribute, for a "
+                           "log that mixes several processes. Opens a window "
+                           "with the advisor's suggestions and the choice.",
+                      disabled=not _split_choices):
+    # Seed the dialog's pick from the committed choice on every open.
+    st.session_state["cfg_split_dlg_pick"] = _split_pick
+    try:
+        _split_rows = _split_suggestions(log_bytes, log_kind, csv_columns,
+                                         filter_spec, file_hash)
+    except Exception:
+        _split_rows = []
+    _split_dialog(_split_choices, _split_pick, _split_rows)
 
 # ---- Cost screen: do not spend minutes on a log without asking -------------
 # Runs before mining because that is the only moment the choice is still

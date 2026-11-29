@@ -234,6 +234,40 @@ The umbrella answers "what do these variants of one process share, and
 where do they differ"; the split answers "these are different processes,
 show me each".
 
+### When to split: the split advisor
+
+A log that bundles unrelated processes (many public services in one
+file, products handled by different procedures) mines into one
+unreadable map, and nothing in the map says that splitting is the fix.
+`suggest_splits(log)` (issue #167) answers deterministically, without
+mining, for every categorical case attribute with two or more values:
+
+- **exclusive activities** — the share of the log's activities that occur
+  under one value only. Separate processes have separate vocabularies.
+- **vocabulary per value** — how much of the alphabet an average value
+  uses (small when the values are different processes).
+- **control-flow divergence** — the partition advisor's normalised mutual
+  information between the attribute and the trace variant.
+
+Verdicts: **split** when at least half of the activities are exclusive to
+one value (mine one model per value: `discover_ucm_by_attribute`);
+**family** when the values share most activities (at most a quarter
+exclusive) but route them differently (divergence ≥ 0.15): a model family
+compares them, a split would repeat one skeleton; **weak** otherwise.
+`suggest_split(log)` returns the first *split* candidate or `None`. The
+thresholds live in `pm4py_ucm.algo.discovery.families.split_advisor`.
+
+```python
+for c in pm4py_ucm.suggest_splits(log):
+    print(c.label, c.verdict, c.rationale)
+best = pm4py_ucm.suggest_split(log)      # a SplitCandidate, or None
+```
+
+The web app offers this behind the **Split by attribute…** button (a
+window with the verdict, every candidate's evidence, and the choice),
+computed only when the window is opened. Not done yet from the issue: a
+cost screen per value under a split.
+
 ### The umbrella (overarching model)
 
 `assemble_ucm_family(family, mode="umbrella")` anti-unifies the

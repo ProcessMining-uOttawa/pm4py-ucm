@@ -1,0 +1,114 @@
+"""The split advisor (issue #167): a union of unrelated processes is
+flagged with the attribute that separates them; a process with variants
+is not; a shared vocabulary routed differently is a family."""
+import os
+import zipfile
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from pm4py_ucm.algo.discovery.families.split_advisor import (
+    SplitCandidate, suggest_split, suggest_splits)
+
+_T0 = pd.Timestamp("2026-01-01")
+_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _cases(service, acts, n, offset=0):
+    rows = []
+    for k in range(n):
+        cid = f"{service}-{k + offset}"
+        for i, a in enumerate(acts):
+            rows.append({"case:concept:name": cid, "concept:name": a,
+                         "case:service": service,
+                         "case:channel": "web" if k % 2 == 0 else "desk",
+                         "time:timestamp": _T0 + pd.Timedelta(hours=i + 24 * k)})
+    return rows
+
+
+def _mixture():
+    """Three services with disjoint vocabularies, one channel attribute
+    that every service shares."""
+    return pd.DataFrame(
+        _cases("passport", ["Apply", "Verify identity", "Print", "Deliver"], 12)
+        + _cases("tax", ["File", "Assess", "Notify", "Pay"], 10)
+        + _cases("permit", ["Request", "Inspect", "Approve", "Issue"], 8))
+
+
+def _variants():
+    """One process, two segments that share every activity but route
+    differently: a family, not a mixture."""
+    fast = ["Register", "Check", "Close"]
+    slow = ["Register", "Check", "Review", "Check", "Close"]
+    return pd.DataFrame(_cases("gold", fast, 15) + _cases("basic", slow, 15, 100))
+
+
+def test_a_union_of_processes_is_flagged_on_the_separating_attribute():
+    s = suggest_split(_mixture())
+    assert isinstance(s, SplitCandidate)
+    assert s.label == "service" and s.verdict == "split"
+    assert s.n_values == 3 and s.exclusive_share == 1.0
+    assert abs(s.vocabulary_share - 1 / 3) < 1e-9
+    assert s.cases_per_value == {"passport": 12, "tax": 10, "permit": 8}
+    assert "3 separate processes" in s.rationale and "100%" in s.rationale
+    row = s.to_row()
+    assert row["verdict"] == "split" and row["exclusive_activities_%"] == 100.0
+
+
+def test_a_shared_attribute_of_the_same_log_is_not_a_split():
+    ranked = suggest_splits(_mixture())
+    by = {c.label: c for c in ranked}
+    assert [c.label for c in ranked][0] == "service"
+    assert by["channel"].verdict != "split"
+    assert by["channel"].exclusive_share == 0.0
+
+
+def test_variants_of_one_process_are_a_family_or_weak_never_a_split():
+    assert suggest_split(_variants()) is None
+    by = {c.label: c for c in suggest_splits(_variants())}
+    seg = by["service"]
+    assert seg.verdict in ("family", "weak") and seg.exclusive_share < 0.5
+    assert "share" in seg.rationale
+
+
+def test_no_categorical_attribute_means_no_suggestion():
+    df = _mixture().drop(columns=["case:service", "case:channel"])
+    assert suggest_splits(df) == [] and suggest_split(df) is None
+
+
+def _sample(name):
+    p = _ROOT / "web" / "samples" / name
+    if not p.exists():
+        pytest.skip(f"{name} not bundled")
+    pm4py = pytest.importorskip("pm4py")
+    if name.endswith(".zip"):
+        with zipfile.ZipFile(p) as z:
+            inner = [n for n in z.namelist() if n.endswith(".xes")][0]
+            target = _ROOT / "demo" / inner
+            if not target.exists():
+                z.extract(inner, _ROOT / "demo")
+            return pm4py.read_xes(str(target))
+    if name.endswith(".csv"):
+        return pd.read_csv(p)
+    return pm4py.read_xes(str(p))
+
+
+def test_the_claims_sample_is_not_a_mixture():
+    log = _sample("ClaimsPaymentLog.zip")
+    assert suggest_split(log) is None
+
+
+@pytest.mark.skipif(not (_ROOT / "web" / "samples" / "journey_log.xes.gz").exists(),
+                    reason="journey log not bundled")
+def test_the_journey_log_is_a_family_not_a_mixture():
+    """Citizens' journeys across 55 services: the services are the
+    activities, and every case attribute (kind, top opportunity) shares
+    that vocabulary — a family candidate, never a split. (The issue's
+    reference log, one file of 55 *processes*, is not bundled; the
+    synthetic union above stands in for it.)"""
+    log = _sample("journey_log.xes.gz")
+    assert suggest_split(log) is None
+    ranked = suggest_splits(log)
+    assert ranked and ranked[0].verdict == "family"
+    assert ranked[0].exclusive_share < 0.25

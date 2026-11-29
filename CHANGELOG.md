@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Split advisor** (issue #167): `suggest_splits(log)` /
+  `suggest_split(log)` say whether a log mixes several processes and
+  along which case attribute they come apart — the share of activities
+  exclusive to one value, the vocabulary a value uses, the control-flow
+  divergence, and a verdict (*split* / *family* / *weak*) with a
+  rationale; deterministic, no mining. In the app, the sidebar's **Split
+  by attribute** selectbox becomes a **button that opens a window**: the
+  advisor's verdict, every candidate's evidence, and the choice — the
+  advisor runs only when the window is opened, never on upload, and the
+  button reads *Split by: attribute (n values)* while a split is set.
+  The project parameter `split_attribute` is unchanged. Definitions in
+  `docs/model_families.md` ("When to split").
+
 - **Hover text on the model.** Every annotated element shows the
   overlay's numbers on hover, in a compact multi-line box in one order —
   name, counts, time, cost, who: an activity's executions, repeats
