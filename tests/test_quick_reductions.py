@@ -260,7 +260,7 @@ def _restore_fn():
     cover for the resume path, and it is where the coercion bug showed up.
     """
     import types
-    src = (_ROOT / "web" / "streamlit_app_v6.py").read_text(encoding="utf-8")
+    src = __import__("tests.app_source", fromlist=["app_source"]).app_source()
     slice_ = (
         src[src.index("def _as_hashable("):src.index("def _apply_log_filters(")]
         + "\n\n"

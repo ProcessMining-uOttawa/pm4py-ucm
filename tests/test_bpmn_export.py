@@ -959,10 +959,8 @@ class AppDownloadTests(unittest.TestCase):
     app is not importable in tests."""
 
     def test_app_bpmn_downloads_inline_stubs(self):
-        here = os.path.dirname(os.path.abspath(__file__))
-        app = os.path.join(here, os.pardir, "web", "streamlit_app_v6.py")
-        with open(app, encoding="utf-8") as f:
-            src = f.read()
+        from tests.app_source import app_source
+        src = app_source()
         m = re.search(r"^_APP_BPMN_OPTIONS\s*=\s*(\{.*?\})\s*$", src, re.M)
         self.assertIsNotNone(m, "the app lost its _APP_BPMN_OPTIONS constant")
         self.assertEqual(eval(m.group(1)), {"stubs": "inline"})

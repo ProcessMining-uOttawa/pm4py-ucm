@@ -2,6 +2,7 @@
 
 Run it against the app::
 
+    python tools/cache_audit.py web/ucm_app        # V7: the package
     python tools/cache_audit.py web/streamlit_app_v6.py
 
 Two of these have bitten this project already, and both took a user report to
@@ -35,8 +36,13 @@ default for a cache-key parameter.
 import ast, pathlib, sys
 
 APP = pathlib.Path(sys.argv[1] if len(sys.argv) > 1
-                   else "web/streamlit_app_v6.py")
-tree = ast.parse(APP.read_text(encoding="utf-8"))
+                   else "web/ucm_app")
+# V7 (#196): the app is a package; audit all its modules as one tree, since a
+# cached function and its call sites can live in different modules.
+_files = sorted(APP.glob("*.py")) if APP.is_dir() else [APP]
+tree = ast.Module(body=[n for f in _files
+                        for n in ast.parse(f.read_text(encoding="utf-8")).body],
+                  type_ignores=[])
 UI = {"_status", "_progress"}
 ELEMENTS = {"write","markdown","dataframe","metric","caption","info","warning",
             "error","success","progress","image","table","json","code","text",

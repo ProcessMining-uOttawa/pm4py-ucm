@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
 _WEB = Path(__file__).resolve().parent.parent / "web"
 #: The app the drift guards parse — the one ``streamlit_app.py`` shims, i.e.
 #: the one actually deployed. The older apps are deprecated and unguarded.
-_APP = _WEB / "streamlit_app_v6.py"
+from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package, #196)
 
 from sessions import (  # noqa: E402
     LogRef,
