@@ -122,3 +122,19 @@ reporting the release on the strength of the upload alone.
 
 Streamlit Community Cloud redeploys from `main` on its own; the maintainer
 handles deployments and does not want reminders. Delete the merged branches.
+
+## Two release lines while web app V7 is built (#195, #196)
+
+- **`main` is the 0.9 line.** Patch releases (`0.9.x`) are cut from `main`
+  exactly as above; the live deployment serves it.
+- **`next` is the V7 line.** It releases **pre-releases only** —
+  `0.10.0a1`, `0.10.0a2`, … — which `pip install pm4py-ucm` ignores unless
+  asked (`pip install --pre`). Same steps, with these differences: the release
+  branch starts from `next` and its PR targets `next`; `release_check.py`
+  warns that the branch is not `main` (expected); the GitHub release is
+  `gh release create v0.10.0a1 --target next --prerelease …`; the `pypi`
+  gate is the same gate. The second Streamlit deployment follows `next`.
+- **Merge `main` into `next`** after every 0.9.x release (never the other
+  way). A fix to `web/streamlit_app_v6.py` does not reach V7 by merging —
+  port it to `web/ucm_app/` by hand.
+- **The final 0.10.0** is cut after `next` is merged into `main`.
