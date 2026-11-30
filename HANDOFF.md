@@ -1,4 +1,44 @@
-# Handoff — after 0.9.7
+# Handoff — after 0.9.7, with web app V7 under way on `next`
+
+## On the `next` branch: web app V7 (read this first when working on V7)
+
+**Two lines.** `main` is the 0.9 line: the live deployment
+(https://pm4py-ucm.streamlit.app/, V6 through the shim) and 0.9.x patches.
+`next` is the V7 line (umbrella #195; the plan, the decisions and the order
+of issues #187–#200 are there). Merge `main` into `next` after each 0.9.x
+release, never the other way; a fix to `web/streamlit_app_v6.py` must be
+ported to `web/ucm_app/` by hand. 0.10 ships as PyPI pre-releases from
+`next` (see the release skill). The maintainer creates the second Streamlit
+Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
+
+**What #196 (PR #201) put in place.**
+- `web/streamlit_app_v7.py` runs `web/ucm_app/app.py` with `runpy` on every
+  rerun. V6 was *moved* into the package: `constants`, `logio`, `tables`,
+  `logdata`, `mining`, `state`, `ui` hold the helpers verbatim; `app.py` is
+  the UI script. Where a section left `app.py` there is a marker line
+  `# (<name> — moved to ucm_app/<name>.py)`; **keep those markers**.
+- `tests/app_source.py` rebuilds the app as one text by putting each
+  module back at its marker, so the tests that slice and `exec` app code
+  (they cut between two `def` names) still work. If you move a function to
+  another module, a slice that spans it may break: run the suite.
+- Siblings that import each other (`logio` ↔ `tables`, `mining` ↔
+  `logdata`) keep those imports at the **end** of the module.
+- `ucm_app.windows` is the draft / apply pattern for every modal window:
+  `open_drafts` on the button click (never inside the dialog), widgets keyed
+  `draft_key("<window>", "cfg_…")` with no `value=`, `buttons(...)` for
+  Apply / Cancel. The Split window uses it. The drift guard reads the
+  `draft_key(...)` calls, so a window's settings stay guarded.
+- Project schema **v2**; v1 (V6) files are refused with a message
+  (`sessions.schema.UNSUPPORTED`) — the maintainer's decision, no migration.
+- `tools/layout_check.py <url> --channel msedge` captures every view at
+  1440 / 1024 / 390 px. Playwright's bundled Chromium is not installed on
+  the maintainer's machine; use `--channel msedge`.
+- `tools/cache_audit.py web/ucm_app` audits the package.
+
+Still open in #196: #174 (declarative gather / restore), `0.10.0a1`, the
+second deployment.
+
+---
 
 **0.9.7 is released.** Two features and one sidebar change: the
 **split advisor** (issue #167; PR #181 — `suggest_splits` /
