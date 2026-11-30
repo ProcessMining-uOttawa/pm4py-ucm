@@ -1,0 +1,1363 @@
+"""Generate a runnable Python pipeline from a saved project session.
+
+Streamlit-free and **deterministic** (see ``docs/code_export.md``): walk the
+session parameter registry + :class:`~web.sessions.schema.LogRef` and emit plain
+Python over the public ``pm4py_ucm`` API. A GUI analysis becomes an automatable,
+version-controllable, reproducible script.
+
+Because a project stores only *inputs* (the registry is config-only and every
+derived artifact recomputes), the emitted script is a **faithful replay** —
+running it reproduces the same ``.jucm`` / reports the app produced. No LLM is
+involved: this is a template emitter, not a generator.
+
+Public entry points:
+
+* :func:`generate_script` — a ``.py`` script (string).
+* :func:`generate_notebook` — the same pipeline as a Jupyter ``.ipynb`` (JSON
+  string); doubles as a personalised tutorial.
+
+Both accept a :class:`~web.sessions.schema.ProjectDoc`. The pre-mining transform
+(rename + log filters) and the log loader are **inlined** into the emitted
+script so it is self-contained and portable — it needs only ``pandas``,
+``pm4py`` and ``pm4py_ucm`` on the path, nothing from this repo.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any, Dict, List, Optional, Tuple
+
+from .dashboards import unwrap_registry
+from .registry import defaults
+from .schema import ProjectDoc
+
+# The generator's own version marker, surfaced in the script header. Kept in
+# lock-step with the package version by a test.
+GENERATOR_VERSION = "0.9.7"
+
+
+# ---------------------------------------------------------------------------
+# Inlined runtime helpers (log loading + pre-mining transform).
+#
+# These mirror the web app's `_log_and_tree` loader, `_apply_rename`,
+# `_apply_log_filters` and `_coerce_str_object` so the generated script
+# reproduces the app's mining input exactly. Kept as a plain string constant
+# (NOT an f-string — it contains braces and %-formats) that references the
+# config constants emitted just above it in the script.
+# ---------------------------------------------------------------------------
+_HELPERS = '''\
+def _coerce_str_object(df):
+    """Coerce pandas ``string`` (arrow-backed) columns to plain ``object`` so a
+    CSV import behaves like an XES one everywhere (variant filters, mining)."""
+    if isinstance(df, pd.DataFrame):
+        cols = list(df.select_dtypes(include=["string"]).columns)
+        if cols:
+            df = df.astype({c: object for c in cols})
+    return df
+
+
+TABLE_KINDS = ("csv", "xlsx", "parquet")
+_TABLE_SUFFIXES = {".csv": "csv", ".tsv": "csv", ".txt": "csv",
+                   ".xlsx": "xlsx", ".xlsm": "xlsx", ".xls": "xlsx",
+                   ".parquet": "parquet", ".pq": "parquet"}
+
+
+def _read_table(log_path, kind, sheet=""):
+    """The raw table of a CSV, Excel or Parquet log, as the web app reads it."""
+    if kind == "xlsx":
+        # openpyxl (pm4py-ucm[excel]); a workbook with several sheets names
+        # the one the app read as the eighth csv_columns element.
+        df = pd.read_excel(log_path, sheet_name=sheet or 0)
+    elif kind == "parquet":
+        df = pd.read_parquet(log_path)          # pyarrow (pm4py-ucm[parquet])
+    else:
+        # Sniff encoding and delimiter as the web app does, so a ';'-separated
+        # cp1252 export reads the same here as it did there.
+        import codecs
+        import csv as _csv
+        with open(log_path, "rb") as fh:
+            head = fh.read(65536)
+        if head.startswith(codecs.BOM_UTF8):
+            encoding = "utf-8-sig"
+        elif head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+            encoding = "utf-16"
+        else:
+            try:
+                head.decode("utf-8")
+                encoding = "utf-8"
+            except UnicodeDecodeError:
+                encoding = "cp1252"
+        try:
+            sep = _csv.Sniffer().sniff(
+                chr(10).join(head.decode(encoding, errors="replace").splitlines()[:20]),
+                delimiters="," + ";" + chr(9) + "|").delimiter
+        except _csv.Error:
+            sep = ","
+        df = pd.read_csv(log_path, low_memory=False, encoding=encoding, sep=sep)
+    df.columns = [str(c) for c in df.columns]
+    return df
+
+
+def _numeric_stamps(raw):
+    """A numeric column as timestamps: Excel serial days below 300000
+    (the app's rule), else an epoch with the unit guessed from its size."""
+    peak = float(pd.to_numeric(raw, errors="coerce").abs().max())
+    if peak < 3e5:
+        return pd.to_datetime(raw, unit="D", origin="1899-12-30", utc=True,
+                              errors="coerce")
+    unit = ("s" if peak < 1e11 else "ms" if peak < 1e14
+            else "us" if peak < 1e17 else "ns")
+    return pd.to_datetime(raw, unit=unit, utc=True, errors="coerce")
+
+
+def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
+    """Read the event log as a pm4py DataFrame (mirrors the web app loader)."""
+    log_path = str(log_path)
+    if kind in TABLE_KINDS:
+        if not csv_columns:
+            raise ValueError("CSV_COLUMNS mapping is required for a table log.")
+        case_col, activity_col, ts_col, role_col, resource_col = csv_columns[:5]
+        dayfirst = bool(csv_columns[5]) if len(csv_columns) > 5 else False
+        start_col = csv_columns[6] if len(csv_columns) > 6 else ""
+        sheet = csv_columns[7] if len(csv_columns) > 7 else ""
+        if log_path.lower().endswith(".zip"):
+            # The app unwraps a zip around one table file on upload; the
+            # project then names the file inside. Accept the zip too.
+            import zipfile
+            with zipfile.ZipFile(log_path) as zf:
+                names = [n for n in zf.namelist()
+                         if any(n.lower().endswith(s) for s in _TABLE_SUFFIXES)
+                         and "__MACOSX" not in n and not n.split("/")[-1].startswith("._")]
+                if not names:
+                    raise ValueError("No table file found inside the zip log.")
+                with tempfile.TemporaryDirectory() as td:
+                    target = Path(td) / Path(names[0]).name
+                    target.write_bytes(zf.read(names[0]))
+                    df = _read_table(str(target), kind, sheet)
+        else:
+            df = _read_table(log_path, kind, sheet)
+        def _stamps(raw):
+            if pd.api.types.is_datetime64_any_dtype(raw):
+                return pd.to_datetime(raw, utc=True, errors="coerce")
+            if pd.api.types.is_numeric_dtype(raw):
+                return _numeric_stamps(raw)
+            # ISO stamps first (dateutil would apply day-first to those
+            # too and return 6 March for 2024-06-03), then the rest.
+            text = raw.astype(str).str.strip()
+            stamps = pd.to_datetime(text, format="ISO8601", errors="coerce", utc=True)
+            rest = stamps.isna() & raw.notna()
+            if rest.any():
+                stamps[rest] = pd.to_datetime(text[rest], format="mixed",
+                                              errors="coerce", utc=True,
+                                              dayfirst=dayfirst)
+            return stamps
+
+        # The start timestamp makes this an interval log: parsed like the
+        # completion and written to the column the engines read. The mapping
+        # is authoritative, so an unmapped start_timestamp column is dropped.
+        starts = None
+        if start_col:
+            starts = _stamps(df[start_col])
+            if start_col not in (case_col, activity_col, role_col, resource_col):
+                del df[start_col]
+        if "start_timestamp" in df.columns and ts_col != "start_timestamp":
+            del df["start_timestamp"]
+        if starts is not None:
+            df["start_timestamp"] = starts
+        if ts_col in df.columns and (
+                dayfirst or pd.api.types.is_numeric_dtype(df[ts_col])):
+            # Day-first text, or an Excel serial / epoch column, which
+            # pm4py's format_dataframe would leave as numbers.
+            df[ts_col] = _stamps(df[ts_col])
+        # Map role/resource to org:role / org:resource BEFORE format_dataframe:
+        # format_dataframe writes the canonical concept:name / case:concept:name
+        # / time:timestamp by dropping any same-named column, so a source column
+        # literally named e.g. 'concept:name' would be clobbered and then
+        # renamed away, leaving no activity column. Renaming first makes the
+        # mapping authoritative regardless of the source names.
+        renames = {}
+        if role_col and role_col != "org:role":
+            renames[role_col] = "org:role"
+        if resource_col and resource_col != "org:resource":
+            renames[resource_col] = "org:resource"
+        if renames:
+            sources = set(renames)
+            for tgt in set(renames.values()):
+                if tgt in df.columns and tgt not in sources:
+                    del df[tgt]
+            df = df.rename(columns=renames)
+            case_col = renames.get(case_col, case_col)
+            activity_col = renames.get(activity_col, activity_col)
+            ts_col = renames.get(ts_col, ts_col)
+        df = pm4py.format_dataframe(
+            df, case_id=case_col, activity_key=activity_col,
+            timestamp_key=ts_col)
+        if starts is None and "start_timestamp" in df.columns:
+            del df["start_timestamp"]
+        elif starts is not None:
+            # On the completions' clock (aware or naive), so they subtract.
+            done = df["time:timestamp"]
+            if getattr(done.dt, "tz", None) is None:
+                df["start_timestamp"] = df["start_timestamp"].dt.tz_localize(None)
+            else:
+                df["start_timestamp"] = df["start_timestamp"].dt.tz_convert(done.dt.tz)
+        return _coerce_str_object(df)
+    data = Path(log_path).read_bytes()
+    if kind == "zip" or (len(data) >= 2 and data[:2] == b"PK"):
+        import zipfile
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            names = [n for n in zf.namelist() if n.lower().endswith(".xes")]
+            if not names:
+                raise ValueError("No .xes member found inside the zip log.")
+            with tempfile.TemporaryDirectory() as td:
+                target = Path(td) / "log.xes"
+                target.write_bytes(zf.read(names[0]))
+                return pm4py.read_xes(str(target))
+    return pm4py.read_xes(log_path)
+
+
+def apply_rename(df, rename_map):
+    """Return ``df`` with ``concept:name`` relabelled (unmapped names kept)."""
+    if not rename_map:
+        return df
+    rename_map = dict(rename_map)
+    return df.assign(**{
+        "concept:name": df["concept:name"].map(
+            lambda v: rename_map.get(v, v))})
+
+
+def as_hashable(value):
+    """Deep-convert lists to tuples. A project stores `filter_spec` as JSON,
+    which turns every tuple into a list; a one-level conversion fixes the
+    (key, value) pairs but leaves each value a list."""
+    if isinstance(value, (list, tuple)):
+        return tuple(as_hashable(v) for v in value)
+    return value
+
+
+def apply_log_filters(log, filter_spec):
+    """Apply the pre-mining rename + log filters (mirrors the web app)."""
+    if not filter_spec:
+        return log
+    spec = dict(filter_spec)
+    df = log if isinstance(log, pd.DataFrame) else pm4py.convert_to_dataframe(log)
+    rename = spec.get("rename_map")
+    if rename:
+        df = apply_rename(df, dict(rename))
+    vcap = spec.get("variant_cap")
+    if vcap:
+        # A one-click variant reduction from the cost screen, bound to the
+        # CASES it selected on the log filtered by ``base`` (the spec in
+        # force when it was clicked). Not a rank range re-read here: ranks
+        # are relative to a population, and the activity filter below
+        # shrinks it, which would silently widen the log back out.
+        lo, hi, base = vcap
+        base_df = apply_log_filters(df, as_hashable(base))
+        ranked = sorted(pm4py.get_variants(base_df).items(),
+                        key=lambda kv: kv[1], reverse=True)
+        selected = [k for k, _ in ranked[lo - 1:hi]]
+        if selected:
+            kept = pm4py.filter_variants(base_df, selected, retain=True)
+            df = df[df["case:concept:name"].isin(
+                set(kept["case:concept:name"]))]
+    ranks = spec.get("activity_ranks")
+    exclude = spec.get("exclude_activities")
+    acap = spec.get("activity_cap")
+    if ranks or exclude or acap:
+        counts = df["concept:name"].value_counts()  # descending frequency
+        keep = set(counts.index)
+        if ranks:
+            lo, hi = ranks
+            keep = set(counts.index[lo - 1:hi])
+        # The one-click activity reduction names its activities outright, for
+        # the same reason `variant_cap` names its cases: a rank range is
+        # relative to a population, and every other filter moves it.
+        if acap:
+            keep &= set(acap)
+        keep -= set(exclude or ())
+        df = pm4py.filter_event_attribute_values(
+            df, "concept:name", keep, level="event", retain=True)
+    attr_expr = spec.get("attr_expr")
+    if attr_expr and str(attr_expr).strip():
+        # Keep cases whose per-case ƒ predicate is true, via the same fact
+        # table + formula evaluator the dashboards use (attr("X") == "Web",
+        # attr("amount") > 500 and duration() < 30, ...).
+        from pm4py_ucm.algo.dashboards import predicate_case_ids
+        keep_ids = set(predicate_case_ids(df, str(attr_expr)))
+        df = df[df["case:concept:name"].isin(keep_ids)]
+    dpct = spec.get("duration_pct")
+    if dpct:
+        lo_pct, hi_pct = dpct       # percentile band; 0 = fastest, 100 = slowest
+        # Case duration: earliest start to latest completion.
+        from pm4py_ucm.util.timing import case_durations
+        dur = case_durations(df).sort_values(kind="stable")  # fastest first
+        n = len(dur)
+        if n:
+            lo_i = int(lo_pct / 100.0 * n)          # floor
+            hi_i = int(hi_pct / 100.0 * n)
+            if hi_pct / 100.0 * n > hi_i:           # ceil, so 100 keeps the last
+                hi_i += 1
+            keep_cases = set(dur.index[lo_i:hi_i])
+            df = df[df["case:concept:name"].isin(keep_cases)]
+    vranks = spec.get("variant_ranks")
+    if vranks:
+        lo, hi = vranks
+        ranked = sorted(pm4py.get_variants(df).items(),
+                        key=lambda kv: kv[1], reverse=True)
+        selected = [k for k, _ in ranked[lo - 1:hi]]
+        if selected:
+            df = pm4py.filter_variants(df, selected, retain=True)
+    t_from, t_to = spec.get("time_from"), spec.get("time_to")
+    if t_from or t_to:
+        mode = spec.get("time_mode", "traces_intersecting")
+        ts = pd.to_datetime(df["time:timestamp"], utc=True, errors="coerce")
+        lo = t_from or ts.min().strftime("%Y-%m-%d %H:%M:%S")
+        hi = t_to or ts.max().strftime("%Y-%m-%d %H:%M:%S")
+        df = pm4py.filter_time_range(df, lo, hi, mode=mode)
+    return df
+
+
+def cost_params():
+    """The ``parameters`` entry that hands the cost columns to the overlay,
+    the family statistics and the split miner ({} without)."""
+    return {"cost_columns": list(COST_COLUMNS)} if COST_COLUMNS else {}
+
+
+def resource_params():
+    """Build the ``parameters`` resource keys the way the app does."""
+    params = {}
+    attrs = [a.strip() for a in RESOURCE_ATTRIBUTE.replace(",", " ").split()
+             if a.strip()]
+    if not attrs:
+        params["resource_attribute"] = False
+    elif len(attrs) == 1:
+        params["resource_attribute"] = attrs[0]
+    else:
+        params["resource_attribute"] = attrs
+    if attrs:
+        params["resource_parameters"] = {"min_support": float(MIN_SUPPORT)}
+    return params
+
+
+def _effective_overlays():
+    """The metrics actually annotated with, after the replay opt-out.
+
+    OVERLAY_NODES / OVERLAY_EDGES record what the session ASKED for. When
+    OVERLAY_REPLAY is off, each traversal metric falls back to its
+    event-based counterpart so the diagram still says something -- the
+    same trade the app makes. Flip OVERLAY_REPLAY back to True to get the
+    conserving counts without re-picking the metrics; it costs a full
+    replay of the log on the model, which is the longest step of a mine.
+    """
+    if OVERLAY_REPLAY:
+        return list(OVERLAY_NODES), list(OVERLAY_EDGES)
+    fallback = {"traversal_frequency": "frequency",
+                "traversal_percentage": "percentage"}
+
+    def swap(metrics):
+        return list(dict.fromkeys(fallback.get(m, m) for m in metrics))
+
+    return swap(OVERLAY_NODES), swap(OVERLAY_EDGES)
+
+
+NODE_METRICS, EDGE_METRICS = _effective_overlays()
+
+
+def wants_traversal():
+    """Do the chosen overlay metrics need a replay of the log on the model?
+
+    The traversal metrics count how often the model is WALKED, which
+    conserves across the diagram; the other metrics count events and
+    directly-follows pairs. Replaying costs real time, so it only runs
+    when one of them is selected -- and never when the replay is off,
+    since _effective_overlays has then already swapped them out.
+    """
+    from pm4py_ucm.algo.performance import TRAVERSAL_METRICS
+    return any(m in TRAVERSAL_METRICS
+               for m in tuple(NODE_METRICS) + tuple(EDGE_METRICS))
+
+
+def prune_arg():
+    """The app's *Infrequent paths* settings as the ``prune=`` argument of
+    the family and split miners, or None when both thresholds are 0."""
+    if not (PRUNE_MIN_CASES or PRUNE_MIN_SHARE):
+        return None
+    return {"min_cases": PRUNE_MIN_CASES, "min_share": PRUNE_MIN_SHARE,
+            "drop_cases": PRUNE_DROP_CASES}
+
+
+def prune_tree(tree, log):
+    """Remove the mined tree's infrequent paths, as the app's *Infrequent
+    paths* controls do. Returns ``(tree, log)``: the log comes back without
+    the cases that walked a removed path when PRUNE_DROP_CASES is set, and
+    unchanged otherwise. A no-op when both thresholds are 0.
+
+    The frequencies are the traversal counts of the unpruned tree, so this
+    replays the log on it once.
+    """
+    if not (PRUNE_MIN_CASES or PRUNE_MIN_SHARE):
+        return tree, log
+    result = pm4py_ucm.prune_infrequent_paths(
+        tree, log, min_cases=PRUNE_MIN_CASES, min_share=PRUNE_MIN_SHARE,
+        drop_cases=PRUNE_DROP_CASES)
+    print(f"[prune] removed {len(result.removed)} infrequent path(s)"
+          + (f", without {', '.join(result.removed_activities)}"
+             if result.removed_activities else "")
+          + (f"; dropped {result.affected_cases[1]} case(s)"
+             if PRUNE_DROP_CASES else ""))
+    return result.tree, result.log
+
+
+def _heat_metrics():
+    nm = NODE_METRICS[0] if NODE_METRICS else None
+    em = EDGE_METRICS[0] if EDGE_METRICS else None
+    return nm, em
+
+
+def _family_span(family):
+    """Shared (node_span, edge_span) across all cells for the 'family' scale."""
+    if not (OVERLAY_HEATMAP and OVERLAY_HEATMAP_SCOPE == "family"):
+        return None, None
+    from pm4py_ucm.visualization.ucm.variants import classic as _classic
+    nm, em = _heat_metrics()
+    return _classic.heat_span([c.ucm for c in family.cells], nm, em)
+
+
+def model_heat_params(family=None):
+    """classic.apply heat parameters (colour/thickness) for the rendered images,
+    matching the web app's overlay + scale. Empty when the heat-map is off."""
+    if not OVERLAY_HEATMAP:
+        return {}
+    nm, em = _heat_metrics()
+    ns, es = _family_span(family) if family is not None else (None, None)
+    return {
+        "heatmap_node": (nm, nm.endswith("_time")) if nm else None,
+        "heatmap_edge": (em, em.endswith("_time")) if em else None,
+        "heatmap_global": OVERLAY_HEATMAP_SCOPE in ("global", "family"),
+        "node_span": ns, "edge_span": es,
+    }
+
+
+def report_heat(family):
+    """model_to_svg heat kwargs for the report's embedded per-cell images."""
+    if not OVERLAY_HEATMAP:
+        return None
+    nm, em = _heat_metrics()
+    ns, es = _family_span(family)
+    return {"heatmap": True, "node_metric": nm, "edge_metric": em,
+            "heatmap_global": OVERLAY_HEATMAP_SCOPE in ("global", "family"),
+            "node_span": ns, "edge_span": es}
+
+
+def model_svg_heat():
+    """model_to_svg heat kwargs for a single model (the model.svg export and the
+    dashboard's pinned-model widget). Empty when the heat-map is off."""
+    if not OVERLAY_HEATMAP:
+        return {}
+    nm, em = _heat_metrics()
+    return {"heatmap": True, "node_metric": nm, "edge_metric": em,
+            "heatmap_global": OVERLAY_HEATMAP_SCOPE in ("global", "family")}
+
+
+def model_to_svg(ucm, style):
+    """One model as an inline SVG string (heat-map applied), for embedding."""
+    from pm4py_ucm.visualization.ucm import svg as _svgmod
+    return _svgmod.model_to_svg(ucm, style, currency=CURRENCY,
+                                **model_svg_heat())
+
+
+def write_model_svg(ucm, path, style=None):
+    """Write one model as a standalone SVG file (best-effort via _save_image)."""
+    Path(path).write_text(model_to_svg(ucm, style or NOTATION), encoding="utf-8")
+
+
+def _slug(text):
+    """A short filesystem-safe slug for an output filename."""
+    s = "".join(c if c.isalnum() else "_" for c in str(text)).strip("_")
+    return (s or "dashboard")[:40]
+
+
+def _save_image(fn, *args, **kwargs):
+    """Best-effort image render — a missing graphviz binary must not kill the
+    pipeline (the ``.jucm`` and reports still get written)."""
+    try:
+        fn(*args, **kwargs)
+    except Exception as exc:  # noqa: BLE001 - user-facing, keep going
+        print(f"[warn] image render skipped ({type(exc).__name__}: {exc})")
+'''
+
+
+# ---------------------------------------------------------------------------
+# Value helpers.
+# ---------------------------------------------------------------------------
+
+def _as_dict(pairs: Any) -> Dict[str, Any]:
+    """Normalise a ``[[k, v], ...]`` (JSON round-tripped tuple list) or a dict
+    into a plain dict."""
+    if not pairs:
+        return {}
+    if isinstance(pairs, dict):
+        return dict(pairs)
+    return {k: v for k, v in pairs}
+
+
+def _resolved_config(doc: ProjectDoc) -> Dict[str, Any]:
+    """Registry defaults overlaid with the project's stored config (known ids
+    only; unknown/extra keys are ignored for codegen)."""
+    cfg = defaults()
+    for k, v in (doc.config or {}).items():
+        if k in cfg:
+            cfg[k] = v
+    return cfg
+
+
+def _decomposition_literal(value: Any) -> str:
+    """Emit ``"off"`` or a dict literal for the decomposition argument."""
+    if value in (None, "off", "", [], {}):
+        return '"off"'
+    return repr(_as_dict(value))
+
+
+# ---------------------------------------------------------------------------
+# Section builders — each returns a self-contained code block string.
+# ---------------------------------------------------------------------------
+
+def _doc_safe(s: str) -> str:
+    """Make a value safe to embed inside the generated module docstring:
+    neutralise backslashes (a Windows path would otherwise read as an escape)
+    and any embedded triple double-quote."""
+    return str(s).replace("\\", "/").replace('"' * 3, "'" * 3)
+
+
+def _header(doc: ProjectDoc) -> str:
+    log = doc.log
+    name = _doc_safe(log.name)
+    created = (f"\nCreated (UTC): {_doc_safe(doc.created_utc)}"
+               if doc.created_utc else "")
+    app = (f"\nApp version:   {_doc_safe(doc.app_version)}"
+           if doc.app_version else "")
+    return (
+        '"""Reproducible pm4py-ucm analysis pipeline.\n\n'
+        f"Generated by pm4py-ucm {GENERATOR_VERSION} from a saved project "
+        "session.\n"
+        "This is a faithful, deterministic replay of the GUI session's "
+        "configuration:\n"
+        "re-running it reproduces the same .jucm / reports. Edit the "
+        "CONFIG block\n"
+        "below (or pass a log path on the command line) to adapt it.\n\n"
+        f"Log:           {name} ({log.kind})"
+        f"{created}{app}\n"
+        '"""'
+    )
+
+
+def _imports() -> str:
+    return (
+        "from __future__ import annotations\n\n"
+        "import io\n"
+        "import tempfile\n"
+        "from pathlib import Path\n\n"
+        "import pandas as pd\n"
+        "import pm4py\n"
+        "import pm4py_ucm"
+    )
+
+
+def _config(
+    doc: ProjectDoc,
+    cfg: Dict[str, Any],
+    out_dir: str,
+    include_scenarios: bool,
+    include_family: bool,
+    include_dashboards: bool = False,
+    dashboards: Optional[List[Dict[str, Any]]] = None,
+) -> str:
+    log = doc.log
+    lines: List[str] = [
+        "# --- CONFIG (from the saved session) "
+        + "-" * 37,
+        f"DEFAULT_LOG = {log.name!r}",
+        f"LOG_KIND = {log.kind!r}",
+        f"CSV_COLUMNS = {list(log.csv_columns)!r}"
+        if log.csv_columns else "CSV_COLUMNS = None",
+        f"OUT_DIR = Path({out_dir!r})",
+        "",
+        f"NOISE_THRESHOLD = {float(cfg['noise_threshold'])!r}",
+        f"MIN_SUPPORT = {float(cfg['min_support'])!r}",
+        f"NOTATION = {cfg['notation']!r}",
+        f"DECOMPOSITION = {_decomposition_literal(cfg['decomposition'])}",
+        "# Split the model along a case attribute (one stub per value), or "
+        "None.",
+        f"SPLIT_ATTRIBUTE = {cfg['split_attribute']!r}",
+        "# Infrequent paths removed from the mined tree: a branch walked by "
+        "fewer",
+        "# cases than the first, or below the second as a share of its "
+        "decision",
+        "# point (a fraction: 0.05 = 5 %). Both 0 = keep everything.",
+        f"PRUNE_MIN_CASES = {int(cfg['prune_min_cases'])!r}",
+        f"PRUNE_MIN_SHARE = {float(cfg['prune_min_share'])!r}",
+        "# True drops the cases that walked a removed path; False keeps "
+        "them.",
+        f"PRUNE_DROP_CASES = {bool(cfg['prune_drop_cases'])!r}",
+        f"RESOURCE_ATTRIBUTE = {cfg['resource_attribute']!r}",
+        "# The hand-over of work between performers (the Model view's "
+        "section):",
+        "# mined when True; edges coloured by 'count' (blue), 'delay' (red) "
+        "or",
+        "# 'cost' per hand-off (brown); pairs with fewer hand-offs than the",
+        "# threshold hidden.",
+        f"HANDOVER_MINED = {bool(cfg['handover_mined'])!r}",
+        f"HANDOVER_COLOUR = {str(cfg['handover_colour'] or 'count')!r}",
+        f"HANDOVER_MIN_COUNT = {int(cfg['handover_min_count'])!r}",
+        "# The log's cost columns (their sum per event is the event's cost) "
+        "and the",
+        "# currency label; None or [] = no cost metrics.",
+        f"COST_COLUMNS = {list(cfg['cost_columns']) if cfg['cost_columns'] else None!r}",
+        f"CURRENCY = {str(cfg['currency'] or '')!r}",
+        f"OVERLAY_NODES = {list(cfg['overlay_nodes'])!r}",
+        f"OVERLAY_EDGES = {list(cfg['overlay_edges'])!r}",
+        f"OVERLAY_REPLAY = {bool(cfg['overlay_replay'])!r}",
+        f"OVERLAY_HEATMAP = {bool(cfg['overlay_heatmap'])!r}",
+        f"OVERLAY_HEATMAP_SCOPE = {cfg['overlay_heatmap_scope']!r}",
+        f"FILTER_SPEC = {_as_dict(cfg['filter_spec'])!r}",
+    ]
+    if include_scenarios:
+        lines += [
+            "",
+            f"SCENARIO_STRATEGY = {cfg['scenario_strategy']!r}",
+            f"SCENARIO_GROUP_NAME = {cfg['scenario_group_name']!r}",
+            "SCENARIO_MAX_LOOP_ITERATIONS = "
+            f"{int(cfg['scenario_max_loop_iterations'])!r}",
+            "SCENARIO_DECISION_TREE_MAX_DEPTH = "
+            f"{int(cfg['scenario_decision_tree_max_depth'])!r}",
+            "",
+            "# The Simulation highlight, as the app had it. The mode is "
+            "the stored identifier, never a UI label.",
+            f"SIMULATION_MODE = {cfg['simulation_mode']!r}",
+            f"SIMULATION_SCENARIOS = {list(cfg['simulation_scenarios'])!r}",
+            f"SIMULATION_A = {cfg['simulation_a']!r}",
+            f"SIMULATION_B = {cfg['simulation_b']!r}",
+        ]
+    if include_family:
+        inc = cfg["family_include_values"]
+        inc_literal = repr(_as_dict(inc)) if inc else "None"
+        lines += [
+            "",
+            f"FAMILY_ATTRS = {list(cfg['family_attrs'])!r}",
+            f"FAMILY_MIN_CASES = {int(cfg['family_min_cases'])!r}",
+            f"FAMILY_MAX_VALUES = {int(cfg['family_max_values'])!r}",
+            f"FAMILY_BINS = {int(cfg['family_bins'])!r}",
+            f"FAMILY_INCLUDE_VALUES = {inc_literal}",
+            f"FAMILY_DEDUP = {bool(cfg['family_dedup'])!r}",
+        ]
+    if include_dashboards:
+        # The saved dashboards (widget specs + dashboard-level filters), as
+        # data. Each is rendered to a self-contained interactive HTML file.
+        lines += [
+            "",
+            "# Saved dashboards: [{id, name, specs, filters}, ...].",
+            f"DASHBOARDS = {dashboards!r}",
+        ]
+    return "\n".join(lines)
+
+
+def _model_fn() -> str:
+    return (
+        "def run_model(log):\n"
+        '    """Mine the UCM, overlay performance, and export it."""\n'
+        "    if SPLIT_ATTRIBUTE:\n"
+        "        # One model per value of the attribute, under a root map\n"
+        "        # with one stub per value; each map's overlay comes from\n"
+        "        # its own value's cases.\n"
+        "        ucm = pm4py_ucm.discover_ucm_by_attribute(\n"
+        "            log, SPLIT_ATTRIBUTE, decomposition=DECOMPOSITION,\n"
+        "            noise_threshold=NOISE_THRESHOLD,\n"
+        "            node_metrics=NODE_METRICS, edge_metrics=EDGE_METRICS,\n"
+        "            parameters={**resource_params(), **cost_params()},\n"
+        "            prune=prune_arg())\n"
+        "    else:\n"
+        "        tree = pm4py.discover_process_tree_inductive(\n"
+        "            log, noise_threshold=NOISE_THRESHOLD)\n"
+        "        tree, log = prune_tree(tree, log)\n"
+        '        params = {"process_tree": tree}\n'
+        "        params.update(resource_params())\n"
+        "        ucm = pm4py_ucm.discover_ucm_inductive(\n"
+        "            log, parameters=params, decomposition=DECOMPOSITION)\n"
+        "        traversal = (pm4py_ucm.compute_traversal_stats(tree, log)\n"
+        "                     if wants_traversal() else None)\n"
+        "        if NODE_METRICS or EDGE_METRICS:\n"
+        "            pm4py_ucm.annotate_performance(\n"
+        "                ucm, log,\n"
+        "                node_metrics=NODE_METRICS,\n"
+        "                edge_metrics=EDGE_METRICS,\n"
+        "                traversal=traversal, tree=tree,\n"
+        "                parameters={**cost_params(), **resource_params()})\n"
+        '    pm4py_ucm.write_ucm(ucm, str(OUT_DIR / "model.jucm"))\n'
+        "    _save_image(pm4py_ucm.save_vis_ucm, ucm,\n"
+        '                str(OUT_DIR / "model.png"), style=NOTATION,\n'
+        "                parameters=model_heat_params())\n"
+        "    _save_image(write_model_svg, ucm, str(OUT_DIR / \"model.svg\"))\n"
+        '    print(f"[model] wrote {OUT_DIR / \'model.jucm\'} "\n'
+        '          f"({len(ucm.maps)} map(s), "\n'
+        '          f"{sum(len(m.nodes) for m in ucm.maps)} nodes)")\n'
+        "    return ucm"
+    )
+
+
+def _scenarios_fn() -> str:
+    return (
+        "def run_scenarios(log):\n"
+        '    """Synthesize an executable UCM: one ScenarioDef per variant."""\n'
+        "    # Pin the SAME noise-thresholded tree the app clusters on, so the\n"
+        "    # variant count matches the GUI. Without it discover_scenarios\n"
+        "    # re-mines at noise_threshold=0 (perfect fit) and every trace the\n"
+        "    # app treated as noise becomes an extra variant.\n"
+        "    tree = pm4py.discover_process_tree_inductive(\n"
+        "        log, noise_threshold=NOISE_THRESHOLD)\n"
+        "    tree, log = prune_tree(tree, log)\n"
+        '    params = {"process_tree": tree}\n'
+        "    params.update(resource_params())\n"
+        "    ucm_s, clustering = pm4py_ucm.discover_scenarios(\n"
+        "        log,\n"
+        "        parameters=params,\n"
+        "        decomposition=DECOMPOSITION,\n"
+        "        condition_strategy=SCENARIO_STRATEGY,\n"
+        "        group_name=SCENARIO_GROUP_NAME,\n"
+        "        max_loop_iterations=SCENARIO_MAX_LOOP_ITERATIONS,\n"
+        "        decision_tree_max_depth=SCENARIO_DECISION_TREE_MAX_DEPTH,\n"
+        "    )\n"
+        '    pm4py_ucm.write_ucm(ucm_s, str(OUT_DIR / "scenarios.jucm"))\n'
+        "    pm4py_ucm.write_variants_report(\n"
+        '        clustering, str(OUT_DIR / "variants.csv"))\n'
+        "    pm4py_ucm.write_case_variant_map(\n"
+        '        clustering, str(OUT_DIR / "case_variant_map.csv"))\n'
+        '    if SCENARIO_STRATEGY == "data-driven" and ucm_s.scenario_groups:\n'
+        "        pm4py_ucm.write_condition_mining_report(\n"
+        "            ucm_s.scenario_groups[0],\n"
+        '            str(OUT_DIR / "condition_mining.csv"))\n'
+        '    print(f"[scenarios] wrote {OUT_DIR / \'scenarios.jucm\'} "\n'
+        '          f"({len(clustering.variants)} variant(s))")\n'
+        "    # The clustering travels with the model: it maps each case to\n"
+        "    # the behavioural variant it fell into, which the simulation\n"
+        "    # step needs to cut the log down to a chosen selection.\n"
+        "    return ucm_s, clustering"
+    )
+
+
+_SIMULATION_FN = '''def run_simulation(ucm_s, clustering, log):
+    """Replay the synthesized scenarios and export the highlight the app showed.
+
+    Mirrors the Scenarios view's Simulation section: every scenario is
+    traversed jUCMNav-style, then either the *coverage* of the selected
+    scenarios or the A-only / B-only / both partition of two of them is
+    written out as ``simulation.svg`` plus a small CSV. Returns the
+    ``Coverage`` / ``Comparison`` object so a notebook can inspect it.
+
+    The same selection also names a set of *cases*, because clustering
+    recorded which case fell into which variant — so the sub-log is written
+    too, as ``simulation_log.xes`` / ``.csv``. Selecting the variants worth
+    trusting and keeping their cases is how a noisy log is cleaned; cases that
+    replayed as noise belong to no variant and drop out by construction.
+    """
+    from pm4py_ucm.algo import scenario_coverage as _sc
+    from pm4py_ucm.visualization.ucm import svg as _svgmod
+
+    try:
+        results = pm4py_ucm.traverse_all(ucm_s)
+    except Exception as exc:  # noqa: BLE001 - no scenarios, or a broken model
+        print(f"[simulation] skipped ({type(exc).__name__}: {exc})")
+        return None
+    if not results:
+        print("[simulation] skipped: the model carries no scenarios")
+        return None
+    broken = [r for r in results if not r.ok]
+    print(f"[simulation] ran {len(results)} scenario(s), "
+          f"{len(results) - len(broken)} clean")
+    for r in broken:
+        for pr in r.problems:
+            print(f"[simulation]   {r.scenario}: {pr.kind} at "
+                  f"{pr.node_type} {pr.node_name}")
+
+    # Resolve the saved selection against THIS run's scenarios. Names, not
+    # indices, so a re-mine that renames or drops one is reported rather than
+    # silently highlighting somebody else's scenario. An unset selection falls
+    # back to the app's own defaults (first scenario; first two for A/B).
+    by_name = {r.scenario: r for r in results}
+    if SIMULATION_MODE == "compare":
+        want = [SIMULATION_A or results[0].scenario,
+                SIMULATION_B or results[min(1, len(results) - 1)].scenario]
+    else:
+        want = list(SIMULATION_SCENARIOS) or [results[0].scenario]
+    absent = [n for n in want if n not in by_name]
+    if absent:
+        print(f"[simulation] not in this model, skipped: {absent}")
+    chosen = [by_name[n] for n in want if n in by_name]
+    if not chosen:
+        print("[simulation] nothing left to highlight")
+        return None
+
+    if SIMULATION_MODE == "compare" and len(chosen) == 2:
+        report = pm4py_ucm.compare(ucm_s, chosen[0], chosen[1])
+        render = _sc.comparison_render(ucm_s, report)
+        pd.DataFrame([
+            {"partition": f"only {report.a_name}",
+             "elements": len(report.a_only)},
+            {"partition": f"only {report.b_name}",
+             "elements": len(report.b_only)},
+            {"partition": "both", "elements": len(report.both)},
+            {"partition": "neither", "elements": len(report.neither)},
+        ]).to_csv(OUT_DIR / "simulation_compare.csv", index=False)
+        print(f"[simulation] {report.a_name} vs {report.b_name}: "
+              f"{len(report.a_only)} / {len(report.b_only)} / "
+              f"{len(report.both)} (A-only / B-only / both), "
+              f"{report.agreement * 100:.0f}% agreement")
+    else:
+        # Also the fall-back when compare mode lost one of its two scenarios:
+        # covering the survivor is more useful than emitting nothing.
+        report = pm4py_ucm.coverage(ucm_s, chosen)
+        render = _sc.coverage_render(ucm_s, report)
+        pd.DataFrame([
+            {"element": k, "covered": v[0], "total": v[1]}
+            for k, v in report.by_kind().items()
+        ]).to_csv(OUT_DIR / "simulation_coverage.csv", index=False)
+        ec, et = report.elements
+        pc, pt = report.paths
+        print(f"[simulation] coverage of {len(report.scenarios)} scenario(s) "
+              f"over the whole model: elements {ec}/{et} "
+              f"({report.element_fraction * 100:.1f}%), paths {pc}/{pt} "
+              f"({report.path_fraction * 100:.1f}%)")
+
+    # The highlight and the performance heat-map compete for the same colour
+    # channel, so this render deliberately carries no heat kwargs.
+    try:
+        (OUT_DIR / "simulation.svg").write_text(
+            _svgmod.model_to_svg(ucm_s, NOTATION, coverage=render,
+                                 currency=CURRENCY),
+            encoding="utf-8")
+        print(f"[simulation] wrote {OUT_DIR / 'simulation.svg'}")
+    except Exception as exc:  # noqa: BLE001 - graphviz may be absent
+        print(f"[warn] simulation SVG skipped ({type(exc).__name__}: {exc})")
+
+    _write_variant_log(log, clustering, want)
+    return report
+
+
+def _write_variant_log(log, clustering, names):
+    """The event log cut down to the cases in ``names``, beside the highlight.
+
+    Same columns and row order as the log it came from, so it re-mines into
+    the model this script just built.
+    """
+    try:
+        sub = pm4py_ucm.filter_log_by_variants(log, clustering, names)
+    except ValueError as exc:      # nothing selected, or a name that is gone
+        print(f"[simulation] no filtered log written ({exc})")
+        return None
+    sub.to_csv(OUT_DIR / "simulation_log.csv", index=False)
+    cases = sub["case:concept:name"].nunique()
+    try:
+        pm4py.write_xes(sub, str(OUT_DIR / "simulation_log.xes"),
+                        case_id_key="case:concept:name")
+    except Exception as exc:  # noqa: BLE001 - keep the CSV either way
+        print(f"[warn] simulation_log.xes skipped "
+              f"({type(exc).__name__}: {exc})")
+    print(f"[simulation] wrote {OUT_DIR / 'simulation_log.csv'} "
+          f"({cases} case(s), {len(sub)} event(s))")
+    return sub'''
+
+
+def _simulation_fn() -> str:
+    return _SIMULATION_FN
+
+
+def _family_fn() -> str:
+    return (
+        "def run_family(log):\n"
+        '    """Mine one model per attribute cell + the umbrella + report."""\n'
+        "    family = pm4py_ucm.discover_ucm_family(\n"
+        "        log, FAMILY_ATTRS,\n"
+        "        decomposition=DECOMPOSITION,\n"
+        "        noise_threshold=NOISE_THRESHOLD,\n"
+        "        min_cases=FAMILY_MIN_CASES,\n"
+        "        max_values_per_attribute=FAMILY_MAX_VALUES,\n"
+        "        bins=FAMILY_BINS,\n"
+        "        include_values=FAMILY_INCLUDE_VALUES,\n"
+        "        parameters=resource_params(),\n"
+        "        prune=prune_arg(),\n"
+        "    )\n"
+        "    if NODE_METRICS or EDGE_METRICS:\n"
+        '        fam_cases = family.log_df["case:concept:name"].astype(str)\n'
+        "        for cell in family.cells:\n"
+        "            cell_df = family.log_df[\n"
+        "                fam_cases.isin(set(cell.case_ids))]\n"
+        "            cell_traversal = (\n"
+        "                pm4py_ucm.compute_traversal_stats(\n"
+        "                    cell.tree, cell_df,\n"
+        "                    repair_hints=(getattr(cell.prune, "
+        "\"repair_hints\", None)\n"
+        "                                  or None),\n"
+        "                    max_repair_seconds=\"auto\",\n"
+        "                    max_repair_seconds_per_sequence=\"auto\")\n"
+        "                if wants_traversal() and cell.tree is not None\n"
+        "                else None)\n"
+        "            pm4py_ucm.annotate_performance(\n"
+        "                cell.ucm, cell_df,\n"
+        "                node_metrics=NODE_METRICS,\n"
+        "                edge_metrics=EDGE_METRICS,\n"
+        "                traversal=cell_traversal, tree=cell.tree,\n"
+        "                parameters={**cost_params(), **resource_params()})\n"
+        '    pm4py_ucm.write_ucm_family(family, str(OUT_DIR / "family.zip"))\n'
+        "    _save_image(pm4py_ucm.save_vis_ucm_family, family,\n"
+        '                str(OUT_DIR / "family_grid.png"), style=NOTATION,\n'
+        "                parameters=model_heat_params(family))\n"
+        "    _save_image(pm4py_ucm.save_vis_ucm_family, family,\n"
+        '                str(OUT_DIR / "family_grid.svg"), style=NOTATION,\n'
+        "                parameters=model_heat_params(family))\n"
+        "    umbrella = pm4py_ucm.assemble_ucm_family(\n"
+        '        family, mode="umbrella", dedup=FAMILY_DEDUP,\n'
+        "        node_metrics=NODE_METRICS, edge_metrics=EDGE_METRICS)\n"
+        "    pm4py_ucm.write_ucm(\n"
+        '        umbrella, str(OUT_DIR / "family_umbrella.jucm"))\n'
+        "    stats = pm4py_ucm.compute_family_stats(\n"
+        "        family, parameters={**cost_params(), \"currency\": CURRENCY})\n"
+        "    pm4py_ucm.write_family_report(\n"
+        '        family, str(OUT_DIR / "family_report.html"),\n'
+        "        stats=stats, style=NOTATION, heat=report_heat(family))\n"
+        '    print(f"[family] wrote {OUT_DIR / \'family.zip\'} "\n'
+        '          f"({len(family.cells)} cell(s))")\n'
+        "    return family"
+    )
+
+
+def _dashboards_fn() -> str:
+    return (
+        "def run_dashboards(log, ucm=None):\n"
+        '    """Render ALL saved dashboards to ONE self-contained interactive '
+        'HTML\n'
+        "    file — a read-only header switcher moves between them — over the "
+        "same\n"
+        "    (filtered) log the model was mined from. Pass the mined ``ucm`` so "
+        "a\n"
+        "    pinned-model widget shows the model (embedded as SVG, both "
+        "notations)\n"
+        '    instead of a grey placeholder."""\n'
+        "    if not DASHBOARDS:\n"
+        "        return None\n"
+        "    import base64\n"
+        "    from pm4py_ucm.algo.dashboards import (\n"
+        "        build_fact_table, write_dashboard)\n"
+        "    df = log\n"
+        "    if not isinstance(df, pd.DataFrame):\n"
+        "        df = pm4py.convert_to_dataframe(df)\n"
+        "    # A dashboard segmented or filtered by behavioural variant "
+        "needs\n"
+        "    # the concurrency-aware clustering, relative to the same tree "
+        "the\n"
+        "    # app mined (same noise threshold), so its v1, v2, ... are the "
+        "app's.\n"
+        "    # The tree is also needed when pruning drops cases: the "
+        "dashboards\n"
+        "    # then measure the same remaining cases as the model.\n"
+        "    behaviour = None\n"
+        '    wants_variants = "behavioural variant" in repr(DASHBOARDS)\n'
+        "    if wants_variants or (PRUNE_DROP_CASES and prune_arg()):\n"
+        "        tree = pm4py.discover_process_tree_inductive(\n"
+        "            df, noise_threshold=NOISE_THRESHOLD)\n"
+        "        tree, df = prune_tree(tree, df)\n"
+        "        if wants_variants:\n"
+        "            from pm4py_ucm.algo.discovery.variants import "
+        "clustering as _cl\n"
+        "            behaviour = _cl.cluster(df, tree)\n"
+        "    # A hand-over network when a dashboard pins it or reads its "
+        "metrics\n"
+        "    # (docs/handover_dashboard.md): mined the way the app does it, "
+        "along the\n"
+        "    # model with the sidebar's resource attribute.\n"
+        "    handover = None\n"
+        '    needs_handover = any(w.get("viz") == "handover" or\n'
+        '                         str(w.get("metric", "")).startswith('
+        '"handover")\n'
+        '                         for d in DASHBOARDS for w in (d.get("specs")'
+        " or []))\n"
+        '    _res = resource_params().get("resource_attribute")\n'
+        "    if needs_handover and _res:\n"
+        "        _tree = pm4py.discover_process_tree_inductive(\n"
+        "            df, noise_threshold=NOISE_THRESHOLD)\n"
+        "        _tree, _hdf = prune_tree(_tree, df)\n"
+        "        try:\n"
+        "            handover = pm4py_ucm.discover_handover(\n"
+        "                _hdf, _res, tree=_tree, cost_columns=COST_COLUMNS)\n"
+        "        except Exception as exc:\n"
+        '            print(f"[warn] hand-over network skipped: {exc}")\n'
+        "    table = build_fact_table(df, log_name=Path(DEFAULT_LOG).stem,\n"
+        "                             behaviour=behaviour, handover=handover,\n"
+        "                             cost_columns=COST_COLUMNS, "
+        "currency=CURRENCY)\n"
+        "    # Embed the model SVG only when a dashboard actually pins the "
+        "model\n"
+        "    # (one per notation, with the same heat-map as the Model view).\n"
+        "    renders, model_svg = {}, {}\n"
+        '    needs_model = any(w.get("viz") == "model"\n'
+        '                      for d in DASHBOARDS for w in (d.get("specs")'
+        " or []))\n"
+        "    if ucm is not None and needs_model:\n"
+        '        for _style in ("ucm", "bpmn"):\n'
+        "            try:\n"
+        "                _svg = model_to_svg(ucm, _style)\n"
+        "            except Exception:\n"
+        "                continue\n"
+        "            model_svg[_style] = _svg\n"
+        '            renders[_style] = ("data:image/svg+xml;base64,"\n'
+        "                + base64.b64encode("
+        '_svg.encode("utf-8")).decode("ascii"))\n'
+        "    # The pinned network's picture, from the same network.\n"
+        "    handover_svg = None\n"
+        "    if handover is not None:\n"
+        "        from pm4py_ucm.visualization.handover import handover_svg "
+        "as _hsvg\n"
+        "        try:\n"
+        "            handover_svg = _hsvg(handover, colour_by=HANDOVER_COLOUR,\n"
+        "                                 currency=CURRENCY)\n"
+        "        except Exception as exc:\n"
+        '            print(f"[warn] hand-over picture skipped: {exc}")\n'
+        '    out = OUT_DIR / "dashboards.html"\n'
+        "    write_dashboard(\n"
+        "        str(out), table, dashboards=DASHBOARDS,\n"
+        '        active=DASHBOARDS[0].get("id"),\n'
+        '        name=DASHBOARDS[0].get("name") or "Dashboards",\n'
+        "        read_only=True, renders=renders or None,\n"
+        "        model_svg=model_svg or None, handover_svg=handover_svg)\n"
+        '    print(f"[dashboards] wrote {out} ({len(DASHBOARDS)} dashboard(s), "\n'
+        "          f\"{sum(len(d.get('specs') or []) for d in DASHBOARDS)} "
+        'widget(s))")\n'
+        "    return table"
+    )
+
+
+def _handover_fn() -> str:
+    return (
+        "def run_handover(log):\n"
+        '    """The hand-over of work between performers, as the Model view\n'
+        "    showed it: counted along the replayed model (every model edge a\n"
+        "    case walks; non-fitting cases along their closest path), with a\n"
+        "    performer handing work to itself folded into its node. Writes\n"
+        "    handover.svg (the picture, with the session's heat-map and\n"
+        "    threshold) and handover.csv (every pair). Returns the network, or\n"
+        '    None when the session never mined it or has no performers."""\n'
+        "    if not HANDOVER_MINED or SPLIT_ATTRIBUTE:\n"
+        '        print("[handover] skipped: not mined in the session")\n'
+        "        return None\n"
+        '    res = resource_params().get("resource_attribute")\n'
+        "    if not res:\n"
+        '        print("[handover] skipped: no resource attribute")\n'
+        "        return None\n"
+        "    from pm4py_ucm.visualization.handover import handover_svg\n"
+        "    tree = pm4py.discover_process_tree_inductive(\n"
+        "        log, noise_threshold=NOISE_THRESHOLD)\n"
+        "    tree, log = prune_tree(tree, log)\n"
+        "    net = pm4py_ucm.discover_handover(log, res, tree=tree,\n"
+        "                                     cost_columns=COST_COLUMNS)\n"
+        '    (OUT_DIR / "handover.svg").write_text(\n'
+        "        handover_svg(net, colour_by=HANDOVER_COLOUR,\n"
+        "                     min_count=HANDOVER_MIN_COUNT, currency=CURRENCY),\n"
+        '        encoding="utf-8")\n'
+        '    pd.DataFrame(net.to_rows()).to_csv(OUT_DIR / "handover.csv", '
+        "index=False)\n"
+        '    print(f"[handover] {len(net.performers)} performers, "\n'
+        '          f"{net.handovers:,} hand-offs, {net.kept:,} kept; counted "\n'
+        '          f"for {net.counted_cases:,} of {net.total_cases:,} cases "\n'
+        '          f"-> {OUT_DIR / \'handover.svg\'}")\n'
+        "    for e in net.top_edges(5):\n"
+        '        print(f"    {e.source} -> {e.target}: {e.count:,} hand-offs"\n'
+        '              f" in {e.cases:,} cases")\n'
+        "    return net"
+    )
+
+
+def _run_fn(include_scenarios: bool, include_family: bool,
+            include_dashboards: bool = False) -> str:
+    body = [
+        "def run(log_path=DEFAULT_LOG):",
+        '    """Load the log, apply the pre-mining transform, and reproduce '
+        'every configured artifact into OUT_DIR."""',
+        "    OUT_DIR.mkdir(parents=True, exist_ok=True)",
+        "    log = read_log(log_path)",
+        "    log = apply_log_filters(log, FILTER_SPEC)",
+        "    ucm = run_model(log)",
+        "    run_handover(log)",
+    ]
+    if include_scenarios:
+        # The simulation consumes the synthesized model AND the clustering
+        # (to cut the log down to the selected variants), so unpack rather
+        # than chain.
+        body.append("    ucm_s, clustering = run_scenarios(log)")
+        body.append("    run_simulation(ucm_s, clustering, log)")
+    if include_family:
+        body.append(
+            "    if FAMILY_ATTRS:\n"
+            "        run_family(log)\n"
+            "    else:\n"
+            '        print("[family] skipped: FAMILY_ATTRS is empty")'
+        )
+    if include_dashboards:
+        body.append("    run_dashboards(log, ucm)")
+    body.append('    print(f"Done. Outputs in {OUT_DIR.resolve()}")')
+    return "\n".join(body)
+
+
+def _main() -> str:
+    return (
+        'if __name__ == "__main__":\n'
+        "    import argparse\n"
+        "    ap = argparse.ArgumentParser(\n"
+        '        description="Reproduce this pm4py-ucm analysis.")\n'
+        '    ap.add_argument("log", nargs="?", default=DEFAULT_LOG,\n'
+        '                    help="path to the event log '
+        '(default: %(default)s)")\n'
+        '    ap.add_argument("--out", default=str(OUT_DIR),\n'
+        '                    help="output directory (default: %(default)s)")\n'
+        "    args = ap.parse_args()\n"
+        "    OUT_DIR = Path(args.out)\n"
+        "    run(args.log)"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Assembly.
+# ---------------------------------------------------------------------------
+
+def _blocks(
+    doc: ProjectDoc,
+    out_dir: str,
+    include_scenarios: bool,
+    include_family: bool,
+    include_dashboards: bool = False,
+) -> List[Tuple[str, str]]:
+    """Ordered ``(label, code)`` blocks for the pipeline. ``label`` drives the
+    notebook's per-cell markdown; the script just concatenates the code."""
+    cfg = _resolved_config(doc)
+    dashboards = _project_dashboards(doc) if include_dashboards else []
+    blocks: List[Tuple[str, str]] = [
+        ("header", _header(doc)),
+        ("imports", _imports()),
+        ("config", _config(doc, cfg, out_dir, include_scenarios,
+                           include_family, include_dashboards, dashboards)),
+        ("helpers", _HELPERS.rstrip("\n")),
+        ("model", _model_fn()),
+        ("handover", _handover_fn()),
+    ]
+    if include_scenarios:
+        blocks.append(("scenarios", _scenarios_fn()))
+        blocks.append(("simulation", _simulation_fn()))
+    if include_family:
+        blocks.append(("family", _family_fn()))
+    if include_dashboards:
+        blocks.append(("dashboards", _dashboards_fn()))
+    blocks.append(("run", _run_fn(include_scenarios, include_family,
+                                  include_dashboards)))
+    blocks.append(("main", _main()))
+    return blocks
+
+
+def _wants_family(doc: ProjectDoc, include_family: Optional[bool]) -> bool:
+    if include_family is not None:
+        return include_family
+    return bool(_resolved_config(doc).get("family_attrs"))
+
+
+def _project_dashboards(doc: ProjectDoc) -> List[Dict[str, Any]]:
+    """The list of ``{id, name, specs, filters}`` dashboards a project carries
+    (unwrapped from the versioned envelope), or ``[]``."""
+    reg = unwrap_registry(getattr(doc, "dashboards", None))
+    return list((reg or {}).get("dashboards") or [])
+
+
+def _wants_dashboards(doc: ProjectDoc, include_dashboards: Optional[bool]) -> bool:
+    if include_dashboards is not None:
+        return include_dashboards
+    return bool(_project_dashboards(doc))
+
+
+def generate_script(
+    doc: ProjectDoc,
+    *,
+    out_dir: str = "pm4py_ucm_output",
+    include_scenarios: bool = False,
+    include_family: Optional[bool] = None,
+    include_dashboards: Optional[bool] = None,
+) -> str:
+    """Emit a runnable ``.py`` pipeline for ``doc``.
+
+    ``include_family`` / ``include_dashboards`` default to auto — on when the
+    session picked family attributes / carries saved dashboards. ``include_
+    scenarios`` is opt-in (a scenario re-mine is costly and a session carries
+    scenario settings even when the user never used the view). The result always
+    ends with a trailing newline.
+    """
+    inc_family = _wants_family(doc, include_family)
+    inc_dash = _wants_dashboards(doc, include_dashboards)
+    blocks = _blocks(doc, out_dir, include_scenarios, inc_family, inc_dash)
+    return "\n\n\n".join(code for _, code in blocks) + "\n"
+
+
+def _nb_md(text: str) -> Dict[str, Any]:
+    return {"cell_type": "markdown", "metadata": {},
+            "source": text.splitlines(keepends=True) or [""]}
+
+
+def _nb_code(text: str) -> Dict[str, Any]:
+    return {"cell_type": "code", "metadata": {}, "execution_count": None,
+            "outputs": [], "source": text.splitlines(keepends=True) or [""]}
+
+
+def _nb_with_ids(cells: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Give every cell the ``id`` that nbformat 4.5 requires.
+
+    Jupyter tolerates the omission today — it patches a missing id in and
+    warns — but the warning says it will become a hard error, and a
+    notebook that declares 4.5 without ids is malformed by its own
+    declaration. The ids are positional rather than random so that
+    generating the same project twice yields byte-identical notebooks,
+    which the determinism guarantee depends on.
+    """
+    return [dict(cell, id=f"cell-{i}") for i, cell in enumerate(cells)]
+
+
+def generate_notebook(
+    doc: ProjectDoc,
+    *,
+    out_dir: str = "pm4py_ucm_output",
+    include_scenarios: bool = False,
+    include_family: Optional[bool] = None,
+    include_dashboards: Optional[bool] = None,
+) -> str:
+    """Emit the pipeline as a Jupyter ``.ipynb`` (JSON string), laid out as a
+    **tutorial**: each stage's function is defined and then immediately invoked,
+    with the intermediate result shown inline (the loaded log, the case counts,
+    the mined model image, the variants, the family grid), not just written to
+    the output folder. Built as nbformat-4 JSON by hand (no ``nbformat`` dep).
+    """
+    cfg = _resolved_config(doc)
+    inc_family = _wants_family(doc, include_family)
+    inc_dash = _wants_dashboards(doc, include_dashboards)
+    dashboards = _project_dashboards(doc) if inc_dash else []
+    log = doc.log
+
+    cells: List[Dict[str, Any]] = [
+        _nb_md(
+            f"# Reproducible pm4py-ucm pipeline\n\n"
+            f"Generated from a saved project session — a faithful, "
+            f"deterministic replay of the GUI configuration on "
+            f"**{_doc_safe(log.name)}**. Run the cells top to bottom: each step "
+            f"defines its function, runs it, and shows the result inline while "
+            f"also writing the artifact to the output folder."),
+        _nb_md("## Imports"),
+        _nb_code(_imports()
+                 + "\nfrom IPython.display import Image, SVG  # inline previews"
+                 + "\n\n\n"
+                 + "def preview(stem):\n"
+                 '    """Show OUT_DIR/<stem>.svg inline (crisp, scalable) when '
+                 "it exists,\n"
+                 "    else the .png, else None. The artifacts are written "
+                 'either way."""\n'
+                 '    svg = OUT_DIR / f"{stem}.svg"\n'
+                 "    if svg.exists():\n"
+                 "        return SVG(filename=str(svg))\n"
+                 '    png = OUT_DIR / f"{stem}.png"\n'
+                 "    return Image(filename=str(png)) if png.exists() "
+                 "else None"),
+        _nb_md("## Configuration\n\nEverything the session captured — edit any "
+               "of these to adapt the pipeline."),
+        _nb_code(_config(doc, cfg, out_dir, include_scenarios, inc_family,
+                         inc_dash, dashboards)),
+        _nb_md("## Helpers\n\nLog loading, the pre-mining transform (rename + "
+               "filters), the resource parameters and the heat-map render "
+               "settings — defined once, used by the steps below."),
+        _nb_code(_HELPERS.rstrip("\n")),
+        _nb_md("## 1 · Load the event log"),
+        _nb_code(
+            "OUT_DIR.mkdir(parents=True, exist_ok=True)\n"
+            "log = read_log(DEFAULT_LOG)\n"
+            "print(f\"Loaded {log['case:concept:name'].nunique():,} cases, \"\n"
+            "      f\"{len(log):,} events.\")\n"
+            "log.head()"),
+        _nb_md("## 2 · Apply the pre-mining transform\n\nActivity renaming and "
+               "the log filters, exactly as configured (a no-op when the "
+               "session had none)."),
+        _nb_code(
+            "log = apply_log_filters(log, FILTER_SPEC)\n"
+            "print(f\"After the transform: "
+            "{log['case:concept:name'].nunique():,} cases, \"\n"
+            "      f\"{len(log):,} events.\")"),
+        _nb_md("## 3 · Mine and export the UCM\n\nInductive miner → process "
+               "tree → UCM, with performers and the performance overlay. Writes "
+               "`model.jucm` and `model.png`."),
+        _nb_code(_model_fn() + "\n\nucm = run_model(log)"),
+        _nb_md("The mined model, previewed inline (SVG when available):"),
+        _nb_code('preview("model") or ucm'),
+        _nb_md("## 3b · Hand-over of work\n\nWho hands work to whom, how "
+               "often and with what delay, counted along the model the way "
+               "the Model view did (self hand-offs folded into the performer). "
+               "Writes `handover.svg` and `handover.csv`; skipped when the "
+               "session never mined it."),
+        _nb_code(_handover_fn() + "\n\nhandover = run_handover(log)"),
+        _nb_md("The network — hover a performer or an edge for its numbers:"),
+        _nb_code('preview("handover")'),
+    ]
+    if include_scenarios:
+        cells += [
+            _nb_md("## 4 · Scenario synthesis\n\nOne executable `ScenarioDef` "
+                   "per behavioural variant. Writes `scenarios.jucm` and the "
+                   "variant CSVs."),
+            _nb_code(_scenarios_fn()
+                     + "\n\nucm_s, clustering = run_scenarios(log)"),
+            _nb_md("The behavioural variants that drive the scenarios:"),
+            _nb_code('pd.read_csv(OUT_DIR / "variants.csv").head(10)'),
+            _nb_md("### Simulation\n\nRun those scenarios on the "
+                   "model the way jUCMNav does, and paint what they walked — "
+                   "either the **coverage** of the selected scenarios or an "
+                   "**A vs B** partition, whichever the session had. Writes "
+                   "`simulation.svg` and a summary CSV."),
+            _nb_code(_simulation_fn()
+                     + "\n\nsimulation = run_simulation(ucm_s, clustering, log)"),
+            _nb_md("The highlighted model — hover any element for its detail:"),
+            _nb_code('preview("simulation")'),
+        ]
+    if inc_family:
+        cells += [
+            _nb_md("## 5 · Model family\n\nOne model per attribute combination, "
+                   "the dynamic-stub umbrella, and the statistics report. "
+                   "Writes `family.zip`, `family_umbrella.jucm`, "
+                   "`family_grid.png` and `family_report.html`."),
+            _nb_code(_family_fn()
+                     + "\n\nfamily = run_family(log) if FAMILY_ATTRS else None"),
+            _nb_md("The family grid — one mined model per combination "
+                   "(SVG when available):"),
+            _nb_code('preview("family_grid")'),
+        ]
+    if inc_dash:
+        cells += [
+            _nb_md("## 6 · Dashboards\n\nAll saved dashboards in **one** "
+                   "self-contained interactive HTML file over the same filtered "
+                   "log — a header switcher moves between them."),
+            _nb_code(_dashboards_fn() + "\n\ntable = run_dashboards(log, ucm)"),
+            _nb_md("The dashboards, live and interactive (also openable "
+                   "standalone in any browser):"),
+            _nb_code("from IPython.display import IFrame\n"
+                     'IFrame(str(OUT_DIR / "dashboards.html"), '
+                     'width="100%", height=600)'),
+        ]
+    cells.append(_nb_md(f"---\nDone — every artifact is under `{out_dir}/`."))
+
+    nb = {
+        "cells": _nb_with_ids(cells),
+        "metadata": {
+            "kernelspec": {
+                "display_name": "Python 3", "language": "python",
+                "name": "python3",
+            },
+            "language_info": {"name": "python"},
+        },
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    }
+    return json.dumps(nb, indent=1, ensure_ascii=False) + "\n"

@@ -1,0 +1,107 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Distribution / packaging
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+.mutmut-cache
+cover/
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Type checkers / linters
+.mypy_cache/
+.dmypy.json
+dmypy.json
+.pyre/
+.pytype/
+.ruff_cache/
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Sphinx / docs builds
+docs/_build/
+docs/_autosummary/
+site/
+
+# pdoc API reference — generated fresh by the docs.yml workflow and
+# published to GitHub Pages; never committed.
+docs/api/
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# Local-only artifacts (logs, generated UCMs, rendered PNGs from demos)
+*.log
+demo/*.jucm
+demo/*.png
+!demo/*.sample
+
+# Claude Code / agent-harness local settings
+.claude/*
+# ...except the project's own skills, which belong to the repo and
+# have to travel with it. (Re-including a child needs the PARENT
+# not to be excluded, hence `.claude/*` rather than `.claude/`.)
+!.claude/skills/
+
+# Tutorial notebook output (regenerated on each run)
+demo/output/
+demo/tutorial_output/
+demo/scenario_output/
+
+# Event logs ship zipped — the notebook unzips them on first use.
+demo/ClaimsPaymentLog.xes
+demo/IssueTracker.xes
+
+# Private / local-only event logs — never commit these (defensive:
+# the real files live outside the repo tree).
+BC-eventlog.csv
+*BC-eventlog*
+*-private.csv
