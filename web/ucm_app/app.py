@@ -79,6 +79,7 @@ from PIL import Image as _PILImage
 _PILImage.MAX_IMAGE_PIXELS = 1_000_000_000
 
 # V7: helpers moved out of the script (#196).
+from ucm_app import windows as _win
 from ucm_app.ui import (  # noqa: F401
     _embed_html,
 )
@@ -3782,6 +3783,11 @@ split_attribute: Optional[str] = (
     None if _split_pick == _NONE_OPT else _split_pick)
 
 
+#: The settings the Split window edits, with their defaults (the draft /
+#: apply pattern of ucm_app.windows).
+_SPLIT_WINDOW = {"cfg_split_attr": _NONE_OPT}
+
+
 @st.dialog("Split by attribute", width="large")
 def _split_dialog(choices: Dict[str, int], current: str, rows):
     st.caption(
@@ -3841,22 +3847,16 @@ def _split_dialog(choices: Dict[str, int], current: str, rows):
         st.caption("This log has no categorical case attribute with two or "
                    "more values to split on.")
     opts = [_NONE_OPT] + list(choices)
-    if st.session_state.get("cfg_split_dlg_pick") not in opts:
-        st.session_state["cfg_split_dlg_pick"] = (
-            current if current in opts else _NONE_OPT)
-    pick = st.selectbox(
-        "Split by", opts, key="cfg_split_dlg_pick",
+    _dk = _win.draft_key("split", "cfg_split_attr")
+    if st.session_state.get(_dk) not in opts:
+        st.session_state[_dk] = current if current in opts else _NONE_OPT
+    st.selectbox(
+        "Split by", opts, key=_dk,
         format_func=lambda a: (a if a == _NONE_OPT
                                else f"{a} ({choices[a]} values)"),
         help="(none) mines the whole log as one model. Opens on the "
              "advisor's top candidate while no split is set.")
-    b1, b2 = st.columns(2)
-    if b1.button("Apply", type="primary", width="stretch", key="split_dlg_apply"):
-        st.session_state["cfg_split_attr"] = pick
-        st.session_state["_keep::cfg_split_attr"] = pick
-        st.rerun()
-    if b2.button("Cancel", width="stretch", key="split_dlg_cancel"):
-        st.rerun()
+    _win.buttons("split", _SPLIT_WINDOW, key_prefix="split_dlg")
 
 
 _split_label = (f"Split by: {_split_pick} ({_split_choices[_split_pick]} values)"
@@ -3886,7 +3886,8 @@ if _split_slot.button(_split_label, width="stretch", key="open_split",
             if _hit:
                 _seed = _hit
             break
-    st.session_state["cfg_split_dlg_pick"] = _seed
+    _win.open_drafts(st.session_state, "split", _SPLIT_WINDOW,
+                     seed={"cfg_split_attr": _seed})
     _split_dialog(_split_choices, _seed, _split_rows)
 
 # ---- Cost screen: do not spend minutes on a log without asking -------------

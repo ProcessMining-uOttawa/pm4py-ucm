@@ -48,6 +48,9 @@ _SRC = _APP.read_text(encoding="utf-8")
 def _settings_keys_in_app():
     keys = set(re.findall(r'key="(cfg_[a-z_]+)"', _SRC))
     keys |= set(re.findall(r'_sticky\("([a-z_]+)"', _SRC))
+    # V7 windows (ucm_app.windows): a setting edited in a window is named in
+    # its draft key, draft_key("<window>", "cfg_..."), not in a widget key=.
+    keys |= set(re.findall(r'draft_key\("[a-z_]+", "(cfg_[a-z_]+)"\)', _SRC))
     keys |= set(re.findall(r"^def (_[a-z]+_flag)\(", _SRC, flags=re.M))
     return keys
 
