@@ -2,9 +2,9 @@
 
 Each migration is a tiny pure function ``dict -> dict`` that upgrades a
 document from version ``n`` to ``n + 1``. ``migrate`` chains them up to
-:data:`~web.sessions.schema.SCHEMA_VERSION`. There are none yet (v1 is the
-first shipped version); the machinery exists so the *first* breaking change is
-a one-line addition rather than a redesign.
+:data:`~web.sessions.schema.SCHEMA_VERSION`. There are none: v1 (the V6 app)
+is refused rather than migrated, see ``schema.UNSUPPORTED``. The machinery
+stays so a later breaking change can be a one-line addition.
 """
 from __future__ import annotations
 

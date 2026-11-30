@@ -195,3 +195,16 @@ def test_a_newer_schema_is_flagged_on_the_document_not_in_the_file():
     # A file an 0.9.0 app already wrote the stray key into loads clean.
     raw["_newer_schema"] = SCHEMA_VERSION + 5
     assert "_newer_schema" not in ProjectDoc.from_dict(dict(raw)).to_dict()
+
+
+def test_v6_projects_are_refused_with_a_message():
+    """Schema v1 is the V6 app's; V7 (schema v2) does not carry V6 projects
+    across (#196) and says so instead of guessing."""
+    from sessions.schema import UNSUPPORTED
+
+    assert 1 in UNSUPPORTED
+    raw = json.loads(dumps(_doc()))
+    raw["schema_version"] = 1
+    with pytest.raises(ProjectError, match="V6"):
+        ProjectDoc.from_dict(raw)
+    assert SCHEMA_VERSION == 2

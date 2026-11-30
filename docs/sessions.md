@@ -329,8 +329,11 @@ settings file recognise the right log.
 - **`schema_version`** is an integer bumped only on a breaking change to the
   on-disk shape. Loading runs an ordered chain of migration functions
   (`web/sessions/migrate.py`, `{from_version: fn}`) up to the current
-  version; each is a tiny pure function. **The schema is still at version 1
-  and the chain is empty** — every change so far has been additive. A file
+  version; each is a tiny pure function. **On the `next` branch (web app V7,
+  #196) the schema is at version 2 and version 1 — every V6 project — is
+  refused** with a message (`schema.UNSUPPORTED`) instead of migrated: V7
+  regroups settings while it is rebuilt, and the maintainer chose not to
+  carry V6 projects across. The 0.9 line on `main` stays at version 1. A file
   from a *newer* schema still loads (its unknown keys are preserved);
   `ProjectDoc.from_newer_app` is then true and the app says so in its load
   notes, since settings it does not know were not applied.
