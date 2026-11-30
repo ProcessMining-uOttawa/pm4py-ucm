@@ -1,0 +1,538 @@
+"""The loaded log as a DataFrame, its screening, the pre-mining filters and log exports.
+
+Moved verbatim from ``web/streamlit_app_v6.py`` (V7 groundwork, #196).
+"""
+from __future__ import annotations
+
+import io
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+
+import pandas as pd
+import streamlit as st
+
+
+import pm4py
+import pm4py_ucm
+from pm4py_ucm.algo import complexity as _complexity
+
+from ucm_app.constants import (
+    _TABLE_KINDS,
+)
+
+
+@st.cache_data(show_spinner=False)
+def _load_log_df(log_bytes: bytes, log_kind: str, csv_columns,
+                 _file_hash: str) -> pd.DataFrame:
+    """The event log as a DataFrame — the form the family partitioner
+    works on. Cached so attribute detection / preview / mining all hit
+    the same parse."""
+    log = _read_log_for_scenarios(log_bytes, log_kind, csv_columns)
+    if isinstance(log, pd.DataFrame):
+        return log
+    return pm4py.convert_to_dataframe(log)
+
+
+@st.cache_data(show_spinner=False)
+def _filtered_log_df(log_bytes: bytes, log_kind: str, csv_columns,
+                     filter_spec: Tuple, _file_hash: str) -> pd.DataFrame:
+    """The event log as a DataFrame with the sidebar log filters applied.
+
+    The shared filtered view the Family, Compare and Dashboards paths mine and
+    measure from — so the whole app honours one global filter (the Model and
+    Scenarios paths get the same filtered log from :func:`_log_and_tree`). An
+    empty ``filter_spec`` is a straight pass-through to the full log, and is
+    cached separately, so an unfiltered session pays nothing. Cached on the
+    log + filter."""
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    if filter_spec:
+        # pm4py.get_variants (used by the variant-rank filter) hard-rejects a
+        # non-datetime timestamp column, which a mis-mapped timestamp produces
+        # -- and it raises from deep inside the filter, so the whole app dies
+        # on what is really a column-mapping mistake. Coerce first: a correctly
+        # mapped log is already datetime and this is a no-op.
+        ts = "time:timestamp"
+        if ts in df.columns and not pd.api.types.is_datetime64_any_dtype(df[ts]):
+            df = df.copy()
+            try:
+                df[ts] = pd.to_datetime(df[ts], errors="coerce")
+            except (TypeError, ValueError):
+                df[ts] = pd.to_datetime(df[ts], errors="coerce",
+                                        format="mixed", utc=True)
+        df = _apply_log_filters(df, filter_spec)
+        if not isinstance(df, pd.DataFrame):
+            df = pm4py.convert_to_dataframe(df)
+    return df
+
+
+@st.cache_data(show_spinner=False)
+def _screen_log(log_bytes: bytes, log_kind: str, csv_columns,
+                filter_spec: Tuple, _file_hash: str):
+    """Profile the (filtered) log and decide whether mining needs a warning.
+
+    One pass over the log, no mining — cheap enough to run on upload. Cached
+    on the same key as :func:`_filtered_log_df`, so relaxing or tightening a
+    filter re-screens automatically, which is the whole point: the user
+    reduces the log and immediately sees the reassessment.
+
+    Returns ``(LogProfile, MiningRisk)``. The risk carries a reason, never a
+    predicted duration — see ``docs/miner_performance.md`` for why mining
+    cost can be ranked but not timed."""
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    profile = _complexity.profile_log(df)
+    return profile, _complexity.screen_mining(profile)
+
+
+@st.cache_data(show_spinner="Estimating replay cost...")
+def _replay_estimate(log_bytes: bytes, log_kind: str, csv_columns,
+                     noise_threshold: float, filter_spec: Tuple,
+                     _file_hash: str) -> Dict[str, Any]:
+    """Time-box a replay probe and extrapolate its cost.
+
+    Replay is close to linear in cases, but the per-case constant varies by
+    ~500x across logs, so it has to be measured rather than predicted. The
+    probe is time-boxed rather than fixed-size: a fixed sample is most
+    expensive exactly on the logs where the warning matters. Logs cheap
+    enough simply finish inside the budget and come back ``complete`` —
+    which is most of them.
+
+    Returns plain numbers (not the clustering) so the cache stays small;
+    a completed probe means the real run will be about as quick.
+    """
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    _log, tree = _log_and_tree(
+        log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
+        _file_hash,
+    )
+    # 10s, not 5: below that the prompt costs more attention than it saves,
+    # since reading it and deciding takes about that long anyway. A log whose
+    # replay fits inside the budget is simply computed and never interrupts.
+    est = _complexity.estimate_replay(df, tree, time_budget=10.0)
+    return {
+        "complete": est.complete,
+        "estimated_total_s": est.estimated_total_s,
+        "sampled_cases": est.sampled_cases,
+        "total_cases": est.total_cases,
+        "noise_rate": est.noise_rate,
+    }
+
+
+@st.cache_data(show_spinner=False)
+def _log_is_interval(log_bytes: bytes, log_kind: str, csv_columns,
+                     _file_hash: str) -> bool:
+    """Whether the log carries two timestamps per event (a start_timestamp).
+
+    Matches :func:`build_fact_table`'s criterion — an interval log is one
+    whose DataFrame has a ``start_timestamp`` column — but detects it
+    without a full parse (this is read on every sidebar render, before
+    mining). A CSV is an interval log exactly when its column mapping names
+    a start timestamp (:func:`_format_csv_df` writes the column then, and
+    only then); an XES only yields that column when it declares a
+    ``start_timestamp`` attribute, which then appears literally in the XML.
+    Lifecycle start/complete logs, as elsewhere in the app, count as single.
+    """
+    if log_kind in _TABLE_KINDS:
+        return bool(_csv_start_col(csv_columns))
+    try:
+        return b"start_timestamp" in _plain_xes_bytes(log_bytes, log_kind)
+    except Exception:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# Log filters (Model + Scenarios): a pre-mining transform of the event log.
+# ---------------------------------------------------------------------------
+
+def _apply_rename(df, rename_map):
+    """Return ``df`` with ``concept:name`` relabelled via ``rename_map``
+    (``{original: new}``), leaving unmapped activities untouched.
+
+    A new frame — never mutate the (cached) input in place. Two originals
+    mapped to the same new name merge into one activity, which is a deliberate
+    use of renaming (e.g. collapsing lifecycle variants)."""
+    if not rename_map:
+        return df
+    return df.assign(**{
+        "concept:name": df["concept:name"].map(
+            lambda v: rename_map.get(v, v))})
+
+
+def _as_hashable(value):
+    """Deep-convert lists to tuples, so a value that has been through JSON is
+    hashable again.
+
+    A saved project round-trips ``filter_spec`` through JSON, which turns every
+    tuple into a list — and ``filter_spec`` is documented as hashable because
+    it is part of a ``@st.cache_data`` key and is fingerprinted with ``repr``.
+    A one-level ``tuple(tuple(p) for p in ...)`` is not enough: it fixes the
+    ``(key, value)`` pairs but leaves each value a list, so a resumed
+    ``variant_cap`` whose ``base_spec`` was non-empty came back unhashable and
+    with a different repr from the one that was saved — which silently changed
+    every fingerprint derived from it, so the cost screen re-asked for consent
+    it had already been given."""
+    if isinstance(value, (list, tuple)):
+        return tuple(_as_hashable(v) for v in value)
+    return value
+
+
+def _apply_log_filters(log, filter_spec):
+    """Apply the sidebar activity rename + log filters to a DataFrame log
+    before mining.
+
+    ``filter_spec`` is a hashable, sorted tuple of ``(key, value)`` pairs (or
+    empty, which is a no-op) so it can be part of a ``@st.cache_data`` key.
+    Applied in order:
+
+    * ``rename_map`` (tuple of ``(original, new)`` pairs) — relabel activities
+      FIRST, so every downstream step (and the mined model + exports) sees the
+      new names;
+    * ``variant_cap`` ``(lo, hi, base_spec)`` — a one-click variant reduction
+      from the cost screen. Keeps the CASES that variants ``lo…hi`` selected
+      on the log filtered by ``base_spec`` (the spec in force when it was
+      clicked), so a filter applied afterwards cannot widen it back;
+    * ``activity_cap`` (tuple of names) — the other one-click reduction,
+      recorded the same way: the activity NAMES it selected, not a rank
+      range to be re-read against whatever the log looks like later;
+    * ``activity_ranks`` ``(lo, hi)`` — keep activities whose 1-based
+      frequency rank falls in ``[lo, hi]`` (rank 1 = most frequent), so a
+      range slider can keep the most, the least, or a middle band;
+    * ``exclude_activities`` (tuple) — drop these activity names;
+    * ``attr_expr`` (ƒ string) — keep cases whose per-case attribute
+      predicate is true, e.g. ``attr("Channel") == "Web"`` or
+      ``attr("amount") > 500 and duration() < 30``;
+    * ``duration_pct`` ``(lo, hi)`` — keep cases whose end-to-end cycle time
+      (earliest start to latest completion; first to last event on a log
+      without start timestamps) falls in the ``[lo, hi]`` percentile band
+      of the remaining cases (0 = fastest, 100 = slowest);
+    * ``variant_ranks`` ``(lo, hi)`` — keep trace variants ranked in
+      ``[lo, hi]`` by frequency;
+    * ``time_from`` / ``time_to`` (``"%Y-%m-%d %H:%M:%S"`` strings) +
+      ``time_mode`` (``"traces_intersecting"`` / ``"traces_contained"``) —
+      keep cases in the window.
+
+    Activity filters remove the matching events from every trace (the process
+    then flows around them); the model is re-mined on the filtered log.
+    """
+    if not filter_spec:
+        return log
+    spec = dict(filter_spec)
+    df = log if isinstance(log, pd.DataFrame) else pm4py.convert_to_dataframe(log)
+
+    rename = spec.get("rename_map")
+    if rename:
+        df = _apply_rename(df, dict(rename))
+
+    # A one-click variant reduction from the cost screen, bound to the CASES
+    # it selected rather than to a rank range re-evaluated later. Ranks are
+    # relative to a population, and every filter above shrinks that
+    # population: on a log where projecting onto the top 50 activities
+    # collapses 7,223 distinct sequences to 1,200, a later re-read of "keep
+    # the top 2,000" selects all 1,200 — the reduction silently becomes a
+    # no-op and every case it had dropped comes back. ``base`` is the spec
+    # that was in force at the moment the reduction was clicked, so the
+    # selection is recomputed against exactly the log the user was looking
+    # at and then applied as a case filter, which survives any later filter.
+    # ``base`` never contains ``variant_cap`` (so this cannot recurse) nor
+    # ``rename_map`` (already applied to ``df`` just above).
+    vcap = spec.get("variant_cap")
+    if vcap:
+        lo, hi, base = vcap
+        base_df = _apply_log_filters(df, _as_hashable(base))
+        ranked = sorted(pm4py.get_variants(base_df).items(),
+                        key=lambda kv: kv[1], reverse=True)
+        selected = [k for k, _ in ranked[lo - 1:hi]]
+        if selected:
+            kept = pm4py.filter_variants(base_df, selected, retain=True)
+            df = df[df["case:concept:name"].isin(
+                set(kept["case:concept:name"]))]
+
+    ranks = spec.get("activity_ranks")
+    exclude = spec.get("exclude_activities")
+    acap = spec.get("activity_cap")
+    if ranks or exclude or acap:
+        counts = df["concept:name"].value_counts()  # descending frequency
+        keep = set(counts.index)
+        if ranks:
+            lo, hi = ranks
+            keep = set(counts.index[lo - 1:hi])
+        # The one-click activity reduction names its activities outright, for
+        # the same reason ``variant_cap`` names its cases: a rank range is
+        # relative to a population, and every other filter moves it.
+        if acap:
+            keep &= set(acap)
+        keep -= set(exclude or ())
+        df = pm4py.filter_event_attribute_values(
+            df, "concept:name", keep, level="event", retain=True)
+
+    # Attribute predicate (the ƒ language): keep the cases whose per-case
+    # expression is true — e.g. attr("Channel") == "Web", attr("amount") > 500
+    # and duration() < 30. Reuses the dashboards' fact table + formula
+    # evaluator so the same grammar works here. Applied before the cycle-time
+    # and variant filters so those populations are the attribute-filtered cases.
+    attr_expr = spec.get("attr_expr")
+    if attr_expr and str(attr_expr).strip():
+        from pm4py_ucm.algo.dashboards import predicate_case_ids
+        keep_ids = set(predicate_case_ids(df, str(attr_expr)))
+        df = df[df["case:concept:name"].isin(keep_ids)]
+
+    # End-to-end cycle-time band: keep cases whose per-case duration falls
+    # in the [lo, hi] percentile of the remaining cases — 0 = fastest, 100 =
+    # slowest. The duration is the package's one definition (earliest start
+    # to latest completion), the same the dashboards, the family report and
+    # the partition advisor show. Applied before the variant filter so the
+    # variant options are computed on the same population.
+    dpct = spec.get("duration_pct")
+    if dpct:
+        lo_pct, hi_pct = dpct
+        from pm4py_ucm.util.timing import case_durations
+        # Stable, so tied cases keep their order in the log.
+        dur = case_durations(df).sort_values(kind="stable")  # fastest first
+        n = len(dur)
+        if n:
+            lo_i = int(lo_pct / 100.0 * n)          # floor
+            hi_i = int(hi_pct / 100.0 * n)
+            if hi_pct / 100.0 * n > hi_i:           # ceil, so 100 keeps the last
+                hi_i += 1
+            keep_cases = set(dur.index[lo_i:hi_i])
+            df = df[df["case:concept:name"].isin(keep_cases)]
+
+    vranks = spec.get("variant_ranks")
+    if vranks:
+        lo, hi = vranks
+        ranked = sorted(pm4py.get_variants(df).items(),
+                        key=lambda kv: kv[1], reverse=True)
+        selected = [k for k, _ in ranked[lo - 1:hi]]
+        if selected:
+            df = pm4py.filter_variants(df, selected, retain=True)
+
+    t_from, t_to = spec.get("time_from"), spec.get("time_to")
+    if t_from or t_to:
+        mode = spec.get("time_mode", "traces_intersecting")
+        ts = pd.to_datetime(df["time:timestamp"], utc=True, errors="coerce")
+        lo = t_from or ts.min().strftime("%Y-%m-%d %H:%M:%S")
+        hi = t_to or ts.max().strftime("%Y-%m-%d %H:%M:%S")
+        df = pm4py.filter_time_range(df, lo, hi, mode=mode)
+
+    return df
+
+
+def _filter_summary(filter_spec) -> str:
+    """A short human label for the active log filters (empty when none) —
+    e.g. ``"activities 5–15, −2 activities, variants 1–20, 2022-09→2023-01"``.
+    Used to name a pinned filtered model."""
+    if not filter_spec:
+        return ""
+    spec = dict(filter_spec)
+    parts = []
+    if "variant_cap" in spec:
+        parts.append(f"top {spec['variant_cap'][1]:,} variants as applied")
+    if "activity_cap" in spec:
+        parts.append(
+            f"top {len(spec['activity_cap']):,} activities as applied")
+    if "activity_ranks" in spec:
+        lo, hi = spec["activity_ranks"]
+        parts.append(f"activities {lo}–{hi}")
+    if "exclude_activities" in spec:
+        n = len(spec["exclude_activities"])
+        parts.append(f"−{n} activit{'y' if n == 1 else 'ies'}")
+    if spec.get("attr_expr"):
+        _expr = str(spec["attr_expr"]).strip()
+        parts.append(f"ƒ {_expr if len(_expr) <= 30 else _expr[:29] + '…'}")
+    if "duration_pct" in spec:
+        lo, hi = spec["duration_pct"]
+        parts.append(f"cycle {lo}–{hi}%")
+    if "variant_ranks" in spec:
+        lo, hi = spec["variant_ranks"]
+        parts.append(f"variants {lo}–{hi}")
+    if "time_from" in spec or "time_to" in spec:
+        lo = (spec.get("time_from") or "")[:10]
+        hi = (spec.get("time_to") or "")[:10]
+        parts.append(f"{lo}→{hi}")
+    if "rename_map" in spec:
+        n = len(spec["rename_map"])
+        parts.append(f"renamed {n} activit{'y' if n == 1 else 'ies'}")
+    return ", ".join(parts)
+
+
+@st.cache_data(show_spinner=False)
+def _activity_names(log_bytes: bytes, log_kind: str, csv_columns,
+                    _file_hash: str) -> List[str]:
+    """The log's original activity names by descending frequency — the rows
+    the activity-rename editor offers (before any rename or filter)."""
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    return list(df["concept:name"].value_counts().index)
+
+
+def _parse_rename_upload(uploaded) -> Dict[str, str]:
+    """Parse an uploaded activity-rename mapping into ``{original: new}``.
+
+    Accepts JSON (an ``{"old": "new", ...}`` object) or CSV (first column =
+    original, second = new; a header row is fine — it is skipped if it does
+    not match any activity). Blank / NaN new names are dropped."""
+    raw = uploaded.getvalue()
+    name = (uploaded.name or "").lower()
+    if name.endswith(".json"):
+        import json
+        obj = json.loads(raw.decode("utf-8"))
+        if not isinstance(obj, dict):
+            raise ValueError(
+                "JSON must be an object of \"original\": \"new\" pairs, "
+                f"not a {type(obj).__name__}.")
+        return {str(k): str(v).strip() for k, v in obj.items()
+                if str(v).strip()}
+    dfu = pd.read_csv(io.BytesIO(raw), header=None, dtype=str,
+                      keep_default_na=False)
+    out: Dict[str, str] = {}
+    for _, row in dfu.iterrows():
+        if len(row) < 2:
+            continue
+        old, new = str(row.iloc[0]).strip(), str(row.iloc[1]).strip()
+        if old and new and old.lower() != "old" and old != new:
+            out[old] = new
+    return out
+
+
+@st.cache_data(show_spinner=False)
+def _log_filter_options(log_bytes: bytes, log_kind: str, csv_columns,
+                        rename_spec: Tuple, _file_hash: str):
+    """Upstream choices for the log-filter UI, from the log after only the
+    activity **rename** is applied (rename is the first transform, so the
+    filter's activity/date/variant choices are stated in the new names): the
+    activity names by descending frequency, the date span (ISO ``YYYY-MM-DD``
+    strings, or ``None``), and the total case and event counts (for the Model
+    view's now/total metrics). The variant count and per-rank case coverage
+    are *not* here — they depend on the activity + date filters, so they are
+    recomputed by :func:`_variant_filter_options`. Cached; only read when
+    filtering is enabled."""
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    if rename_spec:
+        df = _apply_rename(df, dict(rename_spec))
+    acts = list(df["concept:name"].value_counts().index)
+    ts = pd.to_datetime(df["time:timestamp"], utc=True, errors="coerce")
+    dmin = ts.min()
+    dmax = ts.max()
+    return (acts,
+            None if pd.isna(dmin) else dmin.date().isoformat(),
+            None if pd.isna(dmax) else dmax.date().isoformat(),
+            int(df["case:concept:name"].nunique()), int(len(df)))
+
+
+@st.cache_data(show_spinner=False)
+def _ranked_activities(log_bytes: bytes, log_kind: str, csv_columns,
+                       filter_spec: Tuple, _file_hash: str):
+    """Activity names by descending frequency on the log **as ``filter_spec``
+    leaves it** — the ranking the cost screen's counts are quoting.
+
+    :func:`_log_filter_options` ranks on the renamed-but-unfiltered log, which
+    is right for a slider whose full range must span every activity. This one
+    is for the gate's one-click reduction, which has to record the names it is
+    actually offering ("the 50 most frequent activities **of 224**")."""
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    if filter_spec:
+        df = _apply_log_filters(df, filter_spec)
+        if not isinstance(df, pd.DataFrame):
+            df = pm4py.convert_to_dataframe(df)
+    if df is None or len(df) == 0:
+        return ()
+    return tuple(df["concept:name"].value_counts().index)
+
+
+@st.cache_data(show_spinner=False)
+def _variant_filter_options(log_bytes: bytes, log_kind: str, csv_columns,
+                            partial_spec: Tuple, _file_hash: str):
+    """The variant count and per-rank cumulative case coverage, computed on
+    the log **after** the activity + date filters in ``partial_spec`` are
+    applied — so both reflect the current upstream filtering (excluding an
+    activity or narrowing the date range changes which traces, hence which
+    variants, exist). ``partial_spec`` is the hashable filter tuple with any
+    ``variant_ranks`` removed.
+
+    Returns ``(n_variants, variant_cum)`` where ``variant_cum[r - 1]`` is the
+    percentage of (filtered) cases covered by the ``r`` most-frequent
+    variants. Tie order does not matter: the cumulative sum at each rank is
+    the same regardless."""
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    if partial_spec:
+        df = _apply_log_filters(df, partial_spec)
+        if not isinstance(df, pd.DataFrame):
+            df = pm4py.convert_to_dataframe(df)
+    if df is None or len(df) == 0:
+        return 0, ()
+    ordered = df.sort_values(["case:concept:name", "time:timestamp"])
+    variants = ordered.groupby("case:concept:name")["concept:name"].agg(tuple)
+    vsizes = variants.value_counts()  # descending
+    total_cases = int(vsizes.sum()) or 1
+    variant_cum = tuple(
+        round(c / total_cases * 100.0, 1)
+        for c in vsizes.cumsum().tolist())
+    return int(vsizes.size), variant_cum
+
+
+@st.cache_data(show_spinner=False)
+def _filtered_log_export(log_bytes: bytes, log_kind: str, csv_columns,
+                         filter_spec: Tuple, _file_hash: str,
+                         dropped_case_ids: Tuple[str, ...] = ()):
+    """Serialize the (optionally filtered) event log as ``(xes_bytes,
+    csv_bytes, n_cases, n_events)`` for download.
+
+    Applies the same :func:`_apply_log_filters` transform used before mining,
+    so the exported log is exactly the one the Model view mined from, and
+    leaves out ``dropped_case_ids``: the cases the *Infrequent paths*
+    controls dropped, which the model shown is not about. Cached on the log
+    + filter + those ids, and built only when the user asks (XES
+    serialization is not free on a large log)."""
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    if filter_spec:
+        df = _apply_log_filters(df, filter_spec)
+        if not isinstance(df, pd.DataFrame):
+            df = pm4py.convert_to_dataframe(df)
+    df = _without_cases(df, dropped_case_ids)
+    csv_bytes = df.to_csv(index=False).encode("utf-8")
+    with tempfile.TemporaryDirectory() as td:
+        xes_path = Path(td) / "log.xes"
+        pm4py.write_xes(df, str(xes_path), case_id_key="case:concept:name")
+        xes_bytes = xes_path.read_bytes()
+    n_cases = int(df["case:concept:name"].nunique())
+    return xes_bytes, csv_bytes, n_cases, int(len(df))
+
+
+@st.cache_data(show_spinner=False)
+def _variant_log_export(synth_fingerprint: str, picks: Tuple[str, ...],
+                        log_bytes: bytes, log_kind: str, csv_columns,
+                        filter_spec: Tuple, _file_hash: str, _clustering):
+    """The event log cut down to the cases in ``picks``, as
+    ``(xes_bytes, csv_bytes, n_cases, n_events)``.
+
+    Built from the SAME filtered log the scenarios were mined from, so the
+    result re-mines into the model the user is looking at. Cached on the
+    synthesis fingerprint plus the selection, and only when asked: XES
+    serialization is not free on a large log.
+    """
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    sub = pm4py_ucm.filter_log_by_variants(df, _clustering, picks)
+    csv_bytes = sub.to_csv(index=False).encode("utf-8")
+    with tempfile.TemporaryDirectory() as td:
+        xes_path = Path(td) / "log.xes"
+        pm4py.write_xes(sub, str(xes_path), case_id_key="case:concept:name")
+        xes_bytes = xes_path.read_bytes()
+    return (xes_bytes, csv_bytes,
+            int(sub["case:concept:name"].nunique()), int(len(sub)))
+
+
+# Imports from sibling modules that import this one back: placed after
+# every definition so either module can be imported first (#196).
+from ucm_app.mining import (
+    _log_and_tree,
+    _without_cases,
+)
+from ucm_app.logio import (
+    _csv_start_col,
+    _plain_xes_bytes,
+)
+from ucm_app.tables import (
+    _read_log_for_scenarios,
+)
