@@ -23,7 +23,8 @@ import time
 from pathlib import Path
 
 WIDTHS = {"desktop": (1440, 900), "laptop": (1024, 768), "phone": (390, 844)}
-VIEWS = ["Model", "Scenarios", "Family", "Compare", "Dashboards"]
+VIEWS = ["Model", "Scenarios", "Family", "Compare", "Organisation",
+         "Dashboards"]
 #: V7 opens the sample through the Open… window (#188); V6 had a button.
 OPEN_BUTTON = "Open…"
 SAMPLE_BUTTONS = ("Open sample", "Load sample")

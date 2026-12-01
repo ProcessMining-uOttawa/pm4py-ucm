@@ -53,7 +53,9 @@ from .api import (
     view_handover,
     save_vis_handover,
 )
-from .algo.handover import HandoverNetwork, HandoverEdge, PerformerStats  # noqa: E402
+from .algo.handover import (  # noqa: E402
+    HandoverNetwork, HandoverEdge, PerformerStats, performer_profile,
+)
 
 # Scenario simulation. Note the neighbouring ``compute_traversal_stats``
 # above: despite the shared word, the two are unrelated. That one replays
@@ -120,6 +122,7 @@ __all__ = [
     "discover_handover",
     "view_handover",
     "save_vis_handover",
+    "performer_profile",
     "HandoverNetwork",
     "HandoverEdge",
     "PerformerStats",

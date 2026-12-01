@@ -229,7 +229,7 @@ export class Dashboard {
     // built with only `renders`) the widget falls back to the <img>.
     this.modelSvg = opts.modelSvg || {};
     // The hand-over network (one inline SVG), for a pinned "handover"
-    // widget; "" when the Model view has not mined it.
+    // widget; "" when it has not been mined (Organisation view).
     this.handoverSvg = opts.handoverSvg || "";
 
     // Multiple named dashboards persist in one registry entry per log; the
@@ -1843,7 +1843,7 @@ export class Dashboard {
   }
 
   _handoverBody(w) {
-    // The hand-over network pinned from the Model view: the same live
+    // The hand-over network pinned from the Organisation view: the same live
     // zoom/pan stage as a model widget, over the SVG the backend embedded.
     const svg = this.handoverSvg;
     if (svg) {
@@ -1856,8 +1856,8 @@ export class Dashboard {
     }
     const box = h("div", { class: "pm-model" });
     box.append(h("span", { class: "pm-model__cap" },
-      "Hand-over network not mined — mine it under Hand-over of work in "
-      + "the Model view"));
+      "Hand-over network not mined — open the Organisation view, or mine "
+      + "it above the dashboards"));
     return box;
   }
 

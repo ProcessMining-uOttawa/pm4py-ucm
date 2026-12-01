@@ -48,6 +48,10 @@ VIEWS: Tuple[View, ...] = (
     View("Scenarios", ":material/movie:", "Process (UCM)"),
     View("Family", ":material/groups:", "Process (UCM)"),
     View("Compare", ":material/balance:", "Process (UCM)", ("log", "family")),
+    # Who does the work (#198). Needs a performer attribute; the view says
+    # where to set one when the log has none chosen.
+    View("Organisation", ":material/apartment:", "Process (UCM)",
+         ("log", "performers")),
     View("Dashboards", ":material/insights:", "Analytics"),
 )
 
