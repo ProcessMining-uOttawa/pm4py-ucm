@@ -75,12 +75,13 @@ settings, the log filter and the activity renaming apply to all of them.
   ![Scenario execution](PM4Py-UCM-Simulation.png)
 
 - **Family** — partition the log by one or two case attributes and mine one
-  model per combination, shown as a grid.
+  model per combination, shown as a grid (**Cells** tab).
 
   ![Family view](PM4Py-UCM-Family.png)
 
-- **Compare** — rank the family members on heat-mapped statistics tables
-  and compare any two side by side.
+- **Compare** — the Family view's **Compare** tab (V7, #199): rank the
+  family members on heat-mapped statistics tables and compare any two side
+  by side.
 
   ![Compare view](PM4Py-UCM-Compare.png)
 
@@ -604,7 +605,15 @@ defaults instead of quietly highlighting a different one.
 
 ### 7 · Family
 
-A **💡 Suggested attributes** table ranks the case attributes by
+In V7 (#199) the Family view holds what were two views: the attribute
+choice (first and second attribute, and **💡 Suggest attributes**) sits
+once above three tabs — **Cells** (below), **Compare** (§8) and
+**Report** (the interactive HTML report and the model files) — so the
+three share one choice and keep it while you switch. Only the open tab
+runs. A saved project or link naming the old *Compare* view opens the
+Family view on its Compare tab.
+
+The **💡 Suggest attributes** popover ranks the case attributes by
 **discriminative power** — how much the process actually changes across each
 attribute's values (control-flow divergence + case-duration effect, discounting
 identifiers and near-constant fields) — so the picker isn't a blind guess. It is
@@ -626,17 +635,24 @@ plug-ins), the grid as **SVG** and **PNG**, the self-contained
 `.bpmn` per cell plus the umbrella as `family_umbrella.bpmn`, on the
 family-wide heat-map scale when that scope is selected) — plus the
 umbrella's variation-point counts. They are built only when you ask, so
-mining a family just to browse the grid stays fast. See
+mining a family just to browse the grid stays fast (V7: in the **Report**
+tab). See
 [`docs/model_families.md`](../docs/model_families.md).
 
 ### 8 · Compare
 
-Rank the family members on a heat-mapped statistics table (per-cell cases,
+The Family view's **Compare** tab. Rank the family members on a heat-mapped statistics table (per-cell cases,
 durations incl. **total**, events/case, variants, rework), then pick any
 two and see them **side by side**: SVG models (each downloadable as SVG or
 PNG), delta cards, per-activity and per-edge Δ tables on a metric of your
-choice, and aligned OR-fork branch shares. The same interactive HTML report
-is downloadable from here.
+choice, and aligned OR-fork branch shares. In V7 the pickers are coloured
+like the Scenarios simulation (A green, B orange) and name each member's
+case count, and a one-line **verdict** says whether the pair is *alike*
+(no activity only one of them executes, every OR-fork share within 0.05,
+median durations within 10 %) or what differs
+(`FamilyStats.pair_verdict`). When the attributes above change after
+mining, the tab says so instead of showing the old family. The
+interactive HTML report is in the **Report** tab.
 
 ### 9 · Dashboards
 

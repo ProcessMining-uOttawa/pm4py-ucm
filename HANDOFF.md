@@ -107,6 +107,15 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   dashboards do, so all three agree. Pass cached functions their arguments
   spelled out: `tools/cache_audit.py` cannot see through `*args`.
 
+- **Family = Family + Compare** (#199): one view, the attribute row
+  (`family_attr1/2` + Suggest popover) above `st.tabs(..., key="family_tab",
+  on_change="rerun")` — lazy tabs: only the open one runs (`tab.open`).
+  `family_tab` is sticky (NOT_PERSISTED). `views.ALIASES` maps an old
+  "Compare" to Family + `_view_tab::Family`. `family_attrs_mined` records
+  the attributes a family was mined with; Compare/Report say so when the
+  pickers moved on. Report tab = the interactive report + the old
+  Downloads block.
+
 Still open in #196: `0.10.0a1`, the second deployment.
 
 ---

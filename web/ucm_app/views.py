@@ -47,7 +47,6 @@ VIEWS: Tuple[View, ...] = (
     View("Model", ":material/route:", "Process (UCM)"),
     View("Scenarios", ":material/movie:", "Process (UCM)"),
     View("Family", ":material/groups:", "Process (UCM)"),
-    View("Compare", ":material/balance:", "Process (UCM)", ("log", "family")),
     # Who does the work (#198). Needs a performer attribute; the view says
     # where to set one when the log has none chosen.
     View("Organisation", ":material/apartment:", "Process (UCM)",
@@ -56,6 +55,11 @@ VIEWS: Tuple[View, ...] = (
 )
 
 DEFAULT = "Model"
+
+#: Views that were merged into another one, as ``{old name: (view, tab)}``:
+#: a project or request naming the old view opens the view on that tab
+#: (#199: Compare is now the Family view's Compare tab).
+ALIASES: Dict[str, Tuple[str, str]] = {"Compare": ("Family", "Compare")}
 _BY_NAME: Dict[str, View] = {v.name: v for v in VIEWS}
 
 #: Session keys of the bar's widgets (not settings: the open view itself is
@@ -102,6 +106,11 @@ def current(state: MutableMapping) -> str:
     default (an unknown name, say from a project saved by a newer app, falls
     back rather than failing)."""
     v = state.get("view")
+    if v in ALIASES:
+        v, tab = ALIASES[v]
+        # The view reads (and consumes) the tab it should open on.
+        state["view"] = v
+        state[f"_view_tab::{v}"] = tab
     return v if v in _BY_NAME else DEFAULT
 
 
@@ -110,7 +119,7 @@ def apply_request(state: MutableMapping) -> None:
     entry), set by a control further down the page on the previous run."""
     if "goto_view" in state:
         req = state.pop("goto_view")
-        if req in _BY_NAME:
+        if req in _BY_NAME or req in ALIASES:
             state["view"] = req
 
 

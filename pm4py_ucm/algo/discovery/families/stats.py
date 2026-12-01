@@ -190,6 +190,58 @@ class FamilyStats:
                 return c
         return None
 
+    def pair_verdict(self, a: int, b: int, *, share_tol: float = 0.05,
+                     duration_tol: float = 0.10) -> Dict[str, Any]:
+        """How alike cells ``a`` and ``b`` are, in one line.
+
+        Three plain checks: the activities each cell executes (those only
+        in one of them), the largest gap between their branch shares at any
+        OR-fork both reach (as a fraction, 0.04 = 4 points), and the ratio
+        of their median case durations (B over A; ``None`` without
+        timestamps). They are *alike* when no activity is exclusive, every
+        share is within ``share_tol`` and the medians within
+        ``duration_tol`` of each other. Returns ``{"alike", "only_a",
+        "only_b", "max_share_gap", "duration_ratio", "text"}``.
+        """
+        A, B = self.cells[a], self.cells[b]
+
+        def acts(c):
+            return {k for k, v in c.activity.items()
+                    if (v.get("frequency") or 0) > 0}
+
+        only_a = sorted(acts(A) - acts(B))
+        only_b = sorted(acts(B) - acts(A))
+        gap = 0.0
+        for ch in self.choices:
+            ca, cb = ch.counts[a], ch.counts[b]
+            if not ca or not cb or not sum(ca) or not sum(cb):
+                continue
+            ta, tb = sum(ca), sum(cb)
+            gap = max(gap, max(abs(x / ta - y / tb) for x, y in zip(ca, cb)))
+        ma, mb = A.duration.get("median"), B.duration.get("median")
+        ratio = (mb / ma) if ma and mb is not None else None
+        alike = (not only_a and not only_b and gap <= share_tol
+                 and (ratio is None or abs(ratio - 1) <= duration_tol))
+        if alike:
+            text = (f"alike: same activities, shares within ±{gap:.2f}"
+                    + (f", median duration ×{ratio:.2f}"
+                       if ratio is not None else ""))
+        else:
+            parts = []
+            if only_a:
+                parts.append(f"{len(only_a)} activit"
+                             f"{'y' if len(only_a) == 1 else 'ies'} only in A")
+            if only_b:
+                parts.append(f"{len(only_b)} activit"
+                             f"{'y' if len(only_b) == 1 else 'ies'} only in B")
+            if gap > share_tol:
+                parts.append(f"choice shares differ by up to {gap:.2f}")
+            if ratio is not None and abs(ratio - 1) > duration_tol:
+                parts.append(f"median duration ×{ratio:.2f}")
+            text = "differ: " + "; ".join(parts)
+        return {"alike": alike, "only_a": only_a, "only_b": only_b,
+                "max_share_gap": gap, "duration_ratio": ratio, "text": text}
+
     # ------------------------------------------------------------------
     # pandas views (for the Streamlit Compare tab and notebooks)
     # ------------------------------------------------------------------
