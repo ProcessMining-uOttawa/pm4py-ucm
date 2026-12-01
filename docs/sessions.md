@@ -83,22 +83,52 @@ class Param:
                           # | "csv" | "scenarios" | "simulation" | "family"
                           # | "compare" | "view"
     default: Any = None   # value when absent from a file
+    widget: str = None    # session key of the widget that edits it
+    bind: str = "custom"  # "key" | "sticky" | "slot" | "custom" (§7)
+    to_widget: Callable = None    # project value -> widget value (restore)
+    from_widget: Callable = None  # widget value -> project value (save)
+    widgets: tuple = ()   # other controls feeding a custom parameter
 ```
 
-The registry is value-oriented: it knows *what* is stored, not how to read or
-seed a widget. The app gathers the current settings into a `{id: value}`
-mapping (`_proj_values`) and calls `collect(values)`, which returns the
-JSON-safe `config` block and **raises `KeyError`** on an id that is not
-registered or a registered id that is missing. Restoring is the app's
-`_apply_project_config(cfg, file_hash, csv_columns)`, which seeds
-`st.session_state` for each id present in the file and leaves the widget
-default otherwise. (The design sketched per-parameter `get` / `apply` callables on `Param`;
-what was built keeps `Param` declarative and leaves the Streamlit-specific
-reading and seeding in the app, with §6's guards tying the two together, so
-the package stays free of Streamlit and the code exporter can read it.)
+Most settings are one widget, so their `Param` says which widget and how a
+restore reaches it (issue #174):
 
-`param_ids()` lists the ids and `defaults()` gives the `{id: default}`
-mapping.
+```python
+Param("family_bins", "family", 4, "cfg_family_bins", "sticky", _int, _int),
+```
+
+`bind` follows the widget kinds of §7: `"key"` writes the widget key (a
+sidebar widget that passes no `value=`); `"sticky"` writes the `_keep::`
+mirror and drops the live key (a main-area widget wrapped in `_sticky`);
+`"slot"` writes the one-shot restore slot read by `_rv`, and drops the key
+and the mirror (a widget that passes `value=`). `to_widget` may reject a
+value (return `None` or raise `ValueError` / `TypeError`), which leaves the
+widget at its default: the Simulation mode rejects anything but its two
+identifiers, and an empty A/B pick is ignored.
+
+Two Streamlit-free functions carry every bound parameter, on a plain state
+mapping: `gather_bound(state, slot)` reads the live key, else the mirror,
+else a restore slot not yet consumed, else the default; and
+`restore_bound(cfg, state, slot)` writes the way `bind` says. The app's
+gather (`_proj_values`) splices `gather_bound` in and adds the **custom**
+parameters by hand; `collect(values)` returns the JSON-safe `config` block
+and **raises `KeyError`** on an id that is not registered or a registered
+id that is missing. Restoring is the app's
+`_apply_project_config(cfg, file_hash, csv_columns)`, which calls
+`restore_bound` and then seeds the custom parameters.
+
+The custom parameters (`bind="custom"`) are those that need more than one
+key: `decomposition` (a dropdown plus Custom fields), the three
+`prune_*` (a toggle derived from two thresholds, a percentage on screen),
+`resource_attribute` (a choice plus a free-text field), `handover_mined`
+(a flag keyed by the log), `cost_columns` (clamped to the log), the five
+`overlay_*` (keyed by the log, staged and applied copies), `filter_spec`,
+`csv_columns`, and the three Family ones (`family_attrs`,
+`family_include_values`, `family_dedup`). They keep their `widget` so the
+widget guard (§17) can map their controls.
+
+`param_ids()` lists the ids, `defaults()` gives the `{id: default}`
+mapping, and `bound()` the bound parameters.
 
 Example entries — **not a catalogue**; the registry is the list:
 
@@ -200,8 +230,8 @@ Example entries — **not a catalogue**; the registry is the list:
   or drop one: the A/B selectboxes clamp an unknown name to their default and
   the Coverage picks are filtered, so a stale selection degrades instead of
   silently highlighting a different scenario. All four are main-area widgets
-  in a view that is usually *not* the active one on load, so they save through
-  `_sticky_get` and restore through `_sticky_seed` (§7).
+  in a view that is usually *not* the active one on load, so they are
+  `bind="sticky"`: saved from, and restored into, the `_keep::` mirror (§7).
 - `compare_a` / `compare_b` — the two selected family members (Process A /
   Process B), stored by cell label. These reference *family cells*, so they
   only mean anything once the family is re-mined; they are applied
@@ -224,18 +254,21 @@ against drift. `collect()` enforces it at run time (an unknown or missing id
 raises), and three static guards in `tests/test_sessions_registry.py` keep
 both *directions* honest by parsing the deployed app without running it:
 
-* the **save** side — the app's `_proj_values` gather dict must have exactly the
-  registered ids;
-* the **restore** side — every registered id must be referenced where a loaded
-  project is applied (`_apply_project_config`), so a Param can't be saved yet
-  silently never restored;
+* the **save** side — the app's `_proj_values` gather dict must splice in
+  `gather_bound` and hold exactly the custom ids by hand (a bound id gathered
+  twice fails too);
+* the **restore** side — `_apply_project_config` must call `restore_bound`,
+  and every custom id must be referenced there, so a Param can't be saved
+  yet silently never restored;
 * the **filter sub-keys** — the reverse-map `_apply_filter_spec_to_state` must
   restore every key the transform `_apply_log_filters` reads (these live *inside*
   `filter_spec`, so the registry guard alone would miss a new one — e.g. the
   cycle-time `duration_pct` band).
 
 The same file spells out one value per id (`FULL_VALUES`), so a change to the
-persisted set is a conscious edit there too, and
+persisted set is a conscious edit there too;
+`tests/test_registry_binding.py` restores and gathers that full project
+through the generic path and back through a file; and
 `tests/test_release_consistency.py` fails when this document or
 [`code_export.md`](code_export.md) names a parameter that has been removed.
 
@@ -255,13 +288,18 @@ Two Streamlit behaviours shape how values are read and seeded:
 
 - **Main-area widgets lose their state when their view is not rendered.**
   The Family, Compare and Simulation controls therefore keep a durable
-  `_keep::<key>` mirror (`_sticky`). The gather reads it with `_sticky_get`
-  — the Save UI is in the sidebar and runs on every view — and a restore
-  writes it with `_sticky_seed`, because the raw widget key would be
-  discarded before the view is ever opened.
+  `_keep::<key>` mirror (`_sticky`). The gather reads it when the live key
+  is gone — the Save UI is in the sidebar and runs on every view — and a
+  restore writes it (and drops any live key), because the raw widget key
+  would be discarded before the view is ever opened. For a bound parameter
+  that is `bind="sticky"` (§5); custom code uses `_sticky_get` and
+  `_sticky_seed`.
 - **A widget that passes `value=` / `index=` cannot also have its key
   pre-set.** Those restore through a one-shot slot (`_project_restore`, read
-  with `_rv`), consumed the first time the widget renders.
+  with `_rv`), consumed the first time the widget renders: `bind="slot"`.
+  The restore also drops the key and any mirror left by an earlier project,
+  which would otherwise win over the slot, and a save made before the
+  widget renders reads the slot.
 
 ## 8. Load / resume flow (rehydration)
 
@@ -469,16 +507,25 @@ must name its parameter, the parameter must be gathered, restored and
 exported. Use a `cfg_` key (or `_sticky`) for every settings control, or
 the first guard cannot see it.
 
+For a setting edited by one widget — the usual case:
+
 1. Give the widget a stable `key=` (and wrap it in `_sticky` if it is a
    main-area widget of a view that is not always rendered — §7).
-2. Add one `Param` to `web/sessions/registry.py` (id, category, default).
-3. Gather it in the app's `_proj_values` dict.
-4. Restore it in `_apply_project_config` (a new key *inside* `filter_spec`
-   goes in `_apply_filter_spec_to_state` instead, and needs no `Param`).
-5. Add a value for it to `FULL_VALUES` in `tests/test_sessions_registry.py`,
+2. Add one `Param` to `web/sessions/registry.py` naming that key and its
+   `bind` (`"key"`, `"sticky"` or `"slot"`, §5), with `to_widget` /
+   `from_widget` if the widget shows something other than the stored value.
+   The generic gather and restore now carry it; there is no app code to
+   write.
+3. Add a value for it to `FULL_VALUES` in `tests/test_sessions_registry.py`,
    and run the tests — the drift guards tell you if you missed a step.
-6. If an exported script should honour it, emit it in
+4. If an exported script should honour it, emit it in
    `web/sessions/codegen.py` ([`code_export.md`](code_export.md)).
+
+A setting that needs more than one key is `bind="custom"` (keep its
+`widget` for the guard): gather it in the app's `_proj_values` dict and
+restore it in `_apply_project_config` by hand. A new key *inside*
+`filter_spec` goes in `_apply_filter_spec_to_state` instead, and needs no
+`Param`.
 
 A setting that should *not* persist needs nothing: leave it out of the
 registry and the gather.

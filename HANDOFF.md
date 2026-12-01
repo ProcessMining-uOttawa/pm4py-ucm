@@ -34,9 +34,13 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   1440 / 1024 / 390 px. Playwright's bundled Chromium is not installed on
   the maintainer's machine; use `--channel msedge`.
 - `tools/cache_audit.py web/ucm_app` audits the package.
+- Project settings are declarative (#174): a `Param` names its widget key
+  and `bind` (`key` / `sticky` / `slot`), and `sessions.gather_bound` /
+  `restore_bound` carry 21 of the 38 parameters; the other 17 stay
+  `bind="custom"` with hand-written code in the app (docs/sessions.md §5,
+  §17). `WIDGET_PARAMS` is derived from the registry.
 
-Still open in #196: #174 (declarative gather / restore), `0.10.0a1`, the
-second deployment.
+Still open in #196: `0.10.0a1`, the second deployment.
 
 ---
 

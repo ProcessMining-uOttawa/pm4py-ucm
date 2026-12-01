@@ -1,55 +1,135 @@
 """The Session Parameter Registry — the single source of truth for *what* a
 project stores (``docs/sessions.md`` §4–§6).
 
-Streamlit-free and value-oriented: the app gathers the current settings into a
-``{id: value}`` mapping and calls :func:`collect`; on load the app seeds them
-back itself (``_apply_project_config``). Keeping the *list of ids* here — not
-inlined in the app — is what stops persistence rotting as the app grows:
-adding a setting is one :data:`REGISTRY` entry, and :func:`collect` refuses a
-mapping that doesn't match the registry (an unknown id, or a missing one), so
-the app's gather and this list can't silently drift apart.
+Streamlit-free: the app gathers the current settings into a ``{id: value}``
+mapping and calls :func:`collect`, and seeds a loaded project back into its
+session state. Most settings are a single widget, so their ``Param`` also
+names that widget's session key and how a restore reaches it (``bind``):
+:func:`gather_bound` and :func:`restore_bound` then read and write them
+generically, from a plain state mapping, and adding such a setting is one
+:data:`REGISTRY` line plus the widget (issue #174). The few settings that
+need more than a key (the decomposition, the filters, the CSV mapping …)
+keep ``bind="custom"`` and their hand-written code in the app's gather and
+``_apply_project_config``. :func:`collect` refuses a mapping that doesn't
+match the registry (an unknown id, or a missing one), so the app's gather
+and this list can't silently drift apart.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Tuple
+from typing import (Any, Callable, Dict, List, Mapping, MutableMapping,
+                    Optional, Tuple)
+
+#: The app's "nothing chosen" option in a selectbox (``_NONE_OPT``).
+NONE_OPT = "(none)"
+
+#: How a restore reaches a bound parameter's widget (docs/sessions.md §5, §7):
+#: ``key`` writes the widget key (a sidebar widget that passes no ``value=``);
+#: ``sticky`` writes the ``_keep::`` mirror and drops the live key (a
+#: main-area widget wrapped in ``_sticky``); ``slot`` writes the one-shot
+#: restore slot that ``_rv`` reads, and drops the key and the mirror (a widget
+#: that passes ``value=``); ``custom`` is gathered and restored by hand in the
+#: app.
+BINDS = ("key", "sticky", "slot", "custom")
 
 
 @dataclass(frozen=True)
 class Param:
-    """One persisted setting."""
+    """One persisted setting, and (for most) the widget that edits it."""
 
     id: str
     category: str          # "miner" | "transform" | "performers" | "overlay"
     #                        | "csv" | "scenarios" | "simulation" | "family"
     #                        | "compare" | "view"
     default: Any = None
+    #: The session-state key of the widget that edits it (None: no widget).
+    widget: Optional[str] = None
+    #: One of :data:`BINDS`.
+    bind: str = "custom"
+    #: Project value -> widget value on restore. Returning None, or raising
+    #: ValueError / TypeError, leaves the widget at its default.
+    to_widget: Optional[Callable[[Any], Any]] = None
+    #: Widget value -> project value on save.
+    from_widget: Optional[Callable[[Any], Any]] = None
+    #: Other controls that feed this parameter (custom ones), for the drift
+    #: guard's widget map only.
+    widgets: Tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if self.bind not in BINDS:
+            raise ValueError(f"{self.id}: bind must be one of {BINDS}")
+        if self.bind != "custom" and not self.widget:
+            raise ValueError(f"{self.id}: a bound parameter needs a widget")
+
+
+def _int(v):
+    return int(v)
+
+
+def _float(v):
+    return float(v)
+
+
+def _str(v):
+    return str(v or "")
+
+
+def _at_least_one(v):
+    return max(1, int(v or 1))
+
+
+def _or_none(v):
+    """Empty -> None, so the restore leaves the widget's own default."""
+    return v or None
+
+
+def _none_opt(v):
+    return v or NONE_OPT
+
+
+def _from_none_opt(v):
+    return None if v in (None, NONE_OPT) else v
+
+
+def _sim_mode(v):
+    # An identifier, never the radio's label; anything else is ignored.
+    return v if v in ("coverage", "compare") else None
 
 
 #: The persisted parameters. Order is for humans; ids are the contract.
-#: **To add a setting:** add a `Param` here and gather it in the app (a test
-#: enforces the two stay in lock-step — see tests/test_sessions_registry.py).
+#: **To add a setting** edited by one widget: add a `Param` here naming the
+#: widget's key and its ``bind`` — the app's generic gather and restore then
+#: carry it (docs/sessions.md §17). The positional fields after the default
+#: are ``widget, bind, to_widget, from_widget``.
 REGISTRY: Tuple[Param, ...] = (
     # Inductive miner + rendering.
-    Param("noise_threshold", "miner", 0.2),
-    Param("min_support", "miner", 0.0),
-    Param("notation", "miner", "bpmn"),         # "ucm" | "bpmn"
-    Param("decomposition", "miner", "off"),     # "off" | list of [k, v] pairs
+    Param("noise_threshold", "miner", 0.2, "cfg_noise", "key", _float,
+          _float),
+    Param("min_support", "miner", 0.0, "cfg_min_support", "key", _float,
+          _float),
+    # "ucm" | "bpmn" in a project; the toolbar's "UCM" | "BPMN" on screen.
+    Param("notation", "miner", "bpmn", "cfg_notation", "key",
+          lambda v: "BPMN" if v == "bpmn" else "UCM",
+          lambda v: str(v).lower()),
+    Param("decomposition", "miner", "off",      # "off" | list of [k, v] pairs
+          widget="cfg_decomp_preset"),
     # Split the Model view's model along a case attribute: one stub per
     # value, each bound to the model mined from that value's cases. None =
     # one model for the whole log.
-    Param("split_attribute", "miner", None),
+    Param("split_attribute", "miner", None, "cfg_split_attr", "sticky",
+          _none_opt, _from_none_opt),
     # Infrequent paths removed from the mined tree (pm4py_ucm.
     # prune_infrequent_paths): a branch walked by fewer cases than the
     # first, or below the second as a share (a FRACTION, 0.05 = 5 %) of its
     # decision point. Both 0 = off. ``prune_drop_cases`` says what happens
     # to the cases that walked a removed path: False keeps them in the log
     # (they no longer fit the model), True drops them.
-    Param("prune_min_cases", "miner", 0),
-    Param("prune_min_share", "miner", 0.0),
-    Param("prune_drop_cases", "miner", False),
+    Param("prune_min_cases", "miner", 0, widget="cfg_prune_cases"),
+    Param("prune_min_share", "miner", 0.0, widget="cfg_prune_share"),
+    Param("prune_drop_cases", "miner", False, widget="cfg_prune_drop"),
     # Performers.
-    Param("resource_attribute", "performers", "org:role"),
+    Param("resource_attribute", "performers", "org:role",
+          widget="cfg_resource_choice", widgets=("cfg_resource_custom",)),
     # Performance overlay.
     Param("overlay_nodes", "overlay", []),
     Param("overlay_edges", "overlay", []),
@@ -70,25 +150,36 @@ REGISTRY: Tuple[Param, ...] = (
     # timestamp, role, resource; optional day-first, start, worksheet).
     Param("csv_columns", "csv", None),
     # Scenario synthesis.
-    Param("scenario_strategy", "scenarios", "variant"),
-    Param("scenario_group_name", "scenarios", "MinedScenarios"),
-    Param("scenario_max_loop_iterations", "scenarios", 2),
-    Param("scenario_decision_tree_max_depth", "scenarios", 3),
+    Param("scenario_strategy", "scenarios", "variant", "cond_strategy",
+          "key"),
+    Param("scenario_group_name", "scenarios", "MinedScenarios",
+          "cfg_group_name", "slot"),
+    Param("scenario_max_loop_iterations", "scenarios", 2,
+          "cfg_scn_max_loop", "slot", _int, _int),
+    Param("scenario_decision_tree_max_depth", "scenarios", 3,
+          "cfg_scn_dt_depth", "slot", _int, _int),
     # Scenario simulation (the Scenarios view's Simulation section). The mode
     # is stored as an IDENTIFIER, never the radio's label — see docs/sessions.md
     # and the ``active_view`` note below.
-    Param("simulation_mode", "simulation", "coverage"),   # "coverage" | "compare"
+    Param("simulation_mode", "simulation", "coverage",  # "coverage" | "compare"
+          "sim_mode", "sticky", _sim_mode),
     # Scenario NAMES, not indices: a resumed project may re-mine to a different
     # scenario count, and a name that no longer exists is dropped on restore
     # rather than silently selecting somebody else's scenario.
-    Param("simulation_scenarios", "simulation", []),      # coverage highlight
-    Param("simulation_a", "simulation", None),            # compare mode
-    Param("simulation_b", "simulation", None),
+    Param("simulation_scenarios", "simulation", [],     # coverage highlight
+          "sim_cov_picks", "sticky", lambda v: list(v or []) or None,
+          lambda v: list(v or [])),
+    Param("simulation_a", "simulation", None,           # compare mode
+          "sim_a", "sticky", _or_none),
+    Param("simulation_b", "simulation", None, "sim_b", "sticky", _or_none),
     # Model families.
     Param("family_attrs", "family", []),
-    Param("family_min_cases", "family", 10),
-    Param("family_max_values", "family", 8),
-    Param("family_bins", "family", 4),
+    Param("family_min_cases", "family", 10, "cfg_family_min_cases",
+          "sticky", _int, _int),
+    Param("family_max_values", "family", 8, "cfg_family_max_values",
+          "sticky", _int, _int),
+    Param("family_bins", "family", 4, "cfg_family_bins", "sticky", _int,
+          _int),
     Param("family_include_values", "family", None),
     Param("family_dedup", "family", False),
     # Hand-over of work (the Model view's section): whether the network was
@@ -96,60 +187,37 @@ REGISTRY: Tuple[Param, ...] = (
     # "delay" or "cost") and threshold. A resumed project with the first
     # set mines it again without a click. An older project's boolean
     # ``handover_heatmap`` (true = "delay") is still read on restore.
-    Param("handover_mined", "handover", False),
-    Param("handover_colour", "handover", "count"),
-    Param("handover_min_count", "handover", 1),
+    Param("handover_mined", "handover", False, widget="_handover_flag"),
+    Param("handover_colour", "handover", "count", "ho_colour", "sticky",
+          lambda v: str(v or "count"), str),
+    Param("handover_min_count", "handover", 1, "ho_min", "sticky",
+          _at_least_one, _at_least_one),
     # Costs (stage 0, issue #175): the log's cost columns as chosen in the
     # sidebar (None = not chosen yet, detect; [] = none) and the currency
     # label shown after a cost.
-    Param("cost_columns", "cost", None),
-    Param("currency", "cost", ""),
+    Param("cost_columns", "cost", None, widget="cfg_cost_cols"),
+    Param("currency", "cost", "", "cfg_currency", "key", _str, _str),
     # Compare.
-    Param("compare_a", "compare", None),
-    Param("compare_b", "compare", None),
+    Param("compare_a", "compare", None, "cmp_cell_a", "slot"),
+    Param("compare_b", "compare", None, "cmp_cell_b", "slot"),
     # Which view is open.
-    Param("active_view", "view", "Model"),
+    Param("active_view", "view", "Model", "view", "key"),
 )
 
 _BY_ID: Dict[str, Param] = {p.id: p for p in REGISTRY}
 
 
 #: The app's settings controls, each mapped to the parameter that carries it
-#: in a project. ``tests/test_session_param_drift.py`` scans
-#: ``streamlit_app_v6.py`` for every ``key="cfg_…"`` widget, every
-#: ``_sticky("…")`` key and every ``def _…_flag(`` session flag, and fails
-#: when one is neither here nor in :data:`NOT_PERSISTED`: a new setting
-#: widget then cannot be added without deciding whether a project keeps
-#: it. Several widgets may feed one parameter.
+#: in a project — derived from the registry's ``widget`` / ``widgets``.
+#: ``tests/test_session_param_drift.py`` scans the app for every
+#: ``key="cfg_…"`` widget, every ``_sticky("…")`` key and every
+#: ``def _…_flag(`` session flag, and fails when one is neither here nor in
+#: :data:`NOT_PERSISTED`: a new setting widget then cannot be added without
+#: deciding whether a project keeps it. Several widgets may feed one
+#: parameter.
 WIDGET_PARAMS: Dict[str, str] = {
-    "cfg_noise": "noise_threshold",
-    "cfg_min_support": "min_support",
-    "cfg_notation": "notation",
-    "cfg_decomp_preset": "decomposition",
-    "cfg_resource_choice": "resource_attribute",
-    "cfg_resource_custom": "resource_attribute",
-    "cfg_group_name": "scenario_group_name",
-    "cfg_scn_dt_depth": "scenario_decision_tree_max_depth",
-    "cfg_scn_max_loop": "scenario_max_loop_iterations",
-    "cfg_prune_cases": "prune_min_cases",
-    "cfg_prune_share": "prune_min_share",
-    "cfg_prune_drop": "prune_drop_cases",
-    "cfg_split_attr": "split_attribute",
-    "cfg_family_bins": "family_bins",
-    "cfg_family_max_values": "family_max_values",
-    "cfg_family_min_cases": "family_min_cases",
-    "cmp_cell_a": "compare_a",
-    "cmp_cell_b": "compare_b",
-    "sim_mode": "simulation_mode",
-    "sim_cov_picks": "simulation_scenarios",
-    "sim_a": "simulation_a",
-    "sim_b": "simulation_b",
-    "ho_colour": "handover_colour",
-    "ho_min": "handover_min_count",
-    "cfg_cost_cols": "cost_columns",
-    "cfg_currency": "currency",
-    # Session flags (functions keyed by the log's hash), by their name.
-    "_handover_flag": "handover_mined",
+    w: p.id for p in REGISTRY
+    for w in ((p.widget,) if p.widget else ()) + p.widgets
 }
 
 #: Settings-shaped widget keys a project deliberately does not keep, each
@@ -173,6 +241,64 @@ def defaults() -> Dict[str, Any]:
     ``{id: value}`` mapping when a project only stores the non-default keys.
     """
     return {p.id: p.default for p in REGISTRY}
+
+
+def bound() -> List[Param]:
+    """The parameters the generic gather / restore carry (``bind`` is not
+    ``"custom"``)."""
+    return [p for p in REGISTRY if p.bind != "custom"]
+
+
+def gather_bound(state: Mapping[str, Any],
+                 slot: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """The project value of every bound parameter, read from ``state`` (the
+    app's ``st.session_state``): the widget's live key, else its ``_keep::``
+    mirror (a main-area widget whose view is not open), else a restore slot
+    not yet consumed (a project just loaded, its view not opened since),
+    else the registry default."""
+    slot = slot or {}
+    out: Dict[str, Any] = {}
+    for p in bound():
+        k = p.widget
+        for src, key in ((state, k), (state, f"_keep::{k}"), (slot, k)):
+            if key in src:
+                v = src[key]
+                out[p.id] = p.from_widget(v) if p.from_widget else v
+                break
+        else:
+            out[p.id] = p.default
+    return out
+
+
+def restore_bound(cfg: Mapping[str, Any], state: MutableMapping[str, Any],
+                  slot: MutableMapping[str, Any]) -> None:
+    """Seed every bound parameter present in a project's ``cfg`` into
+    ``state`` (or the restore ``slot``), the way its ``bind`` says. A
+    parameter absent from the file, or one whose value its ``to_widget``
+    rejects, keeps the widget's default."""
+    for p in bound():
+        if p.id not in cfg:
+            continue
+        v = cfg[p.id]
+        if p.to_widget:
+            try:
+                v = p.to_widget(v)
+            except (TypeError, ValueError):
+                continue
+        if v is None:
+            continue
+        k = p.widget
+        if p.bind == "key":
+            state[k] = v
+        elif p.bind == "sticky":
+            # The mirror is what _sticky reads on the widget's next render;
+            # a live key would win over it, so drop that.
+            state.pop(k, None)
+            state[f"_keep::{k}"] = v
+        else:  # "slot": _rv's value= default only applies to a fresh widget
+            state.pop(k, None)
+            state.pop(f"_keep::{k}", None)
+            slot[k] = v
 
 
 def _jsonify(v: Any) -> Any:
