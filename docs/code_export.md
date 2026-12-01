@@ -1,8 +1,8 @@
 # Python code export from a session
 
 **Status:** design note, built (0.7.3, dashboards in 0.7.4, simulation in
-0.8.0; `web/sessions/codegen.py`, exposed in the app's **Project** group as
-*Export as Python*). The emitter, the scenario, simulation, family and
+0.8.0; `web/sessions/codegen.py`, exposed in the app's **Save…** window as
+*Python pipeline*; before V7, the **Project** group's *Export as Python*). The emitter, the scenario, simulation, family and
 dashboards pipelines, the `.py` and `.ipynb` flavours and the reproduction
 tests all ship. Not built: the optional LLM comment pass (§7).
 
@@ -203,12 +203,13 @@ covers the part of the app's pipeline that is not public API.
 
 ## 9. UI
 
-**Export as Python** sits in the sidebar's **Project** group, under *Save
-settings* / *Save project bundle* — the same `_proj_values` gather feeds the
+**Python pipeline** is the third card of the **Save…** window (V7, #189),
+beside *Settings only* and *Bundle* — the same `_proj_values` gather feeds the
 emitter. Three check-boxes (scenario synthesis, model family, dashboards; all
 on by default) choose the sections, and one button downloads
-`<log>_pipeline.zip` holding both `<log>_pipeline.py` and
-`<log>_pipeline.ipynb`.
+`<name>_pipeline.zip` holding both `<name>_pipeline.py` and
+`<name>_pipeline.ipynb`, where `<name>` is the window's name field (the log's
+name until changed).
 
 ## 10. Questions settled during the build
 

@@ -2609,8 +2609,8 @@ def _open_dialog():
     ss = st.session_state
     if "log_bytes" in ss:
         st.info(f"Open now: **{ss['log_name']}**. Opening something else "
-                "replaces it — save the project first (*Project* in the "
-                "sidebar) to come back to it.", icon=":material/info:")
+                "replaces it — **Save…** the project first to come back to "
+                "it.", icon=":material/info:")
     if ss.get("_open_step") == "project":
         _open_project_step()
         return
@@ -3004,6 +3004,214 @@ def _recent_list() -> None:
         st.rerun()
 
 
+
+# ---- Save… window (V7, #189) -----------------------------------------------
+# The project as files (settings, bundle, Python pipeline) and the filtered
+# event log, under one name. Opened from the rail's Save… button; drawn at the
+# end of the rail, where the session's settings have been gathered.
+
+def _save_dialog(doc, dash_snapshot):
+    """Open the Save… window for the project ``doc`` (built by the gather)."""
+    _save_window(doc, dash_snapshot)
+
+
+def _bytes_text(n: int) -> str:
+    return (f"{n / (1024 * 1024):.1f} MB" if n >= 1024 * 1024
+            else f"{max(1, round(n / 1024))} KB")
+
+
+def _project_captures(doc, n_dash: int) -> str:
+    """One line on what a project keeps, from what this one actually holds."""
+    cfg = doc.config or {}
+    bits = ["the log reference", "miner settings"]
+    spec = dict(tuple(p) for p in (cfg.get("filter_spec") or []))
+    if any(k != "rename_map" for k in spec):
+        bits.append("filters")
+    if "rename_map" in spec:
+        bits.append("renamed activities")
+    bits += ["performers", "costs", "the overlay",
+             "split, family and scenario settings", "the open view"]
+    if n_dash:
+        bits.append(f"{n_dash} dashboard{'s' if n_dash != 1 else ''}")
+    return "Captures " + ", ".join(bits[:-1]) + " and " + bits[-1] + "."
+
+
+@st.dialog("Save or export", width="large")
+def _save_window(doc, dash_snapshot):
+    ss = st.session_state
+    log_name, file_hash = doc.log.name, doc.log.sha256
+    # The name of every file below: the log's, until it is changed. Kept in a
+    # plain entry too: Streamlit drops the field's own value while the window
+    # is closed, and the name should be there when it reopens.
+    if ss.get("_save_name_for") != file_hash:
+        ss["_save_name_keep"] = Path(log_name).stem or "project"
+        ss["_save_name_for"] = file_hash
+        ss.pop("save_name", None)
+    if "save_name" not in ss:
+        ss["save_name"] = ss["_save_name_keep"]
+    regs = ((dash_snapshot or {}).get("registry") or {}).get(
+        "dashboards") or []
+    c_name, c_what = st.columns([1, 1.4], vertical_alignment="bottom")
+    name = c_name.text_input("Name (used for every file below)",
+                             key="save_name", max_chars=80)
+    ss["_save_name_keep"] = name
+    c_what.caption(_project_captures(doc, len(regs)))
+    stem = _safe_download_name(name.strip() or "project", "")
+
+    st.markdown("**Project — to resume later or share**")
+    settings = _sessions.save_settings(doc)
+    k_set, k_bundle, k_py = st.columns(3)
+    with k_set.container(border=True):
+        st.markdown("**:material/description: Settings only**")
+        st.caption(f"`{stem}.ucmproj.json` · {_bytes_text(len(settings))}")
+        st.markdown("Reopens on the same log. Best for a bundled sample or "
+                    "a log the other person already has.")
+        st.download_button(
+            "Download", data=settings, file_name=f"{stem}.ucmproj.json",
+            mime="application/json", width="stretch", icon=":material/download:",
+            key="save_settings_dl", on_click=_remember_project,
+            args=(settings, f"{stem}.ucmproj.json", log_name, file_hash,
+                  False))
+    with k_bundle.container(border=True):
+        st.markdown("**:material/inventory_2: Bundle (log inside)** "
+                    ":red-badge[to share]")
+        bundle = _sessions.save_bundle(doc, log_name,
+                                       st.session_state["log_bytes"])
+        st.caption(f"`{stem}.ucmproj.zip` · {_bytes_text(len(bundle))}")
+        st.markdown("Self-contained: anyone can reopen it with **Open…**. "
+                    "It ships the event data.")
+        st.checkbox(
+            "Pseudonymise cases, people and chosen attributes first",
+            value=False, disabled=True, key="save_pseudonymise",
+            help="Coming with issue #186: the bundle will then store the "
+                 "pseudonymised log.")
+        st.download_button(
+            "Download", data=bundle, file_name=f"{stem}.ucmproj.zip",
+            mime="application/zip", width="stretch", type="primary",
+            icon=":material/download:", key="save_bundle_dl",
+            on_click=_remember_project,
+            args=(settings, f"{stem}.ucmproj.zip", log_name, file_hash,
+                  True))
+    with k_py.container(border=True):
+        st.markdown("**:material/code: Python pipeline**")
+        st.caption(f"`{stem}_pipeline.zip` · `.py` + `.ipynb`")
+        # All three on by default: the emitted pipeline reproduces the whole
+        # analysis; a section the session did not use no-ops at runtime.
+        inc_scn = st.checkbox(
+            "Scenario synthesis", value=True, key="codegen_scenarios",
+            help="Adds the executable-scenario pipeline (re-mines, slower).")
+        inc_fam = st.checkbox(
+            "Model family", value=True, key="codegen_family",
+            help="Adds the per-attribute family, umbrella and statistics "
+                 "report (skipped at runtime without family attributes).")
+        inc_dash = st.checkbox(
+            f"Dashboards ({len(regs)})", value=True, key="codegen_dashboards",
+            help="Renders each saved dashboard to a self-contained "
+                 "interactive HTML file.")
+        kw = dict(include_scenarios=inc_scn, include_family=inc_fam,
+                  include_dashboards=inc_dash)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(f"{stem}_pipeline.py",
+                        _sessions.generate_script(doc, **kw))
+            zf.writestr(f"{stem}_pipeline.ipynb",
+                        _sessions.generate_notebook(doc, **kw))
+        st.download_button(
+            "Download", data=buf.getvalue(), file_name=f"{stem}_pipeline.zip",
+            mime="application/zip", width="stretch",
+            icon=":material/download:", key="save_python_dl",
+            help="A runnable .py script (a faithful replay of this session) "
+                 "and a tutorial notebook that runs each step inline.")
+
+    st.markdown("**Data**")
+    d_log, d_model = st.columns([1.15, 1])
+    with d_log.container(border=True):
+        _save_log_export(stem)
+    with d_model.container(border=True):
+        st.markdown("**:material/route: Model files**")
+        st.caption("SVG · PNG · .jucm · BPMN stay next to the diagram, in "
+                   "the Model view's **Export** menu.")
+
+    st.divider()
+    f_note, f_close = st.columns([4, 1], vertical_alignment="center")
+    if _BRIDGE_OK:
+        if regs:
+            widgets = sum(len(d.get("specs") or []) for d in regs)
+            f_note.caption(
+                f"Includes {len(regs)} dashboard"
+                f"{'s' if len(regs) != 1 else ''} ({widgets} widget"
+                f"{'s' if widgets != 1 else ''}), read from this browser.")
+        else:
+            f_note.caption("No saved dashboards yet: build one in the "
+                           "**Dashboards** view to include it.")
+        if f_note.button("↻ Refresh dashboards from browser",
+                         type="tertiary", key="save_dash_refresh",
+                         help="Re-read the Dashboards view's current widgets "
+                              "before saving."):
+            ss["dash_bridge_nonce"] = int(ss.get("dash_bridge_nonce", 0)) + 1
+            ss["_save_requested"] = True      # come back to this window
+            st.rerun()
+    if f_close.button("Close", width="stretch", key="save_close"):
+        st.rerun()
+
+
+def _save_log_export(stem: str) -> None:
+    """The filtered event log — the exact log the model was mined from — as
+    XES or CSV, built on request (moved here from the Model view, #189)."""
+    ss = st.session_state
+    st.markdown("**:material/description: Filtered event log**")
+    spec = _save_ctx.get("filter_spec") or ()
+    dropped = tuple(_save_ctx.get("dropped") or ())
+    filtered = bool(spec)
+    note = (("The filtered log " if filtered else "The full log ")
+            + "the model was mined from.")
+    if filtered:
+        note += f" Active filter: {_filter_summary(spec)}."
+    if dropped:
+        note += (f" Without the {len(dropped):,} cases dropped with the "
+                 "infrequent paths.")
+    st.caption(note)
+    key = (f"logexp::{ss['log_hash']}::"
+           f"{_arg_fingerprint(spec, dropped)}")
+    if key not in ss:
+        if st.button("Prepare XES and CSV", key="logexp_prepare",
+                     icon=":material/build:",
+                     help="Serialise the log the model was mined from. Built "
+                          "only when you ask."):
+            with st.spinner("Serialising the event log…"):
+                try:
+                    ss[key] = _filtered_log_export(
+                        ss["log_bytes"], ss["log_kind"],
+                        _save_ctx.get("csv_columns"), spec, ss["log_hash"],
+                        dropped)
+                except Exception as exc:
+                    st.warning(f"Log export failed: {exc}")
+            st.rerun(scope="fragment")
+        return
+    xes_b, csv_b, n_cases, n_events = ss[key]
+    lstem = stem
+    if filtered:
+        lstem += "_filtered_" + _filter_summary(spec)
+    if dropped:
+        lstem += "_pruned"
+    st.caption(f"{n_cases:,} cases · {n_events:,} events.")
+    b1, b2 = st.columns(2)
+    b1.download_button("XES", data=xes_b,
+                       file_name=_safe_download_name(lstem, ".xes"),
+                       mime="application/xml", key="logexp_xes",
+                       width="stretch", icon=":material/download:")
+    b2.download_button("CSV", data=csv_b,
+                       file_name=_safe_download_name(lstem, ".csv"),
+                       mime="text/csv", key="logexp_csv", width="stretch",
+                       icon=":material/download:")
+
+
+#: What the log export needs from the run that opened the window (the
+#: filters, the mapping, the cases the infrequent paths dropped); set just
+#: before the window opens.
+_save_ctx: Dict[str, Any] = {}
+
+
 def _open_project_step():
     """A settings-only project names the log it was saved on: offer the
     bundled sample or the open log when they are that file, or ask for it."""
@@ -3118,11 +3326,20 @@ with st.sidebar:
         'log or a saved project.</div></div>', unsafe_allow_html=True)
     # Open… (#188): samples, your own log and saved projects in one window.
     # Save… joins it with #189.
-    if st.button("Open…", icon=":material/folder_open:", type="primary",
-                 width="stretch", key="open_btn",
-                 help="Open a bundled sample, your own log or a saved "
-                      "project."):
+    _rail_open, _rail_save = st.columns(2)
+    if _rail_open.button("Open…", icon=":material/folder_open:",
+                         type="primary", width="stretch", key="open_btn",
+                         help="Open a bundled sample, your own log or a "
+                              "saved project."):
         _open_dialog()
+    # Save… (#189): the window needs the whole session's settings, which are
+    # gathered at the end of the rail, so the click only asks for it here.
+    _rail_save.button(
+        "Save…", icon=":material/save:", width="stretch", key="save_btn",
+        disabled="log_bytes" not in st.session_state,
+        on_click=lambda: st.session_state.update(_save_requested=True),
+        help="Save the project, share it with its log, export a Python "
+             "pipeline or the filtered log.")
     # Slot for the two pre-mining transforms (activity rename + log
     # filters): log-level windows, so they sit under the card, in the order
     # they apply. They are *rendered* later — they need the loaded log,
@@ -4917,17 +5134,14 @@ with _viewbar_slot:
     _view = _views.render_bar()
 
 with st.sidebar:
-    # ---- Project — save the whole session (see docs/sessions.md) ----------
-    # Gather the current settings into the registry-validated config and offer
-    # two downloads: a small settings file (config only) and a self-contained
-    # bundle (config + the event log). Loading a project to *resume* is the
-    # next step; here we only save/share.
-    _proj_exp = st.expander("Project", expanded=False,
-                            icon=":material/save:")
+    # ---- The project: the whole session's settings (docs/sessions.md) -----
+    # Gathered on every run (the drift guards read this gather), into the
+    # registry-validated config; the Save… window (#189) offers it as files.
     # The dashboards snapshot is produced by the bridge in the main area (always
     # mounted); the Save UI just reads it.
     _dash_snapshot = (st.session_state.get("dashboards_snapshot")
                       if _BRIDGE_OK else None)
+    _proj_doc = _proj_error = None
     try:
         # Every parameter bound to one widget in the registry is read
         # generically (live key, sticky mirror, pending restore slot; #174);
@@ -4976,90 +5190,15 @@ with st.sidebar:
             config=_sessions.collect(_proj_values),
             dashboards=_dash_snapshot,
             app_version=_version)
-        _proj_stem = _safe_download_name(Path(log_name).stem or "project", "")
-        _proj_settings = _sessions.save_settings(_proj_doc)
-        _proj_exp.download_button(
-            "⬇ Save settings", data=_proj_settings,
-            file_name=f"{_proj_stem}.ucmproj.json",
-            mime="application/json", width="stretch",
-            on_click=_remember_project,
-            args=(_proj_settings, f"{_proj_stem}.ucmproj.json", log_name,
-                  file_hash, False),
-            help="The configuration only — small and shareable (no event "
-                 "data). On resume you re-supply the log.")
-        _proj_exp.download_button(
-            "⬇ Save project bundle",
-            data=_sessions.save_bundle(_proj_doc, log_name, log_bytes),
-            file_name=f"{_proj_stem}.ucmproj.zip",
-            mime="application/zip", width="stretch",
-            on_click=_remember_project,
-            args=(_proj_settings, f"{_proj_stem}.ucmproj.zip", log_name,
-                  file_hash, True),
-            help="Everything, including the event log — self-contained and "
-                 "one-click to resume, but it ships the data.")
-        # What the save will carry for dashboards, so it's clear they travel
-        # with the project — and a manual refresh in case the user just edited
-        # them (island edits don't trigger a Streamlit rerun on their own).
-        if _BRIDGE_OK:
-            _dash_regs = ((_dash_snapshot or {}).get("registry") or {}).get(
-                "dashboards") or []
-            if _dash_regs:
-                _dash_w = sum(len(d.get("specs") or []) for d in _dash_regs)
-                _proj_exp.caption(
-                    f"Includes **{len(_dash_regs)}** dashboard"
-                    f"{'s' if len(_dash_regs) != 1 else ''} "
-                    f"({_dash_w} widget{'s' if _dash_w != 1 else ''}).")
-            else:
-                _proj_exp.caption("No saved dashboards yet — build one in the "
-                                  "**Dashboards** view to include it.")
-            if _proj_exp.button("↻ Refresh dashboards from browser",
-                                width="stretch",
-                                help="Re-read the Dashboards view's current "
-                                     "widgets before saving."):
-                st.session_state["dash_bridge_nonce"] = int(
-                    st.session_state.get("dash_bridge_nonce", 0)) + 1
-                st.rerun()
-        # ---- Export the analysis as a runnable Python pipeline ------------
-        # A deterministic emit of the session config to public-API calls, so a
-        # GUI analysis becomes an automatable, version-controllable script that
-        # faithfully replays it (see docs/code_export.md).
-        _proj_exp.markdown("---")
-        _proj_exp.caption("**Export as Python** — a runnable pipeline that "
-                          "reproduces this analysis.")
-        # All three on by default — the emitted pipeline reproduces the whole
-        # analysis; a section the session didn't use simply no-ops at runtime.
-        _exp_scn = _proj_exp.checkbox(
-            "Include scenario synthesis", value=True, key="codegen_scenarios",
-            help="Adds the executable-scenario pipeline (re-mines — slower).")
-        _exp_fam = _proj_exp.checkbox(
-            "Include model family", value=True, key="codegen_family",
-            help="Adds the per-attribute family + umbrella + statistics "
-                 "report pipeline (skipped at runtime if no family attributes).")
-        _exp_dash = _proj_exp.checkbox(
-            "Include dashboards", value=True, key="codegen_dashboards",
-            help="Renders each saved dashboard to a self-contained interactive "
-                 "HTML file (a no-op if the project has no dashboards).")
-        # One click → both flavours in a zip: the runnable .py and the
-        # interactive tutorial .ipynb.
-        _cg_kw = dict(include_scenarios=_exp_scn, include_family=_exp_fam,
-                      include_dashboards=_exp_dash)
-        _cg_buf = io.BytesIO()
-        with zipfile.ZipFile(_cg_buf, "w", zipfile.ZIP_DEFLATED) as _cg_zip:
-            _cg_zip.writestr(f"{_proj_stem}_pipeline.py",
-                             _sessions.generate_script(_proj_doc, **_cg_kw))
-            _cg_zip.writestr(f"{_proj_stem}_pipeline.ipynb",
-                             _sessions.generate_notebook(_proj_doc, **_cg_kw))
-        _proj_exp.download_button(
-            "⬇ Export Python (.py + .ipynb)", data=_cg_buf.getvalue(),
-            file_name=f"{_proj_stem}_pipeline.zip", mime="application/zip",
-            width="stretch",
-            help="A zip with both a runnable .py script (automatable, a faithful "
-                 "replay of this session) and an interactive tutorial notebook "
-                 "that runs each step and shows the result inline.")
-        _proj_exp.caption("Resume a saved project with **Open…** at the "
-                          "top of the rail.")
     except Exception as _proj_exc:  # never let this break the rail
-        _proj_exp.warning(f"Project save unavailable: {_proj_exc}")
+        _proj_error = _proj_exc
+    _save_ctx.update(filter_spec=filter_spec, csv_columns=csv_columns,
+                     dropped=tuple(mined.get("dropped_case_ids") or ()))
+    if st.session_state.pop("_save_requested", False):
+        if _proj_doc is None:
+            st.warning(f"Project save unavailable: {_proj_error}")
+        else:
+            _save_dialog(_proj_doc, _dash_snapshot)
 
 # ---- Views -----------------------------------------------------------------
 st.markdown(
@@ -5615,62 +5754,6 @@ if _view == "Model":
                         st.session_state["goto_view"] = "Dashboards"
                         st.rerun()
 
-    # ---- Event-log export (XES / CSV) --------------------------------------
-    # The exact log the model was mined from — the FILTERED log when a filter
-    # is active, otherwise the full log — as its own downloadable asset in
-    # both XES and CSV. Built only on demand (XES serialization is not free on
-    # a large log), keyed on the log + filter so a re-filter re-arms it.
-    _log_filtered = bool(filter_spec)
-    # The cases the Infrequent paths controls dropped are not part of the
-    # log this model describes, so they are not exported either.
-    _lx_dropped = tuple(mined.get("dropped_case_ids") or ())
-    st.markdown("**Event-log export**")
-    _logexp_caption = (
-        ("The filtered log " if _log_filtered else "The full log ")
-        + "the model was mined from, as XES or CSV.")
-    if _log_filtered:
-        _logexp_caption += f" Active filter: {_filter_summary(filter_spec)}."
-    if _lx_dropped:
-        _logexp_caption += (
-            f" Without the {len(_lx_dropped):,} cases dropped with the "
-            "infrequent paths.")
-    st.caption(_logexp_caption)
-    _logexp_key = (f"logexp::{file_hash}::"
-                   f"{_arg_fingerprint(filter_spec, _lx_dropped)}")
-    if _logexp_key not in st.session_state:
-        if st.button("⬇ Prepare log export", key="logexp_prepare",
-                     help="Serialize the (filtered) log to XES and CSV. Built "
-                          "only when you ask."):
-            with st.spinner("Serializing the event log…"):
-                try:
-                    st.session_state[_logexp_key] = _filtered_log_export(
-                        log_bytes, log_kind, csv_columns, filter_spec,
-                        file_hash, _lx_dropped)
-                except Exception as _lx_exc:
-                    st.warning(f"Log export failed: {_lx_exc}")
-            st.rerun()
-    else:
-        _xes_b, _csv_b, _lx_nc, _lx_ne = st.session_state[_logexp_key]
-        # Encode the active filter in the filename (as the dashboard pin does),
-        # so several exports of the same log with different filters are
-        # distinguishable in one folder. _safe_download_name sanitizes the
-        # "activities 5–15, variants 1–20"-style summary to a filesystem-safe
-        # stem.
-        _lx_stem = Path(log_name).stem
-        if _log_filtered:
-            _lx_stem += "_filtered_" + _filter_summary(filter_spec)
-        if _lx_dropped:
-            _lx_stem += "_pruned"
-        st.caption(f"{_lx_nc:,} cases · {_lx_ne:,} events.")
-        lx1, lx2 = st.columns(2)
-        lx1.download_button(
-            "Download XES", data=_xes_b,
-            file_name=_safe_download_name(_lx_stem, ".xes"),
-            mime="application/xml", key="logexp_xes")
-        lx2.download_button(
-            "Download CSV", data=_csv_b,
-            file_name=_safe_download_name(_lx_stem, ".csv"),
-            mime="text/csv", key="logexp_csv")
 
 # ===== Scenarios view =====================================================
 if _view == "Scenarios":
