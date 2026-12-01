@@ -163,6 +163,7 @@ from ucm_app.logdata import (  # noqa: F401
     _filtered_log_df,
     _filtered_log_export,
     _load_log_df,
+    _performer_candidates,
     _log_filter_options,
     _log_is_interval,
     _parse_rename_upload,
@@ -1937,6 +1938,8 @@ st.markdown(
         background:var(--pm-chip-n-bg); color:var(--pm-chip-n-fg);
       }
       .pm-log__chip--flt { background:#fde8e8; color:#b42318; }
+      /* The table-mapping fallback panel, while a mapping is applied (#191). */
+      .st-key-csv_panel_hidden { display: none !important; }
       /* The Model toolbar (#197): when it is narrow (a narrow window, or the
          rail open on a laptop), its buttons keep their icons and drop their
          words, which would otherwise wrap one letter per line. The button's
@@ -2357,7 +2360,7 @@ def _apply_project_config(cfg, fh, csv_columns=None):
             ss["cfg_resource_choice"] = "(none)"
         else:
             ss["cfg_resource_choice"] = "Other..."
-            pr["cfg_resource_custom"] = _ra
+            ss["cfg_resource_custom"] = _ra
     # Seed both the staged multiselect and the applied value (the metrics go
     # through an Apply button now), so a resumed project's overlay takes effect
     # immediately instead of showing as an unapplied change.
@@ -2728,6 +2731,15 @@ def _open_dialog():
 
 
 
+#: The performer attribute's fixed choices (a project stores the attribute;
+#: ``cfg_resource_choice`` is one of these, with any other attribute as
+#: "Other..." and its name in ``cfg_resource_custom``).
+_RES_BUILTIN = ["org:role", "org:resource"]
+_RES_OTHER = "Other..."
+_RES_OPTS = _RES_BUILTIN + [_RES_OTHER, "(none)"]
+_RES_CUSTOM_DEFAULT = "org:role, org:resource, org:group"
+
+
 #: The column step's roles, in dropdown order. "Other" columns stay in the
 #: log as attributes, as they always have.
 _ROLE_CASE, _ROLE_ACT, _ROLE_TS = "Case id", "Activity", "Timestamp (complete)"
@@ -2758,71 +2770,100 @@ def _guess_roles(columns) -> Dict[str, str]:
     return roles
 
 
-def _open_columns_step():
-    """Choose · **Columns** · Open: say what each column of a table means,
-    check the result, then open it (#188)."""
-    ss = st.session_state
-    held = ss.get("_open_log") or {}
-    name, payload, kind, fh = _normalise_log(held["name"], held["data"])
-    st.markdown(f"**:material/table: {name}** · {_TABLE_LABELS[kind]} · "
-                f"{_size_text(len(payload))}")
+def _column_mapper(payload: bytes, kind: str, fh: str, prefix: str,
+                   seed=None, check_title: str = "Check before opening"):
+    """Say what a table's columns mean: the worksheet, one dropdown per role,
+    the cost columns, a preview whose headers name each column's role, the
+    date order, and a check. Shared by the Open window's column step and the
+    *Log columns, performers & costs* window (#188, #191).
 
+    ``prefix`` keeps each window's widgets apart; ``seed`` is
+    ``{"mapping": csv_columns, "costs": [...]}`` to start from an applied
+    mapping (else the headers are guessed, once per file and sheet). Returns
+    ``{"ok", "mapping", "costs", "sheet"}``, or ``None`` when the file cannot
+    be read.
+    """
+    ss = st.session_state
+
+    def k(name):
+        return f"{prefix}::{fh}::{name}"
+
+    seed = seed or {}
+    seed_map = seed.get("mapping")
     sheet = ""
     if kind == "xlsx":
         try:
             sheets = _excel_sheets(payload, fh)
         except Exception as exc:
             st.error(f"Could not open the workbook: {exc}")
-            return
+            return None
         if len(sheets) > 1:
-            sheet = st.selectbox("Worksheet", sheets, key=f"open_sheet::{fh}",
+            if ss.get(k("sheet")) not in sheets:
+                ss[k("sheet")] = (_csv_sheet(seed_map) if seed_map
+                                  and _csv_sheet(seed_map) in sheets
+                                  else sheets[0])
+            sheet = st.selectbox("Worksheet", sheets, key=k("sheet"),
                                  help="The event log is read from this sheet.")
     try:
         columns = _table_columns(payload, kind, sheet, fh)
         preview = _read_table_bytes(payload, kind, sheet, nrows=6)
     except Exception as exc:
         st.error(f"Could not read the columns: {exc}")
-        return
+        return None
     if not columns:
         st.error(f"No columns found in this {_TABLE_LABELS[kind]}.")
-        return
+        return None
+
     # Pick by role, not by column (#188): six dropdowns and one cost list,
     # however many attribute columns the file has; every column no role
-    # names stays in the log as an attribute. Guessed once per file.
-    def _pick_key(role):
-        return f"open_pick::{fh}::{sheet}::{role}"
-    cost_key = f"open_costs::{fh}::{sheet}"
-    seed = f"open_roles_seeded::{fh}::{sheet}"
-    if not ss.get(seed):
-        guess = _guess_roles(columns)
-        g = {r: next((c for c, x in guess.items() if x == r), "")
-             for r in _COLUMN_ROLES}
-        try:
-            # Columns named like a cost, read with the guessed mapping.
-            _, cost_guess = _cost_column_options(
-                payload, kind, _csv_mapping_tuple(
-                    g[_ROLE_CASE], g[_ROLE_ACT], g[_ROLE_TS], g[_ROLE_ROLE],
-                    g[_ROLE_RES], False, g[_ROLE_START], sheet), (), fh)
-        except Exception:
-            cost_guess = []
+    # names stays in the log as an attribute.
+    def pick_key(role):
+        return k(f"pick::{sheet}::{role}")
+    cost_key, dayfirst_key = k(f"costs::{sheet}"), k(f"dayfirst::{sheet}")
+    seeded = k(f"seeded::{sheet}")
+    if not ss.get(seeded):
+        if seed_map and (_csv_sheet(seed_map) or "") == sheet:
+            g = {_ROLE_CASE: seed_map[0], _ROLE_ACT: seed_map[1],
+                 _ROLE_TS: seed_map[2], _ROLE_ROLE: seed_map[3],
+                 _ROLE_RES: seed_map[4],
+                 _ROLE_START: _csv_start_col(seed_map) or ""}
+            cost_seed = [c for c in (seed.get("costs") or []) if c in columns]
+            dayfirst = bool(seed_map[5]) if len(seed_map) > 5 else False
+        else:
+            guess = _guess_roles(columns)
+            g = {r: next((c for c, x in guess.items() if x == r), "")
+                 for r in _COLUMN_ROLES}
+            try:
+                # Columns named like a cost, read with the guessed mapping.
+                _, cost_guess = _cost_column_options(
+                    payload, kind, _csv_mapping_tuple(
+                        g[_ROLE_CASE], g[_ROLE_ACT], g[_ROLE_TS],
+                        g[_ROLE_ROLE], g[_ROLE_RES], False, g[_ROLE_START],
+                        sheet), (), fh)
+            except Exception:
+                cost_guess = []
+            cost_seed = [c for c in columns
+                         if c in cost_guess and guess[c] == _ROLE_OTHER]
+            dayfirst = False
         for role, optional in _PICK_ROLES:
-            ss[_pick_key(role)] = g[role] or (_NONE_OPT if optional
-                                              else columns[0])
-        ss[cost_key] = [c for c in columns
-                        if c in cost_guess and guess[c] == _ROLE_OTHER]
-        ss[seed] = True
+            val = g.get(role) or ""
+            ss[pick_key(role)] = (val if val in columns else
+                                  (_NONE_OPT if optional else columns[0]))
+        ss[cost_key] = cost_seed
+        ss[dayfirst_key] = dayfirst
+        ss[seeded] = True
     st.caption("Which column holds what. Every other column stays in the log "
                "as an attribute (for filters, families and splits).")
     for row in (_PICK_ROLES[:3], _PICK_ROLES[3:]):
         for cell, (role, optional) in zip(st.columns(3), row):
             cell.selectbox(role, ([_NONE_OPT] if optional else []) + columns,
-                           key=_pick_key(role))
+                           key=pick_key(role))
     costs = st.multiselect(
         _ROLE_COST, columns, key=cost_key,
         help="Numeric columns that hold a cost per event; their sum is the "
              "event's cost. Columns named like a cost are picked for you.")
-    picks = {role: ss[_pick_key(role)] for role, _ in _PICK_ROLES
-             if ss[_pick_key(role)] != _NONE_OPT}
+    picks = {role: ss[pick_key(role)] for role, _ in _PICK_ROLES
+             if ss[pick_key(role)] != _NONE_OPT}
 
     # The preview names each column's role in its header, above the data.
     header: Dict[str, List[str]] = {}
@@ -2835,18 +2876,12 @@ def _open_columns_step():
         column_config={col: st.column_config.Column(
             label=f"{' + '.join(rs)} · {col}") for col, rs in header.items()})
     clashes = [c for c, rs in header.items() if len(rs) > 1]
-
-    o1, o2 = st.columns(2)
-    dayfirst = o1.checkbox(
-        "Day-first dates (dd/mm/yyyy)", key=f"open_dayfirst::{fh}",
+    dayfirst = st.checkbox(
+        "Day-first dates (dd/mm/yyyy)", key=dayfirst_key,
         help="Read 03/06/2024 as 3 June rather than 6 March. ISO dates "
              "(2024-06-03) read the same either way.")
-    currency = o2.text_input(
-        "Currency label", key=f"open_currency::{fh}", max_chars=12,
-        value=ss.get("cfg_currency", ""),
-        help="Shown after cost figures (e.g. CAD). Display only.")
 
-    # The check before opening.
+    # The check.
     def one(role):
         return [picks[role]] if role in picks else []
     problems = [f"`{c}` is chosen for two roles ({' and '.join(header[c])})"
@@ -2856,13 +2891,10 @@ def _open_columns_step():
         if n != 1:
             problems.append(f"choose exactly one **{role}** column "
                             f"({n} now)")
-    for role in (_ROLE_START, _ROLE_ROLE, _ROLE_RES):
-        if len(one(role)) > 1:
-            problems.append(f"choose at most one **{role}** column")
     mapping = None
     ok = False
+    pick = {r: (one(r) or [""])[0] for r in _COLUMN_ROLES}
     if not problems:
-        pick = {r: (one(r) or [""])[0] for r in _COLUMN_ROLES}
         mapping = _csv_mapping_tuple(
             pick[_ROLE_CASE], pick[_ROLE_ACT], pick[_ROLE_TS],
             pick[_ROLE_ROLE], pick[_ROLE_RES], dayfirst, pick[_ROLE_START],
@@ -2871,7 +2903,7 @@ def _open_columns_step():
         if bad:
             problems.append(bad)
     with st.container(border=True):
-        st.markdown("**:material/fact_check: Check before opening**")
+        st.markdown(f"**:material/fact_check: {check_title}**")
         if problems:
             for msg in problems:
                 st.markdown(f":red[:material/close:] {msg}")
@@ -2917,6 +2949,25 @@ def _open_columns_step():
             except Exception as exc:
                 st.markdown(f":red[:material/close:] could not read the log "
                             f"this way: {exc}")
+    return {"ok": ok, "mapping": mapping, "costs": list(costs),
+            "sheet": sheet}
+
+
+def _open_columns_step():
+    """Choose · **Columns** · Open: say what each column of a table means,
+    check the result, then open it (#188)."""
+    ss = st.session_state
+    held = ss.get("_open_log") or {}
+    name, payload, kind, fh = _normalise_log(held["name"], held["data"])
+    st.markdown(f"**:material/table: {name}** · {_TABLE_LABELS[kind]} · "
+                f"{_size_text(len(payload))}")
+    got = _column_mapper(payload, kind, fh, "open")
+    if got is None:
+        return
+    currency = st.text_input(
+        "Currency label", key=f"open_currency::{fh}", max_chars=12,
+        value=ss.get("cfg_currency", ""),
+        help="Shown after cost figures (e.g. CAD). Display only.")
 
     st.divider()
     c_back, c_gap, c_cancel, c_go = st.columns([1, 2, 1, 1.3])
@@ -2927,12 +2978,12 @@ def _open_columns_step():
         _close_open_window()
         st.rerun()
     if c_go.button("Open log", type="primary", width="stretch",
-                   key="open_cols_go", disabled=not ok):
+                   key="open_cols_go", disabled=not got["ok"]):
         _accept_log_bytes(held["name"], held["data"])
-        _seed_csv_state(mapping, fh)
-        # The sidebar's cost settings are its widgets' keys: set them at the
-        # top of the next run, before the sidebar draws them.
-        ss["_open_post"] = {"cfg_cost_cols": list(costs),
+        _seed_csv_state(got["mapping"], fh)
+        # The cost settings are set at the top of the next run, with the
+        # log they belong to.
+        ss["_open_post"] = {"cfg_cost_cols": list(got["costs"]),
                             "cfg_currency": currency.strip(),
                             f"cost_cols_seeded::{fh}": True}
         _close_open_window()
@@ -3212,6 +3263,164 @@ def _save_log_export(stem: str) -> None:
 _save_ctx: Dict[str, Any] = {}
 
 
+
+# ---- Log columns, performers & costs… window (V7, #191) --------------------
+#: The settings this window edits, with their defaults (draft / apply).
+_COLS_WINDOW = {"cfg_resource_choice": "org:role",
+                "cfg_resource_custom": _RES_CUSTOM_DEFAULT,
+                "cfg_min_support": 0.0, "cfg_cost_cols": [],
+                "cfg_currency": ""}
+
+
+def _open_columns_window(candidates) -> None:
+    """Seed the window's drafts from the committed settings and open it."""
+    ss = st.session_state
+    seed = {}
+    # An "Other..." attribute that is one of the candidates is shown as
+    # itself in the performer box.
+    names = [c["attribute"] for c in candidates]
+    if (ss.get("cfg_resource_choice") == _RES_OTHER
+            and str(ss.get("cfg_resource_custom", "")).strip() in names):
+        seed["cfg_resource_choice"] = str(ss["cfg_resource_custom"]).strip()
+    _win.open_drafts(ss, "columns", _COLS_WINDOW, seed=seed)
+    # The column table starts from the applied mapping each time it opens.
+    for key in [k for k in ss if str(k).startswith("cols::")]:
+        ss.pop(key, None)
+    _columns_window(candidates)
+
+
+def _performer_note(row) -> str:
+    """The candidates table's verdict for one attribute (plain text)."""
+    if row["case_level"]:
+        return "case-level — constant within a case: not a performer"
+    if row["recommended"]:
+        return (f"✓ recommended — one value per activity for "
+                f"{row['clean']:.0%} of the activities: a clean component "
+                "per value")
+    if row["per_activity"] > 1.5:
+        return ("individuals — several per activity: busy maps, use with "
+                "Min support")
+    return (f"one value per activity for {row['clean']:.0%} of the "
+            "activities")
+
+
+@st.dialog("Log columns, performers & costs", width="large")
+def _columns_window(candidates):
+    ss = st.session_state
+    kind, fh = ss["log_kind"], ss["log_hash"]
+    table = kind in _TABLE_KINDS
+    st.caption("What the log's attributes mean. Apply changes them all at "
+               "once" + (", and re-reads the log when its columns change."
+                         if table else "."))
+
+    got = None
+    if table:
+        st.markdown("**:material/table: Columns**")
+        got = _column_mapper(
+            ss["log_bytes"], kind, fh, "cols",
+            seed={"mapping": ss.get("applied_csv_columns"),
+                  "costs": ss.get("cfg_cost_cols") or []},
+            check_title="Check")
+        if got is None:
+            return
+
+    st.markdown("**:material/group: Performers — who executes the "
+                "activities (the map's components)**")
+    if candidates:
+        st.dataframe(
+            pd.DataFrame([{
+                "Event attribute": r["attribute"],
+                "Values": r["values"],
+                "Per activity": f"{r['per_activity']:g} (median)",
+                "Recommendation": _performer_note(r),
+            } for r in candidates]),
+            hide_index=True, width="stretch",
+            height=min(320, 38 + 35 * len(candidates)))
+        st.caption("Only event-level attributes are candidates (no `case:` "
+                   "attributes, numbers, dates or identifiers), ranked by how "
+                   "cleanly they assign each activity to one performer.")
+    else:
+        st.caption("This log has no event-level attribute that could name a "
+                   "performer.")
+    opts = list(dict.fromkeys(
+        [r["attribute"] for r in candidates if not r["case_level"]]
+        + _RES_BUILTIN + [_RES_OTHER, "(none)"]))
+    rec = next((r["attribute"] for r in candidates if r["recommended"]), None)
+    choice_key = _win.draft_key("columns", "cfg_resource_choice")
+    if ss.get(choice_key) not in opts:
+        ss[choice_key] = _RES_BUILTIN[0]
+    p1, p2 = st.columns(2)
+    choice = p1.selectbox(
+        "Performer attribute", opts, key=choice_key,
+        format_func=lambda o: f"{o} (recommended)" if o == rec else o,
+        help="The attribute whose values become the map's components. "
+             "Other... takes one or more names, comma-separated.")
+    if choice == _RES_OTHER:
+        p1.text_input("Custom attribute(s)",
+                      key=_win.draft_key("columns", "cfg_resource_custom"))
+    p2.slider("Min support", min_value=0.0, max_value=1.0, step=0.05,
+              key=_win.draft_key("columns", "cfg_min_support"),
+              disabled=choice == "(none)",
+              help="A performer is drawn for an activity only when it "
+                   "carries at least this share of the activity's events.")
+
+    st.markdown("**:material/payments: Costs**")
+    c1, c2 = st.columns([3, 1])
+    if table:
+        c1.caption("Cost columns are chosen in the column table above "
+                   "(*Cost — summed per event*).")
+    elif _cost_options_for_window():
+        c1.multiselect(
+            "Cost columns (summed per event)", _cost_options_for_window(),
+            key=_win.draft_key("columns", "cfg_cost_cols"),
+            help="Numeric columns that hold a cost per event; their sum is "
+                 "the event's cost.")
+    else:
+        c1.caption("This log has no numeric column to read a cost from.")
+    c2.text_input("Currency", max_chars=12,
+                  key=_win.draft_key("columns", "cfg_currency"),
+                  help="Shown after cost figures (e.g. CAD). Display only.")
+    st.caption(":material/lock: **Rates and business calendar** — hourly "
+               "rates per role or resource, a fixed cost per activity, working "
+               "hours and holidays. Planned in #175 (stages 1 and 2), as tabs "
+               "of a *Costs…* window of their own.")
+
+    st.divider()
+    b_gap, b_cancel, b_apply = st.columns([3, 1, 1.2])
+    if b_cancel.button("Cancel", width="stretch", key="cols_cancel"):
+        _win.close(ss, "columns", _COLS_WINDOW)
+        st.rerun()
+    if b_apply.button("Apply", type="primary", width="stretch",
+                      key="cols_apply", disabled=bool(got) and not got["ok"]):
+        d = _win.drafts(ss, "columns", _COLS_WINDOW)
+        pick = d.get("cfg_resource_choice", _RES_BUILTIN[0])
+        if pick not in _RES_OPTS:
+            # A candidate attribute: stored as "Other..." with its name.
+            d["cfg_resource_choice"] = _RES_OTHER
+            d["cfg_resource_custom"] = pick
+        if got:
+            d["cfg_cost_cols"] = list(got["costs"])
+        for key, value in d.items():
+            _win.commit(ss, key, value)
+        _win.close(ss, "columns", _COLS_WINDOW)
+        if got and tuple(got["mapping"]) != tuple(
+                ss.get("applied_csv_columns") or ()):
+            # New columns: the log is read again from them.
+            _seed_csv_state(got["mapping"], fh)
+        st.rerun()
+
+
+def _cost_options_for_window() -> List[str]:
+    """The log's numeric columns (an XES log's cost choices)."""
+    ss = st.session_state
+    try:
+        return list(_cost_column_options(
+            ss["log_bytes"], ss["log_kind"], ss.get("applied_csv_columns"),
+            (), ss["log_hash"])[0])
+    except Exception:
+        return []
+
+
 def _open_project_step():
     """A settings-only project names the log it was saved on: offer the
     bundled sample or the open log when they are that file, or ask for it."""
@@ -3340,6 +3549,16 @@ with st.sidebar:
         on_click=lambda: st.session_state.update(_save_requested=True),
         help="Save the project, share it with its log, export a Python "
              "pipeline or the filtered log.")
+    # Log columns, performers & costs… (#191): what the log's attributes
+    # mean. Like Save…, the click asks for the window, drawn once the log's
+    # columns are known.
+    st.button(
+        "Log columns & costs…", icon=":material/table_chart:",
+        width="stretch", key="cols_btn",
+        disabled="log_bytes" not in st.session_state,
+        on_click=lambda: st.session_state.update(_cols_requested=True),
+        help="Which column holds what, who performs the activities (the "
+             "map's components), and the cost columns.")
     # Slot for the two pre-mining transforms (activity rename + log
     # filters): log-level windows, so they sit under the card, in the order
     # they apply. They are *rendered* later — they need the loaded log,
@@ -3535,84 +3754,51 @@ with st.sidebar:
     # split's choices are the log's own case attributes.
     _split_slot = st.container()
 
-    # Less-used groups live in collapsed expanders to keep the rail tidy —
-    # rendered on their expander container (calling widgets on it, rather than
-    # a `with` block, keeps the surrounding code flat). They still execute
-    # every run, so their values are always available below.
-    _perf_exp = st.expander("Performers", expanded=False,
-                            icon=":material/group:")
-    _RES_BUILTIN = ["org:role", "org:resource"]
-    _RES_OTHER = "Other..."
-    _res_opts = _RES_BUILTIN + [_RES_OTHER, "(none)"]
-    _seed_choice("cfg_resource_choice", _res_opts, _RES_BUILTIN[0])
-    resource_choice = _perf_exp.selectbox(
-        "Resource attribute", options=_res_opts, key="cfg_resource_choice",
-    )
+    # Performers and costs: set in the *Log columns, performers & costs…*
+    # window (#191). Here, the committed values the rest of the run uses.
+    _ss = st.session_state
+    if _ss.get("cfg_resource_choice") not in _RES_OPTS:
+        _ss["cfg_resource_choice"] = _RES_BUILTIN[0]
+    resource_choice = _ss["cfg_resource_choice"]
     if resource_choice == _RES_OTHER:
-        resource_attribute = _perf_exp.text_input(
-            "Custom attribute(s)",
-            value=_rv("cfg_resource_custom", "org:role, org:resource, org:group"),
-            key="cfg_resource_custom",
-        )
+        resource_attribute = str(_ss.get("cfg_resource_custom",
+                                         _RES_CUSTOM_DEFAULT))
     elif resource_choice == "(none)":
         resource_attribute = ""
     else:
         resource_attribute = resource_choice
     _min_support_disabled = not resource_attribute.strip()
-    st.session_state.setdefault("cfg_min_support", 0.0)
-    min_support = _perf_exp.slider(
-        "Min support", min_value=0.0, max_value=1.0,
-        step=0.05, key="cfg_min_support",
-        disabled=_min_support_disabled,
-    )
+    _ss.setdefault("cfg_min_support", 0.0)
+    min_support = float(_ss["cfg_min_support"])
 
     # ---- Costs (stage 0 of cost analysis, issue #175): the log's own cost
     # columns, summed per event. Their choice is seeded per log from the
     # numeric columns named like a cost; a project keeps the choice.
-    _cost_exp = st.expander("Costs", expanded=False,
-                            icon=":material/payments:")
     cost_columns: Tuple[str, ...] = ()
-    _cost_ready = ("log_bytes" in st.session_state and (
-        st.session_state.get("log_kind") not in _TABLE_KINDS
-        or st.session_state.get("applied_csv_columns") is not None))
+    _cost_opts: List[str] = []
+    _cost_ready = ("log_bytes" in _ss and (
+        _ss.get("log_kind") not in _TABLE_KINDS
+        or _ss.get("applied_csv_columns") is not None))
     if _cost_ready:
         try:
             _cost_opts, _cost_detected = _cost_column_options(
-                st.session_state["log_bytes"],
-                st.session_state.get("log_kind", ""),
-                st.session_state.get("applied_csv_columns"), (),
-                st.session_state.get("log_hash", ""))
+                _ss["log_bytes"], _ss.get("log_kind", ""),
+                _ss.get("applied_csv_columns"), (), _ss.get("log_hash", ""))
         except Exception:
             _cost_opts, _cost_detected = [], []
-        _cost_hash_key = f"cost_cols_seeded::{st.session_state.get('log_hash')}"
-        if _cost_hash_key not in st.session_state:
+        _cost_hash_key = f"cost_cols_seeded::{_ss.get('log_hash')}"
+        if _cost_hash_key not in _ss:
             # Seed once per log: the detected columns, unless a project
             # restore already set the choice.
-            st.session_state[_cost_hash_key] = True
-            if "cfg_cost_cols" not in st.session_state:
-                st.session_state["cfg_cost_cols"] = list(_cost_detected)
+            _ss[_cost_hash_key] = True
+            if "cfg_cost_cols" not in _ss:
+                _ss["cfg_cost_cols"] = list(_cost_detected)
         # A restored or stale choice may name columns this log lacks.
-        st.session_state["cfg_cost_cols"] = [
-            c for c in st.session_state.get("cfg_cost_cols", []) or []
-            if c in _cost_opts]
-        if _cost_opts:
-            _picked = _cost_exp.multiselect(
-                "Cost columns", options=_cost_opts, key="cfg_cost_cols",
-                help="Numeric columns of the log that hold a cost per "
-                     "event; their sum is the event's cost. Columns named "
-                     "like a cost are picked for you. Feeds the overlay's "
-                     "cost_* metrics, the dashboards' cost metrics, the "
-                     "family statistics and the hand-over table.")
-            cost_columns = tuple(_picked)
-        else:
-            _cost_exp.caption("This log has no numeric column to read a "
-                              "cost from.")
-    else:
-        _cost_exp.caption("Load a log to pick its cost columns.")
-    st.session_state.setdefault("cfg_currency", "")
-    currency = _cost_exp.text_input(
-        "Currency label", key="cfg_currency", max_chars=12,
-        help="Shown after cost figures (e.g. CAD). Display only.").strip()
+        _ss["cfg_cost_cols"] = [c for c in _ss.get("cfg_cost_cols", []) or []
+                                if c in _cost_opts]
+        cost_columns = tuple(_ss["cfg_cost_cols"])
+    _ss.setdefault("cfg_currency", "")
+    currency = str(_ss["cfg_currency"]).strip()
 
     _ovl_exp = st.expander("Performance overlay", expanded=False,
                            icon=":material/speed:")
@@ -3936,13 +4122,16 @@ if _BRIDGE_OK:
 csv_columns: Optional[Tuple[str, str, str, str, str]] = None
 _late = 0       # starts after their completion; set below for a CSV
 if log_kind in _TABLE_KINDS:
-    # In its own expander, open while the mapping waits for Apply (it moves
-    # into the Open… window's column step later in #188). Widgets are added
-    # through the handle so the section below lands inside it.
-    _src_exp = st.expander(
-        f"{_TABLE_LABELS[log_kind]} columns",
-        expanded=st.session_state.get("applied_csv_columns") is None,
-        icon=":material/table:")
+    # Columns are chosen in the Open… window and changed in *Log columns,
+    # performers & costs…* (#188, #191). This panel is the fallback: shown,
+    # open, only while a mapping waits for Apply (e.g. a rejected one);
+    # otherwise its widgets still run, in a container the CSS hides, since
+    # the code below reads them. Widgets are added through the handle.
+    if st.session_state.get("applied_csv_columns") is None:
+        _src_exp = st.expander(f"{_TABLE_LABELS[log_kind]} columns",
+                               expanded=True, icon=":material/table:")
+    else:
+        _src_exp = st.container(key="csv_panel_hidden")
     _sheet = ""
     if log_kind == "xlsx":
         try:
@@ -4074,6 +4263,15 @@ if log_kind in _TABLE_KINDS:
             icon=":material/schedule:")
 
 effective_min_support = 0.0 if _min_support_disabled else min_support
+
+# The Log columns, performers & costs… window, when the rail asked for it.
+if st.session_state.pop("_cols_requested", False):
+    try:
+        _cands = _performer_candidates(log_bytes, log_kind, csv_columns,
+                                       file_hash)
+    except Exception:
+        _cands = []
+    _open_columns_window(_cands)
 decomposition_spec = st.session_state["applied_decomp"]
 
 # ---- Log filters (applied before mining the model + scenarios) -------------
@@ -4690,7 +4888,7 @@ if _degenerate:
         f"{_profile.cases:,}.** That almost always means the *activity "
         f"column is mapped to the case id* — each case then looks like a "
         f"unique one-step sequence, and every count below is wrong."
-        f"{_cols_txt} Fix it under **columns** at the top of the page.",
+        f"{_cols_txt} Fix it in **Log columns & costs…** in the rail.",
         icon=":material/error:",
     )
 
@@ -4733,7 +4931,7 @@ if _risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
             f"Read from — case: `{csv_columns[0]}` · "
             f"activity: `{csv_columns[1]}` · timestamp: `{csv_columns[2]}`"
             f"{_csv_start_caption(csv_columns, _late)}. "
-            "Change these under **columns** at the top of the page."
+            "Change these in **Log columns & costs…** in the rail."
         )
 
     # (The degenerate-mapping check runs above, outside this gate, so it is

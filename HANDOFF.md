@@ -68,6 +68,16 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   run, as the drift guards expect). The bundle is built only while the window
   is open.
 
+- **Log columns & costs…** (#191, `_columns_window`) replaces the rail's
+  Performers and Costs expanders: same keys (`cfg_resource_choice`,
+  `cfg_resource_custom`, `cfg_min_support`, `cfg_cost_cols`,
+  `cfg_currency`), now plain committed values edited through drafts. A
+  performer attribute that is neither org:role nor org:resource is stored as
+  "Other..." + its name, as before. The performer table is
+  `logdata._performer_candidates`. A table's columns use `_column_mapper`,
+  shared with the Open window; the main-area mapping panel only shows while a
+  mapping waits for Apply.
+
 Still open in #196: `0.10.0a1`, the second deployment.
 
 ---
