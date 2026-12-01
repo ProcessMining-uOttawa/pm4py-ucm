@@ -3468,7 +3468,7 @@ def _open_overlay_window(h: str, has_costs: bool) -> None:
             ss[_ovl_key(side, label)] = [m for m in shown if m in applied]
             ss[_ovl_key(side, label) + "::more"] = [m for m in folded
                                                     if m in applied]
-        ss[f"ovl_first::{side}"] = applied[0] if applied else None
+        ss[f"ovl_order::{side}"] = applied[:2]
     tails = {m for g in _OVERLAY_GROUPS.values() for _, _, f in g for m in f}
     ss["ovl_all_stats"] = any(
         m in tails for side in ("nodes", "edges")
@@ -3479,17 +3479,77 @@ def _open_overlay_window(h: str, has_costs: bool) -> None:
     _overlay_window(h, has_costs)
 
 
-def _ovl_chosen(side: str) -> List[str]:
-    """The side's picks, ① first."""
+def _ovl_picked(side: str) -> List[str]:
+    """The side's picks, in chip order."""
     ss = st.session_state
-    picked = [m for label, _, folded in _OVERLAY_GROUPS[side]
-              for key in (_ovl_key(side, label),
-                          _ovl_key(side, label) + "::more")
-              for m in ss.get(key) or []]
-    first = ss.get(f"ovl_first::{side}")
-    if first in picked:
-        picked = [first] + [m for m in picked if m != first]
-    return picked
+    return [m for label, _, folded in _OVERLAY_GROUPS[side]
+            for key in (_ovl_key(side, label),
+                        _ovl_key(side, label) + "::more")
+            for m in ss.get(key) or []]
+
+
+def _ovl_chosen(side: str) -> List[str]:
+    """The side's picks in the order they were picked: ① first. The order
+    is kept in ``ovl_order::<side>`` (a plain value, not a widget)."""
+    ss = st.session_state
+    picked = _ovl_picked(side)
+    order = [m for m in ss.get(f"ovl_order::{side}") or [] if m in picked]
+    order += [m for m in picked if m not in order]
+    ss[f"ovl_order::{side}"] = order
+    return order
+
+
+def _ovl_limit(side: str, key: str) -> None:
+    """A chip row's callback: a third pick on a side is undone (the other
+    chips are also greyed out and unclickable once two are picked)."""
+    ss = st.session_state
+    order = list(ss.get(f"ovl_order::{side}") or [])
+    mine = list(ss.get(key) or [])
+    elsewhere = [m for m in _ovl_picked(side) if m not in mine]
+    room = 2 - len(elsewhere)
+    old = [m for m in mine if m in order]
+    new = [m for m in mine if m not in order]
+    if len(old) + len(new) > room:
+        ss[key] = old + new[:max(0, room - len(old))]
+    _ovl_chosen(side)          # record the pick order now
+
+
+def _ovl_swap(side: str) -> None:
+    ss = st.session_state
+    ss[f"ovl_order::{side}"] = list(reversed(_ovl_chosen(side)))
+
+
+def _ovl_chip_css(side: str, chosen: List[str], has_costs: bool) -> str:
+    """Colour the picked chips: ① in its heat-map colour, ② in grey; once
+    two are picked, the other chips are greyed out and unclickable. Chips
+    are styled by position, so their labels never change (a widget whose
+    labels change is a new widget to Streamlit and loses its picks)."""
+    rules = []
+    for i, (label, shown, folded) in enumerate(_OVERLAY_GROUPS[side]):
+        if label == "Cost" and not has_costs:
+            continue
+        for suffix, opts in (("", shown), ("_more", folded)):
+            box = f".st-key-ovl_c_{side}_{i}{suffix}"
+            for rank, metric in enumerate(chosen[:2]):
+                if metric not in opts:
+                    continue
+                nth = opts.index(metric) + 1
+                if rank == 0:
+                    colour = _heat_colour(metric)
+                    rules.append(
+                        f"{box} button:nth-of-type({nth}){{background:{colour}"
+                        f" !important;border-color:{colour} !important;"
+                        "color:#fff !important}")
+                else:
+                    rules.append(
+                        f"{box} button:nth-of-type({nth}){{background:#d5d9de"
+                        " !important;border-color:#aab1ba !important;"
+                        "color:#333 !important}")
+            if len(chosen) >= 2:
+                rules.append(
+                    f"{box} button[kind='pills']{{opacity:.4;"
+                    "pointer-events:none}")
+    return "\n".join(rules)
 
 
 def _heat_colour(metric: Optional[str]) -> str:
@@ -3544,9 +3604,10 @@ def _overlay_preview_svg(node: Optional[str], edge: Optional[str],
 @st.dialog("Performance overlay", width="large")
 def _overlay_window(h: str, has_costs: bool):
     ss = st.session_state
-    st.caption("**①** drives the heat-map (colour and thickness) and is "
-               "printed first; **②** is printed beside it. Most-used "
-               "statistics come first.")
+    st.caption("Pick up to 2 per side. The first one (**①**, in its colour) "
+               "drives the heat-map and is printed first; the second "
+               "(**②**, in grey) is printed beside it. Most-used statistics "
+               "come first.")
     show_all = st.toggle("All statistics (min, std and the rarer ones)",
                          key="ovl_all_stats")
     c_nodes, c_edges, c_prev = st.columns([1.1, 1, 1], gap="medium")
@@ -3559,29 +3620,33 @@ def _overlay_window(h: str, has_costs: bool):
                 if label == "Cost" and not has_costs:
                     continue
                 key = _ovl_key(side, label)
+                i = [g[0] for g in _OVERLAY_GROUPS[side]].index(label)
                 # Fixed options and labels: a widget whose options change
                 # is a new widget to Streamlit, which resets its picks. So
-                # no ① badge on a chip (the selector below names ①), and
-                # the folded statistics are a second row of their own.
-                st.pills(label, shown, selection_mode="multi", key=key)
+                # ① and ② are shown by colour (CSS by position), and the
+                # folded statistics are a second row of their own.
+                with st.container(key=f"ovl_c_{side}_{i}"):
+                    st.pills(label, shown, selection_mode="multi", key=key,
+                             on_change=_ovl_limit, args=(side, key))
                 if folded and (show_all or ss.get(key + "::more")):
-                    st.pills(f"{label}: more", folded,
-                             selection_mode="multi", key=key + "::more",
-                             label_visibility="collapsed")
+                    with st.container(key=f"ovl_c_{side}_{i}_more"):
+                        st.pills(f"{label}: more", folded,
+                                 selection_mode="multi", key=key + "::more",
+                                 label_visibility="collapsed",
+                                 on_change=_ovl_limit,
+                                 args=(side, key + "::more"))
             picks = _ovl_chosen(side)
-            if len(picks) > 2:
-                st.error(f"Pick at most 2 ({len(picks)} now).")
-            elif len(picks) == 2:
-                if ss.get(f"ovl_first::{side}") not in picks:
-                    ss[f"ovl_first::{side}"] = picks[0]
-                st.segmented_control(
-                    "① drives the heat-map", picks,
-                    key=f"ovl_first::{side}",
-                    help="The other one is ②, printed beside it.")
+            if len(picks) == 2:
+                s1, s2 = st.columns([4, 1], vertical_alignment="center")
+                s1.caption(f"① **{picks[0]}** drives the heat-map · "
+                           f"② {picks[1]}")
+                s2.button(":material/swap_horiz:", key=f"ovl_swap_{side}",
+                          on_click=_ovl_swap, args=(side,),
+                          help="Swap ① and ②.")
             elif picks:
-                ss[f"ovl_first::{side}"] = picks[0]
-                st.caption(f"① {picks[0]} drives the heat-map.")
-            chosen[side] = _ovl_chosen(side)[:2] if len(picks) <= 2 else None
+                st.caption(f"① **{picks[0]}** drives the heat-map.")
+            st.html(f"<style>{_ovl_chip_css(side, picks, has_costs)}</style>")
+            chosen[side] = picks[:2]
     with c_prev:
         st.markdown("**Preview**")
         heat = st.checkbox("Heat-map emphasis", key="ovl_heatmap")
