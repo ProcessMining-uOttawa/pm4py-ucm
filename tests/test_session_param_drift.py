@@ -76,9 +76,13 @@ def test_every_settings_widget_names_its_parameter_or_is_listed():
 def test_the_widget_map_is_current():
     """A mapped key that no longer exists in the app is stale, and every
     parameter it names must be registered."""
-    # A bound widget may use any key (``cond_strategy``, ``view``), so a
-    # mapped key counts as current when the app names it in any key=.
-    keys = _settings_keys_in_app() | set(re.findall(r'key="([a-z_]+)"', _SRC))
+    # A bound widget may use any key (``cond_strategy``), so a mapped key
+    # counts as current when the app names it in any key=. The open view is
+    # the plain key ``view``, owned by the view bar (ucm_app/views.py, #187).
+    _bar = (Path(str(_APP)) / "views.py").read_text(encoding="utf-8")
+    keys = (_settings_keys_in_app()
+            | set(re.findall(r'key="([a-z_]+)"', _SRC))
+            | set(re.findall(r'\["([a-z_]+)"\] = ', _bar)))
     stale = sorted(k for k in list(WIDGET_PARAMS) + list(NOT_PERSISTED)
                    if k not in keys)
     assert not stale, f"registry maps widget key(s) no longer in the app: {stale}"

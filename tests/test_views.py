@@ -1,0 +1,57 @@
+"""The view registry behind the V7 view bar (``web/ucm_app/views.py``, #187)."""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
+
+from sessions.registry import defaults  # noqa: E402
+from tests.app_source import APP  # noqa: E402
+from ucm_app import views  # noqa: E402
+
+_SRC = APP.read_text(encoding="utf-8")
+
+
+def test_names_are_unique_and_every_view_has_a_known_group():
+    names = views.names()
+    assert len(names) == len(set(names))
+    assert all(v.group in views.GROUPS for v in views.VIEWS)
+    assert views.groups() == ["Process (UCM)", "Analytics"]
+
+
+def test_every_registered_view_is_drawn_by_the_app_and_vice_versa():
+    drawn = set(re.findall(r'^if _view == "([A-Za-z]+)":', _SRC, flags=re.M))
+    assert drawn == set(views.names())
+
+
+def test_the_default_view_is_the_projects_default():
+    assert views.DEFAULT == defaults()["active_view"]
+    assert views.DEFAULT in views.names()
+
+
+def test_current_falls_back_on_an_unknown_view():
+    assert views.current({}) == "Model"
+    assert views.current({"view": "Compare"}) == "Compare"
+    # A project saved by a newer app may name a view this one lacks.
+    assert views.current({"view": "Goal model"}) == "Model"
+
+
+def test_a_goto_request_is_consumed_once_and_checked():
+    state = {"view": "Model", "goto_view": "Dashboards"}
+    views.apply_request(state)
+    assert state == {"view": "Dashboards"}
+    state["goto_view"] = "Nowhere"
+    views.apply_request(state)
+    assert state == {"view": "Dashboards"}
+
+
+def test_every_goto_request_in_the_app_names_a_view():
+    asked = set(re.findall(r'\["goto_view"\] = "([A-Za-z]+)"', _SRC))
+    assert asked and asked <= set(views.names())
+
+
+def test_the_sidebar_view_radio_is_gone():
+    # The views moved to the bar; a second control on "view" would fight it.
+    assert 'key="view"' not in _SRC

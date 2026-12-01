@@ -79,6 +79,7 @@ from PIL import Image as _PILImage
 _PILImage.MAX_IMAGE_PIXELS = 1_000_000_000
 
 # V7: helpers moved out of the script (#196).
+from ucm_app import views as _views
 from ucm_app import windows as _win
 from ucm_app.ui import (  # noqa: F401
     _embed_html,
@@ -1931,6 +1932,9 @@ st.markdown(
       .pm-log__chip--n {
         background:var(--pm-chip-n-bg); color:var(--pm-chip-n-fg);
       }
+      .pm-log__chip--flt { background:#fde8e8; color:#b42318; }
+      .pm-log--empty .pm-log__name { color:var(--pm-muted); font-weight:500; }
+
       .pm-viewhead {
         font-family: Georgia, "Times New Roman", serif;
         font-weight:600; font-size:14px; color:var(--pm-ink);
@@ -2435,6 +2439,19 @@ with st.sidebar:
         f'rel="noopener">Daniel Amyot</a>, uOttawa, 2026</div>',
         unsafe_allow_html=True,
     )
+    # The log card (V7, #187): what is open. Filled in further down, once
+    # the log is read and mined; until then it says no log is open.
+    _rail_card = st.empty()
+    _rail_card.markdown(
+        '<div class="pm-log pm-log--empty"><div class="pm-log__name">'
+        'No log open</div><div class="pm-log__meta">Load a sample or upload '
+        'a log to begin.</div></div>', unsafe_allow_html=True)
+    # Slot for the two pre-mining transforms (activity rename + log
+    # filters): log-level windows, so they sit under the card, in the order
+    # they apply. They are *rendered* later — they need the loaded log,
+    # which the log-source section provides further down — and a container
+    # reserves the position now.
+    _transforms_slot = st.container()
     st.header(":material/conversion_path: Inductive miner")
     st.session_state.setdefault("cfg_noise", 0.2)   # default; a project overrides
     noise_threshold = st.slider(
@@ -2445,14 +2462,6 @@ with st.sidebar:
             "0.2 is a common practical default."
         ),
     )
-
-    # Slot for the two pre-mining transforms (activity rename + log
-    # filters). They are *rendered* later — they need the loaded log, which
-    # the log-source section provides further down — but they belong here in
-    # reading order: both change the log the miner sees, so they sit with the
-    # miner settings, above Decomposition, which shapes the model afterwards.
-    # A container reserves the position now and is filled in below.
-    _transforms_slot = st.container()
 
     # One control that both discloses the section and switches it on, as
     # for Log filters (see the note there): shut and off, or open and on.
@@ -2958,6 +2967,12 @@ with st.sidebar:
     _sticky_save("cfg_notation")
     notation = st.session_state["cfg_notation"]
 
+
+# ---- View bar (V7, #187) ----------------------------------------------------
+# The views are the app's main navigation, so they sit at the top of the main
+# area, always visible (the sidebar collapses on a narrow window). The slot
+# is reserved here and filled once a log is loaded, just before the views.
+_viewbar_slot = st.container()
 
 # ---- Log source ------------------------------------------------------------
 samples = _list_samples()
@@ -4299,63 +4314,47 @@ if st.session_state.get("family_base_fp") not in (None, _family_base_fp):
     st.session_state.pop("family_result", None)
 st.session_state["family_base_fp"] = _family_base_fp
 
-# ---- Rail: the log card and the VIEWS list ---------------------------------
-_VIEWS = ["Model", "Scenarios", "Family", "Compare", "Dashboards"]
-# Display only — see the radio below.
-_VIEW_ICONS = {
-    "Model": ":material/route:",
-    "Scenarios": ":material/movie:",
-    "Family": ":material/groups:",
-    "Compare": ":material/balance:",
-    "Dashboards": ":material/insights:",
-}
+# ---- The log card and the view bar (V7, #187) ------------------------------
+_n_attrs = 0
+try:
+    _n_attrs = len(_detect_family_attributes(
+        log_bytes, log_kind, csv_columns, filter_spec, file_hash))
+except Exception:
+    # Attribute detection is best-effort context for the log card; a log
+    # without usable case attributes is normal, and a failure here must
+    # never stop the app from rendering.
+    pass
+# Active filters, not counting a rename (it changes names, not cases).
+_n_filters = len([_p for _p in _filter_summary(
+    tuple((k, v) for k, v in filter_spec if k != "rename_map")).split(", ")
+    if _p])
+_chips = f'<span class="pm-log__chip">{_html_escape_min(log_kind.upper())}</span>'
+if resource_attribute:
+    _chips += (f'<span class="pm-log__chip">{_html_escape_min(resource_attribute)}'
+               f' ✓</span>')
+_chips += (f'<span class="pm-log__chip pm-log__chip--n">{_n_attrs} case '
+           f'attr{"s" if _n_attrs != 1 else ""}</span>')
+if _n_filters:
+    _chips += (f'<span class="pm-log__chip pm-log__chip--flt">{_n_filters} '
+               f'filter{"s" if _n_filters != 1 else ""} on</span>')
+_rail_card.markdown(
+    f'<div class="pm-log">'
+    f'<div class="pm-log__name">{_html_escape_min(log_name)}</div>'
+    f'<div class="pm-log__meta">{mined["n_cases"]:,} cases &nbsp;·&nbsp; '
+    f'{mined["n_events"]:,} events &nbsp;·&nbsp; '
+    f'{mined["n_activities"]:,} activities</div>'
+    f'<div class="pm-log__chips">{_chips}</div>'
+    f'</div>',
+    unsafe_allow_html=True,
+)
+
+# A view switch requested from elsewhere in the page (Pin to a dashboard,
+# an Export menu entry) arrives as `goto_view`, set on the previous run.
+_views.apply_request(st.session_state)
+with _viewbar_slot:
+    _view = _views.render_bar()
 
 with st.sidebar:
-    st.markdown("---")
-    _n_attrs = 0
-    try:
-        _n_attrs = len(_detect_family_attributes(
-            log_bytes, log_kind, csv_columns, filter_spec, file_hash))
-    except Exception:
-        # Attribute detection is best-effort context for the log card;
-        # a log without usable case attributes is normal, and a failure
-        # here must never stop the app from rendering.
-        pass
-    _chips = ""
-    if resource_attribute:
-        _chips += (f'<span class="pm-log__chip">{_html_escape_min(resource_attribute)}'
-                   f' ✓</span>')
-    _chips += (f'<span class="pm-log__chip pm-log__chip--n">{_n_attrs} case '
-               f'attr{"s" if _n_attrs != 1 else ""}</span>')
-    st.markdown(
-        f'<div class="pm-log">'
-        f'<div class="pm-log__name">{_html_escape_min(log_name)}</div>'
-        f'<div class="pm-log__meta">{mined["n_cases"]:,} cases &nbsp;·&nbsp; '
-        f'{mined["n_events"]:,} events</div>'
-        f'<div class="pm-log__chips">{_chips}</div>'
-        f'</div>',
-        unsafe_allow_html=True,
-    )
-    st.subheader(":material/preview: Views")
-    # A view switch requested from elsewhere in the page (Pin to
-    # dashboard) arrives as `goto_view` and is consumed HERE, before the
-    # radio exists. Streamlit forbids writing a widget's own key once the
-    # widget has been instantiated, and every such request comes from a
-    # control rendered *below* this one — so the request cannot be the
-    # key itself, and it cannot be applied any later than this.
-    if "goto_view" in st.session_state:
-        _requested = st.session_state.pop("goto_view")
-        if _requested in _VIEWS:
-            st.session_state["view"] = _requested
-    _view = st.radio(
-        "Views", _VIEWS, label_visibility="collapsed", key="view",
-        # ``format_func`` decorates the label without touching the value, so
-        # ``_view`` stays "Model" / "Scenarios" / … for the comparisons
-        # below, for ``goto_view``, and for ``active_view`` in a saved
-        # project — old projects included.
-        format_func=lambda _v: f"{_VIEW_ICONS.get(_v, '')} {_v}".strip(),
-    )
-
     # ---- Project — save the whole session (see docs/sessions.md) ----------
     # Gather the current settings into the registry-validated config and offer
     # two downloads: a small settings file (config only) and a self-contained
