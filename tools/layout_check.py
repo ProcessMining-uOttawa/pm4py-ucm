@@ -54,18 +54,66 @@ def _click_button(page, text: str) -> bool:
 
 _CLICK_VIEW_JS = r"""(view) => {
   const want = (t) => t.replace(/\s+/g, ' ').trim().endsWith(view);
+  // The V7 view bar first (#187), then V6's sidebar radio.
   const cands = [...document.querySelectorAll(
-      '[data-testid="stSidebar"] label, [role="tab"], [role="radio"], button')];
+      '.st-key-viewbar_wide button, [data-testid="stSidebar"] label, '
+      + '[role="tab"]')];
   const hit = cands.find(el => el.offsetParent !== null && want(el.innerText || ''));
   if (hit) { hit.click(); return true; }
   return false;
 }"""
 
 
+def _pick_option(page, container_key: str, option: str) -> bool:
+    """Choose ``option`` in the Streamlit selectbox keyed ``container_key``."""
+    box = page.locator(f".st-key-{container_key} [data-baseweb='select']")
+    if not box.count() or not box.first.is_visible():
+        return False
+    # On a phone an open sidebar lies over the main area: close it first.
+    page.evaluate("""() => {
+      const sb = document.querySelector('[data-testid="stSidebar"]');
+      if (sb && sb.getAttribute('aria-expanded') === 'true') {
+        const b = document.querySelector(
+          '[data-testid="stSidebarCollapseButton"] button');
+        if (b) b.click();
+      }
+    }""")
+    page.wait_for_timeout(600)
+    try:
+        box.first.click(timeout=10_000)
+    except Exception:
+        return False
+    opt = page.get_by_role("option").filter(has_text=option).first
+    try:
+        opt.wait_for(timeout=5000)
+    except Exception:
+        page.keyboard.press("Escape")
+        return False
+    opt.click()
+    return True
+
+
+def _open_view_narrow(page, view: str) -> bool:
+    """On a phone the V7 bar is two dropdowns, group then view (#187)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
+    try:
+        from ucm_app.views import group_of
+        group = group_of(view)
+    except Exception:
+        return False
+    if not _pick_option(page, "viewbar_group", group):
+        return False
+    _wait_idle(page)
+    return _pick_option(page, "viewbar_view", view)
+
+
 def _open_view(page, view: str) -> bool:
-    """Click a view in whatever navigation the app has (the sidebar radio in
-    V6 / early V7, a view bar later), opening a collapsed sidebar first."""
+    """Click a view in whatever navigation the app has: V7's view bar (wide,
+    or its phone dropdowns) or V6's sidebar radio, opening a collapsed
+    sidebar for the latter."""
     if page.evaluate(_CLICK_VIEW_JS, view):
+        return True
+    if _open_view_narrow(page, view):
         return True
     toggle = page.locator('[data-testid="stExpandSidebarButton"], '
                           '[data-testid="collapsedControl"]').first

@@ -40,6 +40,14 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `bind="custom"` with hand-written code in the app (docs/sessions.md §5,
   §17). `WIDGET_PARAMS` is derived from the registry.
 
+- The views are a registry (`ucm_app/views.py`, #187): name, icon, group.
+  The bar at the top of the main area is drawn from it (a segmented
+  control per group; two dropdowns below 640 px). The open view is the
+  plain session key `view`, never a widget key; `goto_view` requests are
+  consumed by `views.apply_request` before the bar. Edits to a module under
+  `ucm_app/` other than `app.py` need a server restart (it is imported once,
+  `app.py` is re-run).
+
 Still open in #196: `0.10.0a1`, the second deployment.
 
 ---

@@ -1,0 +1,186 @@
+"""The view registry and the view bar (V7, #187).
+
+Every view of the app is one :class:`View` entry: its name (also the
+``active_view`` value a project saves), its icon, and the group it sits in
+on the bar. The bar is drawn from the registry, so a new view, the GRL ones
+first, is a new entry rather than a change to the shell.
+
+The bar sits at the top of the main area and is always visible: one
+segmented control per group on a wide window, and two dropdowns (group,
+then view) on a phone, where Streamlit collapses the sidebar. The open view
+is the plain session key ``view``, never a widget's own key, so a project
+restore, a ``goto_view`` request (Pin to a dashboard, an Export menu entry)
+and the bar's two layouts all agree on it.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Dict, List, MutableMapping, Tuple
+
+# Streamlit is imported inside the functions that draw: the registry itself
+# stays importable without it (the CI tests run without Streamlit).
+
+
+@dataclass(frozen=True)
+class View:
+    """One view of the app."""
+
+    #: The view's name: shown on the bar and saved as ``active_view``.
+    name: str
+    #: A Material icon, ``:material/<name>:``.
+    icon: str
+    #: The bar group it belongs to (one of :data:`GROUPS`).
+    group: str
+    #: What the view needs before it can show anything. Recorded for the
+    #: Next-steps guide (#194); every view needs a log today, and the app
+    #: shows the bar only once one is loaded.
+    needs: Tuple[str, ...] = ("log",)
+
+
+#: The bar's groups, left to right. "Goals (GRL)" joins once a GRL view
+#: exists (an empty group is not drawn).
+GROUPS: Tuple[str, ...] = ("Process (UCM)", "Analytics")
+
+#: The views, in bar order. The names are identifiers: they are what a
+#: project stores as ``active_view``, so renaming one needs a migration.
+VIEWS: Tuple[View, ...] = (
+    View("Model", ":material/route:", "Process (UCM)"),
+    View("Scenarios", ":material/movie:", "Process (UCM)"),
+    View("Family", ":material/groups:", "Process (UCM)"),
+    View("Compare", ":material/balance:", "Process (UCM)", ("log", "family")),
+    View("Dashboards", ":material/insights:", "Analytics"),
+)
+
+DEFAULT = "Model"
+_BY_NAME: Dict[str, View] = {v.name: v for v in VIEWS}
+
+#: Session keys of the bar's widgets (not settings: the open view itself is
+#: the plain key ``view``).
+_WIDE_KEY = "viewbar_wide"
+_NARROW_KEY = "viewbar_narrow"
+_GROUP_KEY = "viewbar_group"
+_PICK_KEY = "viewbar_view"
+
+
+def names() -> List[str]:
+    """Every view's name, in bar order."""
+    return [v.name for v in VIEWS]
+
+
+def in_group(group: str) -> List[str]:
+    """The names of the views in ``group``, in bar order."""
+    return [v.name for v in VIEWS if v.group == group]
+
+
+def groups() -> List[str]:
+    """The groups that have at least one view."""
+    return [g for g in GROUPS if in_group(g)]
+
+
+def group_of(name: str) -> str:
+    return _BY_NAME[name].group
+
+
+def label(name: str) -> str:
+    """The view's name with its icon, for the bar."""
+    v = _BY_NAME.get(name)
+    return f"{v.icon} {name}" if v else name
+
+
+def current(state: MutableMapping) -> str:
+    """The open view: the session's ``view`` if it names a view, else the
+    default (an unknown name, say from a project saved by a newer app, falls
+    back rather than failing)."""
+    v = state.get("view")
+    return v if v in _BY_NAME else DEFAULT
+
+
+def apply_request(state: MutableMapping) -> None:
+    """Consume a ``goto_view`` request (Pin to a dashboard, an Export menu
+    entry), set by a control further down the page on the previous run."""
+    if "goto_view" in state:
+        req = state.pop("goto_view")
+        if req in _BY_NAME:
+            state["view"] = req
+
+
+def _seg_key(group: str) -> str:
+    return f"viewbar::{group}"
+
+
+def _picked_segment(key: str) -> None:
+    import streamlit as st
+
+    ss = st.session_state
+    pick = ss.get(key)
+    if pick is None:
+        # A click on the selected segment deselects it: keep the view open.
+        ss[key] = current(ss)
+    else:
+        ss["view"] = pick
+
+
+def _picked_group() -> None:
+    import streamlit as st
+
+    ss = st.session_state
+    group = ss.get(_GROUP_KEY)
+    if group in groups() and group_of(current(ss)) != group:
+        ss["view"] = in_group(group)[0]
+
+
+def _picked_view() -> None:
+    import streamlit as st
+
+    ss = st.session_state
+    if ss.get(_PICK_KEY) in _BY_NAME:
+        ss["view"] = ss[_PICK_KEY]
+
+
+def render_bar() -> str:
+    """Draw the view bar in the current container; return the open view.
+
+    Each widget's key is seeded from ``view`` before it is drawn, so the
+    widgets pass no default and always show the open view, whichever
+    layout or request last changed it.
+    """
+    import streamlit as st
+
+    ss = st.session_state
+    cur = current(ss)
+    ss["view"] = cur
+    st.markdown(f"<style>{CSS}</style>", unsafe_allow_html=True)
+    with st.container(key=_WIDE_KEY, horizontal=True, gap="medium"):
+        for group in groups():
+            key = _seg_key(group)
+            ss[key] = cur if group_of(cur) == group else None
+            st.segmented_control(
+                group, options=in_group(group), format_func=label,
+                key=key, on_change=_picked_segment, args=(key,),
+                width="content")
+    with st.container(key=_NARROW_KEY):
+        g1, g2 = st.columns(2)
+        ss[_GROUP_KEY] = group_of(cur)
+        g1.selectbox("Group", options=groups(), key=_GROUP_KEY,
+                     on_change=_picked_group)
+        ss[_PICK_KEY] = cur
+        # Plain names: a selectbox shows ":material/…:" literally.
+        g2.selectbox("View", options=in_group(group_of(cur)), key=_PICK_KEY,
+                     on_change=_picked_view)
+    return cur
+
+
+#: CSS for the bar: one layout per window width. The wide bar wraps on a
+#: laptop; below 640 px the dropdowns replace it.
+CSS = """
+      .st-key-viewbar_wide { margin-bottom: 4px; }
+      .st-key-viewbar_wide [data-testid="stWidgetLabel"] p {
+        font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+        color: var(--pm-muted);
+      }
+      .st-key-viewbar_narrow { display: none; }
+      @media (max-width: 640px) {
+        .st-key-viewbar_wide { display: none !important; }
+        .st-key-viewbar_narrow { display: block; }
+      }
+"""
