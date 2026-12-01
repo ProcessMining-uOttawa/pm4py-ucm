@@ -939,3 +939,57 @@ class HumanReadableNamesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlanOutlineTests(unittest.TestCase):
+    """plan_outline previews exactly the maps apply() builds."""
+
+    SPECS = [
+        "auto",
+        {"max_leaves_per_map": 1000, "min_leaves_to_decompose": 3,
+         "balance_ratio": 0.0},
+        {"max_leaves_per_map": 4, "min_leaves_to_decompose": 2,
+         "balance_ratio": 0.2},
+        {"on_root_sequence": False, "on_parallel": False,
+         "on_alternative": False, "on_loop": False,
+         "max_leaves_per_map": 1000, "min_leaves_to_decompose": 3},
+    ]
+
+    def _tree(self):
+        return T(operator="->", children=[
+            _seq("A1", "A2", "A3", "A4"),
+            T(operator="+", children=[_seq("B1", "B2", "B3"),
+                                      _seq("C1", "C2", "C3")]),
+            T(operator="X", children=[_seq("D1", "D2", "D3"), T(label=None)]),
+        ])
+
+    def test_off_is_none(self):
+        self.assertIsNone(_decomp.plan_outline(self._tree(), "off"))
+
+    def test_matches_apply(self):
+        for spec in self.SPECS:
+            with self.subTest(spec=spec):
+                tree = self._tree()
+                out = _decomp.plan_outline(tree, spec)
+                ucm = convert_to_ucm(self._tree(), decomposition=spec)
+                self.assertEqual(len(out), len(ucm.maps))
+                self.assertEqual(out[0]["name"], "root")
+                self.assertIsNone(out[0]["parent"])
+                self.assertEqual([o["name"] for o in out[1:]],
+                                 [m.name for m in ucm.maps[1:]])
+                # Every activity sits on exactly one map.
+                self.assertEqual(sum(o["activities"] for o in out), 13)
+                self.assertEqual(sum(o["stubs"] for o in out), len(out) - 1)
+                for i, o in enumerate(out[1:], 1):
+                    self.assertEqual(o["depth"],
+                                     out[o["parent"]]["depth"] + 1)
+                    self.assertLess(o["parent"], i)
+
+    def test_root_loop(self):
+        tree = T(operator="*", children=[_seq("A", "B", "C", "D"),
+                                         T(label=None)])
+        out = _decomp.plan_outline(tree, {"min_leaves_to_decompose": 2})
+        ucm = convert_to_ucm(T(operator="*", children=[
+            _seq("A", "B", "C", "D"), T(label=None)]),
+            decomposition={"min_leaves_to_decompose": 2})
+        self.assertEqual(len(out), len(ucm.maps))

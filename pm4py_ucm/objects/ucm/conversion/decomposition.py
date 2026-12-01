@@ -882,6 +882,47 @@ def apply(tree, parameters: Optional[Dict[str, Any]] = None) -> UCM:
     return ucm
 
 
+def plan_outline(tree, decomposition) -> Optional[List[Dict[str, Any]]]:
+    """The maps :func:`apply` would make for ``tree``, without building them.
+
+    A cheap preview (no UCM, no layout): one entry per map, root first, then
+    each map's plug-ins in stub order (pre-order). Each entry has
+
+    * ``name`` — ``"root"`` for the root map, else the plug-in map's name
+      (the same name :func:`apply` gives it);
+    * ``depth`` — 0 for the root map, 1 for its plug-ins, …;
+    * ``parent`` — the index of the map holding this plug-in's stub
+      (``None`` for the root);
+    * ``activities`` — the activity leaves drawn on this map itself (those
+      inside its plug-ins are counted there);
+    * ``stubs`` — how many plug-ins this map holds.
+
+    ``decomposition`` takes every form :func:`parse_decomposition` accepts;
+    ``"off"`` / ``None`` return ``None``.
+    """
+    opts = parse_decomposition(decomposition)
+    if opts is None:
+        return None
+    opts = _resolve_shape_dims(opts, tree)
+    tree = _maybe_wrap_root_loop(tree, opts)
+    plan = _build_plan(tree, opts)
+    info = _annotate(tree)
+    out: List[Dict[str, Any]] = []
+
+    def walk(p: _PlanNode, depth: int, parent: Optional[int]) -> None:
+        own = info[id(p.subtree)]["leaves"] - sum(
+            info[id(c)]["leaves"] for c in p.cuts)
+        idx = len(out)
+        out.append({"name": "root" if p.is_root else p.name,
+                    "depth": depth, "parent": parent,
+                    "activities": int(own), "stubs": len(p.cuts)})
+        for child in p.children:
+            walk(child, depth + 1, idx)
+
+    walk(plan, 0, None)
+    return out
+
+
 def _gather_plugin_performers(plugin_map: "UCM.UCMmap") -> List["UCM.ComponentElement"]:
     """Return the ordered, de-duplicated list of components used by
     ``plugin_map``'s responsibilities (and, transitively, the

@@ -86,6 +86,16 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   so the chips have fixed labels (no ① badge on them) and the folded
   statistics are a separate chip row.
 
+- **Custom decomposition** (#193, `_decomp_window`; pure helpers in
+  `ucm_app/decomp.py`): Custom in the Decomposition box (its `on_change`) or
+  ✎ seeds drafts and sets `_decomp_requested`; the window is drawn just
+  before mining (so a mining failure cannot keep it shut) and previews with
+  `decomposition.plan_outline` on the cached `_model_tree`. Its Apply sets
+  `applied_decomp` itself; Cancel / Escape (`on_dismiss`) puts back the
+  choice the box had (`_decomp_revert`). `decomp_custom_{mx,mn,br}` and
+  `decomp_on_*` are now plain committed keys (no widget); the operator
+  checkboxes are gone, a project that turns one off is honoured with a note.
+
 Still open in #196: `0.10.0a1`, the second deployment.
 
 ---
