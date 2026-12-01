@@ -17,7 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, List, MutableMapping, Tuple
 
-import streamlit as st
+# Streamlit is imported inside the functions that draw: the registry itself
+# stays importable without it (the CI tests run without Streamlit).
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,8 @@ def _seg_key(group: str) -> str:
 
 
 def _picked_segment(key: str) -> None:
+    import streamlit as st
+
     ss = st.session_state
     pick = ss.get(key)
     if pick is None:
@@ -118,6 +121,8 @@ def _picked_segment(key: str) -> None:
 
 
 def _picked_group() -> None:
+    import streamlit as st
+
     ss = st.session_state
     group = ss.get(_GROUP_KEY)
     if group in groups() and group_of(current(ss)) != group:
@@ -125,6 +130,8 @@ def _picked_group() -> None:
 
 
 def _picked_view() -> None:
+    import streamlit as st
+
     ss = st.session_state
     if ss.get(_PICK_KEY) in _BY_NAME:
         ss["view"] = ss[_PICK_KEY]
@@ -137,6 +144,8 @@ def render_bar() -> str:
     widgets pass no default and always show the open view, whichever
     layout or request last changed it.
     """
+    import streamlit as st
+
     ss = st.session_state
     cur = current(ss)
     ss["view"] = cur
