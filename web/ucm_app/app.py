@@ -4563,9 +4563,16 @@ if _view == "Model":
             _cost_rows = {}
         if _cost_rows:
             _cost_total = sum(v["total"] for v in _cost_rows.values())
+            # The summary line names the top performers, so the collapsed
+            # section already answers "who costs most" (#197).
+            _cost_top = sorted(_cost_rows.items(),
+                               key=lambda kv: -kv[1]["total"])[:2]
+            _cost_top_txt = ", ".join(
+                f"{k} {v['share']:.0%}" for k, v in _cost_top)
             with st.expander(
                     f"Costs by performer — {_cost_total:,.2f}"
-                    f"{' ' + currency if currency else ''} in all",
+                    f"{' ' + currency if currency else ''} in all"
+                    + (f" · top: {_cost_top_txt}" if _cost_top_txt else ""),
                     expanded=False, icon=":material/payments:"):
                 st.caption(
                     f"The sum of `{'`, `'.join(cost_columns)}` per event, by "
@@ -4606,12 +4613,24 @@ if _view == "Model":
             "while the replay is off: finding them needs the replay "
             "offered above.")
 
-    # ---- Toolbar (V7, #197): notation, then Export ▾ and Pin ----------------
+    # ---- Toolbar (V7, #197): notation, height, then Export ▾ and Pin -------
     # Above the diagram, in one row. The Export and Pin menus are filled
     # further down, once the SVG exists; Streamlit lets a later block write
-    # into a column created here.
-    _tb_not, _tb_gap, _tb_export, _tb_pin = st.columns(
-        [2.4, 3, 1.4, 1.2], vertical_alignment="center")
+    # into a column created here. Zoom and Fit stay inside the viewer, on
+    # the diagram itself: the viewer is a one-way iframe, so a Streamlit
+    # button there would cost a rerun per click.
+    _tb_not, _tb_height, _tb_gap, _tb_export, _tb_pin = st.columns(
+        [2.4, 1.3, 1.7, 1.4, 1.2], vertical_alignment="center")
+    # The diagram window's height: sticky, so it survives a visit to
+    # another view (a display preference, not saved in projects).
+    _sticky("model_svg_height", lambda: 620)
+    with _tb_height.popover("Height", icon=":material/height:",
+                            width="stretch"):
+        st.slider(
+            "Diagram height (px)", min_value=320, max_value=1600, step=40,
+            key="model_svg_height",
+            help="Make the diagram window taller or shorter.")
+    _sticky_save("model_svg_height")
     # Not keyed to cfg_notation: a main-area radio bound to a key that was
     # seeded before it first rendered came up on its first option (UCM)
     # instead of the seeded BPMN. It shows the committed value and commits a
@@ -4650,7 +4669,8 @@ if _view == "Model":
         _svg_err = f"{type(_exc).__name__}: {_exc}"
 
     if _svg is not None:
-        _svg_viewer(_svg, height=620)
+        _svg_viewer(_svg, height=int(st.session_state["model_svg_height"]),
+                    resizable=False)
         _heat_caption = ""
         if overlay_heatmap and (overlay_nodes or overlay_edges):
             _heat_bits = []
@@ -4695,8 +4715,8 @@ if _view == "Model":
             f"Mined model ({notation}, "
             f"decomposition={decomposition_preset}) — vector SVG; "
             "Ctrl + scroll (or pinch, or the − / + buttons) to zoom, drag "
-            "to pan. Export it as SVG, PNG, .jucm or BPMN from the toolbar "
-            "above." + _count_caption + _heat_caption
+            "to pan; Fit resets. Export it as SVG, PNG, .jucm or BPMN "
+            "from the toolbar above." + _count_caption + _heat_caption
         )
     else:
         # SVG failed for some reason — fall back to a PNG so the model is
@@ -4765,6 +4785,17 @@ if _view == "Model":
         file_name=_safe_download_name(Path(log_name).stem, ".jucm"),
         mime="application/xml", width="stretch",
     )
+    # With scenarios: they are synthesised in the Scenarios view, with its
+    # own settings, and downloaded there — this only takes you to it (a
+    # result kept from an earlier run may not match today's settings, so
+    # it is not offered here).
+    if d3.button(".jucm with scenarios…", key="model_jucm_scn",
+                 icon=":material/arrow_forward:", width="stretch",
+                 help="Opens the Scenarios view, where the scenarios are "
+                      "synthesised and the .jucm with them is "
+                      "downloaded."):
+        st.session_state["goto_view"] = "Scenarios"
+        st.rerun()
     # BPMN 2.0 — built on request (a press, then the download), keyed like
     # the PNG so a heat-map or model change re-arms it.
     _bpmn_key = f"model_bpmn::{file_hash}::{_heat_tag}"
