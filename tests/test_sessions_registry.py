@@ -123,11 +123,14 @@ def test_collect_rejects_missing_id():
 
 
 def test_app_gather_matches_registry():
-    """CI drift guard: the app's ``_proj_values`` gather dict must have exactly
-    the registered ids — so adding a Param without gathering it (or vice
-    versa) fails here rather than silently dropping a setting on save. Parsed
-    statically (no execution), so Streamlit isn't needed."""
+    """CI drift guard: the app's ``_proj_values`` gather dict must hold
+    exactly the custom parameters, and splice in ``gather_bound`` for the
+    bound ones — so adding a Param without gathering it (or vice versa) fails
+    here rather than silently dropping a setting on save. Parsed statically
+    (no execution), so Streamlit isn't needed."""
     import ast
+
+    from sessions.registry import bound
 
     app = _APP.read_text(encoding="utf-8")
     tree = ast.parse(app)
@@ -141,7 +144,12 @@ def test_app_gather_matches_registry():
                     if isinstance(k, ast.Constant)}
             break
     assert keys is not None, "could not find the _proj_values gather dict"
-    assert keys == set(param_ids())
+    assert "gather_bound(" in app, "the gather no longer splices gather_bound"
+    bound_ids = {p.id for p in bound()}
+    assert not keys & bound_ids, (
+        f"bound parameter(s) {sorted(keys & bound_ids)} are also gathered by "
+        "hand: drop them from _proj_values")
+    assert keys | bound_ids == set(param_ids())
 
 
 def _app_func_sources(*names):
@@ -164,12 +172,17 @@ def test_apply_project_config_restores_every_registry_param():
     ``_apply_filter_spec_to_state`` for the keys inside ``filter_spec``) — so a
     Param added to the registry can't be saved yet silently never restored.
     Static parse; Streamlit isn't needed."""
+    from sessions.registry import bound
+
     src = _app_func_sources("_apply_project_config",
                             "_apply_filter_spec_to_state")
     assert "_apply_project_config" in src, "could not find _apply_project_config"
+    assert "restore_bound(cfg" in src["_apply_project_config"], (
+        "the restore no longer hands bound parameters to restore_bound")
     joined = "\n".join(src.values())
-    missing = [p for p in param_ids()
-               if f'"{p}"' not in joined and f"'{p}'" not in joined]
+    bound_ids = {p.id for p in bound()}
+    missing = [p for p in param_ids() if p not in bound_ids
+               and f'"{p}"' not in joined and f"'{p}'" not in joined]
     assert not missing, (
         f"the restore path never references registry param(s): {missing} — "
         "seed them in _apply_project_config so a saved project restores them")
@@ -227,11 +240,14 @@ def test_family_min_cases_survives_saving_from_another_view():
     del ss["cfg_family_min_cases"]
     # The raw key is gone, but the save gather still sees 50, not the default.
     assert ns["_sticky_get"]("cfg_family_min_cases", 10) == 50
-    # And the gather is actually wired to _sticky_get for the family sizes.
-    app = _APP.read_text(encoding="utf-8")
+    # And the gather really reads the mirror for the family sizes: they are
+    # sticky-bound, and the generic gather prefers the live key, then it.
+    from sessions.registry import REGISTRY, gather_bound
+    by_widget = {p.widget: p for p in REGISTRY}
     for key in ("cfg_family_min_cases", "cfg_family_max_values",
                 "cfg_family_bins"):
-        assert f'_sticky_get("{key}"' in app, key
+        assert by_widget[key].bind == "sticky", key
+    assert gather_bound(ss)["family_min_cases"] == 50
 
 
 def test_family_attr_restores_before_its_view_is_opened():
@@ -318,12 +334,21 @@ def test_simulation_restores_before_the_scenarios_view_is_opened():
                          options=("coverage", "compare")) == "compare"
     assert ns["_sticky"]("sim_a", lambda: "v1_Quick",
                          options=["v1_Quick", "v2_Analyze"]) == "v2_Analyze"
-    # And the wiring is really there on both sides.
-    restore = _app_func_sources(
-        "_apply_project_config")["_apply_project_config"]
+    # And the wiring is really there on both sides: all four are
+    # sticky-bound, so the generic restore seeds their mirrors and the
+    # generic gather reads them back.
+    from sessions.registry import REGISTRY, gather_bound, restore_bound
+    by_widget = {p.widget: p for p in REGISTRY}
     for key in ("sim_mode", "sim_cov_picks", "sim_a", "sim_b"):
-        assert f'_sticky_seed("{key}"' in restore, key
-        assert f'_sticky_get("{key}"' in _APP.read_text(encoding="utf-8"), key
+        assert by_widget[key].bind == "sticky", key
+    state, slot = {}, {}
+    restore_bound({"simulation_mode": "compare", "simulation_a": "v2_Analyze",
+                   "simulation_scenarios": ["v1_Quick"]}, state, slot)
+    assert state["_keep::sim_mode"] == "compare" and "sim_mode" not in state
+    got = gather_bound(state)
+    assert got["simulation_mode"] == "compare"
+    assert got["simulation_a"] == "v2_Analyze"
+    assert got["simulation_scenarios"] == ["v1_Quick"]
 
 
 def test_restored_scenario_that_no_longer_exists_is_dropped():

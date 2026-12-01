@@ -2170,14 +2170,9 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     ss = st.session_state
     pr = {}          # restore slot for value=/default= widgets (see _rv)
     notes = []
-    # noise / min_support render before the log gate, so they've already been
-    # drawn (key set) by the time a project loads — the restore slot can't
-    # override an existing key, so set these keys directly (their widgets pass
-    # no value=, so this is warning-free).
-    if "noise_threshold" in cfg:
-        ss["cfg_noise"] = float(cfg["noise_threshold"])
-    if "min_support" in cfg:
-        ss["cfg_min_support"] = float(cfg["min_support"])
+    # Every parameter bound to one widget in the registry (its key, sticky
+    # mirror or restore slot; #174). What follows is the custom remainder.
+    _sessions.restore_bound(cfg, ss, pr)
     # Same reason: the Infrequent paths controls sit in the sidebar above
     # the log gate. A project saved before they existed leaves them off.
     # The section is a toggle: open (and on) exactly when the project has a
@@ -2199,22 +2194,14 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     # mirrors, since the Model view may not be the one rendering now).
     if cfg.get("handover_mined"):
         ss[_handover_flag(fh)] = True
-    if "handover_colour" in cfg:
-        _sticky_seed("ho_colour", str(cfg["handover_colour"] or "count"))
-    elif cfg.get("handover_heatmap"):
+    if "handover_colour" not in cfg and cfg.get("handover_heatmap"):
         # A project saved by the boolean heat-map switch this replaced.
         _sticky_seed("ho_colour", "delay")
-    if "handover_min_count" in cfg:
-        _sticky_seed("ho_min", max(1, int(cfg["handover_min_count"] or 1)))
     # The cost columns: a sidebar multiselect, clamped to the log's columns
     # when it renders; None (an older project) leaves the detection to run.
     if cfg.get("cost_columns") is not None:
         ss["cfg_cost_cols"] = [str(c) for c in cfg["cost_columns"]]
         ss[f"cost_cols_seeded::{fh}"] = True
-    if "currency" in cfg:
-        ss["cfg_currency"] = str(cfg["currency"] or "")
-    if "notation" in cfg:
-        ss["cfg_notation"] = "BPMN" if cfg["notation"] == "bpmn" else "UCM"
     if "decomposition" in cfg:
         from pm4py_ucm.objects.ucm.conversion.decomposition import AUTO_DIM
         _dec = cfg["decomposition"]
@@ -2304,31 +2291,6 @@ def _apply_project_config(cfg, fh, csv_columns=None):
         # The seventh (start timestamp) is optional too: absent means none.
         ss["csv_start"] = _csv_start_col(_cols) or _NONE_OPT
     _apply_filter_spec_to_state(cfg.get("filter_spec", []), fh, pr)
-    if "scenario_strategy" in cfg:
-        ss["cond_strategy"] = cfg["scenario_strategy"]
-    if "scenario_group_name" in cfg:
-        pr["cfg_group_name"] = cfg["scenario_group_name"]
-    if "scenario_max_loop_iterations" in cfg:
-        pr["cfg_scn_max_loop"] = int(cfg["scenario_max_loop_iterations"])
-    if "scenario_decision_tree_max_depth" in cfg:
-        pr["cfg_scn_dt_depth"] = int(cfg["scenario_decision_tree_max_depth"])
-    # Simulation highlight. The section lives at the bottom of the Scenarios
-    # view, which is usually not the active view on load, so its widget keys
-    # would be garbage collected before they were ever rendered — seed the
-    # durable sticky mirror (_sticky_seed), like the Family attributes above.
-    # The mode is an identifier; anything else in the file is ignored rather
-    # than fed to the radio, whose options are identifiers too.
-    if cfg.get("simulation_mode") in _SIM_MODES:
-        _sticky_seed("sim_mode", cfg["simulation_mode"])
-    if cfg.get("simulation_scenarios"):
-        _sticky_seed("sim_cov_picks", list(cfg["simulation_scenarios"]))
-    # A/B are scenario names; the widgets clamp an unknown one to their default
-    # once the synthesis has run, so a re-mine that drops a scenario degrades
-    # to the default pair instead of erroring.
-    if cfg.get("simulation_a"):
-        _sticky_seed("sim_a", cfg["simulation_a"])
-    if cfg.get("simulation_b"):
-        _sticky_seed("sim_b", cfg["simulation_b"])
     _fa = cfg.get("family_attrs") or []
     if _fa:
         # The Family view's attribute selectboxes are main-area widgets, so
@@ -2347,30 +2309,9 @@ def _apply_project_config(cfg, fh, csv_columns=None):
         # one-shot auto-mine so opening the Family tab reproduces the family
         # (and therefore Compare) the way the other views already reproduce.
         ss["_family_auto_mine"] = True
-    # Min/max/bins are sticky main-area widgets too: seed the durable mirror
-    # (not the restore slot, which is only consumed when the Family view first
-    # renders) so an immediate re-save from another view keeps the real values
-    # rather than falling back to the widget defaults.
-    if "split_attribute" in cfg:
-        _sticky_seed("cfg_split_attr", cfg["split_attribute"] or _NONE_OPT)
-        st.session_state.pop("cfg_split_attr", None)
-    if "family_min_cases" in cfg:
-        _sticky_seed("cfg_family_min_cases", int(cfg["family_min_cases"]))
-    if "family_max_values" in cfg:
-        _sticky_seed("cfg_family_max_values", int(cfg["family_max_values"]))
-    if "family_bins" in cfg:
-        _sticky_seed("cfg_family_bins", int(cfg["family_bins"]))
     for pair in (cfg.get("family_include_values") or []):
         _attr, _labels = tuple(pair)
         _sticky_seed(f"family_values_{_attr}", list(_labels))
-    # Compare's cell selectboxes pass index=, so they restore through the
-    # slot (read via _rv to compute the index), not a direct key-set which
-    # would clash with index= and warn. Applied best-effort once the family is
-    # mined; a cell that no longer exists falls back to the default (§8).
-    if cfg.get("compare_a") is not None:
-        pr["cmp_cell_a"] = cfg["compare_a"]
-    if cfg.get("compare_b") is not None:
-        pr["cmp_cell_b"] = cfg["compare_b"]
     if "family_dedup" in cfg:
         # The de-dup checkbox is keyed by the family fingerprint, which is not
         # known until the family is mined — stash the value for the checkbox to
@@ -2379,8 +2320,6 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     if _fa:
         notes.append("the Family tab re-mines automatically when you open it; "
                      "Compare then follows.")
-    if "active_view" in cfg:
-        ss["view"] = cfg["active_view"]
     ss["_project_restore"] = pr
     return notes
 
@@ -4429,12 +4368,13 @@ with st.sidebar:
     _dash_snapshot = (st.session_state.get("dashboards_snapshot")
                       if _BRIDGE_OK else None)
     try:
+        # Every parameter bound to one widget in the registry is read
+        # generically (live key, sticky mirror, pending restore slot; #174);
+        # the dict below is the custom remainder.
         _proj_values = {
-            "noise_threshold": float(noise_threshold),
-            "min_support": float(min_support),
-            "notation": style,
+            **_sessions.gather_bound(
+                st.session_state, st.session_state.get("_project_restore")),
             "decomposition": decomposition_spec,
-            "split_attribute": split_attribute,
             # What the controls ask for, not what is in force: a replay the
             # user declined must not erase the setting from the project.
             "prune_min_cases": int(prune_spec_wanted[0]
@@ -4444,17 +4384,11 @@ with st.sidebar:
             # The checkbox itself, so it survives both thresholds at 0.
             "prune_drop_cases": bool(_prune_drop),
             "resource_attribute": resource_attribute,
-            # The hand-over section: mined this session, and its picture's
-            # settings (sticky mirrors, since the widgets only render in
-            # the Model view).
+            # Mined this session (a flag keyed by the log).
             "handover_mined": bool(st.session_state.get(
                 _handover_flag(file_hash))),
-            "handover_colour": str(_sticky_get("ho_colour", "count")),
-            "handover_min_count": int(_sticky_get("ho_min", 1) or 1),
-            # The cost columns as chosen (an empty list is "none"), and
-            # the currency label.
+            # The cost columns as chosen (an empty list is "none").
             "cost_columns": list(cost_columns),
-            "currency": currency,
             # The picks, not the replay-off fallbacks — see the comment at
             # the opt-out checkbox.
             "overlay_nodes": list(overlay_nodes_picked),
@@ -4464,36 +4398,11 @@ with st.sidebar:
             "overlay_heatmap_scope": overlay_heat_scope,
             "filter_spec": filter_spec,
             "csv_columns": list(csv_columns) if csv_columns else None,
-            "scenario_strategy": st.session_state.get(
-                "cond_strategy", "variant"),
-            "scenario_group_name": st.session_state.get(
-                "cfg_group_name", "MinedScenarios"),
-            "scenario_max_loop_iterations": int(st.session_state.get(
-                "cfg_scn_max_loop", 2)),
-            "scenario_decision_tree_max_depth": int(st.session_state.get(
-                "cfg_scn_dt_depth", 3)),
-            # Simulation highlight. Read through the sticky mirror: this
-            # gather runs in the sidebar on every view, and the Simulation
-            # widgets only exist while the Scenarios view is rendered.
-            "simulation_mode": _sticky_get("sim_mode", "coverage"),
-            "simulation_scenarios": list(
-                _sticky_get("sim_cov_picks", []) or []),
-            "simulation_a": _sticky_get("sim_a", None),
-            "simulation_b": _sticky_get("sim_b", None),
             "family_attrs": list(st.session_state.get("cfg_family_attrs", [])),
-            # Read the sticky mirror, not the raw widget keys: those are
-            # garbage collected while the Family view isn't the active one, so
-            # saving from another view would otherwise capture the defaults.
-            "family_min_cases": int(_sticky_get("cfg_family_min_cases", 10)),
-            "family_max_values": int(_sticky_get("cfg_family_max_values", 8)),
-            "family_bins": int(_sticky_get("cfg_family_bins", 4)),
             "family_include_values": st.session_state.get(
                 "cfg_family_include_values"),
             "family_dedup": bool(st.session_state.get(
                 "cfg_family_dedup", False)),
-            "compare_a": st.session_state.get("cmp_cell_a"),
-            "compare_b": st.session_state.get("cmp_cell_b"),
-            "active_view": st.session_state.get("view", "Model"),
         }
         _proj_source = ("sample"
                         if log_name in {p.name for p in samples}

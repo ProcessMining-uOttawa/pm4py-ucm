@@ -35,8 +35,9 @@ _ROOT = Path(__file__).resolve().parent.parent
 from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package, #196)
 sys.path.insert(0, str(_ROOT / "web"))
 
+import sessions as _sessions_pkg  # noqa: E402
 from sessions.registry import (  # noqa: E402
-    NOT_PERSISTED, WIDGET_PARAMS, param_ids,
+    NOT_PERSISTED, WIDGET_PARAMS, bound, param_ids,
 )
 from tests.test_sessions_registry import FULL_VALUES  # noqa: E402
 
@@ -75,7 +76,9 @@ def test_every_settings_widget_names_its_parameter_or_is_listed():
 def test_the_widget_map_is_current():
     """A mapped key that no longer exists in the app is stale, and every
     parameter it names must be registered."""
-    keys = _settings_keys_in_app()
+    # A bound widget may use any key (``cond_strategy``, ``view``), so a
+    # mapped key counts as current when the app names it in any key=.
+    keys = _settings_keys_in_app() | set(re.findall(r'key="([a-z_]+)"', _SRC))
     stale = sorted(k for k in list(WIDGET_PARAMS) + list(NOT_PERSISTED)
                    if k not in keys)
     assert not stale, f"registry maps widget key(s) no longer in the app: {stale}"
@@ -116,6 +119,8 @@ def _restore(cfg, fh="fh"):
     st = types.SimpleNamespace(session_state={})
     ns = _Globals({
         "st": st, "_NONE_OPT": "(none)", "_NEWER_PROJECT_NOTE": "newer",
+        # The real package: the restore hands bound parameters to it (#174).
+        "_sessions": _sessions_pkg,
         "Optional": object, "List": list, "Dict": dict, "Tuple": tuple,
         "__builtins__": __builtins__,
     })
@@ -131,24 +136,18 @@ def _restore(cfg, fh="fh"):
     return ss, ss.get("_project_restore", {})
 
 
-#: Where each parameter must leave a trace on restore: keys looked up in
-#: session state as written, as a ``_keep::`` sticky mirror, or in the
-#: restore slot. A parameter missing here fails the guard: say where its
+#: Where each custom parameter must leave a trace on restore: keys looked
+#: up in session state as written, as a ``_keep::`` sticky mirror, or in the
+#: restore slot. A bound parameter's trace is its widget (derived from the
+#: registry); a custom one missing here fails the guard: say where its
 #: restore writes.
-_TRACES = {
-    "noise_threshold": ["cfg_noise"],
-    "min_support": ["cfg_min_support"],
-    "notation": ["cfg_notation"],
+_CUSTOM_TRACES = {
     "decomposition": ["cfg_decomp_preset", "applied_decomp"],
-    "split_attribute": ["cfg_split_attr"],
     "prune_min_cases": ["cfg_prune_cases"],
     "prune_min_share": ["cfg_prune_share"],
     "prune_drop_cases": ["cfg_prune_drop"],
     "handover_mined": ["ho_mined::fh"],
-    "handover_colour": ["ho_colour"],
-    "handover_min_count": ["ho_min"],
     "cost_columns": ["cfg_cost_cols"],
-    "currency": ["cfg_currency"],
     "resource_attribute": ["cfg_resource_choice"],
     "overlay_nodes": ["overlay_nodes::fh"],
     "overlay_edges": ["overlay_edges::fh"],
@@ -157,24 +156,11 @@ _TRACES = {
     "overlay_heatmap_scope": ["overlay_heat_scope::fh"],
     "filter_spec": ["rename_map_applied", "flt_excl::fh", "log_filter_on"],
     "csv_columns": ["applied_csv_columns"],
-    "scenario_strategy": ["cond_strategy"],
-    "scenario_group_name": ["cfg_group_name"],
-    "scenario_max_loop_iterations": ["cfg_scn_max_loop"],
-    "scenario_decision_tree_max_depth": ["cfg_scn_dt_depth"],
-    "simulation_mode": ["sim_mode"],
-    "simulation_scenarios": ["sim_cov_picks"],
-    "simulation_a": ["sim_a"],
-    "simulation_b": ["sim_b"],
     "family_attrs": ["cfg_family_attrs", "family_attr1"],
-    "family_min_cases": ["cfg_family_min_cases"],
-    "family_max_values": ["cfg_family_max_values"],
-    "family_bins": ["cfg_family_bins"],
     "family_include_values": ["family_values_case:region"],
     "family_dedup": ["_pending_family_dedup"],
-    "compare_a": ["cmp_cell_a"],
-    "compare_b": ["cmp_cell_b"],
-    "active_view": ["view"],
 }
+_TRACES = {**{p.id: [p.widget] for p in bound()}, **_CUSTOM_TRACES}
 
 
 def _present(ss, pr, key):
@@ -209,3 +195,12 @@ def test_restore_reads_the_values_it_was_given():
     assert ss["cfg_prune_drop"] is True and ss["cfg_prune_on"] is True
     assert ss["_keep::sim_mode"] == "compare"
     assert ss["view"] == "Compare"
+    assert ss["cfg_notation"] == "BPMN" and ss["cfg_currency"] == "CAD"
+    assert pr["cmp_cell_a"] == "North" and pr["cfg_group_name"] == "MyScenarios"
+    assert ss["_keep::cfg_family_bins"] == 5
+
+
+def test_custom_traces_name_only_custom_parameters():
+    """A parameter is either bound (generic restore) or listed here."""
+    both = sorted(set(_CUSTOM_TRACES) & {p.id for p in bound()})
+    assert not both, f"bound parameters need no custom trace: {both}"
