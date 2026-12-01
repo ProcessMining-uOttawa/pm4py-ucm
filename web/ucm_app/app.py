@@ -2735,6 +2735,10 @@ _ROLE_START, _ROLE_ROLE, _ROLE_RES = "Start timestamp", "Role", "Resource"
 _ROLE_COST, _ROLE_OTHER = "Cost — summed per event", "Other (kept as attribute)"
 _COLUMN_ROLES = [_ROLE_OTHER, _ROLE_CASE, _ROLE_ACT, _ROLE_TS, _ROLE_START,
                  _ROLE_ROLE, _ROLE_RES, _ROLE_COST]
+#: The roles picked one column each in the column step, and whether
+#: "(none)" is allowed.
+_PICK_ROLES = [(_ROLE_CASE, False), (_ROLE_ACT, False), (_ROLE_TS, False),
+               (_ROLE_START, True), (_ROLE_ROLE, True), (_ROLE_RES, True)]
 #: The auto-pick's widget keys, in the order of _CSV_AUTOPICK, as roles.
 _AUTOPICK_ROLE = {"csv_case": _ROLE_CASE, "csv_activity": _ROLE_ACT,
                   "csv_timestamp": _ROLE_TS, "csv_start": _ROLE_START,
@@ -2782,9 +2786,12 @@ def _open_columns_step():
     if not columns:
         st.error(f"No columns found in this {_TABLE_LABELS[kind]}.")
         return
-    st.dataframe(preview, hide_index=True, width="stretch", height=250)
-
-    # One dropdown per column, guessed from the headers once per file.
+    # Pick by role, not by column (#188): six dropdowns and one cost list,
+    # however many attribute columns the file has; every column no role
+    # names stays in the log as an attribute. Guessed once per file.
+    def _pick_key(role):
+        return f"open_pick::{fh}::{sheet}::{role}"
+    cost_key = f"open_costs::{fh}::{sheet}"
     seed = f"open_roles_seeded::{fh}::{sheet}"
     if not ss.get(seed):
         guess = _guess_roles(columns)
@@ -2798,19 +2805,36 @@ def _open_columns_step():
                     g[_ROLE_RES], False, g[_ROLE_START], sheet), (), fh)
         except Exception:
             cost_guess = []
-        for c in columns:
-            ss[f"open_role::{fh}::{sheet}::{c}"] = (
-                _ROLE_COST if c in cost_guess and guess[c] == _ROLE_OTHER
-                else guess[c])
+        for role, optional in _PICK_ROLES:
+            ss[_pick_key(role)] = g[role] or (_NONE_OPT if optional
+                                              else columns[0])
+        ss[cost_key] = [c for c in columns
+                        if c in cost_guess and guess[c] == _ROLE_OTHER]
         ss[seed] = True
-    st.caption("What each column means. Columns left as *Other* stay in the "
-               "log as attributes (for filters, families and splits).")
-    per_row = 4
-    for i in range(0, len(columns), per_row):
-        cells = st.columns(per_row)
-        for cell, c in zip(cells, columns[i:i + per_row]):
-            cell.selectbox(c, _COLUMN_ROLES, key=f"open_role::{fh}::{sheet}::{c}")
-    roles = {c: ss[f"open_role::{fh}::{sheet}::{c}"] for c in columns}
+    st.caption("Which column holds what. Every other column stays in the log "
+               "as an attribute (for filters, families and splits).")
+    for row in (_PICK_ROLES[:3], _PICK_ROLES[3:]):
+        for cell, (role, optional) in zip(st.columns(3), row):
+            cell.selectbox(role, ([_NONE_OPT] if optional else []) + columns,
+                           key=_pick_key(role))
+    costs = st.multiselect(
+        _ROLE_COST, columns, key=cost_key,
+        help="Numeric columns that hold a cost per event; their sum is the "
+             "event's cost. Columns named like a cost are picked for you.")
+    picks = {role: ss[_pick_key(role)] for role, _ in _PICK_ROLES
+             if ss[_pick_key(role)] != _NONE_OPT}
+
+    # The preview names each column's role in its header, above the data.
+    header: Dict[str, List[str]] = {}
+    for role, col in picks.items():
+        header.setdefault(col, []).append(role)
+    for col in costs:
+        header.setdefault(col, []).append("Cost")
+    st.dataframe(
+        preview, hide_index=True, width="stretch", height=250,
+        column_config={col: st.column_config.Column(
+            label=f"{' + '.join(rs)} · {col}") for col, rs in header.items()})
+    clashes = [c for c, rs in header.items() if len(rs) > 1]
 
     o1, o2 = st.columns(2)
     dayfirst = o1.checkbox(
@@ -2824,9 +2848,9 @@ def _open_columns_step():
 
     # The check before opening.
     def one(role):
-        hits = [c for c, r in roles.items() if r == role]
-        return hits
-    problems = []
+        return [picks[role]] if role in picks else []
+    problems = [f"`{c}` is chosen for two roles ({' and '.join(header[c])})"
+                for c in clashes]
     for role in (_ROLE_CASE, _ROLE_ACT, _ROLE_TS):
         n = len(one(role))
         if n != 1:
@@ -2846,7 +2870,6 @@ def _open_columns_step():
         bad = _csv_mapping_problem(payload, kind, mapping, fh)
         if bad:
             problems.append(bad)
-    costs = one(_ROLE_COST)
     with st.container(border=True):
         st.markdown("**:material/fact_check: Check before opening**")
         if problems:

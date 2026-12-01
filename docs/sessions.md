@@ -489,9 +489,11 @@ accepted with a warning. Anything only partially applied is listed at the
 top of the page.
 
 A table (CSV, Excel, Parquet) continues in the same window with a **column
-step**: a preview, one role per column (case id, activity, timestamp,
-start, role, resource, *cost — summed per event*, or kept as an
-attribute), date order and currency, and a check before opening (cases,
+step**: one dropdown per role (case id, activity, timestamp, start, role,
+resource) and a list of cost columns (*summed per event*), so the step
+stays the same size however many attribute columns a file has; every other
+column stays an attribute. A preview names each column's role in its
+header. Then date order, currency, and a check before opening (cases,
 events, activities, late starts, missing performers). Its result is the same
 `csv_columns` mapping a project stores, plus the cost columns and currency.
 
