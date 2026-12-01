@@ -342,15 +342,19 @@ replay-based metrics on a large log. Details in
   not-too-many maps.
 - **Pre-set: Max=8/Min=4** and **Pre-set: Max=6/Min=3** — pin those fixed
   dimensions instead of fitting them, for when you want a specific granularity.
-- **Custom** — set `max_leaves_per_map`, `min_leaves_to_decompose` and
-  `balance_ratio` by hand.
+- **Custom** — opens the **Custom decomposition** window (the ✎ beside the
+  box reopens it): *Largest map* (`max_leaves_per_map`), *Smallest plug-in*
+  (`min_leaves_to_decompose`) and *Balance* (`balance_ratio`) sliders,
+  *Start from* buttons (auto's sizes for this log, 6 / 3, 8 / 4), and a
+  preview of the root map and its plug-ins with their activity counts. Apply
+  remines; Cancel puts back the previous choice.
 
-All modes decompose on **every** operator kind. Any non-off mode reveals an
-**Advanced decomposition** expander with the four toggles
-(`on_root_sequence`, `on_parallel`, `on_alternative`, `on_loop`) — all on by
-default — if you ever want to exclude one; under **Custom** the size inputs are
-editable there, and `auto` / the pre-sets show their values as a caption. Click
-**Apply changes** to remine. See the main README's
+Every mode decomposes on **every** operator kind: the four operator rules
+(`on_root_sequence`, `on_parallel`, `on_alternative`, `on_loop`) are no longer
+in the app. The API keeps them, and a saved project that turns one off is
+honoured, with a note in the rail and the window (and a button to cut on every
+operator again). Choosing off, auto or a pre-set shows **Apply changes** to
+remine. See the main README's
 [Hierarchical decomposition](../README.md#hierarchical-decomposition)
 section for what each key does.
 

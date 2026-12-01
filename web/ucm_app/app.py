@@ -81,6 +81,7 @@ _PILImage.MAX_IMAGE_PIXELS = 1_000_000_000
 # V7: helpers moved out of the script (#196).
 from ucm_app import views as _views
 from ucm_app import windows as _win
+from ucm_app import decomp as _decomp
 from ucm_app.ui import (  # noqa: F401
     _embed_html,
 )
@@ -1887,7 +1888,7 @@ st.markdown(
         background: var(--pm-rail);
         border-right: 1px solid var(--pm-border);
       }
-      /* The rail's buttons (Rename activities…, Advanced decomposition,
+      /* The rail's buttons (Rename activities…, Log columns…,
          Split by attribute…) read like its expander headers: icon and
          text on the left, not centred. */
       section[data-testid="stSidebar"] .stButton > button {
@@ -2317,41 +2318,8 @@ def _apply_project_config(cfg, fh, csv_columns=None):
         ss["cfg_cost_cols"] = [str(c) for c in cfg["cost_columns"]]
         ss[f"cost_cols_seeded::{fh}"] = True
     if "decomposition" in cfg:
-        from pm4py_ucm.objects.ucm.conversion.decomposition import AUTO_DIM
-        _dec = cfg["decomposition"]
-        if _dec == "off" or not _dec:
-            ss["applied_decomp"] = "off"
-            ss["cfg_decomp_preset"] = "off"
-        else:
-            _dd = {str(k): v for k, v in (tuple(p) for p in _dec)}
-            ss["applied_decomp"] = tuple(sorted(_dd.items()))
-            # Boundary-rule toggles (fixed keys, shared across modes).
-            for _bk in ("on_root_sequence", "on_parallel",
-                        "on_alternative", "on_loop"):
-                if _bk in _dd:
-                    ss[f"decomp_{_bk}"] = bool(_dd[_bk])
-            # Map the stored dimensions back to the dropdown choice; anything
-            # that isn't auto or an exact pre-set is the Custom entry, whose
-            # fields are seeded (via the restore slot) with the saved values.
-            _mx = _dd.get("max_leaves_per_map")
-            _mn = _dd.get("min_leaves_to_decompose")
-            _br = _dd.get("balance_ratio", 0.2)
-            if _mx == AUTO_DIM or _mn == AUTO_DIM:
-                ss["cfg_decomp_preset"] = "auto"
-            elif (_mx, _mn, _br) == (8, 4, 0.2):
-                ss["cfg_decomp_preset"] = "Pre-set: Max=8/Min=4"
-            elif (_mx, _mn, _br) == (6, 3, 0.2):
-                ss["cfg_decomp_preset"] = "Pre-set: Max=6/Min=3"
-            else:
-                ss["cfg_decomp_preset"] = "Custom"
-                if isinstance(_mx, int):
-                    pr["decomp_custom_mx"] = int(_mx)
-                if isinstance(_mn, int):
-                    pr["decomp_custom_mn"] = int(_mn)
-                try:
-                    pr["decomp_custom_br"] = float(_br)
-                except (TypeError, ValueError):
-                    pass
+        # applied_decomp, the operator rules and the Custom values (#193).
+        ss["cfg_decomp_preset"] = _decomp.restore(ss, cfg["decomposition"])
     if "resource_attribute" in cfg:
         _ra = cfg["resource_attribute"]
         if _ra in ("org:role", "org:resource"):
@@ -3692,6 +3660,156 @@ def _overlay_window(h: str, has_costs: bool):
         st.rerun()
 
 
+# ---- Custom decomposition window (#193) -----------------------------------
+# Choosing Custom in the rail's Decomposition box (or its ✎) seeds the
+# window's drafts and asks for the window; it is drawn at the end of the
+# rail, once the mined tree its preview needs is known. Apply commits the
+# drafts AND applies the spec (the window is the apply step for Custom);
+# Cancel, or closing the window, puts back the choice the box had before.
+
+def _decomp_open(revert_to: str = "Custom") -> None:
+    ss = st.session_state
+    ss["_decomp_revert"] = revert_to
+    _win.open_drafts(ss, "decomp", _decomp.WINDOW_DEFAULTS)
+    ss["_decomp_requested"] = True
+
+
+def _decomp_choice_changed() -> None:
+    ss = st.session_state
+    if ss.get("cfg_decomp_preset") == "Custom":
+        _decomp_open(ss.get("_decomp_choice_last", "auto"))
+
+
+def _decomp_cancel() -> None:
+    ss = st.session_state
+    _win.close(ss, "decomp", _decomp.WINDOW_DEFAULTS)
+    ss.pop("_decomp_requested", None)
+    back = ss.pop("_decomp_revert", None)
+    if back in _decomp.OPTIONS:
+        ss["cfg_decomp_preset"] = back
+
+
+def _decomp_ops_reset() -> None:
+    for k in _decomp.OPS:
+        _win.commit(st.session_state, f"decomp_{k}", True)
+
+
+def _decomp_start_from(mx: int, mn: int) -> None:
+    ss = st.session_state
+    ss[_win.draft_key("decomp", _decomp.MX)] = int(mx)
+    ss[_win.draft_key("decomp", _decomp.MN)] = int(mn)
+    ss[_win.draft_key("decomp", _decomp.BR)] = _decomp.BALANCE
+
+
+def _decomp_draft_ops_on() -> None:
+    for k in _decomp.OPS:
+        st.session_state[_win.draft_key("decomp", f"decomp_{k}")] = True
+
+
+@st.dialog("Custom decomposition", width="large", on_dismiss=_decomp_cancel)
+def _decomp_window(tree, split_on: bool) -> None:
+    from pm4py_ucm.objects.ucm.conversion.decomposition import (
+        plan_outline, suggest_decomposition)
+    ss = st.session_state
+    dk = lambda k: _win.draft_key("decomp", k)  # noqa: E731
+    if not _win.is_open(ss, "decomp"):          # a stale request
+        _win.open_drafts(ss, "decomp", _decomp.WINDOW_DEFAULTS)
+    n_acts = 0
+    auto = None
+    if tree is not None:
+        auto = suggest_decomposition(tree)
+        n_acts = int(sum(o["activities"] for o in plan_outline(tree, {
+            "on_root_sequence": False, "on_parallel": False,
+            "on_alternative": False, "on_loop": False})))
+    # Slider ranges follow the log, so a draft out of range (a project
+    # saved on a bigger log) is clamped before the slider is drawn.
+    mx_hi = max(40, n_acts, int(ss[dk(_decomp.MX)]))
+    mn_hi = max(20, int(ss[dk(_decomp.MN)]))
+    ss[dk(_decomp.MX)] = min(max(2, int(ss[dk(_decomp.MX)])), mx_hi)
+    ss[dk(_decomp.MN)] = min(max(1, int(ss[dk(_decomp.MN)])), mn_hi)
+    st.caption("The size of the maps the Model and Scenarios views cut the "
+               "process into. *off*, *auto* and the pre-sets need no window."
+               + (f" This log has {n_acts} activities in its mined process."
+                  if n_acts else ""))
+    c_set, c_prev = st.columns([1, 1.1], gap="large")
+    with c_set:
+        st.slider("Largest map: at most this many activities", 2, mx_hi,
+                  step=1, key=dk(_decomp.MX))
+        st.caption("A bigger map is cut at its largest sub-process.")
+        st.slider("Smallest plug-in: at least this many activities", 1,
+                  mn_hi, step=1, key=dk(_decomp.MN))
+        st.caption("Smaller pieces stay inline, on the map that holds them.")
+        st.slider("Balance", 0.0, 1.0, step=0.05, key=dk(_decomp.BR))
+        st.caption("A parallel or sequence branch needs this share of its "
+                   "parent's activities to become a plug-in.")
+        st.markdown("**Start from** :gray[largest / smallest]")
+        b_auto, b_6, b_8 = st.columns(3)
+        if auto is not None:
+            b_auto.button(
+                f"auto {auto['max_leaves_per_map']} / "
+                f"{auto['min_leaves_to_decompose']}",
+                key="decomp_from_auto", width="stretch",
+                on_click=_decomp_start_from,
+                args=(auto["max_leaves_per_map"],
+                      auto["min_leaves_to_decompose"]),
+                help="The sizes auto fits to this log's mined process.")
+        b_6.button("small 6 / 3", key="decomp_from_6", width="stretch",
+                   on_click=_decomp_start_from, args=(6, 3))
+        b_8.button("larger 8 / 4", key="decomp_from_8", width="stretch",
+                   on_click=_decomp_start_from, args=(8, 4))
+        off = [k for k in _decomp.OPS if not ss[dk(f"decomp_{k}")]]
+        if off:
+            st.info("The loaded project keeps "
+                    + ", ".join(_decomp.OP_WORDS[k] for k in off)
+                    + " inline (no plug-in for them); this is honoured.",
+                    icon=":material/info:")
+            st.button("Cut on every operator again", type="tertiary",
+                      key="decomp_ops_on", on_click=_decomp_draft_ops_on)
+    rules = {k: bool(ss[dk(f"decomp_{k}")]) for k in _decomp.OPS}
+    spec = _decomp.spec_of(rules, {
+        "max_leaves_per_map": int(ss[dk(_decomp.MX)]),
+        "min_leaves_to_decompose": int(ss[dk(_decomp.MN)]),
+        "balance_ratio": float(ss[dk(_decomp.BR)])})
+    with c_prev:
+        st.markdown("**Preview**")
+        if tree is None:
+            st.caption("The preview needs the mined process; it appears "
+                       "once the log is mined.")
+        else:
+            outline = plan_outline(tree, dict(spec))
+            svg = _decomp.outline_svg(outline)
+            if svg is not None:
+                st.image(svg, width="stretch")
+            else:
+                with st.container(height=260):
+                    st.markdown(_decomp.outline_lines(outline))
+            st.success(_decomp.summary(outline))
+            cap = int(ss[dk(_decomp.MX)])
+            over = [o for o in outline if o["activities"] > cap]
+            if over:
+                st.caption(
+                    f"{len(over)} map{'s' if len(over) != 1 else ''} keep"
+                    f"{'' if len(over) != 1 else 's'} more than {cap} "
+                    "activities: no sub-process left inside is as big as "
+                    "the smallest plug-in.")
+            if split_on:
+                st.caption("Shown for the whole log; with *Split by "
+                           "attribute* on, each value's model is cut with "
+                           "the same settings.")
+
+    st.divider()
+    _, b_cancel, b_apply = st.columns([3, 1, 1.2])
+    if b_cancel.button("Cancel", width="stretch", key="decomp_cancel"):
+        _decomp_cancel()
+        st.rerun()
+    if b_apply.button("Apply", type="primary", width="stretch",
+                      key="decomp_apply"):
+        _win.apply(ss, "decomp", _decomp.WINDOW_DEFAULTS)
+        ss.pop("_decomp_revert", None)
+        ss["applied_decomp"] = _decomp.candidate(ss, "Custom")
+        st.rerun()
+
+
 def _open_project_step():
     """A settings-only project names the log it was saved on: offer the
     bundled sample or the open log when they are that file, or ask for it."""
@@ -3917,97 +4035,51 @@ with st.sidebar:
                                     _prune_drop)
 
     st.subheader(":material/call_split: Decomposition")
-    from pm4py_ucm.objects.ucm.conversion.decomposition import AUTO_DIM
-    # Fixed-dimension pre-sets (max / min leaves per map). "auto" fits both to
-    # the tree shape (suggest_decomposition); "Custom" is hand-set.
-    _DECOMP_PRESETS = {
-        "Pre-set: Max=8/Min=4": (8, 4),
-        "Pre-set: Max=6/Min=3": (6, 3),
-    }
-    _decomp_opts = ["off", "auto"] + list(_DECOMP_PRESETS) + ["Custom"]
-    # Default "auto" — useful out of the box. Seeded through session_state
-    # rather than index=, because a loaded project writes this key.
-    _seed_choice("cfg_decomp_preset", _decomp_opts, "auto")
-    decomposition_preset = st.selectbox(
+    _ss = st.session_state
+    # Custom opens the *Custom decomposition* window (#193); ✎ reopens it
+    # while Custom is on. off, auto and the pre-sets need no window. The
+    # selectbox's value is remembered under _decomp_choice_last, so choosing
+    # Custom and then cancelling the window puts the old choice back.
+    _seed_choice("cfg_decomp_preset", _decomp.OPTIONS, "auto")
+    _dc_box, _dc_edit = st.columns([5, 1], vertical_alignment="bottom")
+    decomposition_preset = _dc_box.selectbox(
         "Decomposition",
-        options=_decomp_opts,
+        options=_decomp.OPTIONS,
         key="cfg_decomp_preset",
+        on_change=_decomp_choice_changed,
+        disabled="log_bytes" not in _ss,
         help=(
             "Splits the Model tab's UCM into a root map + plug-ins. "
             "**auto** fits the map size to the mined tree's shape; a "
-            "**Pre-set** pins fixed max/min activity-leaves per map; "
-            "**Custom** sets max / min / balance by hand. The Scenarios "
-            "view builds its model with the same setting: scenarios and "
-            "their OR-fork conditions are attached to the plug-in maps too."
+            "**Pre-set** pins fixed max/min activities per map; "
+            "**Custom** opens a window to set them by hand, with a preview "
+            "of the maps. The Scenarios view builds its model with the "
+            "same setting: scenarios and their OR-fork conditions are "
+            "attached to the plug-in maps too."
         ),
     )
-    if decomposition_preset == "off":
-        candidate_spec: object = "off"
-    else:
-        _is_auto = decomposition_preset == "auto"
-        _is_custom = decomposition_preset == "Custom"
-        _on: Dict[str, Any] = {}
-        with st.expander("Advanced decomposition", expanded=False,
-                     icon=":material/tune:"):
-            # Which operators become plug-in boundaries — all on by default,
-            # fixed keys so a toggle persists across a dropdown change.
-            for key, help_txt in [
-                ("on_root_sequence",
-                 "Each child of a top-level sequence becomes a plug-in."),
-                ("on_parallel", "Each + branch becomes a plug-in."),
-                ("on_alternative", "Each XOR branch becomes a plug-in."),
-                ("on_loop", "Each loop expansion becomes a plug-in."),
-            ]:
-                # On by default, seeded through session_state: a loaded
-                # project writes these keys too.
-                st.session_state.setdefault(f"decomp_{key}", True)
-                _on[key] = st.checkbox(
-                    key, key=f"decomp_{key}", help=help_txt)
-            if _is_custom:
-                # Hand-set sizes, remembered under the "custom" keys.
-                _mx = st.number_input(
-                    "max_leaves_per_map", min_value=1, max_value=500,
-                    value=int(_rv("decomp_custom_mx", 8)), step=1,
-                    key="decomp_custom_mx",
-                    help="Hard cap on activity leaves per map; over-sized maps "
-                         "force-cut the largest operator-subtree until it fits.")
-                _mn = st.number_input(
-                    "min_leaves_to_decompose", min_value=1, max_value=100,
-                    value=int(_rv("decomp_custom_mn", 4)), step=1,
-                    key="decomp_custom_mn",
-                    help="Subtrees smaller than this stay inlined regardless of "
-                         "the boundary rules.")
-                _br = st.slider(
-                    "balance_ratio", min_value=0.0, max_value=1.0,
-                    value=float(_rv("decomp_custom_br", 0.2)), step=0.05,
-                    key="decomp_custom_br",
-                    help="Sibling share threshold under -> and +: a child needs "
-                         "at least this fraction of the parent's leaves to be "
-                         "pulled into its own plug-in.")
-                _dims = {"max_leaves_per_map": int(_mx),
-                         "min_leaves_to_decompose": int(_mn),
-                         "balance_ratio": float(_br)}
-            elif _is_auto:
-                st.caption(
-                    "**auto** fits `max_leaves_per_map` and "
-                    "`min_leaves_to_decompose` to the mined tree's shape "
-                    "(`balance_ratio` 0.2). Switch to **Custom** to set them "
-                    "by hand.")
-                _dims = {"max_leaves_per_map": AUTO_DIM,
-                         "min_leaves_to_decompose": AUTO_DIM,
-                         "balance_ratio": 0.2}
-            else:
-                _pmx, _pmn = _DECOMP_PRESETS[decomposition_preset]
-                st.caption(f"`max_leaves_per_map` {_pmx}, "
-                           f"`min_leaves_to_decompose` {_pmn}, "
-                           "`balance_ratio` 0.2. Switch to **Custom** to edit.")
-                _dims = {"max_leaves_per_map": _pmx,
-                         "min_leaves_to_decompose": _pmn,
-                         "balance_ratio": 0.2}
-        candidate_spec = tuple(sorted({**_on, **_dims}.items()))
+    _dc_edit.button(
+        ":material/edit:", key="decomp_edit_btn",
+        disabled=decomposition_preset != "Custom" or "log_bytes" not in _ss,
+        on_click=_decomp_open, args=("Custom",),
+        help="Edit the Custom decomposition.")
+    _ss["_decomp_choice_last"] = decomposition_preset
+    # The four operator rules left the app (always on); a loaded project
+    # that turns one off is honoured, and says so here.
+    _ops_off = _decomp.ops_off(_ss)
+    if decomposition_preset != "off" and _ops_off:
+        st.caption(
+            ":material/info: This project keeps "
+            + ", ".join(_decomp.OP_WORDS[k] for k in _ops_off)
+            + " inline (no plug-in for them).")
+        st.button("Cut on every operator again", key="decomp_ops_reset",
+                  type="tertiary", on_click=_decomp_ops_reset)
+    candidate_spec = _decomp.candidate(_ss, decomposition_preset)
     if "applied_decomp" not in st.session_state:
         st.session_state["applied_decomp"] = candidate_spec
-    if candidate_spec != st.session_state["applied_decomp"]:
+    if (candidate_spec != st.session_state["applied_decomp"]
+            and not _win.is_open(st.session_state, "decomp")):
+        # While the Custom window is open, its Apply is the apply step.
         # Applying must NOT st.rerun(): a rerun aborts the script
         # before every widget below this point (the rest of the
         # sidebar — resource attribute, overlays, the Notation radio —
@@ -5362,6 +5434,18 @@ elif _replay_wanted:
 # The pruning actually in force: it needs the replay. A split model and the
 # Family / Compare models are pruned too, each from its own cases.
 prune_spec: Tuple = prune_spec_wanted if _replay_ok else ()
+
+# ---- Custom decomposition window (#193) --------------------------------------
+# Drawn here, before mining, so a mining failure cannot keep it shut; its
+# preview cuts the same (cached) tree the Model view mines.
+if st.session_state.pop("_decomp_requested", False):
+    try:
+        _, _decomp_tree = _model_tree(log_bytes, log_kind, csv_columns,
+                                      noise_threshold, filter_spec,
+                                      file_hash, prune_spec)
+    except Exception:
+        _decomp_tree = None
+    _decomp_window(_decomp_tree, bool(split_attribute))
 
 # ---- Mine UCM (for Model tab) ----------------------------------------------
 try:

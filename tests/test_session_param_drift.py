@@ -36,6 +36,8 @@ from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package
 sys.path.insert(0, str(_ROOT / "web"))
 
 import sessions as _sessions_pkg  # noqa: E402
+from ucm_app import decomp as _decomp_mod  # noqa: E402  (no streamlit)
+from ucm_app import windows as _win_mod  # noqa: E402  (no streamlit)
 from sessions.registry import (  # noqa: E402
     NOT_PERSISTED, WIDGET_PARAMS, bound, param_ids,
 )
@@ -125,6 +127,7 @@ def _restore(cfg, fh="fh"):
         "st": st, "_NONE_OPT": "(none)", "_NEWER_PROJECT_NOTE": "newer",
         # The real package: the restore hands bound parameters to it (#174).
         "_sessions": _sessions_pkg,
+        "_decomp": _decomp_mod, "_win": _win_mod,
         "Optional": object, "List": list, "Dict": dict, "Tuple": tuple,
         "__builtins__": __builtins__,
     })

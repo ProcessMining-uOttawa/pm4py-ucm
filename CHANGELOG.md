@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `decomposition.plan_outline(tree, decomposition)`: the maps a
+  decomposition would make (name, depth, parent, activities on the map,
+  plug-ins), without building the UCM — a cheap preview.
+
+### Changed
+
+- Web app V7 (#193): **Custom** in the Decomposition box opens a
+  *Custom decomposition* window (plain-language sliders, *Start from*
+  buttons, a preview of the map tree and a summary line); ✎ reopens it.
+  The *Advanced decomposition* expander and its four operator checkboxes
+  are gone (always on); projects that turn one off still load and are
+  honoured, with a note.
+
 ## [0.9.7] — 2026-11-29
 
 Ships at patch level at the maintainer's request although it adds
