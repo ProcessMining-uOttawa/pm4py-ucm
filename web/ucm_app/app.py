@@ -3010,16 +3010,14 @@ with st.sidebar:
     # cross-cell span inside the Family / Compare renders below.
     overlay_heatmap_global = overlay_heat_scope in ("global", "family")
 
-    st.divider()
-    # A subheader + collapsed widget label, the same shape as Views below, so
-    # this reads as a section heading like Decomposition rather than as a
-    # widget caption. The label is kept (not blank) for screen readers.
-    st.subheader(":material/shapes: Notation")
-    _seed_choice("cfg_notation", ["UCM", "BPMN"], "BPMN")
-    notation = st.radio(
-        "Notation", options=["UCM", "BPMN"], key="cfg_notation",
-        label_visibility="collapsed",
-    )
+    # The notation switch is in the Model view's toolbar (V7, #197): only the
+    # diagrams use it, and GRL views will not. It is a sticky main-area
+    # widget, so its value is read here, before any view, and survives the
+    # views that do not draw it (Family, Compare and Scenarios render in the
+    # notation chosen there).
+    _sticky("cfg_notation", lambda: "BPMN", options=["UCM", "BPMN"])
+    _sticky_save("cfg_notation")
+    notation = st.session_state["cfg_notation"]
 
 
 # ---- Log source ------------------------------------------------------------
@@ -4619,18 +4617,20 @@ if _view == "Model":
     _post_profile, _ = _screen_log(log_bytes, log_kind, csv_columns,
                                    filter_spec, file_hash)
 
-    m1, m2, m3, m4, m5, m6 = st.columns(6)
-    m1.metric(
-        "Activities", _now_total(mined["n_activities"], 0),
-        help="Selected / total when a log filter is active, else the count.")
-    m2.metric("Cases", _now_total(mined["n_cases"], 1))
-    m3.metric("Events", _now_total(mined["n_events"], 2))
-    m4.metric(
-        "Variants", f"{_post_profile.seq_variants:,}",
-        help="Distinct activity sequences in the log being mined — what "
-             "drives mining cost. Filter the log to bring it down.")
-    m5.metric("Maps", mined["n_maps"])
-    m6.metric("Nodes", mined["n_nodes"])
+    # One compact line (V7, #197): the counts that matter, so the diagram
+    # starts higher on the page. Activities / cases / events read
+    # "selected / total" when a log filter is active; variants are what
+    # drives mining cost.
+    st.markdown(
+        f"**{_now_total(mined['n_activities'], 0)}** activities · "
+        f"**{_now_total(mined['n_cases'], 1)}** cases · "
+        f"**{_now_total(mined['n_events'], 2)}** events · "
+        f"**{_post_profile.seq_variants:,}** variants · "
+        f"**{mined['n_maps']}** map{'s' if mined['n_maps'] != 1 else ''} · "
+        f"**{mined['n_nodes']}** nodes",
+        help="Selected / total when a log filter is active. Variants are "
+             "the distinct activity sequences in the log being mined — what "
+             "drives mining cost; filter the log to bring them down.")
 
     # Every count above is only as good as the column mapping, and a wrong
     # mapping yields plausible numbers rather than an error — so keep the
@@ -4696,6 +4696,28 @@ if _view == "Model":
             ":material/content_cut: **Infrequent paths** are not removed "
             "while the replay is off: finding them needs the replay "
             "offered above.")
+
+    # ---- Toolbar (V7, #197): notation, then Export ▾ and Pin ----------------
+    # Above the diagram, in one row. The Export and Pin menus are filled
+    # further down, once the SVG exists; Streamlit lets a later block write
+    # into a column created here.
+    _tb_not, _tb_gap, _tb_export, _tb_pin = st.columns(
+        [2.4, 3, 1.4, 1.2], vertical_alignment="center")
+    # Not keyed to cfg_notation: a main-area radio bound to a key that was
+    # seeded before it first rendered came up on its first option (UCM)
+    # instead of the seeded BPMN. It shows the committed value and commits a
+    # change itself (one extra, cached rerun).
+    _not_opts = ["UCM", "BPMN"]
+    _not_pick = _tb_not.radio(
+        "Notation", options=_not_opts, index=_not_opts.index(notation),
+        key=f"model_notation_{notation}", horizontal=True,
+        label_visibility="collapsed",
+        help="Draw the model as a Use Case Map or in BPMN. The Family, "
+             "Compare and Scenarios views use the same choice.")
+    if _not_pick != notation:
+        st.session_state["cfg_notation"] = _not_pick
+        _sticky_save("cfg_notation")
+        st.rerun()
 
     # SVG is the default on-screen render: vector, crisp at any zoom, with
     # selectable text, and cheap (0.1–0.4 s even for a decomposed stack).
@@ -4764,8 +4786,8 @@ if _view == "Model":
             f"Mined model ({notation}, "
             f"decomposition={decomposition_preset}) — vector SVG; "
             "Ctrl + scroll (or pinch, or the − / + buttons) to zoom, drag "
-            "to pan. Download SVG or a raster PNG below."
-            + _count_caption + _heat_caption
+            "to pan. Export it as SVG, PNG, .jucm or BPMN from the toolbar "
+            "above." + _count_caption + _heat_caption
         )
     else:
         # SVG failed for some reason — fall back to a PNG so the model is
@@ -4788,7 +4810,12 @@ if _view == "Model":
             st.stop()
 
     _svg_ok = _svg is not None
-    d1, d2, d3, d4, d5 = st.columns(5)
+    # Every download in one Export menu, in the toolbar above the diagram.
+    # A "Prepare…" press reruns the app, which closes the menu; reopening it
+    # shows the ready download.
+    _exp_pop = _tb_export.popover("Export", icon=":material/download:",
+                                  width="stretch")
+    d1 = d2 = d3 = d4 = _exp_pop
 
     # Download SVG.
     d1.download_button(
@@ -4797,7 +4824,7 @@ if _view == "Model":
         file_name=_safe_download_name(Path(log_name).stem, ".svg"),
         mime="image/svg+xml",
         disabled=not _svg_ok,
-        key="model_svg_download",
+        key="model_svg_download", width="stretch",
         help="Vector — crisp at any zoom, with selectable text.",
     )
 
@@ -4811,9 +4838,9 @@ if _view == "Model":
             st.download_button(
                 "Download PNG", data=st.session_state[_png_key],
                 file_name=_safe_download_name(Path(log_name).stem, ".png"),
-                mime="image/png", key="model_png_download",
+                mime="image/png", key="model_png_download", width="stretch",
             )
-        elif st.button("Prepare PNG…", key="model_png_prepare",
+        elif st.button("Prepare PNG…", key="model_png_prepare", width="stretch",
                        help="Render a raster PNG to download (SVG is the "
                             "default; PNG is generated only when you ask)."):
             with st.spinner(f"Rendering {notation} PNG..."):
@@ -4827,7 +4854,7 @@ if _view == "Model":
     d3.download_button(
         "Download .jucm (no scenarios)", data=mined["jucm"],
         file_name=_safe_download_name(Path(log_name).stem, ".jucm"),
-        mime="application/xml",
+        mime="application/xml", width="stretch",
     )
     # BPMN 2.0 — built on request (a press, then the download), keyed like
     # the PNG so a heat-map or model change re-arms it.
@@ -4837,7 +4864,7 @@ if _view == "Model":
             st.download_button(
                 "Download BPMN", data=st.session_state[_bpmn_key],
                 file_name=_safe_download_name(Path(log_name).stem, ".bpmn"),
-                mime="application/xml", key="model_bpmn_download",
+                mime="application/xml", key="model_bpmn_download", width="stretch",
                 help="Standard BPMN 2.0 XML with diagram interchange — "
                      "opens in bpmn.io, Camunda Modeler or pm4py. Composite "
                      "activities are collapsed sub-processes: drill into "
@@ -4846,7 +4873,7 @@ if _view == "Model":
                      "on-screen picture may differ). Carries the active "
                      "heat-map as colours.",
             )
-        elif st.button("Prepare BPMN…", key="model_bpmn_prepare",
+        elif st.button("Prepare BPMN…", key="model_bpmn_prepare", width="stretch",
                        help="Export the model as a standard BPMN 2.0 file "
                             "(components as lanes, composite activities as "
                             "drill-down sub-processes, heat-map as "
@@ -4858,7 +4885,7 @@ if _view == "Model":
                 except Exception as exc:
                     st.warning(f"BPMN export failed: {exc}")
             st.rerun()
-    with d5.popover("Pin to dashboard ▦", width="stretch"):
+    with _tb_pin.popover("Pin ▦", width="stretch"):
         st.caption(
             "Adds the model to the Dashboards view as a widget. The pin "
             "is live: it renders whatever the model currently is, so it "
