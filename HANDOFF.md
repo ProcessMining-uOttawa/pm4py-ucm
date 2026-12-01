@@ -78,6 +78,14 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   shared with the Open window; the main-area mapping panel only shows while a
   mapping waits for Apply.
 
+- **Performance overlay…** (#192, `_overlay_window`) replaces the rail
+  expander; same keys (`overlay_{nodes,edges}[_applied]::<hash>`,
+  `overlay_heatmap::`, `overlay_heat_scope::`, `overlay_replay::`), order
+  stored as before (first = ① = heat-map). Trap found here: a widget whose
+  options or labels change is a NEW widget to Streamlit and loses its value,
+  so the chips have fixed labels (no ① badge on them) and the folded
+  statistics are a separate chip row.
+
 Still open in #196: `0.10.0a1`, the second deployment.
 
 ---

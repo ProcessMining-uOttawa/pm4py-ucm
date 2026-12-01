@@ -3421,6 +3421,277 @@ def _cost_options_for_window() -> List[str]:
         return []
 
 
+
+# ---- Performance overlay… window (V7, #192) --------------------------------
+#: The heat-map scale's choices (their labels are what a project restores).
+_HEAT_SCOPES = ["Local (per map)", "Per family member (across its maps)",
+                "Global (across family members)"]
+_HEAT_SCOPE_NOTES = ["each map on its own min/max",
+                     "each family member across its maps",
+                     "one range across all family members"]
+_STATS = ["median", "mean", "total", "p90", "p95", "max"]
+_STATS_TAIL = ["min", "std"]
+
+#: The metric chips, grouped by kind, most-used statistics first. Each group
+#: is (label, shown, folded): the folded tail appears with *All statistics*.
+_OVERLAY_GROUPS = {
+    "nodes": [
+        ("Frequency", ["traversal_frequency", "frequency", "case_coverage",
+                       "relative_frequency", "repeat_frequency"], []),
+        ("Service time", [f"{x}_time" for x in _STATS],
+         [f"{x}_time" for x in _STATS_TAIL]),
+        ("Sojourn time", [f"sojourn_{x}_time" for x in _STATS[:3]],
+         [f"sojourn_{x}_time" for x in _STATS[3:] + _STATS_TAIL]),
+        ("Cost", [f"cost_{x}" for x in _STATS[:3]],
+         [f"cost_{x}" for x in _STATS[3:] + _STATS_TAIL]),
+    ],
+    "edges": [
+        ("Frequency", ["traversal_frequency", "traversal_percentage",
+                       "frequency", "case_frequency", "relative_frequency",
+                       "percentage"], []),
+        ("Time", [f"{x}_time" for x in _STATS],
+         [f"{x}_time" for x in _STATS_TAIL]),
+    ],
+}
+
+
+def _ovl_key(side: str, group: str) -> str:
+    return f"ovl_pick::{side}::{group}"
+
+
+def _open_overlay_window(h: str, has_costs: bool) -> None:
+    """Seed the window from the applied overlay and open it."""
+    ss = st.session_state
+    for side in ("nodes", "edges"):
+        applied = list(ss.get(f"overlay_{side}_applied::{h}") or [])
+        for label, shown, folded in _OVERLAY_GROUPS[side]:
+            ss[_ovl_key(side, label)] = [m for m in shown if m in applied]
+            ss[_ovl_key(side, label) + "::more"] = [m for m in folded
+                                                    if m in applied]
+        ss[f"ovl_order::{side}"] = applied[:2]
+    tails = {m for g in _OVERLAY_GROUPS.values() for _, _, f in g for m in f}
+    ss["ovl_all_stats"] = any(
+        m in tails for side in ("nodes", "edges")
+        for m in ss.get(f"overlay_{side}_applied::{h}") or [])
+    ss["ovl_heatmap"] = bool(ss.get(f"overlay_heatmap::{h}", False))
+    ss["ovl_scope"] = ss.get(f"overlay_heat_scope::{h}", _HEAT_SCOPES[0])
+    ss["ovl_replay"] = bool(ss.get(f"overlay_replay::{h}", True))
+    _overlay_window(h, has_costs)
+
+
+def _ovl_picked(side: str) -> List[str]:
+    """The side's picks, in chip order."""
+    ss = st.session_state
+    return [m for label, _, folded in _OVERLAY_GROUPS[side]
+            for key in (_ovl_key(side, label),
+                        _ovl_key(side, label) + "::more")
+            for m in ss.get(key) or []]
+
+
+def _ovl_chosen(side: str) -> List[str]:
+    """The side's picks in the order they were picked: ① first. The order
+    is kept in ``ovl_order::<side>`` (a plain value, not a widget)."""
+    ss = st.session_state
+    picked = _ovl_picked(side)
+    order = [m for m in ss.get(f"ovl_order::{side}") or [] if m in picked]
+    order += [m for m in picked if m not in order]
+    ss[f"ovl_order::{side}"] = order
+    return order
+
+
+def _ovl_limit(side: str, key: str) -> None:
+    """A chip row's callback: a third pick on a side is undone (the other
+    chips are also greyed out and unclickable once two are picked)."""
+    ss = st.session_state
+    order = list(ss.get(f"ovl_order::{side}") or [])
+    mine = list(ss.get(key) or [])
+    elsewhere = [m for m in _ovl_picked(side) if m not in mine]
+    room = 2 - len(elsewhere)
+    old = [m for m in mine if m in order]
+    new = [m for m in mine if m not in order]
+    if len(old) + len(new) > room:
+        ss[key] = old + new[:max(0, room - len(old))]
+    _ovl_chosen(side)          # record the pick order now
+
+
+def _ovl_swap(side: str) -> None:
+    ss = st.session_state
+    ss[f"ovl_order::{side}"] = list(reversed(_ovl_chosen(side)))
+
+
+def _ovl_chip_css(side: str, chosen: List[str], has_costs: bool) -> str:
+    """Colour the picked chips: ① in its heat-map colour, ② in grey; once
+    two are picked, the other chips are greyed out and unclickable. Chips
+    are styled by position, so their labels never change (a widget whose
+    labels change is a new widget to Streamlit and loses its picks)."""
+    rules = []
+    for i, (label, shown, folded) in enumerate(_OVERLAY_GROUPS[side]):
+        if label == "Cost" and not has_costs:
+            continue
+        for suffix, opts in (("", shown), ("_more", folded)):
+            box = f".st-key-ovl_c_{side}_{i}{suffix}"
+            for rank, metric in enumerate(chosen[:2]):
+                if metric not in opts:
+                    continue
+                nth = opts.index(metric) + 1
+                if rank == 0:
+                    colour = _heat_colour(metric)
+                    rules.append(
+                        f"{box} button:nth-of-type({nth}){{background:{colour}"
+                        f" !important;border-color:{colour} !important;"
+                        "color:#fff !important}")
+                else:
+                    rules.append(
+                        f"{box} button:nth-of-type({nth}){{background:#d5d9de"
+                        " !important;border-color:#aab1ba !important;"
+                        "color:#333 !important}")
+            if len(chosen) >= 2:
+                rules.append(
+                    f"{box} button[kind='pills']{{opacity:.4;"
+                    "pointer-events:none}")
+    return "\n".join(rules)
+
+
+def _heat_colour(metric: Optional[str]) -> str:
+    """The dark end of a metric's heat-map ramp, for the preview."""
+    if not metric:
+        return "#9aa3ad"
+    from pm4py_ucm.visualization.ucm.variants.classic import heat_kind
+    return {"time": "#c0392b", "cost": "#8b5a2b"}.get(heat_kind(metric),
+                                                      "#2b6cb0")
+
+
+def _overlay_preview_svg(node: Optional[str], edge: Optional[str],
+                         heat: bool) -> str:
+    """A tiny map drawn the way the choice will draw the real one: ① of each
+    side colours (and, for edges, thickens) when the heat-map is on."""
+    nc, ec = _heat_colour(node), _heat_colour(edge)
+    grey = "#9aa3ad"
+
+    def fill(level):           # 0..1 → a tint of the node colour
+        if not heat or not node:
+            return "#f7f4ee"
+        return {0.2: "#fbe9e7", 0.6: "#f3b8ae", 1.0: "#e57368"}[level] \
+            if nc == "#c0392b" else (
+            {0.2: "#e8f0fa", 0.6: "#b6cdee", 1.0: "#6f9bd8"}[level]
+            if nc == "#2b6cb0" else
+            {0.2: "#f3ebe3", 0.6: "#d9bfa3", 1.0: "#b58a5e"}[level])
+
+    def stroke(w):
+        return (ec if heat and edge else grey), (w if heat and edge else 2)
+
+    e_main, w_main = stroke(6)
+    e_hi, w_hi = stroke(5)
+    e_lo, w_lo = stroke(1.5)
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 150" width="360" height="150" role="img"
+  aria-label="Preview of the overlay" style="background:#fbfaf7;border:1px solid #e6e1d8;border-radius:8px">
+  <path d="M28 75 H108" stroke="{e_main}" stroke-width="{w_main}" fill="none"/>
+  <path d="M158 75 C190 75 190 35 222 35" stroke="{e_hi}" stroke-width="{w_hi}" fill="none"/>
+  <path d="M158 75 C190 75 190 115 222 115" stroke="{e_lo}" stroke-width="{w_lo}" fill="none"/>
+  <path d="M272 35 C300 35 300 75 322 75 M272 115 C300 115 300 75 322 75"
+        stroke="{grey}" stroke-width="2" fill="none"/>
+  <circle cx="22" cy="75" r="7" fill="#333"/>
+  <path d="M322 63 L338 75 L322 87 Z" fill="#333"/>
+  <rect x="108" y="62" width="50" height="26" rx="5" fill="{fill(0.2)}" stroke="#555"/>
+  <text x="133" y="79" font-size="9" text-anchor="middle" font-family="sans-serif">Register</text>
+  <rect x="222" y="22" width="50" height="26" rx="5" fill="{fill(1.0)}" stroke="#555"/>
+  <text x="247" y="39" font-size="9" text-anchor="middle" font-family="sans-serif">Assess</text>
+  <rect x="222" y="102" width="50" height="26" rx="5" fill="{fill(0.6)}" stroke="#555"/>
+  <text x="247" y="119" font-size="9" text-anchor="middle" font-family="sans-serif">Quick</text>
+</svg>"""
+
+
+@st.dialog("Performance overlay", width="large")
+def _overlay_window(h: str, has_costs: bool):
+    ss = st.session_state
+    st.caption("Pick up to 2 per side. The first one (**①**, in its colour) "
+               "drives the heat-map and is printed first; the second "
+               "(**②**, in grey) is printed beside it. Most-used statistics "
+               "come first.")
+    show_all = st.toggle("All statistics (min, std and the rarer ones)",
+                         key="ovl_all_stats")
+    c_nodes, c_edges, c_prev = st.columns([1.1, 1, 1], gap="medium")
+    chosen = {}
+    for col, side, title in ((c_nodes, "nodes", "On activities"),
+                             (c_edges, "edges", "On edges")):
+        with col:
+            st.markdown(f"**{title}** :gray[pick up to 2]")
+            for label, shown, folded in _OVERLAY_GROUPS[side]:
+                if label == "Cost" and not has_costs:
+                    continue
+                key = _ovl_key(side, label)
+                i = [g[0] for g in _OVERLAY_GROUPS[side]].index(label)
+                # Fixed options and labels: a widget whose options change
+                # is a new widget to Streamlit, which resets its picks. So
+                # ① and ② are shown by colour (CSS by position), and the
+                # folded statistics are a second row of their own.
+                with st.container(key=f"ovl_c_{side}_{i}"):
+                    st.pills(label, shown, selection_mode="multi", key=key,
+                             on_change=_ovl_limit, args=(side, key))
+                if folded and (show_all or ss.get(key + "::more")):
+                    with st.container(key=f"ovl_c_{side}_{i}_more"):
+                        st.pills(f"{label}: more", folded,
+                                 selection_mode="multi", key=key + "::more",
+                                 label_visibility="collapsed",
+                                 on_change=_ovl_limit,
+                                 args=(side, key + "::more"))
+            picks = _ovl_chosen(side)
+            if len(picks) == 2:
+                s1, s2 = st.columns([4, 1], vertical_alignment="center")
+                s1.caption(f"① **{picks[0]}** drives the heat-map · "
+                           f"② {picks[1]}")
+                s2.button(":material/swap_horiz:", key=f"ovl_swap_{side}",
+                          on_click=_ovl_swap, args=(side,),
+                          help="Swap ① and ②.")
+            elif picks:
+                st.caption(f"① **{picks[0]}** drives the heat-map.")
+            st.html(f"<style>{_ovl_chip_css(side, picks, has_costs)}</style>")
+            chosen[side] = picks[:2]
+    with c_prev:
+        st.markdown("**Preview**")
+        heat = st.checkbox("Heat-map emphasis", key="ovl_heatmap")
+        n1 = (chosen["nodes"] or [None])[0] if chosen["nodes"] else None
+        e1 = (chosen["edges"] or [None])[0] if chosen["edges"] else None
+        # st.image takes SVG markup (st.html drops an <svg>).
+        st.image(_overlay_preview_svg(n1, e1, heat), width="stretch")
+        if heat and (n1 or e1):
+            st.caption(" · ".join(x for x in (
+                f"activities: ① {n1}" if n1 else "",
+                f"edges: ① {e1}, thicker = higher" if e1 else "") if x)
+                + f" ({_heat_colour_words(n1, e1)}).")
+        family = bool(ss.get("family_result"))
+        st.radio(
+            "Heat-map scale", _HEAT_SCOPES, key="ovl_scope",
+            disabled=not heat,
+            captions=[n + ("" if family or i == 0 else " · needs a family")
+                      for i, n in enumerate(_HEAT_SCOPE_NOTES)],
+            help="In the single-model Model view the last two are the whole "
+                 "model; they differ in the Family and Compare views.")
+        st.checkbox(
+            "Replay the log for traversal counts", key="ovl_replay",
+            help="The traversal metrics count how often the log walks the "
+                 "model, which makes the numbers add up, but need a full "
+                 "replay (minutes on a large log). Off, they fall back to "
+                 "observed event and directly-follows counts.")
+
+    st.divider()
+    b_gap, b_cancel, b_apply = st.columns([3, 1, 1.2])
+    if b_cancel.button("Cancel", width="stretch", key="ovl_cancel"):
+        st.rerun()
+    ok = chosen["nodes"] is not None and chosen["edges"] is not None
+    if b_apply.button("Apply", type="primary", width="stretch",
+                      key="ovl_apply", disabled=not ok):
+        for side in ("nodes", "edges"):
+            # Staged and applied together: the project restore and the
+            # per-log defaults read the staged copy.
+            ss[f"overlay_{side}::{h}"] = list(chosen[side])
+            ss[f"overlay_{side}_applied::{h}"] = list(chosen[side])
+        ss[f"overlay_heatmap::{h}"] = bool(ss["ovl_heatmap"])
+        ss[f"overlay_heat_scope::{h}"] = ss["ovl_scope"]
+        ss[f"overlay_replay::{h}"] = bool(ss["ovl_replay"])
+        st.rerun()
+
+
 def _open_project_step():
     """A settings-only project names the log it was saved on: offer the
     bundled sample or the open log when they are that file, or ask for it."""
@@ -3800,8 +4071,6 @@ with st.sidebar:
     _ss.setdefault("cfg_currency", "")
     currency = str(_ss["cfg_currency"]).strip()
 
-    _ovl_exp = st.expander("Performance overlay", expanded=False,
-                           icon=":material/speed:")
     from pm4py_ucm.algo.performance import (
         COST_METRICS as _COST_METRICS,
         EDGE_METRICS as _EDGE_METRICS,
@@ -3854,114 +4123,35 @@ with st.sidebar:
     if _edge_key not in st.session_state:
         st.session_state[_edge_key] = [
             "traversal_frequency", "traversal_percentage"]
-    # The metric multiselects only STAGE a choice; picking a metric
-    # re-annotates the model, so changes are batched behind an Apply button
-    # (below) instead of re-mining after every single pick.
     # The cost metrics are offered only while the log has cost columns.
     if not cost_columns and st.session_state.get(_node_key):
         st.session_state[_node_key] = [
             m for m in st.session_state[_node_key] if m not in _COST_METRICS]
-    _staged_nodes = _ovl_exp.multiselect(
-        "On activities (max 2)",
-        options=[m for m in _NODE_METRICS
-                 if cost_columns or m not in _COST_METRICS],
-        key=_node_key,
-        help=(
-            "traversal_frequency = how often the log walks this activity "
-            "in the model (replayed on the process tree) — it matches the "
-            "count on the activity's own edges, so the diagram adds up; "
-            "frequency = executions observed in the log, which can differ "
-            "from the traversal count where the model over- or "
-            "under-generalises; case_coverage = cases containing "
-            "the activity; relative_frequency = share of all events; "
-            "repeat_frequency = repeat executions (rework); the "
-            "mean/median/min/max/std/p90/p95/total_time metrics are "
-            "activity service times and need an interval log "
-            "(start_timestamp column); the sojourn_* metrics are the "
-            "time since the case's previous event (≈ waiting + service) "
-            "and work on any timestamped log. Every available metric is "
-            "written to the .jucm as jUCMNav metadata regardless of the "
-            "≤2 shown on the diagram. See docs/metrics.md."
-        ),
-    )[:2]
-    _staged_edges = _ovl_exp.multiselect(
-        "On edges (max 2)",
-        options=list(_EDGE_METRICS), key=_edge_key,
-        help=(
-            "traversal_frequency = how often the log walks this edge, "
-            "replayed on the process tree — prefer it whenever the model "
-            "has parallel branches or silent skips, which break the "
-            "directly-follows counts below; traversal_percentage = the "
-            "branch's share of its fork, shown with the base it divides "
-            "(\"25% of 258\"); frequency = directly-follows traversals, "
-            "i.e. how often the two activities were ADJACENT in a trace — "
-            "a parallel sibling in between, or a silently skipped branch, "
-            "makes this far smaller than the real flow; case_frequency = "
-            "distinct cases traversing the handover; relative_frequency "
-            "= share of all traversals; percentage = an OR-fork branch's "
-            "share of the fork by directly-follows count; the time "
-            "metrics are waiting times "
-            "between the edge's activities. case_frequency, "
-            "relative_frequency and the shape aggregates (median/std/"
-            "p90/p95) apply to single-pair segments; min/max and mean/"
-            "total also aggregate across fork-after-join segments."
-        ),
-    )[:2]
-    # Applied values (what mining + rendering use). Seed from the staged
-    # picks (which a resumed project may have set) on first render.
+    # Applied values (what mining + rendering use), set by the Performance
+    # overlay… window's Apply (#192). Seeded from the defaults above, or from
+    # what a resumed project set, on first use.
     _applied_node_key = f"overlay_nodes_applied::{_ov_hash}"
     _applied_edge_key = f"overlay_edges_applied::{_ov_hash}"
-    st.session_state.setdefault(_applied_node_key, list(_staged_nodes))
-    st.session_state.setdefault(_applied_edge_key, list(_staged_edges))
-    _ov_dirty = (
-        list(_staged_nodes) != list(st.session_state[_applied_node_key])
-        or list(_staged_edges) != list(st.session_state[_applied_edge_key]))
-    if _ovl_exp.button(
-            "Apply metric changes", width="stretch",
-            type="primary" if _ov_dirty else "secondary",
-            disabled=not _ov_dirty,
-            help="Overlay metrics re-annotate the model, so make all your "
-                 "picks first, then apply them together."):
-        st.session_state[_applied_node_key] = list(_staged_nodes)
-        st.session_state[_applied_edge_key] = list(_staged_edges)
-        # No st.rerun(): the button click already reruns, and continuing this
-        # run renders the model with the new metrics. An st.rerun() here would
-        # abort before the heat-map checkbox / scale below are rendered, and
-        # Streamlit would then drop their state (turning the heat-map off).
-        _ov_dirty = False
-    if _ov_dirty:
-        _ovl_exp.caption("Unapplied metric changes — click **Apply metric "
-                         "changes**.")
+    st.session_state.setdefault(_applied_node_key,
+                                list(st.session_state[_node_key])[:2])
+    st.session_state.setdefault(_applied_edge_key,
+                                list(st.session_state[_edge_key])[:2])
+    if not cost_columns:
+        st.session_state[_applied_node_key] = [
+            m for m in st.session_state[_applied_node_key]
+            if m not in _COST_METRICS]
     overlay_nodes = tuple(st.session_state[_applied_node_key])
     overlay_edges = tuple(st.session_state[_applied_edge_key])
 
     # Replay opt-out. The traversal counts are the only metrics that
     # conserve, but they are also the only ones that need the log
     # replayed on the model — minutes on a large log, and there is no way
-    # to interrupt it once a mine starts. So the choice is made here,
-    # before the run, rather than offered as a cancel button that
+    # to interrupt it once a mine starts. So the choice is made before the
+    # run (in the window), rather than offered as a cancel button that
     # Streamlit could not honour anyway.
     _replay_key = f"overlay_replay::{_ov_hash}"
-    # Seed rather than pass value=: a restored project sets this key directly,
-    # and a widget carrying both a default and a Session-State value warns.
     st.session_state.setdefault(_replay_key, True)
-    replay_enabled = _ovl_exp.checkbox(
-        "Replay the log for traversal counts",
-        key=_replay_key,
-        help=(
-            "The traversal metrics count how often the log walks the "
-            "model, which is what makes the numbers add up — but they "
-            "need a full replay, the longest step of a mine (minutes on "
-            "a log with thousands of distinct variants). Switch this off "
-            "to skip it: the diagram then falls back to observed event "
-            "and directly-follows counts, which are cheap but do NOT "
-            "conserve where the model has parallel branches or silent "
-            "skips. It is a straight trade of accuracy for time — the "
-            "counts are never estimated from a partial replay, because "
-            "a half-finished one would bias them and understate how much "
-            "of the log the model explains."
-        ),
-    )
+    replay_enabled = bool(st.session_state[_replay_key])
     # What the user actually picked, kept apart from what gets rendered: a
     # saved project must record the choice, not the fallback it degraded to,
     # or switching replay back on after a resume would silently come back
@@ -3978,56 +4168,19 @@ with st.sidebar:
             _fallback.get(m, m) for m in overlay_edges))
 
     # Heat-map emphasis: colour + thickness on activities/edges by the FIRST
-    # applied metric of each layer. A render-time overlay (no change to the
-    # .jucm), so it applies instantly — no Apply needed.
-    # One-shot: the first time an overlay is active for this log and the heat-map
-    # hasn't been touched, default it ON with the per-family-member scale — a
-    # useful out-of-the-box view. Later manual changes stick (the keys are then
-    # present, so this no-ops). Direct key seed, like the project-restore path.
+    # applied metric of each layer (①). One-shot: the first time an overlay
+    # is active for this log and the heat-map hasn't been touched, default it
+    # ON with the per-family-member scale. Later changes stick.
     _hm_key = f"overlay_heatmap::{_ov_hash}"
     if _hm_key not in st.session_state and (overlay_nodes or overlay_edges):
         st.session_state[_hm_key] = True
         st.session_state[f"overlay_heat_scope::{_ov_hash}"] = \
             "Per family member (across its maps)"
-    overlay_heatmap = _ovl_exp.checkbox(
-        "Heat-map emphasis",
-        key=_hm_key,
-        help=(
-            "Colour and thicken activity contours / fills (BPMN) or "
-            "responsibility markers (UCM) and edges by the value of the "
-            "**first** applied metric of each layer. Red for a time metric, "
-            "blue otherwise; lighter/thinner = lower, darker/thicker = "
-            "higher. No effect on a layer with no metric."
-        ),
-    )
-    _scope_opts = ["Local (per map)",
-                   "Per family member (across its maps)",
-                   "Global (across family members)"]
-    _seed_choice(f"overlay_heat_scope::{_ov_hash}", _scope_opts, _scope_opts[0])
-    _heat_scope = _ovl_exp.radio(
-        "Heat-map scale",
-        options=_scope_opts,
-        key=f"overlay_heat_scope::{_ov_hash}",
-        disabled=not overlay_heatmap,
-        captions=[
-            "Each single map on its own min/max.",
-            "Each member pooled across its own (decomposed) maps.",
-            "One shared range across all members.",
-        ],
-        help="How the colour/thickness scale is computed.\n\n"
-             "- **Local (per map)** — every map is scaled to its own min/max, "
-             "so each sub-map of a decomposed model highlights its own "
-             "hotspots.\n"
-             "- **Per family member (across its maps)** — each Family / Compare "
-             "member is scaled to its own range, pooled over all of its "
-             "(decomposed) maps: a colour is comparable *within* a member but "
-             "not *between* members. In the single-model **Model** view this is "
-             "the whole model.\n"
-             "- **Global (across family members)** — every member is scaled "
-             "against one shared range spanning all members, so a colour means "
-             "the same thing in every member and they are directly comparable. "
-             "In the **Model** view this is the whole model too.",
-    )
+    overlay_heatmap = bool(st.session_state.get(_hm_key, False))
+    _scope_key = f"overlay_heat_scope::{_ov_hash}"
+    if st.session_state.get(_scope_key) not in _HEAT_SCOPES:
+        st.session_state[_scope_key] = _HEAT_SCOPES[0]
+    _heat_scope = st.session_state[_scope_key]
     overlay_heat_scope = (
         "global" if _heat_scope.startswith("Per family member")
         else "family" if _heat_scope.startswith("Global")
@@ -4037,6 +4190,13 @@ with st.sidebar:
     # "family" degenerates to whole-model here and is realised as a true
     # cross-cell span inside the Family / Compare renders below.
     overlay_heatmap_global = overlay_heat_scope in ("global", "family")
+    if st.button("Performance overlay…", icon=":material/speed:",
+                 width="stretch", key="overlay_btn",
+                 disabled="log_bytes" not in st.session_state,
+                 help="The metrics printed on the map (① drives the "
+                      "heat-map), the heat-map and its scale, and the "
+                      "replay."):
+        _open_overlay_window(_ov_hash, bool(cost_columns))
 
     # The notation switch is in the Model view's toolbar (V7, #197): only the
     # diagrams use it, and GRL views will not. It is a sticky main-area
