@@ -481,7 +481,8 @@ Downloads:
 - **Pin to dashboard** — adds the live model as a widget in the Dashboards
   view. The pinned widget is itself a zoom / pan viewer, not a flat image,
   and follows a re-mine.
-- **Hand-over of work** — who hands work to whom, how often, in how many
+- **Hand-over of work** — in the **Organisation** view (V7, #198; the
+  Model view links to it): who hands work to whom, how often, in how many
   cases, and with what delay (median and P90), as a network of the
   sidebar's performers (nodes coloured like their components on the model,
   edge width by count) and a table, with SVG and CSV downloads. Hand-offs
@@ -496,17 +497,23 @@ Downloads:
   number of hand-offs (blue, the width's own number), the median delay
   (red) or, with cost columns, the cost of the work received **per
   hand-off** (brown) — the model heat-map's three colours, on the
-  diagram's own scale; a slider hides the rare edges. Mined **on request** (**Mine the hand-over
-  network**), since it replays every distinct sequence once more; cached
-  for the log and settings afterwards. **Pin to dashboard ▦** adds the
+  diagram's own scale; *Show hand-offs from* hides the rare edges and says
+  how many of them are drawn, and **clicking a performer** dims everything
+  outside its in- and out-flow. Mined when the view is opened (it replays
+  every distinct sequence once more); cached for the log and settings
+  afterwards. The view's **Performers** tab lists, per performer, the
+  people behind it, its events, cases and activities, its cost (as a bar),
+  its median service time and whom it hands work to most
+  (`pm4py_ucm.performer_profile`); a **Rates & calendar** tab is reserved
+  for the rates and business calendar of #175. **Pin to dashboard ▦** adds the
   network to the Dashboards view as a live widget, like the model, on the
   dashboard you pick under **Pin to** (an existing one, or a new one the
   pin creates). Once mined, the Dashboards view also gets six **hand-over
   metrics** per case (hand-offs, kept, performers, single-performer cases,
   longest and total delay) and proposes a **Hand-over of work** dashboard
-  under ✦ Suggest; the Dashboards view offers the same mining button.
-  Needs a resource attribute under **Performers**; not shown on a split
-  model. Definitions in
+  under ✦ Suggest; the Dashboards view also offers a mining button.
+  Needs a performer attribute (**Log columns & costs…**); not shown on a
+  split model. Definitions in
   [`docs/metrics.md` §10](../docs/metrics.md#10-hand-over-of-work-performer-network).
   The network pinned to its own dashboard, with the widgets that locate
   the waits (which hand-over holds most cases longest, what it costs, and

@@ -370,6 +370,23 @@ def _resolve_attributes(resource_attribute) -> Tuple[str, ...]:
     return tuple(str(a) for a in resource_attribute)
 
 
+def _resolve_performers(frame, attributes: Sequence[str]):
+    """Each event's performer: the first of ``attributes`` (present in
+    ``frame``) that is set and non-empty, as a string; else ``None``."""
+    import pandas as pd
+
+    resolved = pd.Series(None, index=frame.index, dtype=object)
+    unset = pd.Series(True, index=frame.index)
+    for col in attributes:
+        if col not in frame.columns:
+            continue
+        s = frame[col]
+        is_set = unset & s.notna() & (s.astype(str) != "")
+        resolved[is_set] = s[is_set].astype(str)
+        unset &= ~is_set
+    return resolved
+
+
 def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
                  timestamp_col, start_col, cost_columns=None):
     """``[(case_id, activities, performers, ends, starts, costs)]`` in log
@@ -397,14 +414,7 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
     frame = df[cols + present + cost_cols].copy()
     if has_ts:
         frame = frame.sort_values([case_col, timestamp_col], kind="stable")
-    resolved = pd.Series(None, index=frame.index, dtype=object)
-    unset = pd.Series(True, index=frame.index)
-    for col in present:
-        s = frame[col]
-        is_set = unset & s.notna() & (s.astype(str) != "")
-        resolved[is_set] = s[is_set].astype(str)
-        unset &= ~is_set
-    frame["_perf"] = resolved
+    frame["_perf"] = _resolve_performers(frame, present)
     ends = (pd.to_datetime(frame[timestamp_col], utc=True, errors="coerce")
             if has_ts else None)
     starts = (pd.to_datetime(frame[start_col], utc=True, errors="coerce")
@@ -622,6 +632,93 @@ def discover_handover(
     for name, p in net.performers.items():
         p.cases = len(perf_cases.get(name, ()))
     return net
+
+
+def performer_profile(
+    net: HandoverNetwork,
+    log,
+    *,
+    people_attribute: str = "org:resource",
+    activity_col: str = "concept:name",
+    timestamp_col: str = "time:timestamp",
+    start_timestamp_col: str = "start_timestamp",
+) -> List[Dict[str, Any]]:
+    """One row per performer of ``net``: who they are, how much they do,
+    what it costs and to whom they pass work — the *Performers at a
+    glance* table of the app's Organisation view.
+
+    ``log`` is the log ``net`` was mined from; performers are read from it
+    with ``net.attributes``, as :func:`discover_handover` read them. Each
+    row has
+
+    * ``performer``; ``people`` — distinct values of ``people_attribute``
+      among the performer's events (``None`` when the log has no such
+      column or it is the performer attribute itself);
+    * ``events``, ``cases`` (from ``net``), ``activities`` — distinct
+      activities the performer executed;
+    * ``cost`` — the cost of its events (``None`` on a network mined
+      without cost columns);
+    * ``median_service_s`` — median start-to-completion time of its events,
+      seconds (``None`` on a log without start timestamps);
+    * ``hands_to`` / ``hands_to_count`` — the performer it hands work to
+      most, and how often (``None`` / 0 when it hands nothing on);
+    * ``handed_out``, ``received``, ``kept`` — from ``net``.
+
+    Rows are sorted by events, most first.
+    """
+    import pandas as pd
+
+    df = _as_dataframe(log)
+    attrs = [a for a in net.attributes if a in df.columns]
+    perf = (_resolve_performers(df, attrs) if attrs
+            else pd.Series(None, index=df.index, dtype=object))
+    frame = pd.DataFrame({"_perf": perf})
+    if activity_col in df.columns:
+        frame["_act"] = df[activity_col].astype(str)
+    people_col = (people_attribute if people_attribute
+                  and people_attribute in df.columns
+                  and people_attribute not in attrs[:1] else None)
+    if people_col:
+        frame["_who"] = df[people_col]
+    if (start_timestamp_col in df.columns and timestamp_col in df.columns
+            and bool(df[start_timestamp_col].notna().any())):
+        end = pd.to_datetime(df[timestamp_col], utc=True, errors="coerce")
+        start = pd.to_datetime(df[start_timestamp_col], utc=True,
+                               errors="coerce")
+        frame["_svc"] = (end - start).dt.total_seconds()
+    frame = frame[frame["_perf"].notna()]
+    groups = frame.groupby("_perf", sort=False)
+    acts = groups["_act"].nunique() if "_act" in frame else {}
+    people = groups["_who"].nunique() if "_who" in frame else {}
+    svc = (groups["_svc"].median() if "_svc" in frame else {})
+
+    top: Dict[str, Tuple[str, int]] = {}
+    for (a, b), e in net.edges.items():
+        if e.count > top.get(a, ("", 0))[1] or (
+                e.count == top.get(a, ("", 0))[1] and b < top[a][0]):
+            top[a] = (b, e.count)
+    rows = []
+    for name, p in net.performers.items():
+        s = svc.get(name) if hasattr(svc, "get") else None
+        to = top.get(name)
+        rows.append({
+            "performer": name,
+            "people": (int(people[name]) if people_col and name in people
+                       else None),
+            "events": p.events,
+            "cases": p.cases,
+            "activities": int(acts[name]) if name in acts else 0,
+            "cost": p.cost if net.costed else None,
+            "median_service_s": (float(s) if s is not None and s == s
+                                 else None),
+            "hands_to": to[0] if to else None,
+            "hands_to_count": to[1] if to else 0,
+            "handed_out": p.handed_out,
+            "received": p.received,
+            "kept": p.kept,
+        })
+    rows.sort(key=lambda r: (-r["events"], r["performer"]))
+    return rows
 
 
 def _quantile(sorted_values: Sequence[float], q: float) -> float:

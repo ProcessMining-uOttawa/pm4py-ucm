@@ -83,7 +83,9 @@ def handover_graph(net: HandoverNetwork, *, colour_by: str = "count",
     shown in the label; falls back to the count on a network without
     costs). ``heatmap=True`` is the older spelling of ``colour_by="delay"``.
     ``node_urls`` gives every node an ``href`` of ``#pm-performer-<name>``,
-    so a viewer can react to a click. On a network mined with cost columns
+    so a viewer can react to a click, and the SVG classes a viewer needs to
+    highlight one performer's hand-offs: ``pm-perf pm-<id>`` on a node,
+    ``pm-from-<id> pm-to-<id>`` on an edge. On a network mined with cost columns
     the hover text of a node names what its work costs and that of an
     edge what the work received costs, labelled with ``currency``.
     """
@@ -123,6 +125,9 @@ def handover_graph(net: HandoverNetwork, *, colour_by: str = "count",
         attrs = {"fillcolor": fill, "color": border, "label": label}
         if node_urls:
             attrs["href"] = f"#pm-performer-{p.name}"
+            # The viewer highlights a clicked performer's in- and out-flow:
+            # its node carries pm-<id>, each edge pm-from-<id> pm-to-<id>.
+            attrs["class"] = f"pm-perf pm-{nid}"
         g.node(nid, **attrs)
         tips[nid] = _node_tip(p, net, currency)
 
@@ -166,6 +171,8 @@ def handover_graph(net: HandoverNetwork, *, colour_by: str = "count",
             line = second_line(e)
             if line:
                 attrs["label"] = f"{e.count:,}\\n{line}"
+        if node_urls:
+            attrs["class"] = f"pm-from-{src} pm-to-{dst}"
         g.edge(src, dst, **attrs)
         tips[f"{src}&#45;&gt;{dst}"] = _edge_tip(e, net, currency)
     g._pm_tips = tips  # consumed by handover_svg

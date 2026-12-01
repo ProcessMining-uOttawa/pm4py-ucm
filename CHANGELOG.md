@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `decomposition.plan_outline(tree, decomposition)`: the maps a
   decomposition would make (name, depth, parent, activities on the map,
   plug-ins), without building the UCM — a cheap preview.
+- `performer_profile(net, log)`: one row per performer of a hand-over
+  network — people behind it, events, cases, activities, cost, median
+  service time, and whom it hands work to most.
+- `handover_graph(node_urls=True)` also marks nodes and edges with SVG
+  classes (`pm-perf pm-<id>`, `pm-from-<id> pm-to-<id>`), so a viewer can
+  highlight one performer's hand-offs.
 
 ### Changed
 
@@ -21,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The *Advanced decomposition* expander and its four operator checkboxes
   are gone (always on); projects that turn one off still load and are
   honoured, with a note.
+- Web app V7 (#198): a new **Organisation** view (Process group) holds the
+  hand-over network, moved from the Model view (click a performer to
+  highlight its in- and out-flow; *Show hand-offs from* with "k of n
+  edges"), a **Performers** table, and a **Rates & calendar** tab reserved
+  for #175. Opening the view mines the network. The Model view keeps
+  performers as components, the cost overlays and *Costs by performer*.
 
 ## [0.9.7] — 2026-11-29
 

@@ -617,6 +617,24 @@ def _handover_network(log_bytes: bytes, log_kind: str, csv_columns,
         cost_columns=list(cost_columns) or None)
 
 
+@st.cache_data(show_spinner="Profiling the performers...")
+def _performer_profile(log_bytes: bytes, log_kind: str, csv_columns,
+                       noise_threshold: float, filter_spec: Tuple,
+                       prune_spec: Tuple, resource_attribute: str,
+                       paths_fp: str, _repaired_paths, _file_hash: str,
+                       cost_columns: Tuple = ()):
+    """*Performers at a glance* (#198): ``pm4py_ucm.performer_profile`` of
+    the network :func:`_handover_network` mines with the same arguments,
+    on the same log, so the table and the network agree."""
+    net = _handover_network(log_bytes, log_kind, csv_columns, noise_threshold,
+                            filter_spec, prune_spec, resource_attribute,
+                            paths_fp, _repaired_paths, _file_hash,
+                            cost_columns)
+    log, _ = _model_tree(log_bytes, log_kind, csv_columns, noise_threshold,
+                         filter_spec, _file_hash, prune_spec)
+    return pm4py_ucm.performer_profile(net, log)
+
+
 def _pin_target_picker(key: str, new_name: str):
     """A *Pin to* selectbox over the dashboards the island has saved, plus
     "New dashboard: <new_name>"; returns the ``dashboard`` entry of a

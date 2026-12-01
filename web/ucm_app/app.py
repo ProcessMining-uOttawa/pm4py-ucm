@@ -136,6 +136,7 @@ from ucm_app.mining import (  # noqa: F401
     _handover_flag,
     _handover_net_for_dashboard,
     _handover_network,
+    _performer_profile,
     _handover_svg_for_dashboard,
     _mine,
     _mine_split,
@@ -1440,6 +1441,14 @@ _SVG_VIEWER_TEMPLATE = r"""
     border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.18);
     font: 11.5px/1.45 Arial, sans-serif; white-space: pre-wrap; }
   #pm-tip b.pm-name { font-size: 12.5px; }
+  /* Hand-over network: one performer's in- and out-flow highlighted. */
+  svg.pm-hl g.node:not(.pm-on), svg.pm-hl g.edge:not(.pm-on) {
+    opacity: .12; }
+  svg g.pm-perf { cursor: pointer; }
+  #pm-hl-note { position: absolute; left: 8px; top: 8px; z-index: 30;
+    display: none; padding: 4px 8px; background: #fffdf8;
+    border: 1px solid #cfc9bf; border-radius: 6px; color: #4a453d;
+    font: 12px/1.3 Arial, sans-serif; max-width: 70%; }
   #pm-tip i.pm-cat { font-weight: 700; }
   /* Dynamic-stub picker: a plug-in chooser shown at the click. */
   .pm-menu { position: absolute; z-index: 20; min-width: 180px;
@@ -1683,6 +1692,42 @@ _SVG_VIEWER_TEMPLATE = r"""
   stage.addEventListener("pointerup", stop);
   stage.addEventListener("pointerleave", stop);
   stage.addEventListener("pointercancel", stop);
+  // A hand-over network (nodes linked #pm-performer-<name>): a click on a
+  // performer dims every node and edge not in its in- or out-flow; a click
+  // on it again, or on the background, shows everything.
+  let hlId = null;
+  const hlNote = document.createElement("div");
+  hlNote.id = "pm-hl-note";
+  wrap.appendChild(hlNote);
+  const highlight = (id, name) => {
+    if (!svg.querySelector(".pm-perf")) return;
+    if (id === hlId) id = null;
+    hlId = id;
+    svg.querySelectorAll(".pm-on").forEach((el) => el.classList.remove("pm-on"));
+    svg.classList.toggle("pm-hl", !!id);
+    hlNote.style.display = id ? "block" : "none";
+    if (!id) return;
+    let outs = 0, ins = 0;
+    svg.querySelectorAll("g.edge").forEach((ed) => {
+      const c = ed.classList;
+      const out = c.contains("pm-from-" + id), inn = c.contains("pm-to-" + id);
+      if (!out && !inn) return;
+      c.add("pm-on"); outs += out ? 1 : 0; ins += inn ? 1 : 0;
+      ed.classList.forEach((k) => {
+        const m = /^pm-(?:from|to)-(p\d+)$/.exec(k);
+        if (m) { const n = svg.querySelector("g.pm-" + m[1]);
+                 if (n) n.classList.add("pm-on"); }
+      });
+    });
+    const self = svg.querySelector("g.pm-" + id);
+    if (self) self.classList.add("pm-on");
+    let who = name || "";
+    try { who = decodeURIComponent(who); } catch (_) {}
+    const n = (k) => k + " performer" + (k === 1 ? "" : "s");
+    hlNote.textContent = who + " hands work to " + n(outs)
+      + " and receives it from " + n(ins)
+      + " · click it again, or the background, to show all";
+  };
   // Click a stub / sub-process to navigate. graphviz emits an SVG anchor; a
   // static stub links #pm-map-N (scroll to that panel), a dynamic stub links
   // #pm-stub-menu-N (open the plug-in picker). Suppressed after a drag so
@@ -1693,9 +1738,14 @@ _SVG_VIEWER_TEMPLATE = r"""
     const hit = document.elementFromPoint(e.clientX, e.clientY) || e.target;
     if (hit && hit.closest && hit.closest(".pm-menu")) return;
     const a = hit && hit.closest ? hit.closest("a") : null;
-    if (!a) return;
+    if (!a) { highlight(null); return; }
     const href = a.getAttribute("xlink:href") || a.getAttribute("href") || "";
-    if (href.startsWith("#pm-stub-menu-")) {
+    if (href.startsWith("#pm-performer-")) {
+      e.preventDefault();
+      const node = a.closest("g.node");
+      const m = node && /(?:^|\s)pm-(p\d+)(?:\s|$)/.exec(node.getAttribute("class") || "");
+      highlight(m ? m[1] : null, href.slice(14));
+    } else if (href.startsWith("#pm-stub-menu-")) {
       e.preventDefault();
       showMenu(href, e.clientX, e.clientY);
     } else if (href.startsWith("#pm-map-")) {
@@ -6020,182 +6070,16 @@ if _view == "Model":
             st.session_state["goto_view"] = "Dashboards"
             st.rerun()
 
-    # ---- Hand-over of work (issue #161) ------------------------------------
-    # The organisational view behind the components: who hands work to whom,
-    # counted along the replayed model (so it conserves with the traversal
-    # counts) with self hand-offs folded into the performer's node — the
-    # maintainer's two decisions. Needs the sidebar's resource attribute.
+    # ---- Hand-over of work: moved to the Organisation view (#198) --------
     st.markdown("**Hand-over of work**")
-    if split_attribute:
-        st.caption("Not available on a split model: the hand-over network "
-                   "is mined on the single whole-log model.")
-    elif not resource_attribute.strip():
-        st.caption("Set a *Resource attribute* under **Performers** in the "
-                   "sidebar to see who hands work to whom.")
-    elif not st.session_state.get(_handover_flag(file_hash)):
-        # Mined on request (the maintainer's choice): a second replay of
-        # every distinct sequence is not free on a large log, and most
-        # sessions never open this view.
-        st.caption("Who hands work to whom, how often, and with what delay "
-                   "— the organisational view behind the model's "
-                   "components, counted along the replayed model.")
-        if st.button("Mine the hand-over network", key="ho_mine",
-                     help="Replays each distinct activity sequence once "
-                          "more to place every hand-off on the model's "
-                          "edges. Cached for this log and settings."):
-            st.session_state[_handover_flag(file_hash)] = True
-            st.rerun()
-    else:
-        _ho_paths = mined.get("repaired_paths")
-        _ho_fp = _arg_fingerprint(sorted(_ho_paths.items())
-                                  if _ho_paths else None)
-        try:
-            _ho_net = _handover_network(
-                log_bytes, log_kind, csv_columns, noise_threshold,
-                filter_spec, prune_spec, resource_attribute, _ho_fp,
-                _ho_paths, file_hash, cost_columns)
-        except Exception as _ho_exc:
-            _ho_net = None
-            st.warning(f"The hand-over network could not be mined: {_ho_exc}")
-        if _ho_net is not None and not _ho_net.performers:
-            st.caption(f"No event carries `{resource_attribute}`, so there "
-                       "are no performers to hand work between.")
-        elif _ho_net is not None:
-            h1, h2, h3, h4 = st.columns(4)
-            h1.metric("Performers", f"{len(_ho_net.performers):,}")
-            h2.metric("Hand-offs", f"{_ho_net.handovers:,}",
-                      help="Work passed between two different performers, "
-                           "counted on every model edge a case walks.")
-            h3.metric("Kept", f"{_ho_net.kept:,}",
-                      help="Edges where the same performer did both "
-                           "activities. Folded into the performer's node "
-                           "rather than drawn as a loop.")
-            h4.metric("Unattributed", f"{_ho_net.unattributed:,}",
-                      help="Edges where one side has no performer: the "
-                           "event lacks the attribute, or the activity was "
-                           "inserted by the alignment of a non-fitting case.")
-            _ho_cov = (
-                f"Counted along the replayed model for "
-                f"{_ho_net.counted_cases:,} of {_ho_net.total_cases:,} cases "
-                f"({_ho_net.fitting_cases:,} fitting"
-                + (f", {_ho_net.repaired_cases:,} on their closest path"
-                   if _ho_net.repaired_cases else "")
-                + (f"; {_ho_net.unexplained_cases:,} not counted"
-                   if _ho_net.unexplained_cases else "")
-                + "). Performers read from `"
-                + "`, `".join(_ho_net.attributes) + "`"
-                + (". Delays run from the handing event's completion to the "
-                   "receiving event's start." if _ho_net.interval else
-                   ". Delays run between the two events' completions.")
-            )
-            st.caption(_ho_cov)
-            hc1, hc2 = st.columns([1, 1])
-            from pm4py_ucm.visualization.handover import (
-                COLOUR_BY_LABELS, colour_options)
-            _ho_opts = colour_options(_ho_net)
-            _sticky("ho_colour", lambda: "count", options=_ho_opts)
-            _ho_colour = hc1.radio(
-                "Colour hand-offs by", _ho_opts, key="ho_colour",
-                format_func=lambda k: COLOUR_BY_LABELS[k], horizontal=True,
-                help="Edge width always follows the number of hand-offs; "
-                     "the colour ramp, pale to dark on this diagram's own "
-                     "scale, shows that count (blue), the median delay "
-                     "(red) or the cost of the work received per hand-off "
-                     "(brown, with cost columns) — the model heat-map's "
-                     "colours.")
-            _sticky_save("ho_colour")
-            _ho_max = max((e.count for e in _ho_net.edges.values()),
-                          default=1)
-            _sticky("ho_min", lambda: 1, options=None)
-            if st.session_state.get("ho_min", 1) > max(_ho_max, 1):
-                st.session_state["ho_min"] = 1
-            _ho_min = hc2.slider(
-                "Hide hand-offs below", min_value=1,
-                max_value=max(_ho_max, 2), key="ho_min",
-                help="Edges with fewer hand-offs than this are not drawn; "
-                     "the numbers above and the table still count them.")
-            _sticky_save("ho_min")
-            from pm4py_ucm.visualization.handover import handover_svg
-            try:
-                _ho_svg = handover_svg(_ho_net, colour_by=_ho_colour,
-                                       min_count=_ho_min, currency=currency)
-            except Exception as _ho_exc:
-                _ho_svg = None
-                st.warning(f"Could not draw the network: {_ho_exc}")
-            if _ho_svg:
-                _svg_viewer(_ho_svg, height=420, key="handover_svg")
-                st.caption(
-                    "Nodes are coloured like the performers' components on "
-                    "the model; edge width follows the number of hand-offs"
-                    + {"count": ", and so does the blue.",
-                       "delay": "; red = median delay.",
-                       "cost": "; brown = cost of the work received per "
-                               "hand-off."}[_ho_colour]
-                    + " Hover a node or an edge for its numbers.")
-            _ho_rows = _ho_net.to_rows()
-            if _ho_rows:
-                _ho_df = pd.DataFrame(_ho_rows)
-                _ho_show = _ho_df.rename(columns={
-                    "from": "From", "to": "To", "handovers": "Hand-offs",
-                    "cases": "Cases", "median_delay_s": "Median delay",
-                    "p90_delay_s": "P90 delay", "mean_delay_s": "Mean delay",
-                    "activity_pairs": "Mostly via",
-                    "received_cost": "Cost of work received",
-                    "cost_per_handover": "Cost per hand-off"})
-                for _c in ("Median delay", "P90 delay", "Mean delay"):
-                    _ho_show[_c] = _ho_show[_c].map(_fmt_duration_s)
-                if "Cost of work received" in _ho_show.columns:
-                    # Next to the delays: what the receiving performer's
-                    # work on these hand-offs costs (the log's cost
-                    # columns), in all and per hand-off, so a slow AND
-                    # expensive hand-over stands out.
-                    _cols = list(_ho_show.columns)
-                    for _cc in ("Cost per hand-off", "Cost of work received"):
-                        _ho_show[_cc] = _ho_show[_cc].map(
-                            lambda v: _fmt_cost_v(v, currency))
-                        _cols.insert(_cols.index("Mean delay") + 1,
-                                     _cols.pop(_cols.index(_cc)))
-                    _ho_show = _ho_show[_cols]
-                st.dataframe(_ho_show, hide_index=True, width="stretch",
-                             height=min(400, 38 + 35 * len(_ho_show)))
-                _ho_stem = _safe_download_name(
-                    f"{Path(log_name).stem}_handover", "")
-                hd1, hd2, hd3 = st.columns(3)
-                if _ho_svg:
-                    hd1.download_button(
-                        "Download network SVG", data=_ho_svg.encode("utf-8"),
-                        file_name=f"{_ho_stem}.svg", mime="image/svg+xml",
-                        key="ho_dl_svg", width="stretch")
-                hd2.download_button(
-                    "Download hand-offs CSV",
-                    data=_ho_df.to_csv(index=False).encode("utf-8"),
-                    file_name=f"{_ho_stem}.csv", mime="text/csv",
-                    key="ho_dl_csv", width="stretch")
-                with hd3.popover("Pin to dashboard ▦", width="stretch"):
-                    st.caption(
-                        "Adds the hand-over network to the Dashboards view "
-                        "as a widget. The pin is live: it shows the network "
-                        "as currently mined, heat-map included.")
-                    _ho_pin_title = st.text_input(
-                        "Widget title",
-                        value=f"Hand-over of work — {Path(log_name).stem}",
-                        key=f"ho_pin_title_{_arg_fingerprint(filter_spec)}")
-                    _ho_target = _pin_target_picker(
-                        "pin_target_handover", "Hand-over of work")
-                    if st.button("Pin ▦", type="primary", key="ho_pin_go"):
-                        st.session_state["pending_pin"] = {
-                            "id": uuid.uuid4().hex,
-                            "spec": {
-                                "id": f"pin-{uuid.uuid4().hex[:8]}",
-                                "title": _ho_pin_title or "Hand-over of work",
-                                "metric": "duration",
-                                "viz": "handover",
-                            },
-                            "dashboard": _ho_target,
-                        }
-                        st.session_state["goto_view"] = "Dashboards"
-                        st.rerun()
-
+    _org_c1, _org_c2 = st.columns([3, 1], vertical_alignment="center")
+    _org_c1.caption(
+        "Who hands work to whom, the hand-over network and each "
+        "performer's profile are in the **Organisation** view.")
+    if _org_c2.button("Organisation", icon=":material/apartment:",
+                      key="goto_org", width="stretch"):
+        st.session_state["goto_view"] = "Organisation"
+        st.rerun()
 
 # ===== Scenarios view =====================================================
 if _view == "Scenarios":
@@ -7719,6 +7603,285 @@ if _view == "Compare":
         elif _rep_err:
             st.caption(f"Report unavailable: {_rep_err}")
 
+# ===== Organisation view (#198) ============================================
+# Who does the work and who hands it to whom: the hand-over network (moved
+# here from the Model view), the performers at a glance, and later the
+# rates and business calendar of #175. The Model view keeps the basics
+# (performers as components, cost metrics, costs by performer).
+def _organisation_view() -> None:
+    st.subheader("Who does the work")
+    st.caption(
+        "Who hands work to whom, how often, with what delay and at "
+        "what cost" + (f" · performers = `{resource_attribute}`"
+           if resource_attribute.strip() else "") + ".")
+    if not resource_attribute.strip():
+        st.info("This view needs a performer attribute: choose one in "
+                "**Log columns & costs…** in the sidebar (for example "
+                "`org:role` or `org:resource`).",
+                icon=":material/group_off:")
+        return
+    if split_attribute:
+        st.info("Not available on a split model: the hand-over network is "
+                "mined on the single whole-log model. Turn *Split by "
+                "attribute* off to see it.", icon=":material/call_split:")
+        return
+    # Opening the view is the request to mine (the Model view's button
+    # was the request before): a second replay of every distinct sequence
+    # is not free on a large log, and most sessions never come here.
+    st.session_state[_handover_flag(file_hash)] = True
+    _ho_paths = mined.get("repaired_paths")
+    _ho_fp = _arg_fingerprint(sorted(_ho_paths.items())
+                              if _ho_paths else None)
+    try:
+        _ho_net = _handover_network(
+            log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
+            prune_spec, resource_attribute, _ho_fp, _ho_paths, file_hash,
+            cost_columns)
+    except Exception as _ho_exc:
+        st.warning(f"The hand-over network could not be mined: {_ho_exc}")
+        return
+    if not _ho_net.performers:
+        st.info(f"No event carries `{resource_attribute}`, so there are no "
+                "performers to hand work between.")
+        return
+
+    _org_tabs = st.tabs([":material/hub: Hand-over network",
+                         ":material/badge: Performers",
+                         ":material/calendar_month: Rates & calendar"])
+
+    # ---- Hand-over network ------------------------------------------------
+    with _org_tabs[0]:
+        h1, h2, h3, h4 = st.columns(4)
+        h1.metric("Performers", f"{len(_ho_net.performers):,}")
+        h2.metric("Hand-offs", f"{_ho_net.handovers:,}",
+                  help="Work passed between two different performers, "
+                       "counted on every model edge a case walks.")
+        h3.metric("Kept", f"{_ho_net.kept:,}",
+                  help="Edges where the same performer did both "
+                       "activities. Folded into the performer's node "
+                       "rather than drawn as a loop.")
+        h4.metric("Unattributed", f"{_ho_net.unattributed:,}",
+                  help="Edges where one side has no performer: the "
+                       "event lacks the attribute, or the activity was "
+                       "inserted by the alignment of a non-fitting case.")
+        from pm4py_ucm.visualization.handover import (
+            COLOUR_BY_LABELS, colour_options, handover_svg)
+        _ho_pic, _ho_ctl = st.columns([3, 1], gap="medium")
+        with _ho_ctl:
+            _ho_opts = colour_options(_ho_net)
+            _sticky("ho_colour", lambda: "count", options=_ho_opts)
+            _ho_colour = st.radio(
+                "Colour edges by", _ho_opts, key="ho_colour",
+                format_func=lambda k: COLOUR_BY_LABELS[k], horizontal=True,
+                help="Edge width always follows the number of hand-offs; "
+                     "the colour ramp, pale to dark on this diagram's own "
+                     "scale, shows that count (blue), the median delay "
+                     "(red) or the cost of the work received per hand-off "
+                     "(brown, with cost columns) — the model heat-map's "
+                     "colours.")
+            _sticky_save("ho_colour")
+            _ho_counts = sorted((e.count for e in _ho_net.edges.values()),
+                                reverse=True)
+            _ho_max = _ho_counts[0] if _ho_counts else 1
+            _sticky("ho_min", lambda: 1, options=None)
+            if st.session_state.get("ho_min", 1) > max(_ho_max, 1):
+                st.session_state["ho_min"] = 1
+            _ho_min = st.slider(
+                "Show hand-offs from", min_value=1,
+                max_value=max(_ho_max, 2), key="ho_min",
+                help="Edges with fewer hand-offs than this are not drawn; "
+                     "the numbers above and the tables still count them.")
+            _sticky_save("ho_min")
+            _ho_shown = sum(1 for c in _ho_counts if c >= _ho_min)
+            st.caption(f"{_ho_min:,} or more · {_ho_shown} of "
+                       f"{len(_ho_counts)} edges")
+            st.caption(":material/touch_app: Click a performer to highlight "
+                       "its in- and out-flow; click it again, or the "
+                       "background, to show everything.")
+        with _ho_pic:
+            try:
+                _ho_svg = handover_svg(_ho_net, colour_by=_ho_colour,
+                                       min_count=_ho_min, currency=currency,
+                                       node_urls=True)
+            except Exception as _ho_exc:
+                _ho_svg = None
+                st.warning(f"Could not draw the network: {_ho_exc}")
+            if _ho_svg:
+                _svg_viewer(_ho_svg, height=460, key="handover_svg",
+                            resizable=False)
+        st.caption(
+            "Edges are hand-offs between different performers, counted "
+            "along the replayed model for "
+            f"{_ho_net.counted_cases:,} of {_ho_net.total_cases:,} cases "
+            f"({_ho_net.fitting_cases:,} fitting"
+            + (f", {_ho_net.repaired_cases:,} on their closest path"
+               if _ho_net.repaired_cases else "")
+            + (f"; {_ho_net.unexplained_cases:,} not counted"
+               if _ho_net.unexplained_cases else "")
+            + "); a performer's work kept to itself is folded into its "
+            "node. Width follows the number of hand-offs"
+            + {"count": ", and so does the blue.",
+               "delay": "; red = median delay.",
+               "cost": "; brown = cost of the work received per "
+                       "hand-off."}[_ho_colour]
+            + (" Delays run from the handing event's completion to the "
+               "receiving event's start." if _ho_net.interval else
+               " Delays run between the two events' completions.")
+            + " Hover a node or an edge for its numbers.")
+        _ho_rows = _ho_net.to_rows()
+        _ho_df = pd.DataFrame(_ho_rows) if _ho_rows else None
+        if _ho_df is not None:
+            with st.expander("Hand-offs table", icon=":material/table:"):
+                _ho_show = _ho_df.rename(columns={
+                    "from": "From", "to": "To", "handovers": "Hand-offs",
+                    "cases": "Cases", "median_delay_s": "Median delay",
+                    "p90_delay_s": "P90 delay", "mean_delay_s": "Mean delay",
+                    "activity_pairs": "Mostly via",
+                    "received_cost": "Cost of work received",
+                    "cost_per_handover": "Cost per hand-off"})
+                for _c in ("Median delay", "P90 delay", "Mean delay"):
+                    _ho_show[_c] = _ho_show[_c].map(_fmt_duration_s)
+                if "Cost of work received" in _ho_show.columns:
+                    # Next to the delays, so a slow AND expensive
+                    # hand-over stands out.
+                    _cols = list(_ho_show.columns)
+                    for _cc in ("Cost per hand-off", "Cost of work received"):
+                        _ho_show[_cc] = _ho_show[_cc].map(
+                            lambda v: _fmt_cost_v(v, currency))
+                        _cols.insert(_cols.index("Mean delay") + 1,
+                                     _cols.pop(_cols.index(_cc)))
+                    _ho_show = _ho_show[_cols]
+                st.dataframe(_ho_show, hide_index=True, width="stretch",
+                             height=min(400, 38 + 35 * len(_ho_show)))
+        _ho_stem = _safe_download_name(f"{Path(log_name).stem}_handover", "")
+        hd1, hd2, hd3 = st.columns(3)
+        if _ho_svg:
+            hd1.download_button(
+                "Network SVG", data=_ho_svg.encode("utf-8"),
+                file_name=f"{_ho_stem}.svg", mime="image/svg+xml",
+                key="ho_dl_svg", width="stretch",
+                icon=":material/download:")
+        if _ho_df is not None:
+            hd2.download_button(
+                "Hand-offs CSV",
+                data=_ho_df.to_csv(index=False).encode("utf-8"),
+                file_name=f"{_ho_stem}.csv", mime="text/csv",
+                key="ho_dl_csv", width="stretch",
+                icon=":material/download:")
+        with hd3.popover("Pin to dashboard ▦", width="stretch"):
+            st.caption(
+                "Adds the hand-over network to the Dashboards view as a "
+                "widget. The pin is live: it shows the whole network as "
+                "currently mined, coloured as here.")
+            _ho_pin_title = st.text_input(
+                "Widget title",
+                value=f"Hand-over of work — {Path(log_name).stem}",
+                key=f"ho_pin_title_{_arg_fingerprint(filter_spec)}")
+            _ho_target = _pin_target_picker(
+                "pin_target_handover", "Hand-over of work")
+            if st.button("Pin ▦", type="primary", key="ho_pin_go"):
+                st.session_state["pending_pin"] = {
+                    "id": uuid.uuid4().hex,
+                    "spec": {
+                        "id": f"pin-{uuid.uuid4().hex[:8]}",
+                        "title": _ho_pin_title or "Hand-over of work",
+                        "metric": "duration",
+                        "viz": "handover",
+                    },
+                    "dashboard": _ho_target,
+                }
+                st.session_state["goto_view"] = "Dashboards"
+                st.rerun()
+
+    # ---- Performers at a glance ---------------------------------------------
+    with _org_tabs[1]:
+        try:
+            _prof = _performer_profile(
+            log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
+            prune_spec, resource_attribute, _ho_fp, _ho_paths, file_hash,
+            cost_columns)
+        except Exception as _prof_exc:
+            _prof = []
+            st.warning(f"Could not profile the performers: {_prof_exc}")
+        if _prof:
+            _pdf = pd.DataFrame(_prof)
+            _p_show = pd.DataFrame({
+                f"Performer ({resource_attribute})": _pdf["performer"],
+                "People": _pdf["people"],
+                "Events": _pdf["events"],
+                "Cases": _pdf["cases"],
+                "Activities": _pdf["activities"],
+            })
+            _p_cfg = {
+                "Events": st.column_config.NumberColumn(format="localized"),
+                "Cases": st.column_config.NumberColumn(format="localized"),
+                "People": st.column_config.NumberColumn(
+                    format="localized",
+                    help="Distinct `org:resource` values among the "
+                         "performer's events (blank when the performers "
+                         "are the resources themselves)."),
+                "Activities": st.column_config.NumberColumn(
+                    format="localized",
+                    help="Distinct activities the performer executed."),
+            }
+            if _ho_net.costed:
+                _p_show["Cost"] = _pdf["cost"].fillna(0.0)
+                _p_cfg["Cost"] = st.column_config.ProgressColumn(
+                    format="%,.0f" + (f" {currency}" if currency else ""),
+                    min_value=0.0,
+                    max_value=float(max(_p_show["Cost"].max(), 1.0)),
+                    help="The cost of the performer's own events (the "
+                         "log's cost columns).")
+            if _pdf["median_service_s"].notna().any():
+                _p_show["Median service"] = _pdf["median_service_s"].map(
+                    _fmt_duration_s)
+                _p_cfg["Median service"] = st.column_config.TextColumn(
+                    help="Median start-to-completion time of the "
+                         "performer's events.")
+            _p_show["Hands work to most"] = [
+                f"{r['hands_to']} ({r['hands_to_count']:,})"
+                if r["hands_to"] else "—" for r in _prof]
+            _p_cfg["Hands work to most"] = st.column_config.TextColumn(
+                help="The performer it hands work to most often, and how "
+                     "often, counted as in the network.")
+            st.dataframe(_p_show, hide_index=True, width="stretch",
+                         column_config=_p_cfg,
+                         height=min(520, 38 + 35 * len(_p_show)))
+            _busiest = max(_ho_net.edges.values(), key=lambda e: e.count,
+                           default=None)
+            _facts = [f"**{_prof[0]['performer']}** has the most events "
+                      f"({_prof[0]['events']:,})"]
+            if _ho_net.costed:
+                _top_cost = max(_prof, key=lambda r: r["cost"] or 0.0)
+                _facts.append(f"**{_top_cost['performer']}** the highest "
+                              f"cost ({_fmt_cost_v(_top_cost['cost'], currency)})")
+            if _busiest is not None:
+                _facts.append(f"the busiest hand-off is **{_busiest.source} "
+                              f"→ {_busiest.target}** "
+                              f"({_busiest.count:,})")
+            st.caption("; ".join(_facts) + ".")
+            st.download_button(
+                "Performers CSV",
+                data=_pdf.to_csv(index=False).encode("utf-8"),
+                file_name=_safe_download_name(
+                    f"{Path(log_name).stem}_performers", "") + ".csv",
+                mime="text/csv", key="org_dl_perf",
+                icon=":material/download:")
+
+    # ---- Rates & calendar (#175 stages 1-2) ---------------------------------
+    with _org_tabs[2]:
+        st.info(
+            "**Coming with cost analysis stages 1 and 2 (#175):** hourly "
+            "rates per performer (so the cost of work follows the time it "
+            "takes) and a business calendar (working hours and holidays, "
+            "so durations count working time). Today, costs come from the "
+            "log's own cost columns, chosen in **Log columns & costs…**.",
+            icon=":material/schedule:")
+
+
+if _view == "Organisation":
+    _organisation_view()
+
 # ===== Dashboards view =====================================================
 if _view == "Dashboards":
     st.caption(
@@ -7735,7 +7898,7 @@ if _view == "Dashboards":
     # ran; when the user skipped that replay there is nothing to regroup,
     # and the dashboard simply has no such axis.
     _bv_noise = float(noise_threshold) if _replay_ok else None
-    # The hand-over network, when the Model view mined it or a saved
+    # The hand-over network, when the Organisation view mined it or a saved
     # dashboard uses it: its per-case figures join the fact table (the
     # ``handover*`` metrics, the Hand-over of work suggestion) and its SVG
     # serves a pinned widget. Otherwise offer to mine it here.
@@ -7830,7 +7993,7 @@ if _view == "Dashboards":
     _sugg = _json.loads(_sugg_json)
     _specs_json = _json.dumps(_sugg[0]["specs"] if _sugg
                               else _DEFAULT_DASHBOARD_SPECS)
-    # The hand-over network, when the Model view mined it or a saved
+    # The hand-over network, when the Organisation view mined it or a saved
     # dashboard pins it (see _handover_svg_for_dashboard).
     _ho_dash_svg = _handover_svg_for_dashboard(_ho_net, currency)
     _html = _dashboard_html_cached(

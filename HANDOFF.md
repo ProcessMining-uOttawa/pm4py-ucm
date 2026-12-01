@@ -96,6 +96,17 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `decomp_on_*` are now plain committed keys (no widget); the operator
   checkboxes are gone, a project that turns one off is honoured with a note.
 
+- **Organisation view** (#198, `_organisation_view`): the hand-over
+  section moved out of the Model view (which keeps a pointer button) into
+  tabs Hand-over network · Performers · Rates & calendar (#175 placeholder).
+  Opening the view sets `ho_mined::<hash>` (it is the request to mine).
+  Click-to-highlight lives in `_SVG_VIEWER_TEMPLATE` (anchors
+  `#pm-performer-…`, classes from `handover_graph(node_urls=True)`); the
+  performers table is `pm4py_ucm.performer_profile` via the cached
+  `mining._performer_profile`, which reuses `_handover_network`, as the
+  dashboards do, so all three agree. Pass cached functions their arguments
+  spelled out: `tools/cache_audit.py` cannot see through `*args`.
+
 Still open in #196: `0.10.0a1`, the second deployment.
 
 ---

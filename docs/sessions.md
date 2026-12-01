@@ -167,12 +167,13 @@ Example entries — **not a catalogue**; the registry is the list:
   them, which lets the detection run; `[]` is none) and the currency
   label. The exported script carries them as `COST_COLUMNS` / `CURRENCY`.
 - `handover_mined` / `handover_colour` / `handover_min_count` — the
-  **Hand-over of work** section of the Model view: whether the network was
+  **Organisation** view's hand-over network (the Model view's section before
+  V7): whether the network was
   mined in the session (a resumed project with `true` mines it again
   without a click), what its edges are coloured by (`"count"`, `"delay"`
   or `"cost"`; a project saved by the earlier boolean `handover_heatmap`
-  is still read, `true` meaning `"delay"`) and the "hide hand-offs
-  below" threshold. The two picture settings are sticky main-area widgets
+  is still read, `true` meaning `"delay"`) and the "show hand-offs
+  from" threshold. The two picture settings are sticky main-area widgets
   (§7), restored through their mirrors. The exported script carries them
   as `HANDOVER_MINED` / `HANDOVER_HEATMAP` / `HANDOVER_MIN_COUNT` and
   reproduces the picture in `run_handover`; a dashboard's pinned network

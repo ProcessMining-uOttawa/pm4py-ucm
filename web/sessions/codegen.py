@@ -599,8 +599,8 @@ def _config(
         "them.",
         f"PRUNE_DROP_CASES = {bool(cfg['prune_drop_cases'])!r}",
         f"RESOURCE_ATTRIBUTE = {cfg['resource_attribute']!r}",
-        "# The hand-over of work between performers (the Model view's "
-        "section):",
+        "# The hand-over of work between performers (the Organisation "
+        "view):",
         "# mined when True; edges coloured by 'count' (blue), 'delay' (red) "
         "or",
         "# 'cost' per hand-off (brown); pairs with fewer hand-offs than the",
@@ -1036,8 +1036,8 @@ def _dashboards_fn() -> str:
 def _handover_fn() -> str:
     return (
         "def run_handover(log):\n"
-        '    """The hand-over of work between performers, as the Model view\n'
-        "    showed it: counted along the replayed model (every model edge a\n"
+        '    """The hand-over of work between performers, as the Organisation\n'
+        "    view shows it: counted along the replayed model (every model edge a\n"
         "    case walks; non-fitting cases along their closest path), with a\n"
         "    performer handing work to itself folded into its node. Writes\n"
         "    handover.svg (the picture, with the session's heat-map and\n"

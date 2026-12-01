@@ -87,3 +87,18 @@ def test_a_click_on_another_view_switches(monkeypatch):
                   views._GROUP_KEY: "Process (UCM)"})
     views._picked_group()
     assert state["view"] == "Model"
+
+
+def test_the_organisation_view_needs_performers():
+    assert "Organisation" in views.in_group("Process (UCM)")
+    org = [v for v in views.VIEWS if v.name == "Organisation"][0]
+    assert "performers" in org.needs
+
+
+def test_the_hand_over_network_lives_in_the_organisation_view_only():
+    # Moved, not copied (#198): one mine of the network, in one view.
+    assert _SRC.count("handover_svg(_ho_net,") == 1
+    model = _SRC[_SRC.index('if _view == "Model":'):
+                 _SRC.index('if _view == "Scenarios":')]
+    assert "_handover_network(" not in model
+    assert 'goto_view"] = "Organisation"' in model

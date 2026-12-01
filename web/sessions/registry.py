@@ -182,7 +182,7 @@ REGISTRY: Tuple[Param, ...] = (
           _int),
     Param("family_include_values", "family", None),
     Param("family_dedup", "family", False),
-    # Hand-over of work (the Model view's section): whether the network was
+    # Hand-over of work (the Organisation view, #198): whether the network was
     # mined this session, and its picture's edge colouring ("count",
     # "delay" or "cost") and threshold. A resumed project with the first
     # set mines it again without a click. An older project's boolean
