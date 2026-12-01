@@ -147,6 +147,20 @@ def _open_view(page, view: str) -> bool:
     return False
 
 
+def _view_is_open(page, view: str, timeout_s: float = 60.0) -> bool:
+    """True once the page's view heading (``.pm-viewhead``) names ``view``;
+    an app without that heading (V6) is taken at its word."""
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        head = page.evaluate(
+            "() => { const h = document.querySelector('.pm-viewhead');"
+            " return h ? h.innerText.trim() : null; }")
+        if head is None or head == view:
+            return True
+        page.wait_for_timeout(500)
+    return False
+
+
 def _problems(page) -> list[str]:
     out = []
     text = page.inner_text("body")
@@ -192,6 +206,14 @@ def main(argv=None) -> int:
                     lines.append(f"{name} {view}: view not reachable")
                     continue
                 _wait_idle(page)
+                if not _view_is_open(page, view):
+                    # A click during a long run can be lost: try once more.
+                    _open_view(page, view)
+                    _wait_idle(page)
+                    if not _view_is_open(page, view):
+                        lines.append(f"{name} {view}: the view did not open")
+                        failed = True
+                        continue
                 shot = out / f"{name}-{view.lower()}.png"
                 probs = _problems(page)   # before unrolling the page below
                 # Streamlit scrolls inside its own container, so a full-page

@@ -91,11 +91,13 @@ from ucm_app.constants import (  # noqa: F401
     _LOG_SUFFIXES,
     _NONE_OPT,
     _SAMPLE_DESCRIPTIONS,
+    _SAMPLE_FEATURES,
     _SIM_MODES,
     _TABLE_KINDS,
 )
 from ucm_app.logio import (  # noqa: F401
     _arg_fingerprint,
+    _autopick_column,
     _csv_dayfirst_ambiguous,
     _csv_late_starts,
     _csv_mapping_problem,
@@ -106,6 +108,7 @@ from ucm_app.logio import (  # noqa: F401
     _excel_sheets,
     _html_escape_min,
     _list_samples,
+    _read_table_bytes,
     _safe_download_name,
     _seed_csv_selectors,
     _table_columns,
@@ -159,6 +162,7 @@ from ucm_app.logdata import (  # noqa: F401
     _filter_summary,
     _filtered_log_df,
     _filtered_log_export,
+    _load_log_df,
     _log_filter_options,
     _log_is_interval,
     _parse_rename_upload,
@@ -1978,7 +1982,9 @@ st.markdown(
          loads, runs its script, and exchanges postMessages, so the bridge keeps
          working while taking no space. */
       [data-testid="stElementContainer"]:has(
-        iframe[src*="ucm_dashboards_bridge"]) { display: none !important; }
+        iframe[src*="ucm_dashboards_bridge"]),
+      [data-testid="stElementContainer"]:has(
+        iframe[src*="ucm_recent_bridge"]) { display: none !important; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -2016,6 +2022,43 @@ try:
 except Exception:  # pragma: no cover
     _sync_dashboards = None
     _BRIDGE_OK = False
+
+# Recent projects kept in this browser (web/recent_bridge/, #188): the Open…
+# window lists them. Guarded like the dashboards bridge.
+try:
+    import recent_bridge as _recent
+    _RECENT_OK = _SESSIONS_OK
+except Exception:  # pragma: no cover
+    _recent = None
+    _RECENT_OK = False
+
+
+def _remember_project(settings: bytes, title: str, log_name: str,
+                      log_sha: str, bundle: bool = False) -> None:
+    """Queue a project's settings for the browser's Recent list; the bridge
+    writes it on its next render (it also serves as a download callback)."""
+    if not _RECENT_OK:
+        return
+    import datetime as _dt
+    st.session_state["recent_add"] = _recent.entry(
+        uuid.uuid4().hex, title, log_name, log_sha or "",
+        settings.decode("utf-8", errors="replace"),
+        _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="minutes"),
+        bundle)
+
+
+def _run_recent_bridge() -> None:
+    """Render the invisible Recent bridge: write a queued entry or clear the
+    list once, and keep ``recent_items`` (newest first) for the window."""
+    ss = st.session_state
+    add, clear = ss.get("recent_add"), ss.get("recent_clear", "")
+    value = _recent.sync_recent(add=add, clear_token=clear)
+    if isinstance(value, dict):
+        ss["recent_items"] = _recent.items(value)
+        if add and value.get("applied") == add["id"]:
+            ss.pop("recent_add", None)
+        if clear and value.get("cleared") == clear:
+            ss.pop("recent_clear", None)
 
 
 def _accept_log_bytes(name: str, payload: bytes) -> None:
@@ -2109,12 +2152,13 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
         st.session_state.pop("csv_sheet", None)
 
 
-def _log_fingerprint(name: str, payload: bytes) -> str:
-    """The ``log_hash`` :func:`_accept_log_bytes` gives this file, without
-    opening it: a ``.csv.gz`` and a zip around one table are hashed by their
-    content, as that function stores them. The Open window compares it with
-    the fingerprint a settings-only project was saved with (#188)."""
+def _normalise_log(name: str, payload: bytes):
+    """``(name, payload, kind, hash)`` as :func:`_accept_log_bytes` stores
+    this file, without opening it: a ``.csv.gz`` is inflated and a zip
+    around one table unwrapped, and both are hashed by that content. The
+    Open window reads a table's columns from it before opening (#188)."""
     low = name.lower()
+    kind = None
     if low.endswith(".gz") and not low.endswith(".xes.gz"):
         try:
             import gzip
@@ -2123,12 +2167,24 @@ def _log_fingerprint(name: str, payload: bytes) -> str:
             inner = None
         if inner is not None and not inner.lstrip(
                 b"\xef\xbb\xbf \r\n\t").startswith(b"<"):
-            payload = inner
+            payload, name = inner, name[:-3]
+            kind = _table_kind_of(name) or "csv"
     elif low.endswith(".zip"):
         member = _zip_table_member(payload)
         if member is not None:
-            payload = member[1]
-    return hashlib.sha256(payload).hexdigest()[:16]
+            name, payload = member
+            kind = _table_kind_of(name)
+    if kind is None:
+        kind = (_table_kind_of(name)
+                or ("zip" if name.lower().endswith(".zip") else "xes"))
+    return name, payload, kind, hashlib.sha256(payload).hexdigest()[:16]
+
+
+def _log_fingerprint(name: str, payload: bytes) -> str:
+    """The ``log_hash`` :func:`_accept_log_bytes` gives this file. The Open
+    window compares it with the fingerprint a settings-only project was
+    saved with (#188)."""
+    return _normalise_log(name, payload)[3]
 
 
 # (state helpers — moved to ucm_app/state.py)
@@ -2199,6 +2255,24 @@ def _apply_filter_spec_to_state(fspec, fh, pr):
         _vsig = _arg_fingerprint(tuple(sorted(partial.items())))
         _lo, _hi = spec["variant_ranks"]
         ss[f"flt_vrank::{fh}::{_vsig}"] = (int(_lo), int(_hi))
+
+
+def _seed_csv_state(cols, fh):
+    """Apply a table's column mapping: the applied value and the mapping
+    panel's widgets, so the panel does not open on "unapplied changes".
+    Used by a project restore and by the Open window's column step."""
+    ss = st.session_state
+    ss["applied_csv_columns"] = tuple(cols)
+    ss["csv_seeded_for_hash"] = f"{fh}:{_csv_sheet(cols)}"
+    # The eighth (worksheet) is optional too: absent means the first.
+    if _csv_sheet(cols):
+        ss["csv_sheet"] = _csv_sheet(cols)
+    # The sixth element (day-first) is optional: older projects saved five.
+    for (key, _, with_none), val in zip(_CSV_AUTOPICK, list(cols)[:5]):
+        ss[key] = val if val else (_NONE_OPT if with_none else val)
+    ss["csv_dayfirst"] = bool(cols[5]) if len(cols) > 5 else False
+    # The seventh (start timestamp) is optional too: absent means none.
+    ss["csv_start"] = _csv_start_col(cols) or _NONE_OPT
 
 
 def _apply_project_config(cfg, fh, csv_columns=None):
@@ -2314,19 +2388,7 @@ def _apply_project_config(cfg, fh, csv_columns=None):
         }.get(_scope, "Local (per map)")
     _cols = csv_columns or cfg.get("csv_columns")
     if _cols:
-        ss["applied_csv_columns"] = tuple(_cols)
-        ss["csv_seeded_for_hash"] = f"{fh}:{_csv_sheet(_cols)}"
-        # The eighth (worksheet) is optional too: absent means the first.
-        if _csv_sheet(_cols):
-            ss["csv_sheet"] = _csv_sheet(_cols)
-        # Seed the mapping widgets to match, so the panel does not open on
-        # "unapplied changes" against the auto-picked defaults. The sixth
-        # element (day-first) is optional: older projects saved five.
-        for (key, _, with_none), val in zip(_CSV_AUTOPICK, list(_cols)[:5]):
-            ss[key] = val if val else (_NONE_OPT if with_none else val)
-        ss["csv_dayfirst"] = bool(_cols[5]) if len(_cols) > 5 else False
-        # The seventh (start timestamp) is optional too: absent means none.
-        ss["csv_start"] = _csv_start_col(_cols) or _NONE_OPT
+        _seed_csv_state(_cols, fh)
     _apply_filter_spec_to_state(cfg.get("filter_spec", []), fh, pr)
     _fa = cfg.get("family_attrs") or []
     if _fa:
@@ -2411,6 +2473,11 @@ def _run_dashboards_bridge(fh):
                 st.rerun()
     return st.session_state.get("dashboards_snapshot")
 
+
+# Settings the Open window's column step chose for sidebar widgets (cost
+# columns, currency), applied here, before the sidebar draws them.
+for _k, _v in (st.session_state.pop("_open_post", None) or {}).items():
+    st.session_state[_k] = _v
 
 #: Shown with the load notes when a project was saved by a newer app.
 _NEWER_PROJECT_NOTE = (
@@ -2533,7 +2600,7 @@ def _pending_from(doc, log_name, log_bytes, log_source):
 
 
 def _close_open_window():
-    for k in ("_open_step", "_open_project"):
+    for k in ("_open_step", "_open_project", "_open_log"):
         st.session_state.pop(k, None)
 
 
@@ -2546,6 +2613,9 @@ def _open_dialog():
                 "sidebar) to come back to it.", icon=":material/info:")
     if ss.get("_open_step") == "project":
         _open_project_step()
+        return
+    if ss.get("_open_step") == "columns":
+        _open_columns_step()
         return
 
     samples_by_label = _sample_paths()
@@ -2563,6 +2633,8 @@ def _open_dialog():
                  "locally, 75 MB on the public Community Cloud deployment.")
         st.caption("Recognised automatically: a log opens (a table asks for "
                    "its columns next), a project restores everything.")
+        if _RECENT_OK:
+            _recent_list()
     with right:
         st.markdown("**:material/science: Bundled samples**")
         labels = list(samples_by_label)
@@ -2573,9 +2645,10 @@ def _open_dialog():
                 "Bundled samples", options=labels, key="open_sample",
                 label_visibility="collapsed",
                 captions=[
-                    f"{_SAMPLE_DESCRIPTIONS.get(l, '')} · "
-                    f"{_size_text(samples_by_label[l].stat().st_size)}"
-                    .strip(" ·")
+                    " · ".join(x for x in (
+                        _SAMPLE_DESCRIPTIONS.get(l, ""),
+                        _size_text(samples_by_label[l].stat().st_size),
+                        ", ".join(_SAMPLE_FEATURES.get(l, ()))) if x)
                     for l in labels],
                 disabled=up is not None,
                 help="A dropped file takes precedence; remove it to open a "
@@ -2630,19 +2703,280 @@ def _open_dialog():
         if plog is not None:
             ss["pending_project"] = _pending_from(
                 doc, plog[0], plog[1], "bundle")
+            _remember_project(_sessions.save_settings(doc), up.name,
+                              doc.log.name, doc.log.sha256, True)
             _close_open_window()
             st.rerun()
         # A settings file names its log: the next step finds or asks for it.
         ss["_open_project"] = {"data": data, "name": up.name}
         ss["_open_step"] = "project"
         st.rerun(scope="fragment")
-    elif data is not None:
-        _accept_log_bytes(up.name, data)
+    else:
+        if data is not None:
+            name = up.name
+        else:
+            path = samples_by_label[ss["open_sample"]]
+            name, data = path.name, path.read_bytes()
+        if _normalise_log(name, data)[2] in _TABLE_KINDS:
+            # A table says which column is which first (the column step).
+            ss["_open_log"] = {"name": name, "data": data}
+            ss["_open_step"] = "columns"
+            st.rerun(scope="fragment")
+        _accept_log_bytes(name, data)
         _close_open_window()
         st.rerun()
-    else:
-        path = samples_by_label[ss["open_sample"]]
-        _accept_log_bytes(path.name, path.read_bytes())
+
+
+
+#: The column step's roles, in dropdown order. "Other" columns stay in the
+#: log as attributes, as they always have.
+_ROLE_CASE, _ROLE_ACT, _ROLE_TS = "Case id", "Activity", "Timestamp (complete)"
+_ROLE_START, _ROLE_ROLE, _ROLE_RES = "Start timestamp", "Role", "Resource"
+_ROLE_COST, _ROLE_OTHER = "Cost — summed per event", "Other (kept as attribute)"
+_COLUMN_ROLES = [_ROLE_OTHER, _ROLE_CASE, _ROLE_ACT, _ROLE_TS, _ROLE_START,
+                 _ROLE_ROLE, _ROLE_RES, _ROLE_COST]
+#: The auto-pick's widget keys, in the order of _CSV_AUTOPICK, as roles.
+_AUTOPICK_ROLE = {"csv_case": _ROLE_CASE, "csv_activity": _ROLE_ACT,
+                  "csv_timestamp": _ROLE_TS, "csv_start": _ROLE_START,
+                  "csv_role": _ROLE_ROLE, "csv_resource": _ROLE_RES}
+
+
+def _guess_roles(columns) -> Dict[str, str]:
+    """Each column's role as the mapping panel's auto-pick guesses it."""
+    roles = {c: _ROLE_OTHER for c in columns}
+    taken = set()
+    for i, (key, cands, with_none) in enumerate(_CSV_AUTOPICK):
+        pick = _autopick_column(columns, cands, include_none=with_none,
+                                fallback_index=i)
+        if pick != _NONE_OPT and pick not in taken:
+            roles[pick] = _AUTOPICK_ROLE[key]
+            taken.add(pick)
+    return roles
+
+
+def _open_columns_step():
+    """Choose · **Columns** · Open: say what each column of a table means,
+    check the result, then open it (#188)."""
+    ss = st.session_state
+    held = ss.get("_open_log") or {}
+    name, payload, kind, fh = _normalise_log(held["name"], held["data"])
+    st.markdown(f"**:material/table: {name}** · {_TABLE_LABELS[kind]} · "
+                f"{_size_text(len(payload))}")
+
+    sheet = ""
+    if kind == "xlsx":
+        try:
+            sheets = _excel_sheets(payload, fh)
+        except Exception as exc:
+            st.error(f"Could not open the workbook: {exc}")
+            return
+        if len(sheets) > 1:
+            sheet = st.selectbox("Worksheet", sheets, key=f"open_sheet::{fh}",
+                                 help="The event log is read from this sheet.")
+    try:
+        columns = _table_columns(payload, kind, sheet, fh)
+        preview = _read_table_bytes(payload, kind, sheet, nrows=6)
+    except Exception as exc:
+        st.error(f"Could not read the columns: {exc}")
+        return
+    if not columns:
+        st.error(f"No columns found in this {_TABLE_LABELS[kind]}.")
+        return
+    st.dataframe(preview, hide_index=True, width="stretch", height=250)
+
+    # One dropdown per column, guessed from the headers once per file.
+    seed = f"open_roles_seeded::{fh}::{sheet}"
+    if not ss.get(seed):
+        guess = _guess_roles(columns)
+        g = {r: next((c for c, x in guess.items() if x == r), "")
+             for r in _COLUMN_ROLES}
+        try:
+            # Columns named like a cost, read with the guessed mapping.
+            _, cost_guess = _cost_column_options(
+                payload, kind, _csv_mapping_tuple(
+                    g[_ROLE_CASE], g[_ROLE_ACT], g[_ROLE_TS], g[_ROLE_ROLE],
+                    g[_ROLE_RES], False, g[_ROLE_START], sheet), (), fh)
+        except Exception:
+            cost_guess = []
+        for c in columns:
+            ss[f"open_role::{fh}::{sheet}::{c}"] = (
+                _ROLE_COST if c in cost_guess and guess[c] == _ROLE_OTHER
+                else guess[c])
+        ss[seed] = True
+    st.caption("What each column means. Columns left as *Other* stay in the "
+               "log as attributes (for filters, families and splits).")
+    per_row = 4
+    for i in range(0, len(columns), per_row):
+        cells = st.columns(per_row)
+        for cell, c in zip(cells, columns[i:i + per_row]):
+            cell.selectbox(c, _COLUMN_ROLES, key=f"open_role::{fh}::{sheet}::{c}")
+    roles = {c: ss[f"open_role::{fh}::{sheet}::{c}"] for c in columns}
+
+    o1, o2 = st.columns(2)
+    dayfirst = o1.checkbox(
+        "Day-first dates (dd/mm/yyyy)", key=f"open_dayfirst::{fh}",
+        help="Read 03/06/2024 as 3 June rather than 6 March. ISO dates "
+             "(2024-06-03) read the same either way.")
+    currency = o2.text_input(
+        "Currency label", key=f"open_currency::{fh}", max_chars=12,
+        value=ss.get("cfg_currency", ""),
+        help="Shown after cost figures (e.g. CAD). Display only.")
+
+    # The check before opening.
+    def one(role):
+        hits = [c for c, r in roles.items() if r == role]
+        return hits
+    problems = []
+    for role in (_ROLE_CASE, _ROLE_ACT, _ROLE_TS):
+        n = len(one(role))
+        if n != 1:
+            problems.append(f"choose exactly one **{role}** column "
+                            f"({n} now)")
+    for role in (_ROLE_START, _ROLE_ROLE, _ROLE_RES):
+        if len(one(role)) > 1:
+            problems.append(f"choose at most one **{role}** column")
+    mapping = None
+    ok = False
+    if not problems:
+        pick = {r: (one(r) or [""])[0] for r in _COLUMN_ROLES}
+        mapping = _csv_mapping_tuple(
+            pick[_ROLE_CASE], pick[_ROLE_ACT], pick[_ROLE_TS],
+            pick[_ROLE_ROLE], pick[_ROLE_RES], dayfirst, pick[_ROLE_START],
+            sheet)
+        bad = _csv_mapping_problem(payload, kind, mapping, fh)
+        if bad:
+            problems.append(bad)
+    costs = one(_ROLE_COST)
+    with st.container(border=True):
+        st.markdown("**:material/fact_check: Check before opening**")
+        if problems:
+            for msg in problems:
+                st.markdown(f":red[:material/close:] {msg}")
+        else:
+            try:
+                df = _load_log_df(payload, kind, mapping, fh)
+                st.markdown(
+                    f":green[:material/check:] **{df['case:concept:name'].nunique():,}"
+                    f"** cases · **{len(df):,}** events · "
+                    f"**{df['concept:name'].nunique():,}** activities")
+                for col, label in (("org:role", "role"),
+                                   ("org:resource", "resource")):
+                    if col in df.columns:
+                        miss = float(df[col].isna().mean())
+                        if miss:
+                            st.markdown(f":orange[:material/warning:] "
+                                        f"{miss:.0%} of events have no "
+                                        f"{label}.")
+                late, checked = _csv_late_starts(payload, kind, mapping, fh)
+                if late:
+                    st.markdown(f":orange[:material/schedule:] In {late:,} "
+                                f"of the first {checked:,} rows the start is "
+                                "after the completion.")
+                elif pick[_ROLE_START]:
+                    st.markdown(":green[:material/check:] starts never after "
+                                "completions")
+                if (not dayfirst and _csv_dayfirst_ambiguous(
+                        payload, kind, sheet, pick[_ROLE_TS], fh)):
+                    st.markdown(":orange[:material/event:] the dates are "
+                                "ambiguous (e.g. 03/06/2024) and read "
+                                "month-first: tick *Day-first dates* if this "
+                                "log was written day-first.")
+                if costs:
+                    num = [c for c in costs
+                           if pd.api.types.is_numeric_dtype(preview[c])]
+                    if len(num) < len(costs):
+                        st.markdown(":orange[:material/warning:] not a "
+                                    "number, ignored as a cost: "
+                                    + ", ".join(f"`{c}`" for c in costs
+                                                if c not in num))
+                    costs = num
+                ok = True
+            except Exception as exc:
+                st.markdown(f":red[:material/close:] could not read the log "
+                            f"this way: {exc}")
+
+    st.divider()
+    c_back, c_gap, c_cancel, c_go = st.columns([1, 2, 1, 1.3])
+    if c_back.button("‹ Back", width="stretch", key="open_cols_back"):
+        ss.pop("_open_step", None)
+        st.rerun(scope="fragment")
+    if c_cancel.button("Cancel", width="stretch", key="open_cols_cancel"):
+        _close_open_window()
+        st.rerun()
+    if c_go.button("Open log", type="primary", width="stretch",
+                   key="open_cols_go", disabled=not ok):
+        _accept_log_bytes(held["name"], held["data"])
+        _seed_csv_state(mapping, fh)
+        # The sidebar's cost settings are its widgets' keys: set them at the
+        # top of the next run, before the sidebar draws them.
+        ss["_open_post"] = {"cfg_cost_cols": list(costs),
+                            "cfg_currency": currency.strip(),
+                            f"cost_cols_seeded::{fh}": True}
+        _close_open_window()
+        st.rerun()
+
+
+def _md_text(text: str) -> str:
+    """Plain text made safe inside st.markdown (no emphasis, links, …)."""
+    out = str(text)
+    for ch in "\\`*_[]<>#|~$":
+        out = out.replace(ch, "\\" + ch)
+    return out
+
+
+def _reopen_recent(item) -> None:
+    """Reopen a Recent entry: straight away when its log is the bundled
+    sample it was saved on, else through the project step (its log)."""
+    ss = st.session_state
+    data = item["settings"].encode("utf-8")
+    try:
+        doc, _ = _sessions.load(data)
+    except Exception as exc:
+        st.error(f"Could not reopen {item.get('title', 'it')}: {exc}")
+        return
+    for path in _sample_paths().values():
+        if (path.name == doc.log.name and doc.log.sha256
+                and _log_fingerprint(path.name, path.read_bytes())
+                == doc.log.sha256):
+            ss["pending_project"] = _pending_from(
+                doc, path.name, path.read_bytes(), "sample")
+            _remember_project(data, item.get("title", "Project"),
+                              doc.log.name, doc.log.sha256,
+                              bool(item.get("bundle")))
+            _close_open_window()
+            st.rerun()
+    ss["_open_project"] = {"data": data, "name": item.get("title", "Project")}
+    ss["_open_step"] = "project"
+    st.rerun(scope="fragment")
+
+
+def _recent_list() -> None:
+    """The Open window's "Recent in this browser" list."""
+    ss = st.session_state
+    items = ss.get("recent_items") or []
+    st.markdown("**:material/history: Recent in this browser**")
+    if not items:
+        st.caption("Projects you save or open here appear in this list. They "
+                   "stay in this browser only, as settings: never the log.")
+        return
+    for it in items:
+        with st.container(border=True):
+            c_txt, c_btn = st.columns([4, 1.4], vertical_alignment="center")
+            what = "Project bundle (its log is not kept here)" \
+                if it.get("bundle") else "Settings"
+            c_txt.markdown(
+                f"**{_md_text(it.get('title', 'Project'))}**  \n"
+                f":gray[{what} · {_md_text(it.get('log_name', ''))} · "
+                f"{_md_text(str(it.get('when', ''))[:10])}]")
+            if c_btn.button("Reopen", key=f"recent_open::{it['id']}",
+                            width="stretch"):
+                _reopen_recent(it)
+    st.caption("Kept in this browser only (settings, never the log). A "
+               "project whose log is a bundled sample reopens in one click; "
+               "otherwise the window asks for the log.")
+    if st.button("Clear this list", key="recent_clear_btn", type="tertiary",
+                 icon=":material/delete_sweep:"):
+        ss["recent_clear"] = uuid.uuid4().hex
         _close_open_window()
         st.rerun()
 
@@ -2719,6 +3053,8 @@ def _open_project_step():
             # bytes is a no-op.
             ss["pending_project"] = _pending_from(
                 doc, ss["log_name"], ss["log_bytes"], "open")
+        _remember_project(held["data"], held.get("name", "Project"),
+                          want_name, want_sha, False)
         _close_open_window()
         st.rerun()
 
@@ -3291,6 +3627,11 @@ with st.sidebar:
 # area, always visible (the sidebar collapses on a narrow window). The slot
 # is reserved here and filled once a log is loaded, just before the views.
 _viewbar_slot = st.container()
+if _RECENT_OK:
+    try:
+        _run_recent_bridge()
+    except Exception:  # a bridge hiccup must never break the app
+        pass
 
 # ---- Log source ------------------------------------------------------------
 samples = _list_samples()
@@ -4613,10 +4954,14 @@ with st.sidebar:
             dashboards=_dash_snapshot,
             app_version=_version)
         _proj_stem = _safe_download_name(Path(log_name).stem or "project", "")
+        _proj_settings = _sessions.save_settings(_proj_doc)
         _proj_exp.download_button(
-            "⬇ Save settings", data=_sessions.save_settings(_proj_doc),
+            "⬇ Save settings", data=_proj_settings,
             file_name=f"{_proj_stem}.ucmproj.json",
             mime="application/json", width="stretch",
+            on_click=_remember_project,
+            args=(_proj_settings, f"{_proj_stem}.ucmproj.json", log_name,
+                  file_hash, False),
             help="The configuration only — small and shareable (no event "
                  "data). On resume you re-supply the log.")
         _proj_exp.download_button(
@@ -4624,6 +4969,9 @@ with st.sidebar:
             data=_sessions.save_bundle(_proj_doc, log_name, log_bytes),
             file_name=f"{_proj_stem}.ucmproj.zip",
             mime="application/zip", width="stretch",
+            on_click=_remember_project,
+            args=(_proj_settings, f"{_proj_stem}.ucmproj.zip", log_name,
+                  file_hash, True),
             help="Everything, including the event log — self-contained and "
                  "one-click to resume, but it ships the data.")
         # What the save will carry for dashboards, so it's clear they travel

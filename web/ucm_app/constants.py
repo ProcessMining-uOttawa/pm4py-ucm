@@ -22,6 +22,18 @@ _SAMPLE_DESCRIPTIONS = {
     "CitizenJourneys": "2000 citizens using 55 Greek government services "
                        "(synthetic)",
 }
+
+#: What each bundled sample shows, as tags in the Open window (#188). Checked
+#: against the files by tests/test_open_window.py.
+_SAMPLE_FEATURES = {
+    "ClaimsPaymentLog": ("roles", "resources", "costs", "start+complete",
+                         "case attributes"),
+    "CitizenJourneys": ("roles", "start+complete", "case attributes"),
+    "devlog": ("resources", "case attributes"),
+    "IssueTrackerSyntheticLog": ("roles", "resources"),
+    "Procure-to-Pay": ("roles", "resources", "start+complete"),
+    "RefundProcess": ("resources", "channel attribute"),
+}
 _LOGO_PATH = _WEB_DIR / "assets" / "logo.png"
 _DISPLAY_WIDTH_PX = 1100
 _NONE_OPT = "(none)"
