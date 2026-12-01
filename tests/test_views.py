@@ -55,3 +55,35 @@ def test_every_goto_request_in_the_app_names_a_view():
 def test_the_sidebar_view_radio_is_gone():
     # The views moved to the bar; a second control on "view" would fight it.
     assert 'key="view"' not in _SRC
+
+
+def _fake_streamlit(monkeypatch, state):
+    import types
+    fake = types.SimpleNamespace(session_state=state)
+    monkeypatch.setitem(sys.modules, "streamlit", fake)
+
+
+def test_a_stale_bar_value_does_not_undo_a_restored_view(monkeypatch):
+    """A restore changes the view on a run that never draws the bar; the
+    browser may then send the bar's old value back as a change. That value
+    is what the bar showed, so it is not a click."""
+    key = views._seg_key("Process (UCM)")
+    state = {"view": "Scenarios", views._SHOWN_KEY: "Model", key: "Model"}
+    _fake_streamlit(monkeypatch, state)
+    views._picked_segment(key)
+    assert state["view"] == "Scenarios"
+    state.update({views._PICK_KEY: "Model"})
+    views._picked_view()
+    assert state["view"] == "Scenarios"
+
+
+def test_a_click_on_another_view_switches(monkeypatch):
+    key = views._seg_key("Analytics")
+    state = {"view": "Model", views._SHOWN_KEY: "Model", key: "Dashboards"}
+    _fake_streamlit(monkeypatch, state)
+    views._picked_segment(key)
+    assert state["view"] == "Dashboards"
+    state.update({views._SHOWN_KEY: "Dashboards",
+                  views._GROUP_KEY: "Process (UCM)"})
+    views._picked_group()
+    assert state["view"] == "Model"

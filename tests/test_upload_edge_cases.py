@@ -437,3 +437,16 @@ def test_the_open_windows_fingerprint_is_the_hash_a_log_opens_with(name, payload
     ns["_accept_log_bytes"](name, payload)
     assert ns["_log_fingerprint"](name, payload) == \
         ns["st"].session_state["log_hash"]
+
+
+@pytest.mark.parametrize("name, payload", _fingerprint_cases(),
+                         ids=lambda v: v if isinstance(v, str) else "")
+def test_the_open_window_reads_a_file_as_opening_it_would(name, payload):
+    """The column step reads a table before opening it: the name, bytes and
+    kind it reads must be the ones the opened log gets."""
+    ns = _ns()
+    ns["st"].session_state.clear()
+    ns["_accept_log_bytes"](name, payload)
+    ss = ns["st"].session_state
+    assert ns["_normalise_log"](name, payload) == (
+        ss["log_name"], ss["log_bytes"], ss["log_kind"], ss["log_hash"])

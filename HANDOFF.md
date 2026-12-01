@@ -54,8 +54,11 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   gone. A project is applied at the TOP of the next run (`pending_project`
   with the log's bytes, even for the log already open): applying it after the
   sidebar is drawn raises, since the sidebar's widget keys can no longer be
-  written. A table's column mapping is still a main-area expander until the
-  window's column step (#188 part 2).
+  written. A table opens through the window's column step (#188 part 2);
+  its main-area "<format> columns" expander stays for later edits. Recent
+  projects live in the browser (`web/recent_bridge`). The view bar ignores a
+  value equal to what it last showed (`viewbar_shown`): after a restore the
+  browser may resend the old value as if clicked.
 
 Still open in #196: `0.10.0a1`, the second deployment.
 

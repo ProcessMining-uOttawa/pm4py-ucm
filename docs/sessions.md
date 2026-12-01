@@ -488,6 +488,21 @@ that file (matched by fingerprint), or asks for the log; a different file is
 accepted with a warning. Anything only partially applied is listed at the
 top of the page.
 
+A table (CSV, Excel, Parquet) continues in the same window with a **column
+step**: one dropdown per role (case id, activity, timestamp, start, role,
+resource) and a list of cost columns (*summed per event*), so the step
+stays the same size however many attribute columns a file has; every other
+column stays an attribute. A preview names each column's role in its
+header. Then date order, currency, and a check before opening (cases,
+events, activities, late starts, missing performers). Its result is the same
+`csv_columns` mapping a project stores, plus the cost columns and currency.
+
+**Recent in this browser** lists the last eight projects saved or opened
+here (`web/recent_bridge`, `localStorage` key `pm4py-ucm:recent:v1`): their
+settings file only, never a log, and never sent to the server except when
+reopened. One whose log is a bundled sample with the saved fingerprint
+reopens in one click; otherwise the window asks for the log.
+
 ## 16. What is not built
 
 - **Browser auto-save** of the config to `localStorage`, so a refresh would

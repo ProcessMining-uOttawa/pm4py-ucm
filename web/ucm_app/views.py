@@ -60,6 +60,12 @@ _WIDE_KEY = "viewbar_wide"
 _NARROW_KEY = "viewbar_narrow"
 _GROUP_KEY = "viewbar_group"
 _PICK_KEY = "viewbar_view"
+#: The view the bar showed when last drawn. A project restore or a
+#: ``goto_view`` can change the view on a run that never draws the bar; the
+#: browser may then send the bar's old value back as if it were a click,
+#: which the callbacks recognise and ignore (a real click picks something
+#: other than what was shown).
+_SHOWN_KEY = "viewbar_shown"
 
 
 def names() -> List[str]:
@@ -116,7 +122,7 @@ def _picked_segment(key: str) -> None:
     if pick is None:
         # A click on the selected segment deselects it: keep the view open.
         ss[key] = current(ss)
-    else:
+    elif pick != ss.get(_SHOWN_KEY):
         ss["view"] = pick
 
 
@@ -125,7 +131,9 @@ def _picked_group() -> None:
 
     ss = st.session_state
     group = ss.get(_GROUP_KEY)
-    if group in groups() and group_of(current(ss)) != group:
+    shown = ss.get(_SHOWN_KEY)
+    if (group in groups() and group_of(current(ss)) != group
+            and not (shown in _BY_NAME and group_of(shown) == group)):
         ss["view"] = in_group(group)[0]
 
 
@@ -133,8 +141,9 @@ def _picked_view() -> None:
     import streamlit as st
 
     ss = st.session_state
-    if ss.get(_PICK_KEY) in _BY_NAME:
-        ss["view"] = ss[_PICK_KEY]
+    pick = ss.get(_PICK_KEY)
+    if pick in _BY_NAME and pick != ss.get(_SHOWN_KEY):
+        ss["view"] = pick
 
 
 def render_bar() -> str:
@@ -149,6 +158,7 @@ def render_bar() -> str:
     ss = st.session_state
     cur = current(ss)
     ss["view"] = cur
+    ss[_SHOWN_KEY] = cur
     st.markdown(f"<style>{CSS}</style>", unsafe_allow_html=True)
     with st.container(key=_WIDE_KEY, horizontal=True, gap="medium"):
         for group in groups():
