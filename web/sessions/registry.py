@@ -223,6 +223,8 @@ WIDGET_PARAMS: Dict[str, str] = {
 #: Settings-shaped widget keys a project deliberately does not keep, each
 #: with the reason — the other half of the same guard.
 NOT_PERSISTED: Dict[str, str] = {
+    "model_svg_height": "a display preference (the Model diagram window's "
+                        "height), not part of the analysis",
     "cfg_prune_on": "derived on restore: the Infrequent paths section is "
                     "open exactly when prune_min_cases or prune_min_share "
                     "is set",
