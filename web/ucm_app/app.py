@@ -1933,6 +1933,17 @@ st.markdown(
         background:var(--pm-chip-n-bg); color:var(--pm-chip-n-fg);
       }
       .pm-log__chip--flt { background:#fde8e8; color:#b42318; }
+      /* The Model toolbar (#197): when it is narrow (a narrow window, or the
+         rail open on a laptop), its buttons keep their icons and drop their
+         words, which would otherwise wrap one letter per line. The button's
+         tooltip still names it. */
+      .st-key-model_toolbar { container-type: inline-size; }
+      .st-key-model_toolbar button p { white-space: nowrap; }
+      @container (max-width: 760px) {
+        .st-key-model_toolbar button [data-testid="stMarkdownContainer"] {
+          display: none;
+        }
+      }
       .pm-log--empty .pm-log__name { color:var(--pm-muted); font-weight:500; }
 
       .pm-viewhead {
@@ -4618,13 +4629,16 @@ if _view == "Model":
     # into a column created here. Zoom and Fit stay inside the viewer, on
     # the diagram itself: the viewer is a one-way iframe, so a Streamlit
     # button there would cost a rerun per click.
-    _tb_not, _tb_height, _tb_gap, _tb_export, _tb_pin = st.columns(
+    # In a keyed container, so the CSS above can drop the buttons' words
+    # (keeping their icons) when the toolbar is narrow.
+    _tb_not, _tb_height, _tb_gap, _tb_export, _tb_pin = st.container(
+        key="model_toolbar").columns(
         [2.4, 1.3, 1.7, 1.4, 1.2], vertical_alignment="center")
     # The diagram window's height: sticky, so it survives a visit to
     # another view (a display preference, not saved in projects).
     _sticky("model_svg_height", lambda: 620)
     with _tb_height.popover("Height", icon=":material/height:",
-                            width="stretch"):
+                            width="stretch", help="Diagram height"):
         st.slider(
             "Diagram height (px)", min_value=320, max_value=1600, step=40,
             key="model_svg_height",
@@ -4742,7 +4756,9 @@ if _view == "Model":
     # A "Prepare…" press reruns the app, which closes the menu; reopening it
     # shows the ready download.
     _exp_pop = _tb_export.popover("Export", icon=":material/download:",
-                                  width="stretch")
+                                  width="stretch",
+                                  help="Export the map (SVG, PNG, .jucm, "
+                                       "BPMN)")
     d1 = d2 = d3 = d4 = _exp_pop
 
     # Download SVG.
@@ -4824,7 +4840,8 @@ if _view == "Model":
                 except Exception as exc:
                     st.warning(f"BPMN export failed: {exc}")
             st.rerun()
-    with _tb_pin.popover("Pin ▦", width="stretch"):
+    with _tb_pin.popover("Pin", icon=":material/dashboard:",
+                         width="stretch", help="Pin the map to a dashboard"):
         st.caption(
             "Adds the model to the Dashboards view as a widget. The pin "
             "is live: it renders whatever the model currently is, so it "
