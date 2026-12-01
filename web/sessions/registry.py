@@ -158,10 +158,6 @@ NOT_PERSISTED: Dict[str, str] = {
     "cfg_prune_on": "derived on restore: the Infrequent paths section is "
                     "open exactly when prune_min_cases or prune_min_share "
                     "is set",
-    "cfg_split_dlg_pick": "the Split-by-attribute dialog's own pick, seeded "
-                          "from cfg_split_attr when the dialog opens and "
-                          "committed into it on Apply; the project carries "
-                          "split_attribute",
 }
 
 

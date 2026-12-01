@@ -24,7 +24,7 @@ import pytest
 pm4py = pytest.importorskip("pm4py")
 
 _ROOT = Path(__file__).resolve().parents[1]
-_APP = _ROOT / "web" / "streamlit_app_v6.py"
+from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package, #196)
 _DEVLOG = _ROOT / "web" / "samples" / "devlog.csv"
 
 

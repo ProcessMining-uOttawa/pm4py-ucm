@@ -15,7 +15,7 @@ import pm4py
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
-_APP = _ROOT / "web" / "streamlit_app_v6.py"
+from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package, #196)
 _SAMPLES = _ROOT / "web" / "samples"
 
 # name -> (cases, events, activities,

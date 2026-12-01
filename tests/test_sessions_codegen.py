@@ -501,7 +501,7 @@ def test_emitted_transform_covers_all_app_filter_keys():
     to track the app by test rather than by import."""
     # The deployed app (the one ``streamlit_app.py`` shims), not the
     # superseded V5.
-    app = (_ROOT / "web" / "streamlit_app_v6.py").read_text(encoding="utf-8")
+    app = __import__("tests.app_source", fromlist=["app_source"]).app_source()
     m = re.search(r"\ndef _apply_log_filters\(.*?(?=\ndef )", app, re.S)
     assert m, "could not locate _apply_log_filters in the app"
     app_keys = set(re.findall(r'spec\.get\(\s*["\']([a-z_]+)["\']', m.group(0)))
@@ -690,8 +690,8 @@ def _app_apply_log_filters():
     import pm4py
     from pathlib import Path
 
-    app = (Path(__file__).resolve().parent.parent / "web"
-           / "streamlit_app_v6.py").read_text(encoding="utf-8")
+    from tests.app_source import app_source
+    app = app_source()
     m = re.search(r"\ndef _apply_log_filters\(.*?(?=\ndef )", app, re.S)
     ns = {"pd": pd, "pm4py": pm4py}
     exec(compile(m.group(0), "<streamlit_app_v6 slice>", "exec"), ns)
