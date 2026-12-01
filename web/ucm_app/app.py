@@ -7666,8 +7666,10 @@ def _organisation_view() -> None:
                        "inserted by the alignment of a non-fitting case.")
         from pm4py_ucm.visualization.handover import (
             COLOUR_BY_LABELS, colour_options, handover_svg)
-        _ho_pic, _ho_ctl = st.columns([3, 1], gap="medium")
-        with _ho_ctl:
+        # Controls above the diagram (Daniel, 2026-12-02): the network
+        # gets the full width.
+        _ho_c1, _ho_c2 = st.columns([1.3, 1], gap="large")
+        with _ho_c1:
             _ho_opts = colour_options(_ho_net)
             _sticky("ho_colour", lambda: "count", options=_ho_opts)
             _ho_colour = st.radio(
@@ -7680,6 +7682,7 @@ def _organisation_view() -> None:
                      "(brown, with cost columns) — the model heat-map's "
                      "colours.")
             _sticky_save("ho_colour")
+        with _ho_c2:
             _ho_counts = sorted((e.count for e in _ho_net.edges.values()),
                                 reverse=True)
             _ho_max = _ho_counts[0] if _ho_counts else 1
@@ -7695,20 +7698,19 @@ def _organisation_view() -> None:
             _ho_shown = sum(1 for c in _ho_counts if c >= _ho_min)
             st.caption(f"{_ho_min:,} or more · {_ho_shown} of "
                        f"{len(_ho_counts)} edges")
-            st.caption(":material/touch_app: Click a performer to highlight "
-                       "its in- and out-flow; click it again, or the "
-                       "background, to show everything.")
-        with _ho_pic:
-            try:
-                _ho_svg = handover_svg(_ho_net, colour_by=_ho_colour,
-                                       min_count=_ho_min, currency=currency,
-                                       node_urls=True)
-            except Exception as _ho_exc:
-                _ho_svg = None
-                st.warning(f"Could not draw the network: {_ho_exc}")
-            if _ho_svg:
-                _svg_viewer(_ho_svg, height=460, key="handover_svg",
-                            resizable=False)
+        st.caption(":material/touch_app: Click a performer to highlight "
+                   "its in- and out-flow; click it again, or the "
+                   "background, to show everything.")
+        try:
+            _ho_svg = handover_svg(_ho_net, colour_by=_ho_colour,
+                                   min_count=_ho_min, currency=currency,
+                                   node_urls=True)
+        except Exception as _ho_exc:
+            _ho_svg = None
+            st.warning(f"Could not draw the network: {_ho_exc}")
+        if _ho_svg:
+            _svg_viewer(_ho_svg, height=560, key="handover_svg",
+                        resizable=False)
         st.caption(
             "Edges are hand-offs between different performers, counted "
             "along the replayed model for "
