@@ -2109,6 +2109,28 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
         st.session_state.pop("csv_sheet", None)
 
 
+def _log_fingerprint(name: str, payload: bytes) -> str:
+    """The ``log_hash`` :func:`_accept_log_bytes` gives this file, without
+    opening it: a ``.csv.gz`` and a zip around one table are hashed by their
+    content, as that function stores them. The Open window compares it with
+    the fingerprint a settings-only project was saved with (#188)."""
+    low = name.lower()
+    if low.endswith(".gz") and not low.endswith(".xes.gz"):
+        try:
+            import gzip
+            inner = gzip.decompress(payload)
+        except Exception:
+            inner = None
+        if inner is not None and not inner.lstrip(
+                b"\xef\xbb\xbf \r\n\t").startswith(b"<"):
+            payload = inner
+    elif low.endswith(".zip"):
+        member = _zip_table_member(payload)
+        if member is not None:
+            payload = member[1]
+    return hashlib.sha256(payload).hexdigest()[:16]
+
+
 # (state helpers — moved to ucm_app/state.py)
 
 def _apply_filter_spec_to_state(fspec, fh, pr):
@@ -2412,6 +2434,10 @@ if "pending_project" in st.session_state:
         _notes = _apply_project_config(
             _pp.get("config", {}), st.session_state["log_hash"],
             _pp.get("csv_columns"))
+        if (_pp.get("expected_sha")
+                and _pp["expected_sha"] != st.session_state["log_hash"]):
+            _notes.insert(0, "the log differs from the one this project "
+                          "was saved with — settings were applied anyway.")
         if _pp.get("newer_schema"):
             _notes.insert(0, _NEWER_PROJECT_NOTE)
         st.session_state["project_notes"] = _notes
@@ -2423,6 +2449,280 @@ if "pending_project" in st.session_state:
 
 # Sidebar — miner config (the decomposition applies to the Model view and,
 # through _synthesize, to the model the Scenarios view attaches scenarios to).
+
+# ---- Open… window (V7, #188) -----------------------------------------------
+# One window to open a bundled sample, your own log or a saved project. It
+# replaces the main area's "Resume a saved project" and "Log source &
+# columns" expanders; a table's column mapping still follows in the main area
+# (it moves into this window in a later step of #188).
+
+# Upload-size policy — see .streamlit/config.toml. The server-side cap is
+# 1 GB; on Streamlit Community Cloud we additionally enforce a 75 MB
+# app-level limit to keep a single upload from DoS'ing a public demo. Local
+# (and self-hosted) runs get the full 1 GB.
+_CLOUD_MAX_UPLOAD_BYTES = 75 * 1024 * 1024
+
+
+def _running_on_streamlit_cloud() -> bool:
+    """Best-effort detection of Streamlit Community Cloud.
+
+    Community Cloud sets ``HOSTNAME`` to something like
+    ``streamlit-abc123`` and runs apps from ``/mount/src/…``. Either
+    fingerprint alone is enough to trigger the tighter cap; both being
+    absent means we're on someone's laptop / private VM and the 1 GB
+    server-side cap applies unchanged."""
+    if os.environ.get("HOSTNAME", "").startswith("streamlit"):
+        return True
+    return os.path.isdir("/mount/src")
+
+
+#: What the drop zone takes: every log format, and the two project files.
+_OPEN_TYPES = ["xes", "gz", "csv", "tsv", "xlsx", "xlsm", "xls", "parquet",
+               "zip", "json"]
+
+
+def _sample_label(p: Path) -> str:
+    stem = p.name
+    for suffix in _LOG_SUFFIXES:
+        if stem.lower().endswith(suffix):
+            stem = stem[: -len(suffix)]
+            break
+    return stem.replace("_", " ").strip() or p.name
+
+
+def _sample_paths() -> Dict[str, Path]:
+    """The bundled samples by label: ClaimsPaymentLog (the walkthrough's
+    log) first, then the rest in name order."""
+    by_label = {_sample_label(p): p for p in _list_samples()}
+    return {k: by_label[k] for k in sorted(
+        by_label, key=lambda l: (l != "ClaimsPaymentLog", l.lower()))}
+
+
+def _size_text(n: int) -> str:
+    return (f"{n / (1024 * 1024):.1f} MB" if n >= 1024 * 1024
+            else f"{max(1, round(n / 1024))} KB")
+
+
+def _is_project_file(name: str, data: bytes) -> bool:
+    """A project is a ``.json`` settings file or a zip bundle holding
+    ``project.json``; any other zip is a zipped log."""
+    low = name.lower()
+    if low.endswith(".json"):
+        return True
+    if low.endswith(".zip"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                return "project.json" in zf.namelist()
+        except Exception:
+            return False
+    return False
+
+
+def _pending_from(doc, log_name, log_bytes, log_source):
+    """The ``pending_project`` the top of the script applies (see there)."""
+    return {
+        "config": doc.config,
+        "dashboards": doc.dashboards,
+        "log_source": log_source,
+        "log_name": log_name,
+        "expected_sha": doc.log.sha256,
+        "csv_columns": doc.log.csv_columns,
+        "log_bytes": log_bytes,
+        "newer_schema": doc.from_newer_app,
+    }
+
+
+def _close_open_window():
+    for k in ("_open_step", "_open_project"):
+        st.session_state.pop(k, None)
+
+
+@st.dialog("Open a log or a project", width="large")
+def _open_dialog():
+    ss = st.session_state
+    if "log_bytes" in ss:
+        st.info(f"Open now: **{ss['log_name']}**. Opening something else "
+                "replaces it — save the project first (*Project* in the "
+                "sidebar) to come back to it.", icon=":material/info:")
+    if ss.get("_open_step") == "project":
+        _open_project_step()
+        return
+
+    samples_by_label = _sample_paths()
+    left, right = st.columns([1, 1.15], gap="large")
+    with left:
+        st.markdown("**:material/upload: From your computer**")
+        up = st.file_uploader(
+            "Drop an event log or a saved project", type=_OPEN_TYPES,
+            # Keyed on the nonce _accept_log_bytes bumps, so a file dropped
+            # earlier is never offered again for a different log.
+            key=f"open_upload::{ss.get('project_uploader_nonce', 0)}",
+            help="Logs: XES (plain, .gz or zipped), CSV, Excel or Parquet, "
+                 "zipped or not. Projects: .ucmproj.json (settings) or "
+                 ".ucmproj.zip (bundle with its log). Upload cap: 1 GB "
+                 "locally, 75 MB on the public Community Cloud deployment.")
+        st.caption("Recognised automatically: a log opens (a table asks for "
+                   "its columns next), a project restores everything.")
+    with right:
+        st.markdown("**:material/science: Bundled samples**")
+        labels = list(samples_by_label)
+        if labels:
+            if ss.get("open_sample") not in labels:
+                ss["open_sample"] = labels[0]
+            st.radio(
+                "Bundled samples", options=labels, key="open_sample",
+                label_visibility="collapsed",
+                captions=[
+                    f"{_SAMPLE_DESCRIPTIONS.get(l, '')} · "
+                    f"{_size_text(samples_by_label[l].stat().st_size)}"
+                    .strip(" ·")
+                    for l in labels],
+                disabled=up is not None,
+                help="A dropped file takes precedence; remove it to open a "
+                     "sample.")
+        else:
+            st.caption("No bundled samples in this installation.")
+
+    # What the primary button will open.
+    doc = plog = None
+    data = up.getvalue() if up is not None else None
+    rejected = False
+    if data is not None:
+        if (_running_on_streamlit_cloud()
+                and len(data) > _CLOUD_MAX_UPLOAD_BYTES):
+            st.error(
+                f"This file is {len(data) / (1024 * 1024):.1f} MB, over the "
+                "75 MB cap of the public Community Cloud deployment. Run "
+                "pm4py-ucm locally to open files up to 1 GB.")
+            data, rejected = None, True
+    if data is not None and _is_project_file(up.name, data):
+        try:
+            doc, plog = _sessions.load(data)
+        except Exception as exc:
+            # Includes a V6 project, refused with its own message.
+            st.error(f"Could not open this project: {exc}")
+            data, rejected = None, True
+
+    if doc is not None:
+        what = "bundle — settings and its log" if plog else "settings"
+        st.success(f"Project ({what}), saved on **{doc.log.name}**"
+                   + (f" with app {doc.app_version}" if doc.app_version else "")
+                   + ".", icon=":material/inventory_2:")
+        action = "Open project"
+    elif data is not None:
+        st.success(f"Event log **{up.name}** · {_size_text(len(data))}.",
+                   icon=":material/description:")
+        action = "Open log"
+    else:
+        action = "Open sample"
+
+    st.divider()
+    c_gap, c_cancel, c_go = st.columns([3, 1, 1.3])
+    if c_cancel.button("Cancel", width="stretch", key="open_cancel"):
+        _close_open_window()
+        st.rerun()
+    if not c_go.button(action, type="primary", width="stretch",
+                       key="open_go",
+                       disabled=rejected or (action == "Open sample"
+                                             and not labels)):
+        return
+    if doc is not None:
+        if plog is not None:
+            ss["pending_project"] = _pending_from(
+                doc, plog[0], plog[1], "bundle")
+            _close_open_window()
+            st.rerun()
+        # A settings file names its log: the next step finds or asks for it.
+        ss["_open_project"] = {"data": data, "name": up.name}
+        ss["_open_step"] = "project"
+        st.rerun(scope="fragment")
+    elif data is not None:
+        _accept_log_bytes(up.name, data)
+        _close_open_window()
+        st.rerun()
+    else:
+        path = samples_by_label[ss["open_sample"]]
+        _accept_log_bytes(path.name, path.read_bytes())
+        _close_open_window()
+        st.rerun()
+
+
+def _open_project_step():
+    """A settings-only project names the log it was saved on: offer the
+    bundled sample or the open log when they are that file, or ask for it."""
+    ss = st.session_state
+    held = ss.get("_open_project") or {}
+    try:
+        doc, _ = _sessions.load(held["data"])
+    except Exception as exc:  # it loaded a moment ago; be safe anyway
+        st.error(f"Could not open this project: {exc}")
+        return
+    want_name, want_sha = doc.log.name, doc.log.sha256
+    st.markdown(f"**:material/inventory_2: {held.get('name', 'Project')}**")
+    st.caption(
+        f"Saved on `{want_name}`"
+        + (f" (fingerprint {want_sha[:6]}…{want_sha[-3:]})" if want_sha else "")
+        + (f" · app {doc.app_version}" if doc.app_version else "")
+        + (f" · {doc.created_utc[:10]}" if doc.created_utc else ""))
+
+    options: Dict[str, Dict] = {}
+    for label, path in _sample_paths().items():
+        if path.name == want_name:
+            same = _log_fingerprint(path.name, path.read_bytes()) == want_sha
+            options[f"Use the bundled sample {label}"
+                    + (" — ✓ same file" if same else
+                       " — a different version")] = {
+                "kind": "sample", "path": path}
+    if "log_bytes" in ss:
+        same = ss.get("log_hash") == want_sha
+        options[f"Use the open log {ss['log_name']}"
+                + (" — ✓ same file" if same else " — a different file")] = {
+            "kind": "open"}
+    options["Supply the log myself"] = {"kind": "upload"}
+    pick = st.radio("Its log", options=list(options), key="open_proj_pick",
+                    help="A different file is accepted with a warning: "
+                         "filters and renames are re-applied by name.")
+    choice = options[pick]
+    log_up = None
+    if choice["kind"] == "upload":
+        log_up = st.file_uploader(
+            "Drop the log", type=_OPEN_TYPES[:-1],
+            key=f"open_proj_log::{ss.get('project_uploader_nonce', 0)}")
+        if log_up is not None and want_sha and _log_fingerprint(
+                log_up.name, log_up.getvalue()) != want_sha:
+            st.warning("This is not the file the project was saved on; its "
+                       "settings will be applied anyway.",
+                       icon=":material/warning:")
+
+    st.divider()
+    c_back, c_gap, c_cancel, c_go = st.columns([1, 2, 1, 1.3])
+    if c_back.button("‹ Back", width="stretch", key="open_back"):
+        ss.pop("_open_step", None)
+        st.rerun(scope="fragment")
+    if c_cancel.button("Cancel", width="stretch", key="open_proj_cancel"):
+        _close_open_window()
+        st.rerun()
+    ready = choice["kind"] != "upload" or log_up is not None
+    if c_go.button("Open project", type="primary", width="stretch",
+                   key="open_proj_go", disabled=not ready):
+        if choice["kind"] == "sample":
+            p = choice["path"]
+            ss["pending_project"] = _pending_from(
+                doc, p.name, p.read_bytes(), "sample")
+        elif choice["kind"] == "upload":
+            ss["pending_project"] = _pending_from(
+                doc, log_up.name, log_up.getvalue(), "upload")
+        else:
+            # The open log's own bytes, so the project is applied at the top
+            # of the next run, before the sidebar's widgets exist (writing
+            # their keys after they are drawn raises). Re-accepting the same
+            # bytes is a no-op.
+            ss["pending_project"] = _pending_from(
+                doc, ss["log_name"], ss["log_bytes"], "open")
+        _close_open_window()
+        st.rerun()
+
+
 with st.sidebar:
     # Brand at the top of the rail — the app's name (→ repo), the version
     # actually running (→ that release's notes), and the attribution. The
@@ -2455,8 +2755,15 @@ with st.sidebar:
     _rail_card = st.empty()
     _rail_card.markdown(
         '<div class="pm-log pm-log--empty"><div class="pm-log__name">'
-        'No log open</div><div class="pm-log__meta">Load a sample or upload '
-        'a log to begin.</div></div>', unsafe_allow_html=True)
+        'No log open</div><div class="pm-log__meta">Open a sample, your own '
+        'log or a saved project.</div></div>', unsafe_allow_html=True)
+    # Open… (#188): samples, your own log and saved projects in one window.
+    # Save… joins it with #189.
+    if st.button("Open…", icon=":material/folder_open:", type="primary",
+                 width="stretch", key="open_btn",
+                 help="Open a bundled sample, your own log or a saved "
+                      "project."):
+        _open_dialog()
     # Slot for the two pre-mining transforms (activity rename + log
     # filters): log-level windows, so they sit under the card, in the order
     # they apply. They are *rendered* later — they need the loaded log,
@@ -2988,157 +3295,33 @@ _viewbar_slot = st.container()
 # ---- Log source ------------------------------------------------------------
 samples = _list_samples()
 
-# Resume a saved project (see docs/sessions.md) — placed BEFORE the "upload a
-# log" gate so a fresh session can load one. A bundle brings its own log; a
-# settings file re-uses the current log or asks for a re-supplied one.
-if _SESSIONS_OK:
-    _load_exp = st.expander("Resume a saved project", expanded=False,
-                            icon=":material/restore:")
-    _lp_up = _load_exp.file_uploader(
-        "Load project (.ucmproj.json / .ucmproj.zip)", type=["json", "zip"],
-        # Keyed on a nonce so loading a different log can retire the
-        # selection (see _accept_log_bytes) — a file_uploader cannot be
-        # emptied any other way.
-        key=f"project_uploader::{st.session_state.get('project_uploader_nonce', 0)}",
-        help="Restores the whole session: miner settings, filters, renaming, "
-             "performers, overlays, family and scenario settings, and the "
-             "open view.")
-    _lp_id = (f"{_lp_up.name}:{_lp_up.size}" if _lp_up is not None else None)
-    if _lp_up is not None and st.session_state.get("project_loaded_id") != _lp_id:
-        try:
-            _pdoc, _plog = _sessions.load(_lp_up.getvalue())
-            st.session_state["pending_project"] = {
-                "config": _pdoc.config,
-                "dashboards": _pdoc.dashboards,
-                "log_source": _pdoc.log.source,
-                "log_name": _pdoc.log.name,
-                "expected_sha": _pdoc.log.sha256,
-                "csv_columns": _pdoc.log.csv_columns,
-                "log_bytes": _plog[1] if _plog is not None else None,
-                "newer_schema": _pdoc.from_newer_app,
-            }
-            st.session_state["project_loaded_id"] = _lp_id
-            st.rerun()
-        except Exception as _lexc:
-            _load_exp.error(f"Could not load project: {_lexc}")
-    for _n in st.session_state.get("project_notes", []):
-        _load_exp.caption(f"ℹ️ {_n}")
-
-# The log-source picker + CSV mapping live in one collapsible expander so they
-# stop eating vertical space on every view once a log is loaded. It auto-opens
-# while there is no usable log — or a CSV whose columns still need Apply, so that
-# blocking gate stays reachable — and collapses once mining can proceed. Widgets
-# are added through the expander handle (``_src_exp.…``) so the later CSV-mapping
-# section lands inside it too, without re-indenting the whole block.
-_log_ready = ("log_bytes" in st.session_state) and (
-    st.session_state.get("log_kind") not in _TABLE_KINDS
-    or st.session_state.get("applied_csv_columns") is not None)
-_src_exp = st.expander("Log source & columns", expanded=not _log_ready,
-                       icon=":material/folder_open:")
-src_tabs = (
-    _src_exp.tabs(["Sample log", "Upload your own"])
-    if samples else (None, _src_exp.container())
-)
-
-if samples:
-    with src_tabs[0]:
-        def _label(p: Path) -> str:
-            stem = p.name
-            for suffix in _LOG_SUFFIXES:
-                if stem.lower().endswith(suffix):
-                    stem = stem[: -len(suffix)]
-                    break
-            return stem.replace("_", " ").strip() or p.name
-
-        label_to_path = {_label(p): p for p in samples}
-        # The claims log first — the walkthrough's log — then the rest in
-        # name order.
-        labels = sorted(label_to_path.keys(),
-                        key=lambda l: (l != "ClaimsPaymentLog", l.lower()))
-
-        def _sample_option(lbl: str) -> str:
-            desc = _SAMPLE_DESCRIPTIONS.get(lbl)
-            return f"{lbl} — {desc}" if desc else lbl
-
-        st.selectbox("Choose a bundled log", options=labels,
-                     key="sample_choice", format_func=_sample_option)
-        _sel_desc = _SAMPLE_DESCRIPTIONS.get(
-            st.session_state.get("sample_choice"))
-        if _sel_desc:
-            st.caption(_sel_desc)
-        if st.button("Load sample", type="primary", key="load_sample"):
-            chosen = label_to_path[st.session_state["sample_choice"]]
-            _accept_log_bytes(chosen.name, chosen.read_bytes())
-            st.rerun()
-
-# Upload-size policy — see .streamlit/config.toml. The server-side
-# cap is 1 GB; on Streamlit Community Cloud we additionally enforce a
-# 75 MB app-level limit to keep a single upload from DoS'ing a public
-# demo. Local (and self-hosted) runs get the full 1 GB.
-_CLOUD_MAX_UPLOAD_BYTES = 75 * 1024 * 1024
-
-
-def _running_on_streamlit_cloud() -> bool:
-    """Best-effort detection of Streamlit Community Cloud.
-
-    Community Cloud sets ``HOSTNAME`` to something like
-    ``streamlit-abc123`` and runs apps from ``/mount/src/…``. Either
-    fingerprint alone is enough to trigger the tighter cap; both being
-    absent means we're on someone's laptop / private VM and the 1 GB
-    server-side cap applies unchanged."""
-    if os.environ.get("HOSTNAME", "").startswith("streamlit"):
-        return True
-    return os.path.isdir("/mount/src")
-
-
-uploaded = src_tabs[1].file_uploader(
-    "Upload an event log",
-    type=["xes", "gz", "csv", "tsv", "xlsx", "xlsm", "xls", "parquet", "zip"],
-    key="log_uploader",
-    help=(
-        "XES (plain, .gz or zipped), CSV, an Excel workbook or a Parquet "
-        "file, each zipped or not. Upload cap: 1 GB locally, 75 MB on the "
-        "public Community Cloud deployment."
-    ),
-)
-# Streamlit's file_uploader remembers the last upload across reruns,
-# so once a file has been dropped in, ``uploaded`` keeps returning
-# that same UploadedFile on every subsequent rerun -- including ones
-# triggered by clicking "Load sample". Without the guard below, the
-# sample we just loaded gets immediately overwritten by the
-# (still-attached) previous upload: every condition_strategy click,
-# slider tweak, or sample-tab switch resurrects the old log. We
-# fingerprint the uploaded payload and only re-apply it when its
-# content actually changes (i.e. a genuinely new upload).
-if uploaded is not None:
-    _uploaded_bytes = uploaded.getvalue()
-    _uploaded_hash = hashlib.sha256(_uploaded_bytes).hexdigest()[:16]
-    if st.session_state.get("last_uploader_hash") != _uploaded_hash:
-        if _running_on_streamlit_cloud() and len(_uploaded_bytes) > _CLOUD_MAX_UPLOAD_BYTES:
-            st.error(
-                f"This upload is {len(_uploaded_bytes) / (1024 * 1024):.1f} MB, "
-                f"which exceeds the 75 MB cap enforced on the public "
-                "Community Cloud deployment. Run pm4py-ucm locally "
-                "(`streamlit run web/streamlit_app_v3.py`) to process "
-                "files up to 1 GB."
-            )
-            st.stop()
-        _accept_log_bytes(uploaded.name, _uploaded_bytes)
-        st.session_state["last_uploader_hash"] = _uploaded_hash
+# What a resumed project could not apply as saved, until another log opens.
+for _n in st.session_state.get("project_notes", []):
+    st.caption(f":material/info: Project: {_n}")
 
 if "log_bytes" not in st.session_state:
-    if "pending_project" in st.session_state:
-        _need = st.session_state["pending_project"].get("log_name", "the log")
-        st.info(f"This project needs its event log — upload **{_need}** "
-                "(or any log) above to finish loading it.")
-    else:
-        st.info("Upload a log to begin.")
+    # The rail may be collapsed (a phone), so the way in is here too.
+    st.subheader("Open a log to begin")
+    st.markdown("A bundled sample, your own event log (XES, CSV, Excel, "
+                "Parquet) or a saved project.")
+    if st.button("Open…", icon=":material/folder_open:", type="primary",
+                 key="open_btn_main"):
+        _open_dialog()
     st.stop()
 
 log_bytes = st.session_state["log_bytes"]
 log_name = st.session_state["log_name"]
 log_kind = st.session_state["log_kind"]
 file_hash = st.session_state["log_hash"]
+# The card names the open log at once; its counts follow once it is mined
+# (a table first needs its columns).
+_rail_card.markdown(
+    f'<div class="pm-log"><div class="pm-log__name">'
+    f'{_html_escape_min(log_name)}</div><div class="pm-log__meta">'
+    f'{"Set its columns to read it." if log_kind in _TABLE_KINDS else "Reading…"}'
+    f'</div><div class="pm-log__chips"><span class="pm-log__chip">'
+    f'{_html_escape_min(log_kind.upper())}</span></div></div>',
+    unsafe_allow_html=True)
 style = notation.lower()
 
 # A settings-only project (saved for an uploaded log) is applied once a log is
@@ -3172,9 +3355,13 @@ if _BRIDGE_OK:
 csv_columns: Optional[Tuple[str, str, str, str, str]] = None
 _late = 0       # starts after their completion; set below for a CSV
 if log_kind in _TABLE_KINDS:
-    # Rendered through the _src_exp handle so the mapping sits inside the same
-    # "Log source & columns" expander as the picker above.
-    _src_exp.subheader(f"{_TABLE_LABELS[log_kind]} columns")
+    # In its own expander, open while the mapping waits for Apply (it moves
+    # into the Open… window's column step later in #188). Widgets are added
+    # through the handle so the section below lands inside it.
+    _src_exp = st.expander(
+        f"{_TABLE_LABELS[log_kind]} columns",
+        expanded=st.session_state.get("applied_csv_columns") is None,
+        icon=":material/table:")
     _sheet = ""
     if log_kind == "xlsx":
         try:
@@ -3922,7 +4109,7 @@ if _degenerate:
         f"{_profile.cases:,}.** That almost always means the *activity "
         f"column is mapped to the case id* — each case then looks like a "
         f"unique one-step sequence, and every count below is wrong."
-        f"{_cols_txt} Fix it under **Log source & columns** in the sidebar.",
+        f"{_cols_txt} Fix it under **columns** at the top of the page.",
         icon=":material/error:",
     )
 
@@ -3965,7 +4152,7 @@ if _risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
             f"Read from — case: `{csv_columns[0]}` · "
             f"activity: `{csv_columns[1]}` · timestamp: `{csv_columns[2]}`"
             f"{_csv_start_caption(csv_columns, _late)}. "
-            "Change these under **Log source & columns** in the sidebar."
+            "Change these under **columns** at the top of the page."
         )
 
     # (The degenerate-mapping check runs above, outside this gate, so it is
@@ -4498,8 +4685,8 @@ with st.sidebar:
             help="A zip with both a runnable .py script (automatable, a faithful "
                  "replay of this session) and an interactive tutorial notebook "
                  "that runs each step and shows the result inline.")
-        _proj_exp.caption("Resume a saved project from the **log source** "
-                          "area (top of the page).")
+        _proj_exp.caption("Resume a saved project with **Open…** at the "
+                          "top of the rail.")
     except Exception as _proj_exc:  # never let this break the rail
         _proj_exp.warning(f"Project save unavailable: {_proj_exc}")
 
