@@ -523,6 +523,68 @@ def _variant_log_export(synth_fingerprint: str, picks: Tuple[str, ...],
             int(sub["case:concept:name"].nunique()), int(len(sub)))
 
 
+#: Columns of the event table that are never performers.
+_NOT_PERFORMERS = {"case:concept:name", "concept:name", "time:timestamp",
+                   "start_timestamp", "lifecycle:transition"}
+
+
+@st.cache_data(show_spinner=False)
+def _performer_candidates(log_bytes: bytes, log_kind: str, csv_columns,
+                          _file_hash: str) -> List[Dict]:
+    """The log's attributes that could say *who executes* each activity
+    (the UCM components), best first (#191).
+
+    Only event-level attributes count: a ``case:`` attribute, a number (a
+    cost, a measure), a date or an identifier-like column (one value per
+    event or so) is left out. An attribute that never changes within a case
+    is kept but marked ``case_level``: it describes the case, not who works
+    on it. ``clean`` is the share of activities whose events carry one
+    dominant value (at least 90 % of them); ranking is by ``clean``, then by
+    fewer values.
+    """
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    if df.empty:
+        return []
+    case, act = df["case:concept:name"], df["concept:name"]
+    rows = []
+    for col in df.columns:
+        name = str(col)
+        if (name in _NOT_PERFORMERS or name.startswith("case:")
+                or name.startswith("@@")):
+            continue
+        ser = df[col]
+        if (pd.api.types.is_numeric_dtype(ser)
+                and not pd.api.types.is_bool_dtype(ser)) \
+                or pd.api.types.is_datetime64_any_dtype(ser):
+            continue
+        ser = ser.astype("string")
+        n = int(ser.nunique(dropna=True))
+        if n < 2 or n > max(50, 0.5 * len(df)):
+            continue
+        # The activity itself under another column name (a table's own
+        # activity column, kept as an attribute) is not a performer. A role
+        # that happens to match the activities one to one still is.
+        if bool((ser.dropna() == act[ser.notna()].astype("string")).all()):
+            continue
+        case_level = bool((ser.groupby(case).nunique(dropna=True) <= 1).all())
+        per_act = ser.groupby(act).nunique(dropna=True)
+        dominant = ser.groupby(act).agg(
+            lambda x: x.value_counts(normalize=True).iloc[0]
+            if x.notna().any() else 0.0)
+        rows.append({
+            "attribute": name, "values": n,
+            "per_activity": float(per_act.median()),
+            "clean": float((dominant >= 0.9).mean()),
+            "coverage": float(ser.notna().mean()),
+            "case_level": case_level,
+        })
+    rows.sort(key=lambda r: (r["case_level"], -r["clean"], r["values"]))
+    for i, r in enumerate(rows):
+        r["recommended"] = (i == 0 and not r["case_level"]
+                            and r["clean"] >= 0.5)
+    return rows
+
+
 # Imports from sibling modules that import this one back: placed after
 # every definition so either module can be imported first (#196).
 from ucm_app.mining import (
@@ -536,3 +598,4 @@ from ucm_app.logio import (
 from ucm_app.tables import (
     _read_log_for_scenarios,
 )
+
