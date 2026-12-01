@@ -60,6 +60,14 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   value equal to what it last showed (`viewbar_shown`): after a restore the
   browser may resend the old value as if clicked.
 
+- Saving is the **Save…** window (#189, `_save_window`), next to Open…: one
+  name for every file, three cards (settings, bundle, Python pipeline) and
+  the filtered-log export (moved out of the Model view). The rail's Save…
+  only sets `_save_requested`; the window is drawn at the END of the rail,
+  after the project's settings are gathered (that gather still runs every
+  run, as the drift guards expect). The bundle is built only while the window
+  is open.
+
 Still open in #196: `0.10.0a1`, the second deployment.
 
 ---

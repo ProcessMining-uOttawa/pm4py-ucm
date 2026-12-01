@@ -1,7 +1,8 @@
 # Sessions & projects — save, share, resume
 
-**Status:** design note, built (0.7.1; `web/sessions/`, the app's **Project**
-group in the rail). It describes the feature as it stands and why it was
+**Status:** design note, built (0.7.1; `web/sessions/`; in V7 the app's
+**Open…** and **Save…** windows, before them the **Project** group in the
+rail). It describes the feature as it stands and why it was
 shaped this way. The registry (§5), its drift guards (§6) and the maintenance
 checklist (§17) are held to the code by `tests/test_sessions_registry.py`.
 
@@ -472,12 +473,19 @@ there has only been one.
 
 ## 15. UX surface
 
-Saving is the **Project** group in the rail:
+Saving is the **Save…** window (V7, #189), beside **Open…** in the rail.
+One name (the log's until changed) names every file:
 
-- **Save settings** → `<log>.ucmproj.json`.
-- **Save project bundle** → `<log>.ucmproj.zip` (its help notes that it ships
-  the data).
-- **Export as Python** — see [`code_export.md`](code_export.md).
+- **Settings only** → `<name>.ucmproj.json`.
+- **Bundle (log inside)** → `<name>.ucmproj.zip`, the one to share; it ships
+  the data. A *Pseudonymise first* box waits for #186.
+- **Python pipeline** — see [`code_export.md`](code_export.md).
+- **Data**: the filtered event log (the log the model was mined from) as XES
+  or CSV, built on request. Model files stay in the Model view's Export menu.
+
+The bundle is built only while the window is open (it used to be rebuilt on
+every rerun). The project's settings are still gathered on every run, at the
+end of the rail, which is where the window is drawn.
 
 Loading is the **Open…** window (V7, #188), at the top of the rail and on
 the empty page: one drop zone takes a log or either project file and tells
