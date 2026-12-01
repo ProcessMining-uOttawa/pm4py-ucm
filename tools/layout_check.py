@@ -4,7 +4,7 @@
     python tools/layout_check.py http://localhost:8617 --out layout-check
 
 For each width (1440 px desktop, 1024 px laptop, 390 px phone) it opens the
-app, loads the bundled claims sample, and saves a full-page PNG of every view
+app, opens the bundled claims sample, and saves a full-page PNG of every view
 it can reach, plus a ``report.txt``. A check fails (exit 1) when the page
 shows a Python traceback or when the page is wider than the window (a
 horizontal page scroll, which V7's rules forbid). Review the PNGs by eye for
@@ -24,7 +24,9 @@ from pathlib import Path
 
 WIDTHS = {"desktop": (1440, 900), "laptop": (1024, 768), "phone": (390, 844)}
 VIEWS = ["Model", "Scenarios", "Family", "Compare", "Dashboards"]
-SAMPLE_BUTTON = "Load sample"
+#: V7 opens the sample through the Open… window (#188); V6 had a button.
+OPEN_BUTTON = "Open…"
+SAMPLE_BUTTONS = ("Open sample", "Load sample")
 _UNROLL_CSS = ("html, body, #root, .stApp, [data-testid='stAppViewContainer'], "
                "[data-testid='stMain'] { height: auto !important; "
                "overflow: visible !important; }")
@@ -45,11 +47,14 @@ def _click_button(page, text: str) -> bool:
     """Click a button by its text. A DOM click, not a pointer click: on a
     phone Streamlit's sidebar can sit over the main area, and the check
     should go on to capture (and report) that page rather than stop."""
-    btn = page.locator("button", has_text=text).first
-    if btn.count() == 0:
-        return False
-    btn.evaluate("el => el.click()")
-    return True
+    btns = page.locator("button", has_text=text)
+    # Streamlit keeps a hidden copy of a button with a tooltip: click a
+    # visible one.
+    for i in range(btns.count()):
+        if btns.nth(i).is_visible():
+            btns.nth(i).evaluate("el => el.click()")
+            return True
+    return False
 
 
 _CLICK_VIEW_JS = r"""(view) => {
@@ -107,6 +112,24 @@ def _open_view_narrow(page, view: str) -> bool:
     return _pick_option(page, "viewbar_view", view)
 
 
+def _load_sample(page) -> bool:
+    """Open the bundled sample: V7's Open… window (the claims log is
+    pre-selected), or V6's Load sample button."""
+    want = ", ".join(f"button:has-text('{t}')"
+                     for t in (OPEN_BUTTON,) + SAMPLE_BUTTONS)
+    try:
+        page.locator(want).first.wait_for(state="attached", timeout=90_000)
+    except Exception:
+        return False
+    if _click_button(page, OPEN_BUTTON):
+        try:
+            page.locator("button", has_text=SAMPLE_BUTTONS[0]).first.wait_for(
+                state="attached", timeout=30_000)
+        except Exception:
+            return False
+    return any(_click_button(page, t) for t in SAMPLE_BUTTONS)
+
+
 def _open_view(page, view: str) -> bool:
     """Click a view in whatever navigation the app has: V7's view bar (wide,
     or its phone dropdowns) or V6's sidebar radio, opening a collapsed
@@ -158,13 +181,8 @@ def main(argv=None) -> int:
             w, h = WIDTHS[name]
             page = browser.new_page(viewport={"width": w, "height": h})
             page.goto(args.url)
-            try:
-                page.locator("button", has_text=SAMPLE_BUTTON).first.wait_for(
-                    timeout=90_000)
-            except Exception:
-                pass
-            if not _click_button(page, SAMPLE_BUTTON):
-                lines.append(f"{name}: no '{SAMPLE_BUTTON}' button")
+            if not _load_sample(page):
+                lines.append(f"{name}: could not open the sample")
                 failed = True
                 page.close()
                 continue

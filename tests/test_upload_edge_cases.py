@@ -409,3 +409,31 @@ def test_interval_csv_reaches_the_engines():
     # c1 runs 09:00 -> 11:00 from its earliest START, 09:30 -> 11:00 without.
     assert case_durations(out).loc["c1"] == 7200.0
     assert case_durations(single).loc["c1"] == 5400.0
+
+
+# ---- the Open window's fingerprint (V7, #188) -------------------------------
+
+def _fingerprint_cases():
+    samples = sorted((Path(__file__).resolve().parent.parent / "web"
+                      / "samples").iterdir())
+    cases = [(p.name, p.read_bytes()) for p in samples if p.is_file()]
+    cases += [
+        ("events.csv.gz", gzip.compress(_BASE.encode())),
+        ("log.xes.gz", gzip.compress(_XES)),
+        ("table.zip", _zip_with(("events.csv", _BASE.encode()))),
+        ("log.zip", _zip_with(("log.xes", _XES))),
+        ("events.csv", _BASE.encode()),
+    ]
+    return cases
+
+
+@pytest.mark.parametrize("name, payload", _fingerprint_cases(),
+                         ids=lambda v: v if isinstance(v, str) else "")
+def test_the_open_windows_fingerprint_is_the_hash_a_log_opens_with(name, payload):
+    """A settings-only project stores the opened log's hash; the Open window
+    matches a bundled sample against it without opening the sample."""
+    ns = _ns()
+    ns["st"].session_state.clear()
+    ns["_accept_log_bytes"](name, payload)
+    assert ns["_log_fingerprint"](name, payload) == \
+        ns["st"].session_state["log_hash"]

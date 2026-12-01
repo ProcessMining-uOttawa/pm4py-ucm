@@ -48,6 +48,15 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `ucm_app/` other than `app.py` need a server restart (it is imported once,
   `app.py` is re-run).
 
+- Logs and projects open through the **Open…** window (#188, `_open_dialog`
+  in `app.py`), at the top of the rail and on the empty page; the
+  main-area "Resume a saved project" / "Log source & columns" expanders are
+  gone. A project is applied at the TOP of the next run (`pending_project`
+  with the log's bytes, even for the log already open): applying it after the
+  sidebar is drawn raises, since the sidebar's widget keys can no longer be
+  written. A table's column mapping is still a main-area expander until the
+  window's column step (#188 part 2).
+
 Still open in #196: `0.10.0a1`, the second deployment.
 
 ---

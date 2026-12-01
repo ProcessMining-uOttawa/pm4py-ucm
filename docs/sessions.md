@@ -479,10 +479,14 @@ Saving is the **Project** group in the rail:
   the data).
 - **Export as Python** — see [`code_export.md`](code_export.md).
 
-Loading is **Resume a saved project**, above the log picker so a fresh
-session can use it: one uploader accepting either artifact; it applies the
-settings, restores or re-requests the log, and lists anything only partially
-applied.
+Loading is the **Open…** window (V7, #188), at the top of the rail and on
+the empty page: one drop zone takes a log or either project file and tells
+them apart (a zip is a project bundle when it holds `project.json`). A
+bundle opens with its log. A settings file names the log it was saved on, so
+the window then offers the bundled sample or the open log when either is
+that file (matched by fingerprint), or asks for the log; a different file is
+accepted with a warning. Anything only partially applied is listed at the
+top of the page.
 
 ## 16. What is not built
 
