@@ -134,7 +134,12 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   top, which then shows stale counts. Tabs are buttons (`_fw.TAB`), not
   st.tabs. `before(spec, stage)` = a tab's population; the apply order in
   `_apply_log_filters`/codegen was changed so the time window is stage 4
-  (before cycle time, variants). Restore: `_apply_filter_spec_to_state` →
+  (before cycle time, variants); then (follow-up) ƒ moved to stage 1,
+  before activities, and variant_cap to stage 5, with the ranks — tab
+  order = apply order, held by tests/test_filter_window.py
+  (`test_tabs_follow_the_order_filters_apply_in` parses both
+  `_apply_log_filters` and codegen). ƒ `starts_with` / `ends_with` are
+  variadic (FUNCTIONS arity -1) in formula.py AND dash-engine.js. Restore: `_apply_filter_spec_to_state` →
   `filterwin.coerce`; the old `flt_*` widget keys and `log_filter_on` are
   gone. `st.html` strips SVG — the mode pictures go through `st.image`.
 

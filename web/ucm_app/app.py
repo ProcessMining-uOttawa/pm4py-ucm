@@ -164,6 +164,7 @@ from ucm_app.logdata import (  # noqa: F401
     _as_hashable,
     _activity_counts,
     _case_attribute_info,
+    _endpoint_counts,
     _case_start_histogram,
     _duration_percentiles,
     _filter_counts,
@@ -4758,7 +4759,7 @@ def _fw_exclude_hits(names, keep_only: bool) -> None:
 def _fw_activities_tab(ctx, dspec) -> None:
     d = _fw_draft()
     flt = d["filters"]
-    pop_spec = _fw.before(dspec, 2)
+    pop_spec = _fw.before(dspec, _fw.stage("activities"))
     acts = _activity_counts(ctx["log_bytes"], ctx["log_kind"],
                             ctx["csv_columns"], pop_spec, ctx["file_hash"])
     n = len(acts)
@@ -4873,7 +4874,7 @@ def _fw_activities_tab(ctx, dspec) -> None:
         )
 
 
-def _fw_check_formula(text: str, attrs, activities):
+def _fw_check_formula(text: str, attrs, activities, starts=None, ends=None):
     """``(ok, problems)`` for an ƒ filter: a parse error, or anything that
     would make it select nothing (see ``predicate_problems``). A filter that
     is not ok is never applied: it would empty the log."""
@@ -4883,11 +4884,13 @@ def _fw_check_formula(text: str, attrs, activities):
         ast = parse_formula(text)
     except FormulaError as exc:
         return False, [f"Does not read as a formula: {exc}"]
-    probs = predicate_problems(ast, activities=activities, attributes=attrs)
+    probs = predicate_problems(ast, activities=activities, attributes=attrs,
+                               starts=starts, ends=ends)
     return not probs, probs
 
 
-def _fw_set_formula(text: str, attrs, activities) -> None:
+def _fw_set_formula(text: str, attrs, activities, starts=None,
+                    ends=None) -> None:
     """Validate first, then set the draft — in a callback, so the summary at
     the top of the window counts the result on the same run."""
     text = (text or "").strip()
@@ -4896,7 +4899,7 @@ def _fw_set_formula(text: str, attrs, activities) -> None:
         d.pop("attr_problems", None)
         _fw_set("attr_expr", None)
         return
-    ok, probs = _fw_check_formula(text, attrs, activities)
+    ok, probs = _fw_check_formula(text, attrs, activities, starts, ends)
     if ok:
         d.pop("attr_problems", None)
         _fw_set("attr_expr", text)
@@ -4907,7 +4910,7 @@ def _fw_set_formula(text: str, attrs, activities) -> None:
 
 def _fw_cases_tab(ctx, dspec) -> None:
     flt = _fw_draft()["filters"]
-    pop = _fw.before(dspec, 3)
+    pop = _fw.before(dspec, _fw.stage("cases"))
     # Arguments spelled out: tools/cache_audit.py cannot see through *args.
     info = _case_attribute_info(ctx["log_bytes"], ctx["log_kind"],
                                 ctx["csv_columns"], pop, ctx["file_hash"])
@@ -4917,23 +4920,31 @@ def _fw_cases_tab(ctx, dspec) -> None:
         ctx["file_hash"])]
     q = _duration_percentiles(ctx["log_bytes"], ctx["log_kind"],
                               ctx["csv_columns"], pop, ctx["file_hash"])
+    starts, ends = _endpoint_counts(ctx["log_bytes"], ctx["log_kind"],
+                                    ctx["csv_columns"], pop, ctx["file_hash"])
     examples = _fw.example_formulas(info, acts,
-                                    (q[50] / 86400.0) if q else None)
+                                    (q[50] / 86400.0) if q else None,
+                                    starts=starts, ends=ends)
+
+    s_acts = [x for x, _ in starts]
+    e_acts = [x for x, _ in ends]
 
     def _on_attr():
-        _fw_set_formula(st.session_state.get("fw_attr", ""), attrs, acts)
+        _fw_set_formula(st.session_state.get("fw_attr", ""), attrs, acts,
+                        s_acts, e_acts)
 
     def _use(text):
         st.session_state["fw_attr"] = text
-        _fw_set_formula(text, attrs, acts)
+        _fw_set_formula(text, attrs, acts, s_acts, e_acts)
 
     # A formula restored from a project or kept from an earlier draft is
     # checked against this log too: one naming a missing attribute would
     # keep no case.
     if flt.get("attr_expr") and "fw_attr" not in st.session_state:
-        ok, _p = _fw_check_formula(flt["attr_expr"], attrs, acts)
+        ok, _p = _fw_check_formula(flt["attr_expr"], attrs, acts, s_acts,
+                                   e_acts)
         if not ok:
-            _fw_set_formula(flt["attr_expr"], attrs, acts)
+            _fw_set_formula(flt["attr_expr"], attrs, acts, s_acts, e_acts)
             st.rerun(scope="fragment")
     _fw_seed("fw_attr", flt.get("attr_expr")
              or (_fw_draft().get("attr_problems") or ("",))[0])
@@ -4941,7 +4952,8 @@ def _fw_cases_tab(ctx, dspec) -> None:
     h1.markdown("**Keep the cases where (ƒ)**")
     with h2.popover("Attributes", icon=":material/list:", width="stretch",
                     help="The case attributes of this log, their kind and "
-                         "their values or range."):
+                         "their values or range; the activities cases "
+                         "start and end with."):
         if info:
             st.dataframe(pd.DataFrame(_fw.attribute_table(info)),
                          hide_index=True, width="stretch",
@@ -4949,11 +4961,25 @@ def _fw_cases_tab(ctx, dspec) -> None:
                                         TextColumn(width="large")})
             st.caption('Categorical: attr("Name") == "value" (or !=). '
                        'Numeric: attr("Name") > 500, <, >=, <=. Counted on '
-                       "the cases the Activities tab keeps.")
+                       "the whole log: this tab comes first.")
         else:
             st.caption("This log has no case attributes: use duration(), "
-                       'contains("Activity"), count("Activity") or '
+                       'contains("Activity"), count("Activity"), '
+                       'starts_with / ends_with("Activity", …) or '
                        "time_between(a, b).")
+        if starts or ends:
+            st.markdown("**Start and end activities** (cases)")
+            _n = max(len(starts), len(ends))
+            st.dataframe(pd.DataFrame({
+                "cases start with": [f"{a} ({n:,})" for a, n in starts]
+                + [""] * (_n - len(starts)),
+                "cases end with": [f"{a} ({n:,})" for a, n in ends]
+                + [""] * (_n - len(ends))}),
+                hide_index=True, width="stretch")
+            st.caption('starts_with("A", "B") is true when a case starts '
+                       "with any of them (at its earliest start); ends_with "
+                       "likewise at its latest completion. A tie counts "
+                       "every activity at that instant.")
     st.text_area(
         "Keep the cases where (ƒ)", key="fw_attr", on_change=_on_attr,
         height=90, label_visibility="collapsed",
@@ -4962,9 +4988,11 @@ def _fw_cases_tab(ctx, dspec) -> None:
              "custom dashboard metric. Categorical attribute: "
              'attr("Name") == "Value" (or !=). Numeric: attr("Name") > 500. '
              'Combine with and / or / not; functions duration() (days), '
-             'count("Act"), contains("Act"), time_between(a, b). Press '
-             "Ctrl+Enter or click outside to check it. Empty keeps every "
-             "case.")
+             'count("Act"), contains("Act"), starts_with("A", "B", …), '
+             'ends_with("Y", "Z", …), time_between(a, b). Evaluated on the '
+             "case as recorded, before the Activities tab drops anything. "
+             "Press Ctrl+Enter or click outside to check it. Empty keeps "
+             "every case.")
     bad = _fw_draft().get("attr_problems")
     if bad and bad[0] == (st.session_state.get("fw_attr") or "").strip():
         st.error("Not applied — fix this first:\n\n"
@@ -5027,7 +5055,7 @@ def _fw_time_tab(ctx, dspec) -> None:
                       on_change=_on_dates)
     rows, unit = _case_start_histogram(
         ctx["log_bytes"], ctx["log_kind"], ctx["csv_columns"],
-        _fw.before(dspec, 4), ctx["file_hash"])
+        _fw.before(dspec, _fw.stage("time")), ctx["file_hash"])
     if rows:
         import altair as alt
         _h = pd.DataFrame(rows, columns=["period", "cases"])
@@ -5100,7 +5128,7 @@ def _fw_cycle_tab(ctx, dspec) -> None:
              "completion). 0 = fastest, 100 = slowest: 0–10 keeps the "
              "fastest 10% of cases, 90–100 the slowest 10%.")
     q = _duration_percentiles(ctx["log_bytes"], ctx["log_kind"],
-                              ctx["csv_columns"], _fw.before(dspec, 5),
+                              ctx["csv_columns"], _fw.before(dspec, _fw.stage("cycle")),
                               ctx["file_hash"])
     if q:
         st.caption(
@@ -5125,7 +5153,7 @@ def _fw_variants_tab(ctx, dspec) -> None:
                    on_click=lambda: _fw_draft().update(variant_cap=None))
     n, cum = _variant_filter_options(
         ctx["log_bytes"], ctx["log_kind"], ctx["csv_columns"],
-        _fw.before(dspec, 6), ctx["file_hash"])
+        _fw.before(dspec, _fw.stage("variants")), ctx["file_hash"])
     if n <= 1:
         st.info("The cases the earlier tabs keep follow "
                 f"{'one variant' if n == 1 else 'no variant'}: nothing to "

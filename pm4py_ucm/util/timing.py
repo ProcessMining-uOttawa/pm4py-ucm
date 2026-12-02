@@ -29,7 +29,8 @@ from __future__ import annotations
 
 from typing import Optional
 
-__all__ = ["case_durations", "case_bounds", "filter_time_window", "TIME_MODES"]
+__all__ = ["case_durations", "case_bounds", "filter_time_window", "TIME_MODES",
+           "endpoint_activities"]
 
 
 def case_durations(
@@ -126,3 +127,36 @@ def filter_time_window(log_df, time_from, time_to,
     pick = first if mode == "case_started" else last
     keep = pick.index[(pick >= lo_t) & (pick <= hi_t)]
     return log_df[log_df[case_id_col].isin(set(keep))]
+
+
+def endpoint_activities(
+    log_df,
+    last: bool = False,
+    case_id_col: str = "case:concept:name",
+    activity_col: str = "concept:name",
+    timestamp_col: str = "time:timestamp",
+    start_timestamp_col: Optional[str] = "start_timestamp",
+):
+    """How many cases start (``last`` False) or end (``last`` True) with
+    each activity: a ``pandas.Series`` of case counts, most frequent first.
+
+    A case starts with the activity (or activities, on a tie) at its
+    earliest start and ends with the one(s) at its latest completion — the
+    rule of :func:`case_bounds`, and of the ƒ ``starts_with`` /
+    ``ends_with`` functions. A case whose first instant is shared by two
+    activities counts for both, so the counts can sum to more than the
+    number of cases.
+    """
+    import pandas as pd
+
+    end = pd.to_datetime(log_df[timestamp_col], utc=True, errors="coerce")
+    when = end
+    if not last and start_timestamp_col and start_timestamp_col in log_df.columns:
+        start = pd.to_datetime(
+            log_df[start_timestamp_col], utc=True, errors="coerce")
+        when = start.where(start <= end, end)
+    key = log_df[case_id_col]
+    edge = when.groupby(key).transform("max" if last else "min")
+    at = log_df[(when == edge).to_numpy()]
+    return (at.drop_duplicates([case_id_col, activity_col])[activity_col]
+            .value_counts())

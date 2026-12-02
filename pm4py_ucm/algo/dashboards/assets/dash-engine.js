@@ -975,6 +975,8 @@ export function heat(u, dark) {
 
 export const FORMULA_FUNCTIONS = {
   duration: 0, contains: 1, count: 1, time_between: 2, timestamp: 1, attr: 1,
+  // -1 = one or more arguments (any of these activities).
+  starts_with: -1, ends_with: -1,
 };
 const FORMULA_TIME_FUNCS = new Set(["duration", "time_between", "timestamp"]);
 const FORMULA_KEYWORDS = new Set(["where", "and", "or", "not"]);
@@ -1129,7 +1131,9 @@ class FormulaParser {
     }
     this.expect("rparen", `a closing ) for ${name}(`);
     const want = FORMULA_FUNCTIONS[name];
-    if (args.length !== want) {
+    if (want < 0) {
+      if (!args.length) throw new FormulaError(`${name}() takes at least one activity, got none.`);
+    } else if (args.length !== want) {
       throw new FormulaError(`${name}() takes ${want} argument${want === 1 ? "" : "s"}, got ${args.length}.`);
     }
     return { t: "call", fn: name, args };
@@ -1198,7 +1202,7 @@ function formulaReferencesTime(node) {
 export function formulaResultType(ast) {
   const top = ast.t === "where" ? ast.e : ast;
   if (top.t === "cmp" || top.t === "logic" || top.t === "not") return "percent";
-  if (top.t === "call" && top.fn === "contains") return "percent";
+  if (top.t === "call" && ["contains", "starts_with", "ends_with"].includes(top.fn)) return "percent";
   if (formulaReferencesTime(ast)) return "time";
   return "count";
 }
@@ -1232,7 +1236,7 @@ function formulaPairs(node, out) {
 export function formulaUnknownNames(ast, activities, attributes) {
   const acts = new Set(activities), attrs = new Set(attributes);
   const usedActs = new Set();
-  for (const fn of ["contains", "count", "timestamp"]) {
+  for (const fn of ["contains", "count", "timestamp", "starts_with", "ends_with"]) {
     formulaStringArgs(ast, fn, []).forEach((x) => usedActs.add(x));
   }
   for (const [a, b] of formulaPairs(ast, [])) { usedActs.add(a); usedActs.add(b); }
@@ -1432,7 +1436,36 @@ function formulaBase(t) {
     }
     return out;
   };
+  // starts_with / ends_with: the events at a case's earliest start (the
+  // start timestamp when there is one) or latest completion, ties
+  // included. Mirror of engine._endpoint_any.
+  const endpointAny = (acts, last) => {
+    const out = new Float64Array(t.nCases);
+    const codes = new Set(acts.map((a) => t.activities.indexOf(a)).filter((c) => c >= 0));
+    if (!codes.size) return out;
+    const when = (j) => {
+      const d = t.dt[j];
+      if (last) return d;
+      const s = sdtOf(t, j);
+      return (Number.isFinite(s) && s <= d) ? s : d;
+    };
+    for (let i = 0; i < t.nCases; i++) {
+      const a = t.off[i], b = t.off[i + 1];
+      if (a >= b) continue;
+      let edge = when(a);
+      for (let j = a + 1; j < b; j++) {
+        const w = when(j);
+        if (last ? w > edge : w < edge) edge = w;
+      }
+      for (let j = a; j < b; j++) {
+        if (when(j) === edge && codes.has(t.act[j])) { out[i] = 1; break; }
+      }
+    }
+    return out;
+  };
   return {
+    starts_with: (...acts) => endpointAny(acts, false),
+    ends_with: (...acts) => endpointAny(acts, true),
     duration: () => perCaseValues(t, "duration"),
     contains: (a) => perCaseValues(t, "actPresence", { activity: a }),
     count: (a) => perCaseValues(t, "actFreq", { activity: a }),

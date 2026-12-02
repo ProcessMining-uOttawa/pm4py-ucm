@@ -384,6 +384,45 @@ def per_case_values(table: FactTable, metric: str,
     raise ValueError(f"Unknown metric {metric!r}")
 
 
+def _endpoint_events(table: FactTable, last: bool):
+    """Boolean ``[n_events]``: the events a case starts with (``last`` False:
+    at its earliest start — the start timestamp on an interval log, else the
+    completion) or ends with (``last`` True: at its latest completion).
+    Every event tied at that instant counts, so two activities starting a
+    case together both start it."""
+    import numpy as np
+
+    off = table.offsets.astype(np.int64)
+    if table.n_events == 0:
+        return np.zeros(0, dtype=bool)
+    when = table.dt.astype(np.float64)
+    if not last:
+        sdt = _sdt(table)
+        if sdt is not None:
+            # A missing or broken start counts from the completion, as
+            # pm4py_ucm.util.timing defines a case's start.
+            when = np.where(np.isfinite(sdt) & (sdt <= when), sdt, when)
+    starts = off[:-1]
+    ufunc = np.maximum if last else np.minimum
+    edge = ufunc.reduceat(when, starts)
+    return when == edge[_case_of_event(table)]
+
+
+def _endpoint_any(table: FactTable, acts, last: bool):
+    """``[n_cases]`` 1.0 where the case starts (ends) with any of ``acts``,
+    else 0.0 — ``starts_with`` / ``ends_with``."""
+    import numpy as np
+
+    codes = [c for c in (_act_code(table, a) for a in acts) if c >= 0]
+    out = np.zeros(table.n_cases, dtype=np.float64)
+    if not codes or table.n_events == 0:
+        return out
+    hit = _endpoint_events(table, last) & np.isin(table.act_codes, codes)
+    out[np.bincount(_case_of_event(table)[hit],
+                    minlength=table.n_cases) > 0] = 1.0
+    return out
+
+
 def _formula_base(table: FactTable) -> Dict[str, Any]:
     """The per-case primitives the ƒ grammar's functions resolve to.
 
@@ -452,6 +491,8 @@ def _formula_base(table: FactTable) -> Dict[str, Any]:
         "timestamp": timestamp,
         "attr": attr,
         "attr_eq": attr_eq,
+        "starts_with": lambda *acts: _endpoint_any(table, acts, last=False),
+        "ends_with": lambda *acts: _endpoint_any(table, acts, last=True),
     }
 
 

@@ -188,6 +188,8 @@ const FORMULA_HELP = [
   ["case", [
     ["contains(\"act\")", "1 if the case has the activity"],
     ["count(\"act\")", "how many times the activity occurs"],
+    ["starts_with(\"a\", \"b\")", "1 if the case starts with any of them"],
+    ["ends_with(\"a\", \"b\")", "1 if the case ends with any of them"],
     ["duration()", "case length, in days"],
     ["attr(\"name\")", "a numeric case attribute"],
   ]],
