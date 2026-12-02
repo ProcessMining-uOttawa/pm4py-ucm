@@ -269,16 +269,26 @@ they apply**, each with a badge counting its filters:
   evaluates true for. Categorical: `attr("Channel") == "Web"` (or `!=`,
   OR-ed for a set). Numeric / temporal: `attr("amount") > 500 and duration()
   < 30`, also `count("Act")`, `contains("Act")`, `time_between(a, b)`, and
-  `and` / `or` / `not`. The case attributes are listed; an invalid
-  expression shows an inline error and is not applied until fixed.
+  `and` / `or` / `not`. **Attributes** lists the log's case attributes
+  with their kind and their values (with case counts) or range, and the
+  **examples are built from the log itself** (one of its categorical
+  values, a numeric attribute above its median, its median duration, its
+  activities) — click one to use it. An expression that cannot select
+  anything — an attribute or activity the log lacks, a value the attribute
+  never takes, a number compared with a categorical attribute — is an
+  **error to fix**, listed with the attribute names or values to use, and
+  is not applied: it never empties the log.
 - **Time window** — *From* / *To* over a histogram of **case starts** per
   day, week or month (red = in the window; *Whole log* resets it), and
   **which cases count as in the window**, each mode with a small picture:
   *Inside the window* (starts and ends inside), *Touching the window* (any
-  overlap; the default), *Started in the window* (may end after),
-  *Completed in the window* (may start before), and *Trim to the window*
+  overlap; the default), *First event in the window* (may end after),
+  *Last event in the window* (may start before), and *Trim to the window*
   (keep only the events inside). A case starts at its earliest start and
-  ends at its latest completion, as everywhere in the app.
+  ends at its latest recorded completion, as everywhere in the app — the
+  last time it was seen, which does not prove it finished (a case still
+  open when the log was extracted ends there too); keeping only finished
+  cases is the Cleaning tab's job (#185).
 - **Cycle time** — a percentile band over each case's end-to-end cycle time
   (`0` = fastest, `100` = slowest), with the durations it keeps (e.g. "26.0 d
   to 32.1 d"). Shown when the log has a real time span.

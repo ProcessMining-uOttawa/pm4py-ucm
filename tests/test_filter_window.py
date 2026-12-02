@@ -175,3 +175,171 @@ def test_small_helpers():
     assert fw.cumulative_share([3, 1]) == (75.0, 100.0)
     assert fw.human_duration(30) == "30 s"
     assert fw.human_duration(3 * 86400) == "3.0 d"
+
+
+# ---- the Cases (ƒ) tab: a filter must not silently empty the log -----------
+
+ATTRS = {"case:Channel": ("enumeration", ("Email", "Online", "Phone")),
+         "case:age": ("integer", ())}
+
+
+@pytest.mark.parametrize("text,needle", [
+    ('attr("amount") > 500', 'No case attribute "amount"'),
+    ('attr("Channel") == "Web"', 'No case has "Channel" = "Web"'),
+    ('attr("Channel") != "Web"', 'No case has "Channel" = "Web"'),
+    ('attr("Channel") > 3', '"Channel" is categorical'),
+    ('attr("age") == "old"', '"age" is numeric'),
+    ('contains("Nope")', 'No activity "Nope"'),
+])
+def test_predicate_problems_name_the_mistake(text, needle):
+    from pm4py_ucm.algo.dashboards import parse_formula, predicate_problems
+    probs = predicate_problems(parse_formula(text), activities=["A"],
+                               attributes=ATTRS)
+    assert any(needle in p for p in probs), probs
+
+
+def test_a_sound_predicate_has_no_problem():
+    from pm4py_ucm.algo.dashboards import parse_formula, predicate_problems
+    text = ('attr("age") > 40 and attr("Channel") == "Email" '
+            'or contains("A") and duration() > 2')
+    assert predicate_problems(parse_formula(text), activities=["A"],
+                              attributes=ATTRS) == []
+
+
+INFO = ({"name": "Channel", "type": "enumeration", "distinct": 3,
+         "missing_pct": 0.0,
+         "values": (("Email", 300), ("Online", 200), ("Phone", 10))},
+        {"name": "amount", "type": "integer", "distinct": 90,
+         "missing_pct": 2.0, "min": 1.0, "median": 512.5, "max": 9000.0})
+
+
+def test_examples_are_built_from_the_log_and_pass_the_check():
+    from pm4py_ucm.algo.dashboards import parse_formula, predicate_problems
+    ex = fw.example_formulas(INFO, ["Register", "Verify"], 15.8)
+    texts = [t for _, t in ex]
+    assert 'attr("Channel") == "Email"' in texts
+    assert 'attr("amount") > 512' in texts
+    assert "duration() > 16" in texts
+    for t in texts:
+        assert predicate_problems(
+            parse_formula(t), activities=["Register", "Verify"],
+            attributes=fw.attribute_map(INFO)) == [], t
+
+
+def test_examples_on_a_log_without_attributes():
+    ex = fw.example_formulas((), ["A"], None)
+    assert [t for _, t in ex] == ['count("A") >= 2']
+    ex = fw.example_formulas((), ["A", "B", "C", "D"], None)
+    assert 'contains("C")' in [t for _, t in ex]
+
+
+def test_attribute_table_shows_values_or_range():
+    rows = {r["attribute"]: r for r in fw.attribute_table(INFO)}
+    assert rows["Channel"]["kind"] == "categorical"
+    assert "Email (300)" in rows["Channel"]["values / range"]
+    assert rows["amount"]["kind"] == "numeric"
+    assert "median 512" in rows["amount"]["values / range"]
+
+
+# ---- the Python export, end to end ------------------------------------------
+
+_CLAIMS = (Path(__file__).resolve().parent.parent / "web" / "samples"
+           / "ClaimsPaymentLog.zip")
+
+#: Every filter the window sets, with a new time mode, as a saved project
+#: stores it (JSON lists).
+_SPEC = [
+    ["exclude_activities", ["Close Claim"]],
+    ["attr_expr", "duration() > 3"],
+    ["time_from", "2022-10-01 00:00:00"], ["time_to", "2023-01-31 23:59:59"],
+    ["time_mode", "case_started"],
+    ["duration_pct", [10, 90]],
+    ["variant_ranks", [1, 20]],
+]
+
+
+@pytest.mark.skipif(not _CLAIMS.exists(), reason="bundled sample not present")
+@pytest.mark.parametrize("mode", ["case_started", "case_completed", "events"])
+def test_exported_script_filters_the_log_as_the_app_does(tmp_path, mode):
+    """A session's filters → generate_script → the script's own read_log and
+    apply_log_filters, on the real sample: the same cases and events as the
+    app's _apply_log_filters on the same log."""
+    import importlib.util
+    from sessions import LogRef, ProjectDoc, generate_script
+    spec = [[k, mode] if k == "time_mode" else [k, v] for k, v in _SPEC]
+    doc = ProjectDoc(log=LogRef(source="sample", name=_CLAIMS.name,
+                                kind="zip", sha256=""),
+                     config={"filter_spec": spec})
+    script = tmp_path / "pipeline.py"
+    script.write_text(generate_script(doc, out_dir=str(tmp_path / "o")),
+                      encoding="utf-8")
+    sp = importlib.util.spec_from_file_location("gen_pipeline", script)
+    gen = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(gen)
+
+    log = gen.read_log(str(_CLAIMS))
+    exported = gen.apply_log_filters(log, gen.FILTER_SPEC)
+    app_filters = _pipelines()[0]
+    from ucm_app.filterwin import coerce
+    app_spec = tuple(sorted(coerce(dict(spec)).items()))
+    in_app = app_filters(log, app_spec)
+    assert 0 < exported["case:concept:name"].nunique() < log[
+        "case:concept:name"].nunique()
+    assert _cases(exported) == _cases(in_app)
+    assert len(exported) == len(in_app)
+
+
+@pytest.mark.skipif(not _CLAIMS.exists(), reason="bundled sample not present")
+def test_exported_script_runs_with_the_new_filters(tmp_path):
+    """The whole emitted script — read, filter, mine, write — completes."""
+    import subprocess
+    from sessions import LogRef, ProjectDoc, generate_script
+    doc = ProjectDoc(log=LogRef(source="sample", name=_CLAIMS.name,
+                                kind="zip", sha256=""),
+                     config={"filter_spec": _SPEC})
+    script = tmp_path / "pipeline.py"
+    script.write_text(generate_script(doc, out_dir=str(tmp_path / "o")),
+                      encoding="utf-8")
+    import os
+    # This checkout's package, not whichever pm4py-ucm is installed.
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent.parent))
+    proc = subprocess.run([sys.executable, str(script), str(_CLAIMS)],
+                          capture_output=True, text=True, env=env)
+    assert proc.returncode == 0, proc.stderr[-2000:]
+    assert (tmp_path / "o" / "model.jucm").exists()
+
+
+# ---- save → reopen, through the real project file ----------------------------
+
+def test_filters_survive_a_saved_bundle_and_its_restore():
+    """The spec the window commits → a project bundle (the real serialiser,
+    JSON inside a zip, with the log) → the app's own restore code → the
+    spec rebuilt from the restored state: identical, new time mode, ƒ, the
+    one-click reductions and the rename included."""
+    from sessions import LogRef, ProjectDoc
+    from sessions.io import load, save_bundle
+    from tests.test_session_param_drift import _restore
+    committed = {
+        "exclude_activities": ("Close Claim",),
+        "attr_expr": 'attr("Channel") == "Online"',
+        "time_from": "2022-11-01 00:00:00", "time_to": "2023-04-13 23:59:59",
+        "time_mode": "case_completed",
+        "duration_pct": (5, 95), "variant_ranks": (1, 21),
+    }
+    spec = fw.build_spec({"Pay": "Payment"}, ("Register", "Pay"),
+                         (1, 40, (("activity_ranks", (1, 9)),)), committed)
+    doc = ProjectDoc(log=LogRef(source="upload", name="claims.csv",
+                                kind="csv", sha256=""),
+                     config={"filter_spec": [list(p) for p in spec]})
+    reopened, log = load(save_bundle(doc, "claims.csv", b"case,act\n"))
+    assert log is not None
+    ss, _pr = _restore(reopened.config)
+    # The harness stubs the app's _as_hashable (test_quick_reductions runs
+    # the real one on the variant cap's base), so compare the cap's bounds
+    # here and everything else exactly.
+    assert ss["_variant_cap"][:2] == (1, 40)
+    rebuilt = fw.build_spec(ss.get("rename_map_applied"),
+                            ss.get("_activity_cap"), None,
+                            ss.get(fw.COMMITTED))
+    assert rebuilt == tuple(p for p in spec if p[0] != "variant_cap")
+    assert ss[fw.COMMITTED]["time_mode"] == "case_completed"

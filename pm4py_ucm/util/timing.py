@@ -89,8 +89,9 @@ def case_bounds(
 TIME_MODES = (
     "traces_contained",      # starts and ends inside
     "traces_intersecting",   # any overlap
-    "case_started",          # starts inside, may end after
-    "case_completed",        # ends inside, may start before
+    "case_started",          # first event inside, may end after
+    "case_completed",        # last event inside, may start before (the
+                             # last RECORDED event: not proof it finished)
     "events",                # trim: keep only the events inside
 )
 

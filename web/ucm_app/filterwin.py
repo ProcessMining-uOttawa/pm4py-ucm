@@ -56,8 +56,9 @@ TAB_IDS = tuple(t[0] for t in TABS)
 TIME_MODES = {
     "traces_contained": ("Inside the window", "starts and ends inside", False),
     "traces_intersecting": ("Touching the window", "any overlap", False),
-    "case_started": ("Started in the window", "may end after", True),
-    "case_completed": ("Completed in the window", "may start before", True),
+    "case_started": ("First event in the window", "may end after", True),
+    "case_completed": ("Last event in the window", "may start before; "
+                       "not necessarily finished", True),
     "events": ("Trim to the window", "keep only the events inside", True),
 }
 DEFAULT_TIME_MODE = "traces_intersecting"
@@ -239,3 +240,84 @@ def time_mode_svg(mode: str) -> str:
                          'stroke-linecap="round"/>')
     parts.append("</svg>")
     return "".join(parts)
+
+
+# ---- the Cases (ƒ) tab ------------------------------------------------------
+
+def attribute_map(info) -> Dict[str, Tuple[str, Any]]:
+    """``{name: (type, values)}`` from ``_case_attribute_info`` rows, the
+    shape ``predicate_problems`` takes."""
+    return {r["name"]: (r["type"], tuple(v for v, _ in r.get("values", ())))
+            for r in info or ()}
+
+
+def _num(x: float) -> str:
+    """A threshold as written in a formula: no needless decimals."""
+    return f"{x:.0f}" if float(x).is_integer() or abs(x) >= 100 \
+        else f"{x:.1f}"
+
+
+def _quotable(name: str) -> bool:
+    return '"' not in name and "\\" not in name
+
+
+def example_formulas(info, activities, median_days: Optional[float]
+                     ) -> Tuple[Tuple[str, str], ...]:
+    """Examples that work on **this** log: ``(what it keeps, formula)``.
+
+    Built from its own attributes, values, activities and median duration,
+    so each one selects some cases (unlike a fixed example naming an
+    attribute the log does not have)."""
+    out = []
+    cats = [r for r in info or () if r["type"] != "integer"
+            and 2 <= r["distinct"] <= 50 and r.get("values")
+            and _quotable(r["name"]) and _quotable(r["values"][0][0])]
+    cats.sort(key=lambda r: (r["missing_pct"], r["distinct"]))
+    if cats:
+        r = cats[0]
+        v = r["values"][0][0]
+        out.append((f'cases whose {r["name"]} is {v}',
+                    f'attr("{r["name"]}") == "{v}"'))
+    nums = [r for r in info or () if r["type"] == "integer"
+            and r.get("median") is not None and r["distinct"] > 2
+            and _quotable(r["name"])]
+    if nums:
+        r = nums[0]
+        out.append((f'{r["name"]} above its median',
+                    f'attr("{r["name"]}") > {_num(r["median"])}'))
+    if median_days:
+        d = round(median_days, 1) if median_days < 10 else round(median_days)
+        out.append(("cases slower than the median",
+                    f"duration() > {_num(d)}"))
+    acts = [a for a in activities or () if _quotable(a)]
+    if len(acts) > 2:
+        # The most frequent activities are often in every case; one from
+        # the middle of the ranking keeps a real subset.
+        mid = acts[len(acts) // 2]
+        out.append((f"cases with {mid}", f'contains("{mid}")'))
+    if acts:
+        out.append((f"{acts[0]} more than once", f'count("{acts[0]}") >= 2'))
+    if len(out) >= 2:
+        out.append(("both of the first two", f"{out[0][1]} and {out[1][1]}"))
+    return tuple(out)
+
+
+def attribute_table(info):
+    """Rows for the attribute list: name, kind, values or range, missing."""
+    rows = []
+    for r in info or ():
+        if r["type"] == "integer":
+            kind = "numeric"
+            what = ("—" if r.get("min") is None else
+                    f'{_num(r["min"])} … {_num(r["max"])} '
+                    f'(median {_num(r["median"])})')
+        else:
+            kind = "yes / no" if r["type"] == "boolean" else "categorical"
+            vals = r.get("values") or ()
+            what = ", ".join(f"{v} ({n:,})" for v, n in vals[:12])
+            if len(vals) > 12:
+                what += f", … {len(vals) - 12:,} more"
+        rows.append({"attribute": r["name"], "kind": kind,
+                     "values / range": what, "cases missing it":
+                     f'{r["missing_pct"]:.0f}%'})
+    return rows

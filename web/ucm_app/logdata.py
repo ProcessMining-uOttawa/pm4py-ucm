@@ -549,6 +549,51 @@ def _duration_percentiles(log_bytes: bytes, log_kind: str, csv_columns,
 
 
 @st.cache_data(show_spinner=False)
+def _case_attribute_info(log_bytes: bytes, log_kind: str, csv_columns,
+                         filter_spec: Tuple, _file_hash: str):
+    """The case attributes of the log as ``filter_spec`` leaves it, as the
+    ƒ language sees them: one dict per attribute with ``name`` (without the
+    ``case:`` prefix), ``type`` (``"integer"`` = numeric, else categorical),
+    ``distinct``, ``missing_pct``, and either ``values`` (categorical: every
+    value with its case count, most frequent first) or ``min`` / ``median``
+    / ``max`` (numeric). For the filter window's attribute list, its
+    examples, and the check that a predicate names real values."""
+    import warnings
+    from pm4py_ucm.algo.discovery.families import detect_case_attributes
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    if df is None or len(df) == 0:
+        return ()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            specs, raw = detect_case_attributes(df)
+    except Exception:
+        return ()
+    if not specs or raw is None:
+        return ()
+    out = []
+    for spec in sorted(specs.values(), key=lambda x: x.source_name):
+        col = spec.source_name
+        if col not in raw.columns:
+            continue
+        ser = raw[col]
+        row = {"name": col[len("case:"):] if col.startswith("case:") else col,
+               "type": spec.type, "distinct": int(ser.nunique(dropna=True)),
+               "missing_pct": round(float(ser.isna().mean()) * 100, 1)}
+        if spec.type == "integer":
+            num = pd.to_numeric(ser, errors="coerce").dropna()
+            row.update(min=float(num.min()) if len(num) else None,
+                       median=float(num.median()) if len(num) else None,
+                       max=float(num.max()) if len(num) else None)
+        else:
+            vc = ser.dropna().astype(str).value_counts()
+            row["values"] = tuple((str(v), int(n)) for v, n in vc.items())
+        out.append(row)
+    return tuple(out)
+
+
+@st.cache_data(show_spinner=False)
 def _filtered_log_export(log_bytes: bytes, log_kind: str, csv_columns,
                          filter_spec: Tuple, _file_hash: str,
                          dropped_case_ids: Tuple[str, ...] = ()):

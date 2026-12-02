@@ -163,6 +163,7 @@ from ucm_app.logdata import (  # noqa: F401
     _activity_names,
     _as_hashable,
     _activity_counts,
+    _case_attribute_info,
     _case_start_histogram,
     _duration_percentiles,
     _filter_counts,
@@ -4872,47 +4873,113 @@ def _fw_activities_tab(ctx, dspec) -> None:
         )
 
 
+def _fw_check_formula(text: str, attrs, activities):
+    """``(ok, problems)`` for an ƒ filter: a parse error, or anything that
+    would make it select nothing (see ``predicate_problems``). A filter that
+    is not ok is never applied: it would empty the log."""
+    from pm4py_ucm.algo.dashboards import parse_formula, predicate_problems
+    from pm4py_ucm.algo.dashboards.formula import FormulaError
+    try:
+        ast = parse_formula(text)
+    except FormulaError as exc:
+        return False, [f"Does not read as a formula: {exc}"]
+    probs = predicate_problems(ast, activities=activities, attributes=attrs)
+    return not probs, probs
+
+
+def _fw_set_formula(text: str, attrs, activities) -> None:
+    """Validate first, then set the draft — in a callback, so the summary at
+    the top of the window counts the result on the same run."""
+    text = (text or "").strip()
+    d = _fw_draft()
+    if not text:
+        d.pop("attr_problems", None)
+        _fw_set("attr_expr", None)
+        return
+    ok, probs = _fw_check_formula(text, attrs, activities)
+    if ok:
+        d.pop("attr_problems", None)
+        _fw_set("attr_expr", text)
+    else:
+        d["attr_problems"] = (text, probs)
+        _fw_set("attr_expr", None)
+
+
 def _fw_cases_tab(ctx, dspec) -> None:
     flt = _fw_draft()["filters"]
-    try:
-        _attr_rows = _detect_family_attributes(
-            ctx["log_bytes"], ctx["log_kind"], ctx["csv_columns"],
-            _fw.before(dspec, 3), ctx["file_hash"])
-    except Exception:
-        _attr_rows = []
-    labels = [(r["attribute"][len("case:"):]
-               if r["attribute"].startswith("case:") else r["attribute"])
-              for r in _attr_rows]
+    pop = _fw.before(dspec, 3)
+    # Arguments spelled out: tools/cache_audit.py cannot see through *args.
+    info = _case_attribute_info(ctx["log_bytes"], ctx["log_kind"],
+                                ctx["csv_columns"], pop, ctx["file_hash"])
+    attrs = _fw.attribute_map(info)
+    acts = [a for a, _ in _activity_counts(
+        ctx["log_bytes"], ctx["log_kind"], ctx["csv_columns"], pop,
+        ctx["file_hash"])]
+    q = _duration_percentiles(ctx["log_bytes"], ctx["log_kind"],
+                              ctx["csv_columns"], pop, ctx["file_hash"])
+    examples = _fw.example_formulas(info, acts,
+                                    (q[50] / 86400.0) if q else None)
 
     def _on_attr():
-        _txt = (st.session_state.get("fw_attr") or "").strip()
-        _fw_set("attr_expr", _txt or None)
-    _fw_seed("fw_attr", flt.get("attr_expr", ""))
-    expr = st.text_area(
+        _fw_set_formula(st.session_state.get("fw_attr", ""), attrs, acts)
+
+    def _use(text):
+        st.session_state["fw_attr"] = text
+        _fw_set_formula(text, attrs, acts)
+
+    # A formula restored from a project or kept from an earlier draft is
+    # checked against this log too: one naming a missing attribute would
+    # keep no case.
+    if flt.get("attr_expr") and "fw_attr" not in st.session_state:
+        ok, _p = _fw_check_formula(flt["attr_expr"], attrs, acts)
+        if not ok:
+            _fw_set_formula(flt["attr_expr"], attrs, acts)
+            st.rerun(scope="fragment")
+    _fw_seed("fw_attr", flt.get("attr_expr")
+             or (_fw_draft().get("attr_problems") or ("",))[0])
+    h1, h2 = st.columns([3, 1.1], vertical_alignment="bottom")
+    h1.markdown("**Keep the cases where (ƒ)**")
+    with h2.popover("Attributes", icon=":material/list:", width="stretch",
+                    help="The case attributes of this log, their kind and "
+                         "their values or range."):
+        if info:
+            st.dataframe(pd.DataFrame(_fw.attribute_table(info)),
+                         hide_index=True, width="stretch",
+                         column_config={"values / range": st.column_config.
+                                        TextColumn(width="large")})
+            st.caption('Categorical: attr("Name") == "value" (or !=). '
+                       'Numeric: attr("Name") > 500, <, >=, <=. Counted on '
+                       "the cases the Activities tab keeps.")
+        else:
+            st.caption("This log has no case attributes: use duration(), "
+                       'contains("Activity"), count("Activity") or '
+                       "time_between(a, b).")
+    st.text_area(
         "Keep the cases where (ƒ)", key="fw_attr", on_change=_on_attr,
-        height=90, placeholder='attr("Channel") == "Web" and duration() > 5',
-        help="Keep cases whose per-case ƒ expression is true — the same "
-             "grammar as a custom dashboard metric. Categorical attribute: "
-             'attr("Name") == "Value" (or !=), OR-ed for a set. Numeric: '
-             'attr("Name") > 500. Combine with and / or / not, and the '
-             'functions duration(), count("Act"), contains("Act"), '
-             "time_between(a, b). Leave empty to keep every case.")
-    if expr and expr.strip():
-        from pm4py_ucm.algo.dashboards import compile_formula
-        _c = compile_formula(expr, activities=tuple(ctx["activities"]),
-                             attributes=tuple(labels))
-        if not _c["ok"]:
-            st.error(f"ƒ error: {_c['error']} — this filter is not applied "
-                     "until it reads correctly.")
-            _fw_set("attr_expr", None)
-        elif _c["unknown"]:
-            st.caption("⚠ not in this log: " + ", ".join(_c["unknown"]))
-    if labels:
-        st.caption("Case attributes: " + ", ".join(
-            f"`{x}`" for x in sorted(labels)))
-    st.caption('Examples: `attr("Channel") == "Web"` · '
-               '`attr("amount") > 500 and duration() < 30` · '
-               '`contains("Reject")` · `count("Review") >= 2`')
+        height=90, label_visibility="collapsed",
+        placeholder=(examples[0][1] if examples else 'duration() > 5'),
+        help="Keep the cases whose ƒ expression is true — the grammar of a "
+             "custom dashboard metric. Categorical attribute: "
+             'attr("Name") == "Value" (or !=). Numeric: attr("Name") > 500. '
+             'Combine with and / or / not; functions duration() (days), '
+             'count("Act"), contains("Act"), time_between(a, b). Press '
+             "Ctrl+Enter or click outside to check it. Empty keeps every "
+             "case.")
+    bad = _fw_draft().get("attr_problems")
+    if bad and bad[0] == (st.session_state.get("fw_attr") or "").strip():
+        st.error("Not applied — fix this first:\n\n"
+                 + "\n".join(f"* {p}" for p in bad[1]),
+                 icon=":material/error:")
+    elif flt.get("attr_expr"):
+        st.caption(":material/check: Applied in the draft (see the counts "
+                   "above).")
+    if examples:
+        st.caption("Examples from this log — click one to use it:")
+        with st.container(horizontal=True, gap="small"):
+            for i, (what, text) in enumerate(examples):
+                st.button(f"`{text}`", key=f"fw_ex_{i}",
+                          help=f"Keeps {what}.",
+                          on_click=_use, args=(text,), type="tertiary")
 
 
 def _fw_time_tab(ctx, dspec) -> None:
@@ -5004,9 +5071,14 @@ def _fw_time_tab(ctx, dspec) -> None:
                           type="primary" if mode == cur else "secondary",
                           on_click=_pick, args=(mode,))
                 st.caption(gloss + (" · *new*" if new else ""))
-    st.caption("Red = kept. *Inside*, *touching* and *trim* are pm4py's "
-               "contained, intersecting and events modes; *started* / "
-               "*completed* select on a case's start or end.")
+    st.caption(
+        "Red = kept. *Inside*, *touching* and *trim* are pm4py's "
+        "contained, intersecting and events modes. *First* / *last event* "
+        "select on the case's earliest start or latest recorded event — "
+        "which says when the case was last seen, not that it finished: "
+        "a case still open when the log was extracted ends there too. "
+        "Keeping only finished cases (those that reach an end activity) "
+        "is a separate filter, planned for the Cleaning tab (#185).")
 
 
 def _fw_cycle_tab(ctx, dspec) -> None:
