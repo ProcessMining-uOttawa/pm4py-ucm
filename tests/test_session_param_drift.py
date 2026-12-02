@@ -38,6 +38,7 @@ sys.path.insert(0, str(_ROOT / "web"))
 import sessions as _sessions_pkg  # noqa: E402
 from ucm_app import decomp as _decomp_mod  # noqa: E402  (no streamlit)
 from ucm_app import windows as _win_mod  # noqa: E402  (no streamlit)
+from ucm_app import filterwin as _fw_mod  # noqa: E402  (no streamlit)
 from sessions.registry import (  # noqa: E402
     NOT_PERSISTED, WIDGET_PARAMS, bound, param_ids,
 )
@@ -127,7 +128,7 @@ def _restore(cfg, fh="fh"):
         "st": st, "_NONE_OPT": "(none)", "_NEWER_PROJECT_NOTE": "newer",
         # The real package: the restore hands bound parameters to it (#174).
         "_sessions": _sessions_pkg,
-        "_decomp": _decomp_mod, "_win": _win_mod,
+        "_decomp": _decomp_mod, "_win": _win_mod, "_fw": _fw_mod,
         "Optional": object, "List": list, "Dict": dict, "Tuple": tuple,
         "__builtins__": __builtins__,
     })
@@ -161,7 +162,7 @@ _CUSTOM_TRACES = {
     "overlay_replay": ["overlay_replay::fh"],
     "overlay_heatmap": ["overlay_heatmap::fh"],
     "overlay_heatmap_scope": ["overlay_heat_scope::fh"],
-    "filter_spec": ["rename_map_applied", "flt_excl::fh", "log_filter_on"],
+    "filter_spec": ["rename_map_applied", "flt_committed"],
     "csv_columns": ["applied_csv_columns"],
     "family_attrs": ["cfg_family_attrs", "family_attr1"],
     "family_include_values": ["family_values_case:region"],

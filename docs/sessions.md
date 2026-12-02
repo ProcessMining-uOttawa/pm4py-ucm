@@ -190,8 +190,14 @@ Example entries — **not a catalogue**; the registry is the list:
   pairs (`activity_ranks`, `exclude_activities`, `attr_expr`, `duration_pct`,
   `variant_ranks`, `variant_cap`, `activity_cap`, `time_from`, `time_to`,
   `time_mode`, `rename_map`). Storing the semantic spec (not raw widget
-  positions) is robust; `_apply_filter_spec_to_state` reverse-seeds the
-  filter widgets from it. Note `rename_map` lives here.
+  positions) is robust; `_apply_filter_spec_to_state` restores it — since
+  V7 (#190) into the *Filter the log…* window's committed filters
+  (`flt_committed`, a plain session dict, through `filterwin.coerce`), the
+  rename map and the two caps. Note `rename_map` lives here. `time_mode` is
+  one of `pm4py_ucm.util.timing.TIME_MODES`: `traces_contained`,
+  `traces_intersecting` (the default), and since #190 `case_started`,
+  `case_completed` and `events` (trim); an unknown value falls back to the
+  default.
 
   `variant_cap` and `activity_cap` are V6's two **one-click reductions** from
   the cost screen, and both follow one rule: *a one-click reduction records
@@ -552,8 +558,8 @@ For a setting edited by one widget — the usual case:
 A setting that needs more than one key is `bind="custom"` (keep its
 `widget` for the guard): gather it in the app's `_proj_values` dict and
 restore it in `_apply_project_config` by hand. A new key *inside*
-`filter_spec` goes in `_apply_filter_spec_to_state` instead, and needs no
-`Param`.
+`filter_spec` goes in `filterwin.coerce` (which the restore calls) and in
+the window, and needs no `Param`.
 
 A setting that should *not* persist needs nothing: leave it out of the
 registry and the gather.
@@ -564,7 +570,8 @@ sharing, dashboards — keeps working unchanged.
 ## 18. Questions settled during the build
 
 - **Filter widgets on load:** only the semantic `filter_spec` is stored, and
-  the widgets are reverse-seeded from it — one source of truth.
+  the filters are restored from it — one source of truth (since #190 the
+  window's draft is seeded from the restored, committed filters).
 - **Bundle log format:** the original bytes are preserved and `log.kind`
   records the format; nothing is re-emitted as XES.
 - **Compare cells:** stored by label; a label that no longer exists falls

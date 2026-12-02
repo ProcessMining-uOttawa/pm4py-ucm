@@ -268,8 +268,9 @@ def _restore_fn():
               src.index("def _apply_project_config(")]
     )
     st = types.SimpleNamespace(session_state={})
+    from ucm_app import filterwin
     ns = {"st": st, "date": __import__("datetime").date,
-          "_arg_fingerprint": lambda *a: repr(a)}
+          "_arg_fingerprint": lambda *a: repr(a), "_fw": filterwin}
     exec(compile(slice_, "<streamlit_app_v6 slice>", "exec"), ns)
     return st, ns["_apply_filter_spec_to_state"]
 
@@ -282,7 +283,8 @@ def test_resuming_a_project_restores_both_caps_hashably():
         ["activity_cap", ["Submit", "Review", "Approve"]],
     ], "fh", pr)
 
-    assert pr.get("log_filter_on") is True, "the filter panel must come back on"
+    assert st.session_state["_filter_log_fh"] == "fh", (
+        "the filters must be bound to the log they were restored with")
     assert st.session_state["_activity_cap"] == ("Submit", "Review", "Approve")
     assert st.session_state["_variant_cap"] == (
         1, 2000, (("activity_ranks", (1, 50)),))
@@ -297,7 +299,7 @@ def test_resuming_a_project_saved_before_the_caps_existed():
     pr = {}
     restore([["activity_ranks", [1, 50]], ["variant_ranks", [1, 2000]]],
             "fh", pr)
-    assert pr.get("log_filter_on") is True
-    assert pr.get("flt_arank::fh") == (1, 50)
+    assert st.session_state["flt_committed"] == {
+        "activity_ranks": (1, 50), "variant_ranks": (1, 2000)}
     assert "_activity_cap" not in st.session_state
     assert "_variant_cap" not in st.session_state

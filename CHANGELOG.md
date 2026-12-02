@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `FamilyStats.pair_verdict(a, b)`: whether two family members are alike
   (same activities, OR-fork shares and median durations close) or what
   differs, in one line.
+- `pm4py_ucm.util.timing.filter_time_window(log, time_from, time_to, mode)`
+  with five modes (`TIME_MODES`): pm4py's `traces_contained`,
+  `traces_intersecting` and `events` (trim), and new `case_started` /
+  `case_completed` (select on a case's start or end); `case_bounds(log)`
+  gives each case's start and end as `case_durations` defines them.
 
 ### Changed
 
@@ -50,6 +55,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Web app V7: the **open view is shown in green** in the view bar (light
   and dark themes), so it no longer competes with the red of the primary
   buttons.
+- Web app V7 (#190): the sidebar's *Log filters* section is replaced by a
+  **Filter the log…** window: a live summary of what the draft keeps
+  (cases with a bar, events, activities, variants), tabs in the order the
+  filters apply (Activities · Cases (ƒ) · Time window · Cycle time ·
+  Variants) with per-tab badges, *Reset all*, and **Apply & re-mine** —
+  nothing is mined before. Activities scale to hundreds (cumulative curve,
+  search with *Exclude / Keep only matches*, a table that never lists them
+  all at once); the time window has From / To over a histogram of case
+  starts and five modes with pictures (three new: *started in*,
+  *completed in*, *trim to* the window). The one-click reductions appear
+  as removable rows in their tabs. Saved projects keep their filters and
+  time mode; the Python export mirrors the new modes.
+- **The time window now applies before the cycle-time and variant
+  filters** (after the case attributes), in the app and in exported
+  scripts. It used to apply last, so a variant rank range was chosen on
+  the windowed log but applied to the unwindowed one. A saved project
+  combining a time window with a cycle-time or variant filter can keep a
+  different set of cases than before.
 
 ## [0.9.7] — 2026-11-29
 

@@ -1,0 +1,241 @@
+"""The *Filter the log…* window's pure parts (V7, #190).
+
+The window edits a **draft** of the log filters and changes nothing until
+*Apply & re-mine*. The committed filters live in the plain session key
+:data:`COMMITTED` (a dict of ``filter_spec`` entries no widget owns, so
+Streamlit never drops it); the two one-click reductions keep their own keys
+(``_activity_cap`` / ``_variant_cap``) and the rename its own
+(``rename_map_applied``), as before. :func:`build_spec` turns the three into
+the one hashable ``filter_spec`` every view is mined from.
+
+Everything here is pure (no Streamlit), so it is tested headless.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
+
+#: Plain session keys: the committed filters, and the window's draft.
+COMMITTED = "flt_committed"
+DRAFT = "_fw_draft"
+OPEN = "_fw_open"
+TAB = "_fw_tab"
+
+#: The filters the window edits (the one-click caps and the rename are not
+#: among them: they have their own keys and controls).
+KEYS = ("activity_ranks", "exclude_activities", "attr_expr", "time_from",
+        "time_to", "time_mode", "duration_pct", "variant_ranks")
+
+#: The order ``_apply_log_filters`` applies the spec in, as stages. A tab's
+#: population is the log after every stage before its own.
+ORDER = {
+    "rename_map": 0, "variant_cap": 1,
+    "activity_cap": 2, "activity_ranks": 2, "exclude_activities": 2,
+    "attr_expr": 3,
+    "time_from": 4, "time_to": 4, "time_mode": 4,
+    "duration_pct": 5,
+    "variant_ranks": 6,
+}
+
+#: The tabs, in the order the filters apply: (id, icon, label, stage, the
+#: spec keys that count towards its badge).
+TABS = (
+    ("activities", ":material/extension:", "Activities", 2,
+     ("activity_ranks", "exclude_activities", "activity_cap")),
+    ("cases", ":material/badge:", "Cases (attributes, ƒ)", 3,
+     ("attr_expr",)),
+    ("time", ":material/date_range:", "Time window", 4, ("time_window",)),
+    ("cycle", ":material/timer:", "Cycle time", 5, ("duration_pct",)),
+    ("variants", ":material/alt_route:", "Variants", 6,
+     ("variant_ranks", "variant_cap")),
+)
+TAB_IDS = tuple(t[0] for t in TABS)
+
+#: The time-window modes, by the identifier the spec stores (see
+#: ``pm4py_ucm.util.timing.TIME_MODES``): title, one-line gloss, and whether
+#: the app offered it before #190.
+TIME_MODES = {
+    "traces_contained": ("Inside the window", "starts and ends inside", False),
+    "traces_intersecting": ("Touching the window", "any overlap", False),
+    "case_started": ("Started in the window", "may end after", True),
+    "case_completed": ("Completed in the window", "may start before", True),
+    "events": ("Trim to the window", "keep only the events inside", True),
+}
+DEFAULT_TIME_MODE = "traces_intersecting"
+
+
+def _as_hashable(value):
+    if isinstance(value, (list, tuple)):
+        return tuple(_as_hashable(v) for v in value)
+    return value
+
+
+def coerce(spec: Mapping[str, Any]) -> Dict[str, Any]:
+    """The window's entries of a saved spec, with the types the app uses
+    (a project round-trips through JSON, which turns tuples into lists)."""
+    out: Dict[str, Any] = {}
+    for key in ("activity_ranks", "duration_pct", "variant_ranks"):
+        if spec.get(key) is not None:
+            lo, hi = spec[key]
+            out[key] = (int(lo), int(hi))
+    if spec.get("exclude_activities"):
+        out["exclude_activities"] = tuple(
+            sorted(str(a) for a in spec["exclude_activities"]))
+    if spec.get("attr_expr") and str(spec["attr_expr"]).strip():
+        out["attr_expr"] = str(spec["attr_expr"]).strip()
+    if spec.get("time_from") or spec.get("time_to"):
+        for key in ("time_from", "time_to"):
+            if spec.get(key):
+                out[key] = str(spec[key])
+        mode = spec.get("time_mode") or DEFAULT_TIME_MODE
+        out["time_mode"] = mode if mode in TIME_MODES else DEFAULT_TIME_MODE
+    return out
+
+
+def build_spec(rename_map: Optional[Mapping[str, str]],
+               activity_cap: Optional[Iterable[str]],
+               variant_cap: Optional[tuple],
+               filters: Optional[Mapping[str, Any]]) -> Tuple:
+    """The hashable ``filter_spec`` (sorted ``(key, value)`` pairs) from the
+    rename, the two one-click reductions and the window's filters."""
+    spec: Dict[str, Any] = {}
+    if rename_map:
+        spec["rename_map"] = tuple(sorted(rename_map.items()))
+    if activity_cap:
+        spec["activity_cap"] = tuple(activity_cap)
+    if variant_cap:
+        lo, hi, base = variant_cap
+        spec["variant_cap"] = (int(lo), int(hi), _as_hashable(base))
+    spec.update(coerce(filters or {}))
+    return tuple(sorted(spec.items()))
+
+
+def before(spec: Tuple, stage: int) -> Tuple:
+    """The part of ``spec`` applied before ``stage``: the population a tab
+    shows (e.g. the variants a rank slider ranks)."""
+    return tuple((k, v) for k, v in spec if ORDER.get(k, 99) < stage)
+
+
+def badges(spec: Tuple) -> Dict[str, int]:
+    """How many filters each tab has on, for its badge."""
+    keys = {k for k, _ in spec}
+    if keys & {"time_from", "time_to"}:
+        keys.add("time_window")        # one filter, two bounds
+    return {tid: sum(1 for k in counted if k in keys)
+            for tid, _, _, _, counted in TABS}
+
+
+def n_filters(spec: Tuple) -> int:
+    """Filters on in total (the rail button's count); a rename is not one."""
+    return sum(badges(spec).values())
+
+
+def clamp_range(value, n: int) -> Optional[Tuple[int, int]]:
+    """A saved rank range clamped to ``1…n``; ``None`` when it then covers
+    everything (no filter) or ``n`` is too small to filter on."""
+    if value is None or n < 1:
+        return None
+    lo, hi = int(value[0]), int(value[1])
+    lo, hi = max(1, min(lo, n)), max(1, min(hi, n))
+    if lo > hi:
+        lo, hi = hi, lo
+    return None if (lo, hi) == (1, n) else (lo, hi)
+
+
+def matches(activities: Iterable[str], query: str) -> Tuple[str, ...]:
+    """The activities whose name contains ``query`` (case-insensitive)."""
+    q = (query or "").strip().lower()
+    if not q:
+        return ()
+    return tuple(a for a in activities if q in a.lower())
+
+
+def why_out(rank: int, name: str, spec: Mapping[str, Any]) -> str:
+    """Why the activity at ``rank`` is dropped by ``spec`` ('' if kept)."""
+    ranks = spec.get("activity_ranks")
+    if name in set(spec.get("exclude_activities") or ()):
+        return "excluded"
+    cap = spec.get("activity_cap")
+    if cap and name not in set(cap):
+        return "reduction"
+    if ranks:
+        lo, hi = ranks
+        if rank < lo:
+            return f"rank < {lo}"
+        if rank > hi:
+            return f"rank > {hi}"
+    return ""
+
+
+def cumulative_share(counts: Iterable[int]) -> Tuple[float, ...]:
+    """Cumulative share of events (0…100) covered by ranks 1…r."""
+    counts = list(counts)
+    total = float(sum(counts)) or 1.0
+    out, run = [], 0
+    for n in counts:
+        run += n
+        out.append(100.0 * run / total)
+    return tuple(out)
+
+
+def human_duration(seconds: float) -> str:
+    """A duration in the unit that reads best (s, min, h, d)."""
+    s = float(seconds)
+    if s < 120:
+        return f"{s:.0f} s"
+    if s < 7200:
+        return f"{s / 60:.0f} min"
+    if s < 172800:
+        return f"{s / 3600:.1f} h"
+    return f"{s / 86400:.1f} d"
+
+
+# ---- the time-window pictures --------------------------------------------------
+
+#: Four example cases as (x0, x1, y) against a window from x=40 to x=80:
+#: ends inside, inside, starts inside, outside.
+_CASES = ((14, 52, 9), (46, 74, 17), (66, 106, 25), (2, 30, 33))
+_W0, _W1 = 40, 80
+_KEPT, _OUT = "#e0473c", "#b8b2a7"
+
+
+def _kept(mode: str, x0: float, x1: float) -> bool:
+    inside0, inside1 = _W0 <= x0 <= _W1, _W0 <= x1 <= _W1
+    if mode == "traces_contained":
+        return inside0 and inside1
+    if mode == "traces_intersecting":
+        return x1 >= _W0 and x0 <= _W1
+    if mode == "case_started":
+        return inside0
+    if mode == "case_completed":
+        return inside1
+    return False
+
+
+def time_mode_svg(mode: str) -> str:
+    """A small picture of which example cases ``mode`` keeps (red) against
+    the window (the dashed box)."""
+    parts = [
+        '<svg viewBox="0 0 110 40" width="100%" height="40" '
+        'xmlns="http://www.w3.org/2000/svg" role="img" '
+        f'aria-label="{TIME_MODES.get(mode, ("",))[0]}">',
+        f'<rect x="{_W0}" y="2" width="{_W1 - _W0}" height="36" rx="2" '
+        'fill="rgba(80,130,220,.14)" stroke="#7a9cd6" '
+        'stroke-dasharray="3 2"/>',
+    ]
+    for x0, x1, y in _CASES:
+        if mode == "events":
+            a, b = max(x0, _W0), min(x1, _W1)
+            parts.append(f'<line x1="{x0}" y1="{y}" x2="{x1}" y2="{y}" '
+                         f'stroke="{_OUT}" stroke-width="2" '
+                         'stroke-dasharray="1.5 2"/>')
+            if a < b:
+                parts.append(f'<line x1="{a}" y1="{y}" x2="{b}" y2="{y}" '
+                             f'stroke="{_KEPT}" stroke-width="3"/>')
+        else:
+            colour = _KEPT if _kept(mode, x0, x1) else _OUT
+            width = 3 if colour == _KEPT else 2
+            parts.append(f'<line x1="{x0}" y1="{y}" x2="{x1}" y2="{y}" '
+                         f'stroke="{colour}" stroke-width="{width}" '
+                         'stroke-linecap="round"/>')
+    parts.append("</svg>")
+    return "".join(parts)

@@ -202,8 +202,8 @@ filters**:
   disappear from the model and the alphabet shrinks.
 
 Both apply, in either order, and each re-checks the log afterwards so you
-can apply the second before mining. Each appears in the sidebar's **Log
-filters** with its own *Remove* button, survives a refresh, and travels in a
+can apply the second before mining. Each appears in **Filter the log…**
+with its own *Remove* button, survives a refresh, and travels in a
 saved project.
 
 Each reduction is recorded as **what it selected** — the variant one keeps
@@ -244,39 +244,57 @@ the miner runs (give two activities the same new name to merge them). The
 map can be seeded from a CSV / JSON file and exported as JSON; nothing
 changes until **Apply**.
 
-#### Log filters
+#### Filter the log…
 
-Tick **Log filters** to pre-filter the log before mining. The range sliders
-have two handles, so you can keep the most frequent, the least frequent, or
-a middle band:
+**Filter the log…** opens a window over a *draft* of the filters: nothing is
+re-mined until **Apply & re-mine** (*Cancel* or closing the window drops the
+draft, *Reset all* clears it). The button shows how many filters are on.
 
-- **Activities by frequency rank** — keep activities whose rank falls in the
-  selected band (rank 1 = most frequent); plus an **Exclude activities** list.
-- **Attribute filter (ƒ)** — a one-line predicate over case attributes, using
-  the **same ƒ grammar as a custom dashboard metric**: keep the cases it
-  evaluates true for. Categorical: `attr("Channel") == "Web"` (or `!=`, OR-ed
-  for a set — `attr("Channel") == "Web" or attr("Channel") == "Phone"`).
-  Numeric / temporal: `attr("amount") > 500 and duration() < 30`, also
-  `count("Act")`, `contains("Act")`, `time_between(a, b)`, and `and` / `or` /
-  `not`. The detected attribute names are listed under the box; an invalid
-  expression shows an inline error and is ignored until fixed.
-- **Date range** — a slider over the log's own span, with a **cases in the
-  window** choice (*intersecting* or *fully inside*).
-- **Cycle-time percentile (case duration)** — a two-handled band over each
-  case's **end-to-end cycle time** (earliest start to latest completion;
-  first to last event when the log has no start timestamps): `0` = fastest,
-  `100` = slowest, so `0–10` keeps the fastest 10% of cases and `90–100` the
-  slowest 10%. (Shown only when the log has a real time span.)
-- **Variants by frequency rank** — keep trace variants in the selected band,
-  with a **top variants by case coverage %** box synced to the slider. It
-  comes last because it ranks the variants of the log the filters above
-  leave.
+At the top, a **live summary** of what the draft keeps — cases (with a bar),
+events, activities and variants, each against the whole log — recomputed
+as you change anything. Below, one tab per kind of filter, **in the order
+they apply**, each with a badge counting its filters:
 
-Each is a standard pm4py log filter applied before inductive mining, after
-the renaming. Both transforms are **global** — every view and every export
-works over the same renamed, filtered log — so changing one re-mines. The
-Model view's Activities, Cases and Events metrics then read
-**selected / total**.
+- **Activities** — a **cumulative curve** of the share of events kept by the
+  most frequent activities, a two-handled rank slider (keep the most, the
+  least, or a middle band), a **search** with *Exclude matches* / *Keep only
+  matches*, the activities **excluded by hand** as removable chips, and a
+  table sorted by frequency that never lists everything at once (*All* /
+  *Kept* / *Out*, the search narrows it, and it scrolls in a fixed height):
+  untick a row to exclude it, and a *why out* column says why a row is
+  dropped. The one-click activity reduction from the cost screen appears
+  here with a *Remove* button.
+- **Cases (attributes, ƒ)** — a predicate over case attributes, using the
+  **same ƒ grammar as a custom dashboard metric**: keep the cases it
+  evaluates true for. Categorical: `attr("Channel") == "Web"` (or `!=`,
+  OR-ed for a set). Numeric / temporal: `attr("amount") > 500 and duration()
+  < 30`, also `count("Act")`, `contains("Act")`, `time_between(a, b)`, and
+  `and` / `or` / `not`. The case attributes are listed; an invalid
+  expression shows an inline error and is not applied until fixed.
+- **Time window** — *From* / *To* over a histogram of **case starts** per
+  day, week or month (red = in the window; *Whole log* resets it), and
+  **which cases count as in the window**, each mode with a small picture:
+  *Inside the window* (starts and ends inside), *Touching the window* (any
+  overlap; the default), *Started in the window* (may end after),
+  *Completed in the window* (may start before), and *Trim to the window*
+  (keep only the events inside). A case starts at its earliest start and
+  ends at its latest completion, as everywhere in the app.
+- **Cycle time** — a percentile band over each case's end-to-end cycle time
+  (`0` = fastest, `100` = slowest), with the durations it keeps (e.g. "26.0 d
+  to 32.1 d"). Shown when the log has a real time span.
+- **Variants** — a rank band over the trace variants, with a **top variants
+  covering (% of cases)** box synced to the slider. The one-click variant
+  reduction appears here with a *Remove* button.
+
+Every tab counts on the log the tabs before it leave, and the filters
+apply in that order: rename, the one-click variant reduction, activities,
+case attributes, time window, cycle time, variants. (Until #190 the time
+window applied last, after the variant ranks it is now ranked before.)
+
+Both transforms — the rename and the filters — are **global**: every view
+and every export works over the same renamed, filtered log. The Model
+view's Activities, Cases and Events metrics then read **selected / total**,
+and loading a different log starts unfiltered.
 
 #### Decomposition
 

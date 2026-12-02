@@ -203,15 +203,15 @@ def _apply_log_filters(log, filter_spec):
     * ``attr_expr`` (ƒ string) — keep cases whose per-case attribute
       predicate is true, e.g. ``attr("Channel") == "Web"`` or
       ``attr("amount") > 500 and duration() < 30``;
+    * ``time_from`` / ``time_to`` (``"%Y-%m-%d %H:%M:%S"`` strings) +
+      ``time_mode`` (one of ``pm4py_ucm.util.timing.TIME_MODES``) — keep
+      the cases (or, for ``events``, the events) in the window;
     * ``duration_pct`` ``(lo, hi)`` — keep cases whose end-to-end cycle time
       (earliest start to latest completion; first to last event on a log
       without start timestamps) falls in the ``[lo, hi]`` percentile band
       of the remaining cases (0 = fastest, 100 = slowest);
     * ``variant_ranks`` ``(lo, hi)`` — keep trace variants ranked in
-      ``[lo, hi]`` by frequency;
-    * ``time_from`` / ``time_to`` (``"%Y-%m-%d %H:%M:%S"`` strings) +
-      ``time_mode`` (``"traces_intersecting"`` / ``"traces_contained"``) —
-      keep cases in the window.
+      ``[lo, hi]`` by frequency.
 
     Activity filters remove the matching events from every trace (the process
     then flows around them); the model is re-mined on the filtered log.
@@ -278,6 +278,16 @@ def _apply_log_filters(log, filter_spec):
         keep_ids = set(predicate_case_ids(df, str(attr_expr)))
         df = df[df["case:concept:name"].isin(keep_ids)]
 
+    # The time window: after the case attributes and before the cycle-time
+    # and variant filters, so their populations (the percentile band, the
+    # variant ranks) are the cases in the window, as the filter window shows
+    # them. Before #190 it came last, which ranked variants on one
+    # population and applied the ranks to another.
+    t_from, t_to = spec.get("time_from"), spec.get("time_to")
+    if t_from or t_to:
+        from pm4py_ucm.util.timing import filter_time_window
+        df = filter_time_window(df, t_from, t_to,
+                                spec.get("time_mode", "traces_intersecting"))
     # End-to-end cycle-time band: keep cases whose per-case duration falls
     # in the [lo, hi] percentile of the remaining cases — 0 = fastest, 100 =
     # slowest. The duration is the package's one definition (earliest start
@@ -308,13 +318,6 @@ def _apply_log_filters(log, filter_spec):
         if selected:
             df = pm4py.filter_variants(df, selected, retain=True)
 
-    t_from, t_to = spec.get("time_from"), spec.get("time_to")
-    if t_from or t_to:
-        mode = spec.get("time_mode", "traces_intersecting")
-        ts = pd.to_datetime(df["time:timestamp"], utc=True, errors="coerce")
-        lo = t_from or ts.min().strftime("%Y-%m-%d %H:%M:%S")
-        hi = t_to or ts.max().strftime("%Y-%m-%d %H:%M:%S")
-        df = pm4py.filter_time_range(df, lo, hi, mode=mode)
 
     return df
 
@@ -469,6 +472,80 @@ def _variant_filter_options(log_bytes: bytes, log_kind: str, csv_columns,
         round(c / total_cases * 100.0, 1)
         for c in vsizes.cumsum().tolist())
     return int(vsizes.size), variant_cum
+
+
+@st.cache_data(show_spinner=False)
+def _filter_counts(log_bytes: bytes, log_kind: str, csv_columns,
+                   filter_spec: Tuple, _file_hash: str):
+    """``(cases, events, activities, variants)`` of the log as
+    ``filter_spec`` leaves it: the filter window's live summary. Cheap next
+    to mining (one filter pass and a group-by), and cached per spec."""
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    if df is None or len(df) == 0:
+        return 0, 0, 0, 0
+    ordered = df.sort_values(["case:concept:name", "time:timestamp"],
+                             kind="stable")
+    n_var = int(ordered.groupby("case:concept:name", sort=False)
+                ["concept:name"].agg(tuple).nunique())
+    return (int(df["case:concept:name"].nunique()), int(len(df)),
+            int(df["concept:name"].nunique()), n_var)
+
+
+@st.cache_data(show_spinner=False)
+def _activity_counts(log_bytes: bytes, log_kind: str, csv_columns,
+                     filter_spec: Tuple, _file_hash: str):
+    """``((activity, events), …)`` by descending frequency on the log as
+    ``filter_spec`` leaves it: the population the activity filters rank
+    (the rename and a one-click variant reduction applied, nothing else)."""
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    counts = df["concept:name"].value_counts()
+    return tuple((str(a), int(n)) for a, n in counts.items())
+
+
+@st.cache_data(show_spinner=False)
+def _case_start_histogram(log_bytes: bytes, log_kind: str, csv_columns,
+                          filter_spec: Tuple, _file_hash: str):
+    """Cases starting per day, week or month (whichever gives a readable
+    number of bars) on the log as ``filter_spec`` leaves it — the time
+    window's backdrop. Returns ``(rows, unit)``, ``rows`` a tuple of
+    ``(period_start_iso, cases)``."""
+    from pm4py_ucm.util.timing import case_bounds
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    if df is None or len(df) == 0:
+        return (), "month"
+    first, _ = case_bounds(df)
+    first = first.dropna()
+    if first.empty:
+        return (), "month"
+    span = (first.max() - first.min()).days
+    unit, freq = (("day", "D") if span <= 62 else
+                  ("week", "W-MON") if span <= 730 else ("month", "MS"))
+    naive = first.dt.tz_convert(None)
+    per = naive.dt.to_period("D" if freq == "D" else
+                             "W-SUN" if freq == "W-MON" else "M").dt.start_time
+    counts = per.value_counts().sort_index()
+    return (tuple((t.date().isoformat(), int(n)) for t, n in counts.items()),
+            unit)
+
+
+@st.cache_data(show_spinner=False)
+def _duration_percentiles(log_bytes: bytes, log_kind: str, csv_columns,
+                          filter_spec: Tuple, _file_hash: str):
+    """Case duration (seconds) at each percentile 0…100 of the log as
+    ``filter_spec`` leaves it, so the cycle-time band can say what it keeps
+    ("2.1 d to 9.4 d"). Empty when the log has no cases."""
+    from pm4py_ucm.util.timing import case_durations
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    if df is None or len(df) == 0:
+        return ()
+    dur = case_durations(df).dropna()
+    if dur.empty:
+        return ()
+    return tuple(float(x) for x in dur.quantile([i / 100 for i in range(101)]))
 
 
 @st.cache_data(show_spinner=False)
