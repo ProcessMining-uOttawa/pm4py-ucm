@@ -108,7 +108,8 @@ def _bin(series):
 def pseudonymise(log_df, cases: bool = True, resources: bool = True,
                  roles: bool = False,
                  attributes: Optional[Mapping[str, str]] = None,
-                 time_shift: bool = False, *,
+                 time_shift: bool = False, case_jitter: int = 0,
+                 seed: Optional[int] = None, *,
                  case_id_col: str = _CASE, resource_col: str = _RES,
                  role_col: str = _ROLE, timestamp_col: str = _TS,
                  start_timestamp_col: Optional[str] = _START):
@@ -120,11 +121,21 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
     ``"bin"`` (numbers → five quantile ranges). ``time_shift`` moves every
     datetime column by whole weeks so the first event falls in the week of
     :data:`REFERENCE_WEEK`; the shift is in ``mapping.attrs["weeks"]`` (and
-    a ``(time shift)`` row). Rows keep their order and index.
+    a ``(time shift)`` row).
+
+    ``case_jitter`` = *N* > 0 moves each case, on top of that, by its own
+    random whole number of weeks in ``[-N, N]`` (every event of a case by
+    the same amount: its order, durations and waits are unchanged), drawn
+    with ``seed`` — pass one to get the same shifts again. Cases are then
+    numbered by their **shifted** start, so the numbers do not reveal the
+    original order. Each case's shift is a ``(case shift)`` row of the
+    mapping. Rows keep their order and index.
     """
+    import numpy as np
     import pandas as pd
 
     attributes = dict(attributes or {})
+    case_jitter = max(0, int(case_jitter or 0))
     for col, how in attributes.items():
         if how not in ATTRIBUTE_ACTIONS:
             raise ValueError(f"attributes[{col!r}] must be one of "
@@ -136,7 +147,8 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
         df[col] = log_df[col].map(table).where(log_df[col].notna(), None)
         rows.extend((col, str(o), p) for o, p in table.items())
 
-    if cases and case_id_col in df.columns:
+    jitter: Dict = {}
+    if (cases or case_jitter) and case_id_col in df.columns:
         t = pd.to_datetime(log_df[timestamp_col])
         if start_timestamp_col and start_timestamp_col in log_df.columns:
             st_ = pd.to_datetime(log_df[start_timestamp_col])
@@ -145,10 +157,23 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
                                "t": t.to_numpy()})
         first_seen = {c: i for i, c in enumerate(pd.unique(starts["c"]))}
         begin = starts.groupby("c", sort=False)["t"].min()
-        order = sorted(begin.index, key=lambda c: (
-            pd.isna(begin[c]), begin[c] if pd.notna(begin[c]) else 0,
-            first_seen[c]))
-        _apply(case_id_col, _numbered(None, "Case", order=order))
+
+        def _by_start(b):
+            return sorted(b.index, key=lambda c: (
+                pd.isna(b[c]), b[c] if pd.notna(b[c]) else 0,
+                first_seen[c]))
+        order = _by_start(begin)
+        if case_jitter:
+            # One draw per case, in the ORIGINAL start order: the same log,
+            # N and seed give the same shifts whatever the row order.
+            draws = np.random.default_rng(seed).integers(
+                -case_jitter, case_jitter + 1, size=len(order))
+            jitter = {c: int(w) for c, w in zip(order, draws)}
+            shifted = begin + pd.to_timedelta(
+                [7 * jitter[c] for c in begin.index], unit="D")
+            order = _by_start(shifted)   # numbers follow the shifted starts
+        if cases:
+            _apply(case_id_col, _numbered(None, "Case", order=order))
     if resources and resource_col in df.columns:
         _apply(resource_col, _numbered(log_df[resource_col], "Resource"))
     if roles and role_col in df.columns:
@@ -173,8 +198,18 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
             if pd.api.types.is_datetime64_any_dtype(df[col]):
                 df[col] = df[col] + delta
         rows.append(("(time shift)", "", f"{weeks:+d} weeks"))
+    if jitter:
+        per_row = pd.to_timedelta(
+            log_df[case_id_col].map(jitter).fillna(0).astype("int64")
+            .to_numpy() * 7, unit="D")
+        for col in df.columns:
+            if pd.api.types.is_datetime64_any_dtype(df[col]):
+                df[col] = df[col] + per_row
+        rows.extend(("(case shift)", str(c), f"{w:+d} weeks")
+                    for c, w in jitter.items())
     mapping = pd.DataFrame(rows, columns=["column", "original", "pseudonym"])
     mapping.attrs["weeks"] = weeks
+    mapping.attrs["case_jitter"] = case_jitter
     return df, mapping
 
 

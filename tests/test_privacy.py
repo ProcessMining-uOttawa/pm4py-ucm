@@ -114,3 +114,83 @@ def test_shift_time_text():
     assert shift_time_text("2024-03-13 00:00:00", -2) == "2024-02-28 00:00:00"
     assert shift_time_text(None, 3) is None
     assert shift_time_text("2024-03-13 00:00:00", 0) == "2024-03-13 00:00:00"
+
+
+# ---- each case moved by its own random weeks ---------------------------------
+
+def _many(n=60):
+    t = pd.Timestamp("2024-03-13 09:00", tz="UTC")
+    rows = [(f"c{i}", a, t + pd.Timedelta(hours=7 * i + 2 * k))
+            for i in range(n) for k, a in enumerate("ABC")]
+    df = pd.DataFrame(rows, columns=["case:concept:name", "concept:name",
+                                     "time:timestamp"])
+    df["start_timestamp"] = df["time:timestamp"] - pd.Timedelta(minutes=20)
+    return df
+
+
+def _shifts(m):
+    rows = m[m["column"] == "(case shift)"]
+    return {o: int(p.split()[0]) for o, p in zip(rows["original"],
+                                                   rows["pseudonym"])}
+
+
+def test_case_shift_keeps_each_case_and_stays_within_n():
+    log = _many()
+    out, m = pseudonymise(log, case_jitter=3, seed=11)
+    w = _shifts(m)
+    assert set(w) == set(log["case:concept:name"])
+    assert all(-3 <= v <= 3 for v in w.values())
+    assert len(set(w.values())) > 1                     # not one shift
+    # Every event of a case moved by its case's weeks: durations, waits,
+    # order and weekdays unchanged.
+    moved = out["time:timestamp"] - log["time:timestamp"]
+    expect = log["case:concept:name"].map(w) * pd.Timedelta(weeks=1)
+    assert (moved == expect).all()
+    assert ((out["time:timestamp"] - out["start_timestamp"])
+            == (log["time:timestamp"] - log["start_timestamp"])).all()
+    mp = dict(zip(log["case:concept:name"], out["case:concept:name"]))
+    assert (case_durations(log).rename(index=mp).sort_index()
+            == case_durations(out).sort_index()).all()
+    assert m.attrs["case_jitter"] == 3
+
+
+def test_case_shift_is_reproducible_and_numbers_follow_shifted_starts():
+    log = _many()
+    a, ma = pseudonymise(log, case_jitter=4, seed=5)
+    b, mb = pseudonymise(log.sample(frac=1.0, random_state=2),
+                         case_jitter=4, seed=5)
+    assert _shifts(ma) == _shifts(mb)
+    assert _shifts(pseudonymise(log, case_jitter=4, seed=6)[1]) != _shifts(ma)
+    starts = a.groupby("case:concept:name")["start_timestamp"].min()
+    by_start = list(starts.sort_values(kind="stable").index)
+    assert by_start[:5] == ["Case 1", "Case 2", "Case 3", "Case 4", "Case 5"]
+    # The numbers are not the original start order any more.
+    names = dict(zip(log["case:concept:name"], a["case:concept:name"]))
+    assert [names[f"c{i}"] for i in range(10)] != [f"Case {i}" for i in
+                                                   range(1, 11)]
+
+
+def test_case_shift_on_top_of_the_whole_log_shift():
+    log = _many()
+    only, m1 = pseudonymise(log, time_shift=True)
+    both, m2 = pseudonymise(log, time_shift=True, case_jitter=2, seed=3)
+    w = _shifts(m2)
+    assert m1.attrs["weeks"] == m2.attrs["weeks"]
+    moved = both["time:timestamp"] - only["time:timestamp"]
+    assert (moved == log["case:concept:name"].map(w)
+            * pd.Timedelta(weeks=1)).all()
+
+
+def test_the_spec_keeps_the_seed_only_with_a_case_shift():
+    from ucm_app import filterwin as fw
+    on = dict(fw.coerce_privacy({"case_jitter": "4", "seed": 99}))
+    assert on["case_jitter"] == 4 and on["seed"] == 99
+    off = dict(fw.coerce_privacy({"case_jitter": 0, "seed": 99}))
+    assert off["seed"] == 0
+    assert dict(fw.coerce_privacy({"case_jitter": 500}))["case_jitter"] == \
+        fw.MAX_CASE_JITTER
+    only_jitter = fw.coerce_privacy({"cases": False, "resources": False,
+                                     "case_jitter": 1, "seed": 1})
+    assert only_jitter is not None
+    kw = fw.privacy_kwargs(only_jitter)
+    assert kw["case_jitter"] == 1 and kw["seed"] == 1

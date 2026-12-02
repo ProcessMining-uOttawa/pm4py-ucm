@@ -149,8 +149,9 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   Since #184 the case filters are stage 2 and every later stage moved up
   by one.
 - **Privacy** (#186): `pm4py_ucm.util.privacy` (public `pseudonymise`),
-  spec key `pseudonymise` = sorted pairs (attributes, cases, resources,
-  roles, time_shift), ORDER 0 and applied BEFORE the rename; first tab.
+  spec key `pseudonymise` = sorted pairs (attributes, case_jitter, cases,
+  resources, roles, seed, time_shift; seed kept only with case_jitter > 0,
+  drawn by the app with `secrets` when first needed), ORDER 0 and applied BEFORE the rename; first tab.
   The committed spec is in PSEUDONYM space: switching the step restates the
   ƒ condition and time window (`filterwin.carry_filters`, app
   `_privacy_switch`). The variant cap's base drops the key (its base is

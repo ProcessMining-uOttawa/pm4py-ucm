@@ -46,6 +46,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
+import secrets
 import streamlit as st
 
 # Make the in-repo package win over any environment-installed copy.
@@ -4812,7 +4813,8 @@ _FW_WIDGETS = ("fw_arank", "fw_excl", "fw_search", "fw_show", "fw_attr",
                "fw_starts", "fw_ends", "fw_len", "fw_req", "fw_reqmode",
                "fw_forbid", "fw_rep_on", "fw_rep_keep", "fw_rep_within",
                "fw_rep_acts", "fw_priv_on", "fw_priv_cases", "fw_priv_res",
-               "fw_priv_roles", "fw_priv_time", "fw_priv_attrs")
+               "fw_priv_roles", "fw_priv_time", "fw_priv_attrs",
+               "fw_priv_jitter")
 
 
 def _fw_drop_widgets() -> None:
@@ -5270,6 +5272,11 @@ def _fw_priv_changed(ctx) -> None:
     cur = dict(_fw_draft()["filters"].get("pseudonymise") or defaults)
     new = {k: bool(ss.get(w, defaults[k])) for k, w in _FW_PRIV_KEYS.items()}
     new["attributes"] = dict(cur.get("attributes") or ())
+    # Each case moved by its own random weeks: a seed drawn once, when it
+    # is turned on, and kept, so the same settings give the same shifts.
+    new["case_jitter"] = int(ss.get("fw_priv_jitter") or 0)
+    new["seed"] = int(cur.get("seed") or 0) or (secrets.randbelow(2 ** 31 - 1)
+                                               + 1)
     # A table edit: the rows it was drawn with are in the draft.
     names = _fw_draft().get("priv_rows") or ()
     numeric = set(_fw_draft().get("priv_numeric") or ())
@@ -5322,7 +5329,8 @@ def _fw_privacy_tab(ctx, dspec) -> None:
     c1, c2 = st.columns(2)
     c1.checkbox(f"Case IDs → *Case 1 … Case {have['cases']:,}*",
                 key="fw_priv_cases", on_change=_fw_priv_changed, args=(ctx,),
-                help="Numbered by when each case starts.")
+                help="Numbered by when each case starts (after any "
+                     "per-case shift).")
     n_res, n_roles = have["resources"], have["roles"]
     c1.checkbox("Resources → *Resource 1 …*"
                 + (f" ({n_res:,})" if n_res else " (none in this log)"),
@@ -5342,9 +5350,25 @@ def _fw_privacy_tab(ctx, dspec) -> None:
                 help="Every timestamp moves so the first event falls in the "
                      "week of 3 January 2000. Durations, orderings and "
                      "weekdays stay exactly the same.")
+    _fw_seed("fw_priv_jitter", int(opts.get("case_jitter") or 0))
+    c2.number_input(
+        "…and each case by a random ± weeks (0 = off)", min_value=0,
+        max_value=_fw.MAX_CASE_JITTER, step=1, key="fw_priv_jitter",
+        on_change=_fw_priv_changed, args=(ctx,),
+        help="Each case moves by its own whole number of weeks between −N "
+             "and +N, every event of the case by the same amount: its "
+             "order, durations and waits stay the same, but knowing one "
+             "case's real date no longer reveals the others. Cases are "
+             "numbered by their shifted start.")
+    if int(ss.get("fw_priv_jitter") or 0):
+        c2.caption(":material/warning: Blurs what compares cases over "
+                   "calendar time: arrivals and throughput per week, trends, "
+                   "workload (cases in progress together), and what the "
+                   "time window selects.")
 
     cost = set(ss.get("cfg_cost_cols") or ())
-    shown = [r for r in rows if r[0] not in cost]
+    shown = sorted((r for r in rows if r[0] not in cost),
+                   key=lambda r: r[0].lower())
     if shown:
         acts = dict(opts.get("attributes") or ())
         d["priv_rows"] = [r[0] for r in shown]
@@ -5382,7 +5406,8 @@ def _fw_privacy_tab(ctx, dspec) -> None:
     if d.get("priv_carried"):
         st.caption(":material/sync_alt: The ƒ condition and the time window "
                    "are restated in the new values.")
-    per = mapping[mapping["column"] != "(time shift)"].groupby(
+    per = mapping[~mapping["column"].isin(
+        ("(time shift)", "(case shift)"))].groupby(
         "column", sort=False).size()
     _names = {"case:concept:name": "case IDs", "org:resource": "resources",
               "org:role": "roles"}
@@ -5397,6 +5422,14 @@ def _fw_privacy_tab(ctx, dspec) -> None:
         parts.append(f"{binned} binned")
     if mapping.attrs.get("weeks"):
         parts.append(f"dates moved {mapping.attrs['weeks']:+,} weeks")
+    if mapping.attrs.get("case_jitter"):
+        parts.append(f"each case moved within ±{mapping.attrs['case_jitter']}"
+                     " weeks")
+    if mapping.attrs.get("case_jitter") and (
+            d["filters"].get("time_from") or d["filters"].get("time_to")):
+        st.caption(":material/date_range: The time window keeps its dates: "
+                   "with each case moved by its own amount, it now selects "
+                   "cases by their shifted dates.")
     st.caption("Pseudonymised: " + " · ".join(parts) + ".")
     m1, m2 = st.columns([1, 2], vertical_alignment="center")
     m1.download_button(

@@ -48,7 +48,8 @@ def session(tmp_path_factory):
                  "time_mode": "traces_intersecting"}
     from pm4py_ucm.util.privacy import pseudonymise
     priv = fw.coerce_privacy({"cases": True, "resources": True,
-                              "time_shift": True,
+                              "time_shift": True, "case_jitter": 4,
+                              "seed": 123,
                               "attributes": {"Broker": "pseudonymise"}})
     mapping = pseudonymise(raw, **fw.privacy_kwargs(priv))[1]
     filters = fw.carry_filters(committed, None, mapping)

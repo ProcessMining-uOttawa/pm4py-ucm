@@ -247,7 +247,9 @@ def _apply_log_filters(log, filter_spec):
             resources=bool(opts.get("resources", True)),
             roles=bool(opts.get("roles", False)),
             attributes=dict(opts.get("attributes") or ()),
-            time_shift=bool(opts.get("time_shift", False)))[0]
+            time_shift=bool(opts.get("time_shift", False)),
+            case_jitter=int(opts.get("case_jitter") or 0),
+            seed=int(opts.get("seed") or 0))[0]
     rename = spec.get("rename_map")
     if rename:
         df = _apply_rename(df, dict(rename))

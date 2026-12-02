@@ -18,21 +18,42 @@ person, so the people you share with must still be trusted with the data.
 
 | Setting | Becomes | Numbered by |
 |---|---|---|
-| Case IDs (on) | `Case 1 … Case n` | when the case starts (its earliest start), ties in log order |
+| Case IDs (on) | `Case 1 … Case n` | when the case starts (its earliest start, after any per-case shift), ties in log order |
 | Resources (on) | `Resource 1 …` (`org:resource`) | events, busiest first |
 | Roles (off) | `Role 1 …` (`org:role`) | events, most first |
 | Each other attribute | *keep*, *drop*, *pseudonymise* (`<name> 1 …` by frequency) or *bin* (numbers into five quantile ranges) | — |
 | Shift dates (off) | every date column moved by a whole number of weeks, so the first event falls in the week of 3 January 2000 | — |
+| …and each case by ± N weeks (0 = off) | each case moved, on top of that, by its own random whole number of weeks between −N and +N | — |
 
 The cost columns are always kept. A column used by a split, the family or a
 custom performer attribute can be pseudonymised but not dropped or binned.
 A performer column of your own (not `org:resource`) is pseudonymised from
 the attribute table.
 
+**Why a per-case shift.** The whole-log shift moves every case by the
+same amount: anyone who knows the real date of one case can undo it for
+all of them. With a per-case shift, each case moves by its own random whole
+number of weeks in [−N, N], every event of the case by the same amount, so
+its order, durations, waiting times, weekdays and times of day are
+unchanged, and so is everything measured inside a case (the model,
+overlays, families, hand-overs, cycle times). Cases are then numbered by
+their **shifted** start, so *Case 1 … n* does not reveal the original
+order. The shifts are drawn with a seed chosen when the option is turned
+on and kept in the settings, so the same settings give the same shifts; a
+bundle carries only the shifted log, never the seed. Each case's shift is
+in the mapping (`(case shift)` rows).
+
+What it blurs, by design: anything that compares cases over calendar time —
+arrivals and throughput per week or month, trends and seasonality,
+workload (cases in progress at the same time), and what the time window
+selects (it keeps its dates and selects by shifted dates). The log's span
+grows by up to 2N weeks.
+
 The step applies **first, on the whole log**, before the rename and every
 other filter, so the numbering never depends on another filter and every
 view, export and bundle shows only pseudonyms. Shifting dates keeps every
-duration, ordering and weekday, so every metric is unchanged.
+duration, ordering and weekday: the whole-log shift changes no metric,
+and the per-case shift only those that compare cases over calendar time.
 
 The values the other filters name are restated when the step is switched
 on, changed or off: an ƒ condition comparing a pseudonymised attribute
@@ -65,8 +86,9 @@ log, mapping = pm4py_ucm.pseudonymise(
     df, cases=True, resources=True, roles=False,
     attributes={"case:Name": "drop", "Channel": "pseudonymise",
                 "amount": "bin"},
-    time_shift=True)
-mapping.attrs["weeks"]          # the shift, e.g. -1183
+    time_shift=True, case_jitter=4, seed=20261203)
+mapping.attrs["weeks"]          # the whole-log shift, e.g. -1183
+mapping[mapping.column == "(case shift)"]   # each case's own shift
 ```
 
 `pm4py_ucm.util.privacy.translate_formula(expr, mapping)` and

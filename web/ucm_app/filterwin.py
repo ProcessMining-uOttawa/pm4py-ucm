@@ -149,8 +149,11 @@ def coerce_repeats(value) -> Optional[Tuple]:
 
 #: The Privacy tab's switches with their defaults, and what an attribute
 #: column can become (``pm4py_ucm.util.privacy.ATTRIBUTE_ACTIONS``).
-PRIVACY_DEFAULTS = (("attributes", ()), ("cases", True), ("resources", True),
-                    ("roles", False), ("time_shift", False))
+PRIVACY_DEFAULTS = (("attributes", ()), ("case_jitter", 0), ("cases", True),
+                    ("resources", True), ("roles", False), ("seed", 0),
+                    ("time_shift", False))
+#: The largest per-case shift the window offers, in weeks (a year).
+MAX_CASE_JITTER = 52
 ATTRIBUTE_ACTIONS = ("keep", "drop", "pseudonymise", "bin")
 
 
@@ -172,11 +175,22 @@ def coerce_privacy(value) -> Optional[Tuple]:
         attrs = dict(d.get("attributes") or ())
     except (TypeError, ValueError):
         attrs = {}
+    try:
+        jit = int(d.get("case_jitter") or 0)
+    except (TypeError, ValueError):
+        jit = 0
+    out["case_jitter"] = max(0, min(jit, MAX_CASE_JITTER))
+    try:
+        seed = int(d.get("seed") or 0)
+    except (TypeError, ValueError):
+        seed = 0
+    # The seed means something only with a per-case shift.
+    out["seed"] = seed if out["case_jitter"] else 0
     out["attributes"] = tuple(sorted(
         (str(c), str(a)) for c, a in attrs.items()
         if a in ATTRIBUTE_ACTIONS and a != "keep"))
     if not (out["attributes"] or out["cases"] or out["resources"]
-            or out["roles"] or out["time_shift"]):
+            or out["roles"] or out["time_shift"] or out["case_jitter"]):
         return None
     return tuple(sorted(out.items()))
 
@@ -189,7 +203,9 @@ def privacy_kwargs(value) -> Dict[str, Any]:
             "resources": bool(d.get("resources", True)),
             "roles": bool(d.get("roles", False)),
             "attributes": dict(d.get("attributes") or ()),
-            "time_shift": bool(d.get("time_shift", False))}
+            "time_shift": bool(d.get("time_shift", False)),
+            "case_jitter": int(d.get("case_jitter") or 0),
+            "seed": int(d.get("seed") or 0)}
 
 
 def carry_filters(filters: Mapping[str, Any], old_map, new_map) -> Dict[str, Any]:
