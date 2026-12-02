@@ -41,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Compare, Report — rendered lazily; A/B pickers coloured green/orange
   with case counts and a one-line verdict; the report and the model files
   in Report. `active_view: "Compare"` opens Family on its Compare tab.
+- Web app V7 (#200): the **Scenarios view has three tabs** — Scenarios
+  (metrics and variants), Conditions (condition mining per OR-fork),
+  Simulation (coverage / compare A vs B, pickers framed green/orange) —
+  rendered lazily, and **one Export menu** for the `.jucm`, the variant
+  CSVs and the Simulation's filtered log. The technical description moves
+  to a *Technical details* expander.
+- Web app V7: the **open view is shown in green** in the view bar (light
+  and dark themes), so it no longer competes with the red of the primary
+  buttons.
 
 ## [0.9.7] — 2026-11-29
 

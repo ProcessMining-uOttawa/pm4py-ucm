@@ -91,15 +91,16 @@ log before the miner is started. The full walkthrough is in
   executable jUCMNav `ScenarioDef` per variant. Both variant-driven
   and data-driven OR-fork encodings are exposed; the view surfaces
   headline metrics (variant count, sequence variants, compression
-  ratio, fitness %, per-fork condition-mining accuracies) and, behind a
-  single **Prepare downloads** button, offers four downloads: the `.jucm`
+  ratio, fitness %, per-fork condition-mining accuracies) in tabs
+  (Scenarios · Conditions · Simulation) and, in one **Export** menu,
+  offers the downloads: the `.jucm`
   with the synthesized scenario group, `variants.csv`,
   `case_variant_map.csv`, and (data-driven mode) `condition_mining.csv`.
   Runs on flat and decomposed UCMs alike.
 
   ![Scenarios view](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Scenarios.png)
 
-  A **Simulation** section at the bottom then *runs* those scenarios the way
+  The **Simulation** tab then *runs* those scenarios the way
   jUCMNav does and colours the model with what they walked — either the
   **coverage** of any subset, or an **A vs B** comparison of two — with every
   element hoverable. The choice is saved with the project and reproduced by an
@@ -1306,8 +1307,8 @@ would silently shrink the result, and a log quietly missing cases is worse
 than no log. `pm4py_ucm.resolve_variant_names` exposes the same lookup on its
 own.
 
-In the web app this is the **Export the log for the selected variants** panel
-at the bottom of the Scenarios view's Simulation section — the picker that
+In the web app this is the **Filtered log** entry of the Scenarios view's
+Export menu, cut to the Simulation tab's selection — the picker that
 chooses what to highlight also chooses what to keep, downloadable as XES or
 CSV.
 

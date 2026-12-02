@@ -116,6 +116,19 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   pickers moved on. Report tab = the interactive report + the old
   Downloads block.
 
+- **Scenarios tabs** (#200): settings + *Synthesize* + an **Export**
+  popover (`_scn_exp_c`, filled at the END of the view so it sees the
+  Simulation's selection) above lazy `st.tabs(key="scn_tab")` — Scenarios ·
+  Conditions · Simulation. The filtered log moved from the Simulation into
+  Export; `_sim_selection` reads the sticky `sim_*` mirrors so it works
+  with the Simulation tab closed. A/B pickers share `_AB_PICK_CSS` with
+  Family's Compare (`--pm-a` / `--pm-b` tokens lift them on dark).
+
+- **View bar in green**: `views.CSS` restyles the active segment
+  (`stBaseButton-segmented_controlActive`) from the `--pm-view-*` tokens in
+  `_TOKENS_LIGHT/_DARK`. `views.py` is an imported module: a dev server
+  must be restarted to pick up a change to it (app.py reruns).
+
 Still open in #196: `0.10.0a1`, the second deployment.
 
 ---
