@@ -101,6 +101,45 @@ FUNCTIONS: Dict[str, int] = {
     "ends_with": -1,
 }
 
+#: The language at a glance, for an in-app reference: ``(section,
+#: ((syntax, what it gives), …))``. Every function of :data:`FUNCTIONS`
+#: appears (a test holds them together), in the words a user needs.
+REFERENCE = (
+    ("Case functions (one value per case)", (
+        ("duration()", "case length, in days (earliest start to latest "
+                       "completion)"),
+        ('contains("A")', "1 if the case has activity A, else 0"),
+        ('count("A")', "how many times A occurs in the case"),
+        ('starts_with("A", "B", …)', "1 if the case starts with any of the "
+                                    "activities, else 0"),
+        ('ends_with("Y", "Z", …)', "1 if the case ends with any of the "
+                                  "activities, else 0"),
+        ('time_between("A", "B")', "days from the first A to the first B "
+                                  "after it; empty if never"),
+        ('timestamp("A")', "when the first A happened (epoch seconds)"),
+        ('attr("Name")', "a numeric case attribute, e.g. "
+                         'attr("Claim_Value") > 500'),
+        ('attr("Name") == "value"', "a categorical case attribute (or !=)"),
+    )),
+    ("Operators", (
+        ("+  -  *  /", "arithmetic"),
+        ("==  !=  >  >=  <  <=", "comparisons: 1 (true) or 0 (false)"),
+        ("and  or  not", "combine conditions"),
+        ("( … )", "grouping"),
+        ("… where <condition>", "dashboards: measure only the cases where "
+                               "the condition holds"),
+    )),
+    ("Examples", (
+        ('attr("Channel") == "Online" and duration() > 10',
+         "online cases that took more than 10 days"),
+        ('starts_with("Register") and not ends_with("Close")',
+         "registered cases that never closed"),
+        ('count("Review") >= 2', "cases reviewed more than once"),
+        ('time_between("Submit", "Pay") > 30',
+         "paid more than 30 days after submission"),
+    )),
+)
+
 #: Functions that make the whole formula time-valued.
 _TIME_FUNCS = {"duration", "time_between", "timestamp"}
 

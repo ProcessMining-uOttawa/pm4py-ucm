@@ -244,6 +244,13 @@ the miner runs (give two activities the same new name to merge them). The
 map can be seeded from a CSV / JSON file and exported as JSON; nothing
 changes until **Apply**.
 
+#### Opening a log
+
+After you choose a log or a project, the Open window closes at once and the
+page says what is opening; a **Reading …** box then names each step
+(parsing, profiling) and the counts it found, and mining shows its own
+progress — nothing happens behind a frozen window.
+
 #### Filter the log…
 
 **Filter the log…** opens a window over a *draft* of the filters: nothing is
@@ -255,6 +262,20 @@ events, activities and variants, each against the whole log — recomputed
 as you change anything. Below, one tab per kind of filter, **in the order
 they apply**, each with a badge counting its filters:
 
+- **Cleaning** — whole cases, judged on the case as recorded:
+  - **Complete cases**: keep the cases that start with one of the chosen
+    start activities and end with one of the chosen end activities (each
+    listed with its case count). Logs cut by an extraction window hold
+    cases that begin or stop mid-process, which add spurious paths at the
+    start and end points and shorten cycle times.
+  - **Trace length**: keep the cases with between *lo* and *hi* events —
+    drop one-event fragments or runaway cases.
+  - **Cases with / without an activity**: keep only the cases that contain
+    any (or all) of some activities, or drop those that contain any of
+    others. (Excluding an activity in *Activities* removes its events
+    instead and lets the case flow around them.)
+
+  Each says how many cases it keeps on its own.
 - **Cases (ƒ)** — a predicate over the case, using the **same ƒ grammar
   as a custom dashboard metric**: keep the cases it evaluates true for. It
   comes **first**, so it reads each case as recorded — excluding an
@@ -264,7 +285,9 @@ they apply**, each with a badge counting its filters:
   < 30`, also `count("Act")`, `contains("Act")`, `time_between(a, b)`, and
   **`starts_with("A", "B", …)` / `ends_with("Y", "Z", …)`** (the case
   starts / ends with any of them), and
-  `and` / `or` / `not`. **Attributes** lists the log's case attributes
+  `and` / `or` / `not`. **ƒ reference** (also in the Dashboards view) lists every function and
+  operator with examples and links to the full description below;
+  **Attributes** lists the log's case attributes
   with their kind and their values (with case counts) or range, and the
   activities cases start and end with (with case counts), and the
   **examples are built from the log itself** (one of its categorical
@@ -302,7 +325,7 @@ they apply**, each with a badge counting its filters:
   reduction appears here with a *Remove* button.
 
 Every tab counts on the log the tabs before it leave, and the filters
-apply in exactly that order: rename, Cases (ƒ), Activities, Time window,
+apply in exactly that order: rename, Cleaning, Cases (ƒ), Activities, Time window,
 Cycle time, Variants (the one-click variant reduction, then the ranks). A
 test holds the tabs, the app and the exported Python script to that one
 order.

@@ -80,6 +80,12 @@ from .algo.discovery.variants.clustering import (  # noqa: E402
     filter_log_by_variants,
     resolve_variant_names,
 )
+from .util.case_filters import (  # noqa: E402
+    filter_cases_with,
+    filter_cases_without,
+    filter_endpoints,
+    filter_trace_length,
+)
 from .algo.scenario_coverage import (  # noqa: E402
     Coverage,
     Comparison,
@@ -105,6 +111,10 @@ __all__ = [
     "write_variants_report",
     "write_case_variant_map",
     "filter_log_by_variants",
+    "filter_endpoints",
+    "filter_trace_length",
+    "filter_cases_with",
+    "filter_cases_without",
     "resolve_variant_names",
     "write_condition_mining_report",
     "discover_ucm_family",

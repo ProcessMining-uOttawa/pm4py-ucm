@@ -165,6 +165,7 @@ from ucm_app.logdata import (  # noqa: F401
     _activity_counts,
     _case_attribute_info,
     _endpoint_counts,
+    _trace_length_stats,
     _case_start_histogram,
     _duration_percentiles,
     _filter_counts,
@@ -2590,9 +2591,15 @@ def _pending_from(doc, log_name, log_bytes, log_source):
     }
 
 
-def _close_open_window():
+def _close_open_window(opening: Optional[str] = None):
+    """Close the Open window. ``opening`` names the log or project just
+    chosen: the next run then only lets the window go and says so, and the
+    run after it does the reading and mining, in view (see "Opening a log,
+    in two steps" further down)."""
     for k in ("_open_step", "_open_project", "_open_log"):
         st.session_state.pop(k, None)
+    if opening:
+        st.session_state["_opening"] = opening
 
 
 @st.dialog("Open a log or a project", width="large")
@@ -2696,7 +2703,7 @@ def _open_dialog():
                 doc, plog[0], plog[1], "bundle")
             _remember_project(_sessions.save_settings(doc), up.name,
                               doc.log.name, doc.log.sha256, True)
-            _close_open_window()
+            _close_open_window(doc.log.name)
             st.rerun()
         # A settings file names its log: the next step finds or asks for it.
         ss["_open_project"] = {"data": data, "name": up.name}
@@ -2714,7 +2721,7 @@ def _open_dialog():
             ss["_open_step"] = "columns"
             st.rerun(scope="fragment")
         _accept_log_bytes(name, data)
-        _close_open_window()
+        _close_open_window(name)
         st.rerun()
 
 
@@ -2974,7 +2981,7 @@ def _open_columns_step():
         ss["_open_post"] = {"cfg_cost_cols": list(got["costs"]),
                             "cfg_currency": currency.strip(),
                             f"cost_cols_seeded::{fh}": True}
-        _close_open_window()
+        _close_open_window(ss.get("log_name"))
         st.rerun()
 
 
@@ -3005,7 +3012,7 @@ def _reopen_recent(item) -> None:
             _remember_project(data, item.get("title", "Project"),
                               doc.log.name, doc.log.sha256,
                               bool(item.get("bundle")))
-            _close_open_window()
+            _close_open_window(doc.log.name)
             st.rerun()
     ss["_open_project"] = {"data": data, "name": item.get("title", "Project")}
     ss["_open_step"] = "project"
@@ -3904,9 +3911,67 @@ def _open_project_step():
                 doc, ss["log_name"], ss["log_bytes"], "open")
         _remember_project(held["data"], held.get("name", "Project"),
                           want_name, want_sha, False)
-        _close_open_window()
+        _close_open_window(want_name)
         st.rerun()
 
+
+
+# ---- Opening a log, in two steps ---------------------------------------------
+# A closed st.dialog stays on screen, greyed, until the run that follows it
+# ends — and that run is the long one (reading, profiling, mining), so its
+# progress boxes sat hidden behind the dead window and the app looked
+# frozen. So the run right after a choice draws the page as it is with no
+# log open — the rail's widgets included, which is cheap and keeps their
+# values (a run that skips a widget makes Streamlit drop its value) — says
+# what is opening, and ends, which removes the window. A fragment timer then
+# starts the real run, whose progress is in view. The log is only held
+# aside for that one run (see the "Open a log to begin" block).
+_opening_name = st.session_state.pop("_opening", None)
+_opening_held = None
+if _opening_name and "log_bytes" in st.session_state:
+    _opening_held = st.session_state.pop("log_bytes")
+
+
+# ---- Reading a newly opened log, visibly -----------------------------------
+# The first run on a new log parses and profiles it (1–3 s on the bundled
+# samples, much longer on a big upload) before mining's own progress box
+# appears, and that work happened behind a blank page. Do it here, once per
+# log, inside a status box that names each step and the counts it found.
+# Every helper is cached, so the rest of the run reuses these results.
+def _read_new_log() -> None:
+    ss = st.session_state
+    name, kind, data = ss["log_name"], ss.get("log_kind", ""), ss["log_bytes"]
+    cols, fh = ss.get("applied_csv_columns"), ss["log_hash"]
+    with st.status(f"Reading {name} ({_size_text(len(data))})…",
+                   expanded=True) as box:
+        t0 = time.time()
+        st.write(":material/description: Parsing the events…")
+        df = _load_log_df(data, kind, cols, fh)
+        n_cases = int(df["case:concept:name"].nunique())
+        st.write(f":material/check: {n_cases:,} cases · {len(df):,} events · "
+                 f"{df['concept:name'].nunique():,} activities")
+        st.write(":material/query_stats: Profiling it (variants, timestamps, "
+                 "case attributes)…")
+        _log_is_interval(data, kind, cols, fh)
+        _activity_names(data, kind, cols, fh)
+        _screen_log(data, kind, cols, (), fh)
+        _split_attributes(data, kind, cols, (), fh)
+        box.update(
+            label=(f"Read {name}: {n_cases:,} cases, {len(df):,} events "
+                   f"({time.time() - t0:.1f} s). Mining comes next."),
+            state="complete", expanded=False)
+    ss["_read_fh"] = fh
+
+
+if ("log_bytes" in st.session_state
+        and st.session_state.get("_read_fh") != st.session_state.get("log_hash")
+        and (st.session_state.get("log_kind") not in _TABLE_KINDS
+             or st.session_state.get("applied_csv_columns") is not None)):
+    try:
+        _read_new_log()
+    except Exception:
+        # Reading errors are reported where the log is used, with context.
+        pass
 
 with st.sidebar:
     # Brand at the top of the rail — the app's name (→ repo), the version
@@ -4318,6 +4383,23 @@ samples = _list_samples()
 for _n in st.session_state.get("project_notes", []):
     st.caption(f":material/info: Project: {_n}")
 
+if _opening_held is not None:
+    # The first of the two opening steps (see "Opening a log, in two
+    # steps"): give the log back, say what is opening, and end this run.
+    st.session_state["log_bytes"] = _opening_held
+    st.info(f"Opening **{_opening_name}**…", icon=":material/hourglass_top:")
+
+    @st.fragment(run_every=0.3)
+    def _continue_opening():
+        # The inline call (this run) arms it; the first timer tick reruns
+        # the app, where the fragment is not drawn again.
+        if st.session_state.pop("_opening_armed", False):
+            st.rerun()
+        st.session_state["_opening_armed"] = True
+
+    _continue_opening()
+    st.stop()
+
 if "log_bytes" not in st.session_state:
     # The rail may be collapsed (a phone), so the way in is here too.
     st.subheader("Open a log to begin")
@@ -4658,7 +4740,9 @@ def _fw_seed(widget_key: str, value) -> None:
 #: Every widget key the window uses, so Reset / Cancel / reopening can drop
 #: them and the next draw re-seeds from the draft.
 _FW_WIDGETS = ("fw_arank", "fw_excl", "fw_search", "fw_show", "fw_attr",
-               "fw_from", "fw_to", "fw_cyc", "fw_vrank", "fw_vpct")
+               "fw_from", "fw_to", "fw_cyc", "fw_vrank", "fw_vpct",
+               "fw_starts", "fw_ends", "fw_len", "fw_req", "fw_reqmode",
+               "fw_forbid")
 
 
 def _fw_drop_widgets() -> None:
@@ -4874,6 +4958,26 @@ def _fw_activities_tab(ctx, dspec) -> None:
         )
 
 
+#: Where the ƒ language is documented in full.
+_FORMULA_DOC_URL = ("https://github.com/ProcessMining-uOttawa/pm4py-ucm/"
+                    "blob/main/web/README.md#the-ƒ-custom-formula-language")
+
+
+def _fw_formula_reference() -> None:
+    """The ƒ language at a glance (``formula.REFERENCE``), with a link to
+    its full description. Shared by the filter window and the dashboards
+    view, so the two never describe different languages."""
+    from pm4py_ucm.algo.dashboards.formula import REFERENCE
+    for title, rows in REFERENCE:
+        st.markdown(f"**{title}**")
+        st.markdown("\n".join(
+            ["| Write | To get |", "|---|---|"]
+            + [f"| `{syn}` | {what} |" for syn, what in rows]))
+    st.caption("Names are case-sensitive and quoted. Activities and "
+               "attributes must exist in the log; the filter says so when "
+               f"they do not. [Full description]({_FORMULA_DOC_URL}).")
+
+
 def _fw_check_formula(text: str, attrs, activities, starts=None, ends=None):
     """``(ok, problems)`` for an ƒ filter: a parse error, or anything that
     would make it select nothing (see ``predicate_problems``). A filter that
@@ -4948,8 +5052,13 @@ def _fw_cases_tab(ctx, dspec) -> None:
             st.rerun(scope="fragment")
     _fw_seed("fw_attr", flt.get("attr_expr")
              or (_fw_draft().get("attr_problems") or ("",))[0])
-    h1, h2 = st.columns([3, 1.1], vertical_alignment="bottom")
+    h1, h3, h2 = st.columns([2.4, 1.1, 1.1], vertical_alignment="bottom")
     h1.markdown("**Keep the cases where (ƒ)**")
+    with h3.popover("ƒ reference", icon=":material/menu_book:",
+                    width="stretch",
+                    help="Every function and operator of the ƒ language, "
+                         "with examples."):
+        _fw_formula_reference()
     with h2.popover("Attributes", icon=":material/list:", width="stretch",
                     help="The case attributes of this log, their kind and "
                          "their values or range; the activities cases "
@@ -5008,6 +5117,127 @@ def _fw_cases_tab(ctx, dspec) -> None:
                 st.button(f"`{text}`", key=f"fw_ex_{i}",
                           help=f"Keeps {what}.",
                           on_click=_use, args=(text,), type="tertiary")
+
+
+def _fw_kept(ctx, pop, extra) -> str:
+    """The words "keeps N of M cases" for one cleaning filter on its own
+    (``extra`` added to the tab's population ``pop``)."""
+    base = dict(pop)
+    total = _filter_counts(ctx["log_bytes"], ctx["log_kind"],
+                           ctx["csv_columns"], tuple(sorted(base.items())),
+                           ctx["file_hash"])[0]
+    base.update(extra)
+    kept = _filter_counts(ctx["log_bytes"], ctx["log_kind"],
+                          ctx["csv_columns"], tuple(sorted(base.items())),
+                          ctx["file_hash"])[0]
+    pct = 100.0 * kept / total if total else 0.0
+    return f"keeps **{kept:,} of {total:,} cases** ({pct:.0f}%)"
+
+
+def _fw_cleaning_tab(ctx, dspec) -> None:
+    """Whole cases by how they start and end, their length, and the
+    activities they contain (#185) — on the case as recorded."""
+    flt = _fw_draft()["filters"]
+    pop = _fw.before(dspec, _fw.stage("cleaning"))
+    # Arguments spelled out: tools/cache_audit.py cannot see through **kw.
+    starts, ends = _endpoint_counts(ctx["log_bytes"], ctx["log_kind"],
+                                    ctx["csv_columns"], pop, ctx["file_hash"])
+    acts = [a for a, _ in _activity_counts(
+        ctx["log_bytes"], ctx["log_kind"], ctx["csv_columns"], pop,
+        ctx["file_hash"])]
+
+    def _picked(key, widget):
+        def cb():
+            v = tuple(sorted(st.session_state.get(widget) or ()))
+            _fw_set(key, v or None)
+            if key == "require_activities":
+                _fw_set("require_mode", (st.session_state.get("fw_reqmode")
+                                         or "any") if v else None)
+        return cb
+
+    # ---- complete cases ------------------------------------------------
+    st.markdown("**Complete cases** — keep the cases that start and end "
+                "with the usual activities")
+    st.caption("Logs cut by an extraction window hold cases that begin or "
+               "stop mid-process: they add spurious paths at the start and "
+               "end points and shorten cycle times. A case starts with the "
+               "activity at its earliest start and ends with the one at its "
+               "latest completion (on a tie, every activity at that "
+               "instant). Empty = no condition.")
+    s_count, e_count = dict(starts), dict(ends)
+    c1, c2 = st.columns(2)
+    _fw_seed("fw_starts", list(flt.get("start_activities") or ()))
+    _fw_seed("fw_ends", list(flt.get("end_activities") or ()))
+    c1.multiselect("Starts with any of", [a for a, _ in starts],
+                   key="fw_starts", placeholder="any start",
+                   format_func=lambda a: f"{a} · {s_count.get(a, 0):,} cases",
+                   on_change=_picked("start_activities", "fw_starts"))
+    c2.multiselect("Ends with any of", [a for a, _ in ends],
+                   key="fw_ends", placeholder="any end",
+                   format_func=lambda a: f"{a} · {e_count.get(a, 0):,} cases",
+                   on_change=_picked("end_activities", "fw_ends"))
+    if flt.get("start_activities") or flt.get("end_activities"):
+        st.caption("On its own, this " + _fw_kept(ctx, pop, {
+            k: flt[k] for k in ("start_activities", "end_activities")
+            if flt.get(k)}) + ".")
+    if len(starts) == 1 and len(ends) == 1:
+        st.caption(f"Every case starts with *{starts[0][0]}* and ends with "
+                   f"*{ends[0][0]}*: this log has no truncated cases.")
+
+    # ---- trace length --------------------------------------------------
+    st.markdown("**Trace length** — events per case")
+    lo, med, hi = _trace_length_stats(ctx["log_bytes"], ctx["log_kind"],
+                                      ctx["csv_columns"], pop,
+                                      ctx["file_hash"])
+    if hi > lo:
+        def _on_len():
+            v = tuple(int(x) for x in st.session_state["fw_len"])
+            _fw_set("length_range", None if v == (lo, hi) else v)
+        want = flt.get("length_range") or (lo, hi)
+        _fw_seed("fw_len", (max(lo, min(want[0], hi)),
+                            max(lo, min(want[1], hi))))
+        st.slider("Events per case", lo, hi, key="fw_len", on_change=_on_len,
+                  label_visibility="collapsed",
+                  help="Drop one-event fragments (raise the low end) or "
+                       "runaway cases (lower the high end).")
+        st.caption(f"From {lo:,} to {hi:,} events per case, median "
+                   f"{med:,.0f}."
+                   + (" This " + _fw_kept(ctx, pop, {
+                       "length_range": flt["length_range"]}) + "."
+                      if flt.get("length_range") else ""))
+    else:
+        st.caption(f"Every case has {lo:,} event(s).")
+
+    # ---- with / without --------------------------------------------------
+    st.markdown("**Cases with / without an activity** — whole cases")
+    st.caption("Keeps or drops whole cases, e.g. the cases that were "
+               "escalated, or those never reopened. (Excluding an activity "
+               "in the Activities tab removes its events instead and lets "
+               "the case flow around them.)")
+    w1, w2 = st.columns([3, 1], vertical_alignment="bottom")
+    _fw_seed("fw_req", list(flt.get("require_activities") or ()))
+    _fw_seed("fw_reqmode", flt.get("require_mode") or "any")
+    w1.multiselect("Keep only the cases that contain", acts, key="fw_req",
+                   placeholder="no condition",
+                   on_change=_picked("require_activities", "fw_req"))
+
+    def _on_mode():
+        if _fw_draft()["filters"].get("require_activities"):
+            _fw_set("require_mode", st.session_state.get("fw_reqmode")
+                    or "any")
+    w2.segmented_control("of them", ["any", "all"], key="fw_reqmode",
+                         on_change=_on_mode)
+    if flt.get("require_activities"):
+        st.caption("This " + _fw_kept(ctx, pop, {
+            "require_activities": flt["require_activities"],
+            "require_mode": flt.get("require_mode") or "any"}) + ".")
+    _fw_seed("fw_forbid", list(flt.get("forbid_activities") or ()))
+    st.multiselect("Drop the cases that contain any of", acts,
+                   key="fw_forbid", placeholder="no condition",
+                   on_change=_picked("forbid_activities", "fw_forbid"))
+    if flt.get("forbid_activities"):
+        st.caption("This " + _fw_kept(ctx, pop, {
+            "forbid_activities": flt["forbid_activities"]}) + ".")
 
 
 def _fw_time_tab(ctx, dspec) -> None:
@@ -5204,7 +5434,8 @@ def _fw_variants_tab(ctx, dspec) -> None:
                "them.")
 
 
-_FW_TAB_FN = {"activities": _fw_activities_tab, "cases": _fw_cases_tab,
+_FW_TAB_FN = {"cleaning": _fw_cleaning_tab,
+              "activities": _fw_activities_tab, "cases": _fw_cases_tab,
               "time": _fw_time_tab, "cycle": _fw_cycle_tab,
               "variants": _fw_variants_tab}
 
@@ -8381,6 +8612,13 @@ if _view == "Dashboards":
         "exported HTML stays interactive offline: the export is this "
         "same view."
     )
+    # Custom metrics are written in ƒ: its reference, one click away.
+    _dref, _ = st.columns([1, 4])
+    with _dref.popover("ƒ reference", icon=":material/menu_book:",
+                       width="stretch",
+                       help="The ƒ language of custom metrics: every "
+                            "function and operator, with examples."):
+        _fw_formula_reference()
 
     # Behavioural variants come from the replay the Model view already
     # ran; when the user skipped that replay there is nothing to regroup,

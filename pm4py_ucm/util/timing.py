@@ -147,6 +147,17 @@ def endpoint_activities(
     activities counts for both, so the counts can sum to more than the
     number of cases.
     """
+    at = log_df[_endpoint_mask(log_df, last, case_id_col, timestamp_col,
+                               start_timestamp_col).to_numpy()]
+    return (at.drop_duplicates([case_id_col, activity_col])[activity_col]
+            .value_counts())
+
+
+def _endpoint_mask(log_df, last, case_id_col="case:concept:name",
+                   timestamp_col="time:timestamp",
+                   start_timestamp_col="start_timestamp"):
+    """Boolean Series: the events at their case's earliest start
+    (``last`` False) or latest completion (``last`` True), ties included."""
     import pandas as pd
 
     end = pd.to_datetime(log_df[timestamp_col], utc=True, errors="coerce")
@@ -155,8 +166,6 @@ def endpoint_activities(
         start = pd.to_datetime(
             log_df[start_timestamp_col], utc=True, errors="coerce")
         when = start.where(start <= end, end)
-    key = log_df[case_id_col]
-    edge = when.groupby(key).transform("max" if last else "min")
-    at = log_df[(when == edge).to_numpy()]
-    return (at.drop_duplicates([case_id_col, activity_col])[activity_col]
-            .value_counts())
+    edge = when.groupby(log_df[case_id_col]).transform(
+        "max" if last else "min")
+    return when == edge
