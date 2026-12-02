@@ -240,6 +240,22 @@ def apply_log_filters(log, filter_spec):
         return log
     spec = dict(filter_spec)
     df = log if isinstance(log, pd.DataFrame) else pm4py.convert_to_dataframe(log)
+    # Privacy (#186): pseudonymise FIRST, on the whole log, so the numbering
+    # (Case 1 = the first case, Resource 1 = the busiest) never depends on
+    # another filter, and every later filter, view and export sees only
+    # pseudonyms. Values the filters name are stated in pseudonyms too.
+    priv = spec.get("pseudonymise")
+    if priv:
+        from pm4py_ucm.util.privacy import pseudonymise
+        opts = dict(priv)
+        df = pseudonymise(
+            df, cases=bool(opts.get("cases", True)),
+            resources=bool(opts.get("resources", True)),
+            roles=bool(opts.get("roles", False)),
+            attributes=dict(opts.get("attributes") or ()),
+            time_shift=bool(opts.get("time_shift", False)),
+            case_jitter=int(opts.get("case_jitter") or 0),
+            seed=int(opts.get("seed") or 0))[0]
     rename = spec.get("rename_map")
     if rename:
         df = apply_rename(df, dict(rename))
@@ -334,7 +350,7 @@ def apply_log_filters(log, filter_spec):
         # are relative to a population, and the activity filter below
         # shrinks it, which would silently widen the log back out.
         lo, hi, base = vcap
-        base_df = apply_log_filters(renamed, as_hashable(base))
+        base_df = apply_log_filters(renamed, tuple(p for p in as_hashable(base) if p[0] != "pseudonymise"))
         ranked = sorted(pm4py.get_variants(base_df).items(),
                         key=lambda kv: kv[1], reverse=True)
         selected = [k for k, _ in ranked[lo - 1:hi]]

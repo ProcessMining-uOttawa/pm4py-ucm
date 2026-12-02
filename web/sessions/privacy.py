@@ -1,0 +1,114 @@
+"""A bundle that ships a **pseudonymised** log (#186).
+
+When the Privacy step is on, the bundle must not carry the original log
+plus the settings to pseudonymise it — anyone opening it would have the
+originals. It carries the log *after* the privacy step (and before every
+other filter, so the other filters still work on reopening), written as a
+plain CSV with pm4py's standard column names, and a project whose filter
+spec no longer contains the privacy step (it has been applied). The mapping
+never goes in.
+
+Pure (no Streamlit): tested headless.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+from pathlib import PurePath
+from typing import Any, Dict, List, Optional
+
+from .bundle import write_bundle
+from .io import dumps
+from .schema import LogRef, ProjectDoc
+
+__all__ = ["pseudonymised_bundle", "pseudonymised_log_name",
+           "strip_privacy", "privacy_of"]
+
+_STD = ("case:concept:name", "concept:name", "time:timestamp")
+
+
+def pseudonymised_log_name(log_name: str) -> str:
+    """``claims.xes.gz`` → ``claims-pseudonymised.csv``."""
+    stem = PurePath(log_name or "log").name
+    for ext in (".gz", ".zip", ".xes", ".csv", ".tsv", ".xlsx", ".xlsm",
+                ".xls", ".parquet"):
+        if stem.lower().endswith(ext):
+            stem = stem[: -len(ext)]
+    return f"{stem or 'log'}-pseudonymised.csv"
+
+
+def strip_privacy(spec) -> List:
+    """A saved ``filter_spec`` (pairs) without the privacy step, including
+    inside a one-click variant reduction's base spec."""
+    out = []
+    for key, value in (spec or ()):
+        if key == "pseudonymise":
+            continue
+        if key == "variant_cap" and value:
+            lo, hi, base = value
+            value = [lo, hi, [list(p) for p in (base or ())
+                              if p[0] != "pseudonymise"]]
+        out.append([key, value])
+    return out
+
+
+def _translate_family_values(values, mapping) -> Any:
+    """``family_include_values`` (``[[attribute, value], …]``) in
+    pseudonyms."""
+    if not values or mapping is None or len(mapping) == 0:
+        return values
+    table: Dict[str, Dict[str, str]] = {}
+    for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
+            index=False):
+        table.setdefault(col, {})[o] = p
+        if col.startswith("case:"):
+            table.setdefault(col[5:], {})[o] = p
+    out = []
+    for pair in values:
+        try:
+            attr, val = pair[0], pair[1]
+        except (TypeError, IndexError, KeyError):
+            out.append(pair)
+            continue
+        t = table.get(str(attr), {})
+        out.append([attr, t.get(str(val), val)])
+    return out
+
+
+def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
+                         log_name: str) -> bytes:
+    """The bundle bytes: ``log_df`` (the log after the privacy step only)
+    as CSV, with ``doc`` pointed at it. ``mapping`` translates the values
+    the project names (family values); it is not written."""
+    cols = list(log_df.columns)
+    role = "org:role" if "org:role" in cols else ""
+    res = "org:resource" if "org:resource" in cols else ""
+    start = "start_timestamp" if "start_timestamp" in cols else ""
+    csv_columns: List[str] = [*_STD, role, res]
+    if start:
+        csv_columns += ["", start]
+    # Every other column keeps its name; ISO timestamps read back exactly.
+    data = log_df.to_csv(index=False).encode("utf-8")
+    name = pseudonymised_log_name(log_name)
+    new = copy.deepcopy(doc)
+    new.log = LogRef(source="upload", name=name, kind="csv",
+                     sha256=hashlib.sha256(data).hexdigest()[:16],
+                     csv_columns=csv_columns)
+    cfg: Dict[str, Any] = dict(new.config or {})
+    if "filter_spec" in cfg:
+        cfg["filter_spec"] = strip_privacy(cfg["filter_spec"])
+    if "csv_columns" in cfg:
+        cfg["csv_columns"] = csv_columns
+    if cfg.get("family_include_values"):
+        cfg["family_include_values"] = _translate_family_values(
+            cfg["family_include_values"], mapping)
+    new.config = cfg
+    return write_bundle(dumps(new), name, data)
+
+
+def privacy_of(spec) -> Optional[Any]:
+    """The ``pseudonymise`` entry of a filter spec, or ``None``."""
+    for key, value in (spec or ()):
+        if key == "pseudonymise":
+            return value
+    return None

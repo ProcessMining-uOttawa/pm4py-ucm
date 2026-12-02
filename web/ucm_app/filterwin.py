@@ -22,7 +22,7 @@ TAB = "_fw_tab"
 
 #: The filters the window edits (the one-click caps and the rename are not
 #: among them: they have their own keys and controls).
-KEYS = ("collapse_repeats", "start_activities", "end_activities", "length_range",
+KEYS = ("pseudonymise", "collapse_repeats", "start_activities", "end_activities", "length_range",
         "require_activities", "require_mode", "forbid_activities",
         "activity_ranks", "exclude_activities", "attr_expr", "time_from",
         "time_to", "time_mode", "duration_pct", "variant_ranks")
@@ -30,7 +30,7 @@ KEYS = ("collapse_repeats", "start_activities", "end_activities", "length_range"
 #: The order ``_apply_log_filters`` applies the spec in, as stages. A tab's
 #: population is the log after every stage before its own.
 ORDER = {
-    "rename_map": 0,
+    "pseudonymise": 0, "rename_map": 0,
     "collapse_repeats": 1,
     "start_activities": 2, "end_activities": 2, "length_range": 2,
     "require_activities": 2, "require_mode": 2, "forbid_activities": 2,
@@ -48,6 +48,8 @@ ORDER = {
 #: case-level sections see; the Cleaning tab's first section, *Repeated
 #: events* (#184), is stage :data:`REPEATS_STAGE` and reads the log before it.
 TABS = (
+    ("privacy", ":material/shield_person:", "Privacy", 0,
+     ("pseudonymise",)),
     ("cleaning", ":material/cleaning_services:", "Cleaning", 2,
      ("collapse_repeats", "endpoints", "length_range", "require_activities",
       "forbid_activities")),
@@ -90,6 +92,9 @@ def coerce(spec: Mapping[str, Any]) -> Dict[str, Any]:
     """The window's entries of a saved spec, with the types the app uses
     (a project round-trips through JSON, which turns tuples into lists)."""
     out: Dict[str, Any] = {}
+    priv = coerce_privacy(spec.get("pseudonymise"))
+    if priv:
+        out["pseudonymise"] = priv
     rep = coerce_repeats(spec.get("collapse_repeats"))
     if rep:
         out["collapse_repeats"] = rep
@@ -140,6 +145,92 @@ def coerce_repeats(value) -> Optional[Tuple]:
         within = None
     sums = tuple(sorted(str(c) for c in sums or ())) if keep == "merge" else ()
     return (acts, within, keep, sums)
+
+
+#: The Privacy tab's switches with their defaults, and what an attribute
+#: column can become (``pm4py_ucm.util.privacy.ATTRIBUTE_ACTIONS``).
+PRIVACY_DEFAULTS = (("attributes", ()), ("case_jitter", 0), ("cases", True),
+                    ("resources", True), ("roles", False), ("seed", 0),
+                    ("time_shift", False))
+#: The largest per-case shift the window offers, in weeks (a year).
+MAX_CASE_JITTER = 52
+ATTRIBUTE_ACTIONS = ("keep", "drop", "pseudonymise", "bin")
+
+
+def coerce_privacy(value) -> Optional[Tuple]:
+    """``pseudonymise`` as the app stores it: sorted ``(name, value)`` pairs
+    (``attributes`` a sorted tuple of ``(column, action)``, "keep" left
+    out) — or ``None`` when off, malformed, or doing nothing."""
+    if not value:
+        return None
+    try:
+        d = dict(value)
+    except (TypeError, ValueError):
+        return None
+    out = dict(PRIVACY_DEFAULTS)
+    for key in ("cases", "resources", "roles", "time_shift"):
+        if key in d:
+            out[key] = bool(d[key])
+    try:
+        attrs = dict(d.get("attributes") or ())
+    except (TypeError, ValueError):
+        attrs = {}
+    try:
+        jit = int(d.get("case_jitter") or 0)
+    except (TypeError, ValueError):
+        jit = 0
+    out["case_jitter"] = max(0, min(jit, MAX_CASE_JITTER))
+    try:
+        seed = int(d.get("seed") or 0)
+    except (TypeError, ValueError):
+        seed = 0
+    # The seed means something only with a per-case shift.
+    out["seed"] = seed if out["case_jitter"] else 0
+    out["attributes"] = tuple(sorted(
+        (str(c), str(a)) for c, a in attrs.items()
+        if a in ATTRIBUTE_ACTIONS and a != "keep"))
+    if not (out["attributes"] or out["cases"] or out["resources"]
+            or out["roles"] or out["time_shift"] or out["case_jitter"]):
+        return None
+    return tuple(sorted(out.items()))
+
+
+def privacy_kwargs(value) -> Dict[str, Any]:
+    """The keyword arguments of ``pm4py_ucm.pseudonymise`` for a stored
+    ``pseudonymise`` value."""
+    d = dict(value)
+    return {"cases": bool(d.get("cases", True)),
+            "resources": bool(d.get("resources", True)),
+            "roles": bool(d.get("roles", False)),
+            "attributes": dict(d.get("attributes") or ()),
+            "time_shift": bool(d.get("time_shift", False)),
+            "case_jitter": int(d.get("case_jitter") or 0),
+            "seed": int(d.get("seed") or 0)}
+
+
+def carry_filters(filters: Mapping[str, Any], old_map, new_map) -> Dict[str, Any]:
+    """The window's filters restated when the privacy step changes: the
+    values an ƒ condition compares a pseudonymised attribute with, and the
+    time window's bounds when the dates move. ``old_map`` / ``new_map`` are
+    the mappings (``pm4py_ucm.pseudonymise``'s second result) before and
+    after, ``None`` when the step is off."""
+    from pm4py_ucm.util.privacy import shift_time_text, translate_formula
+    out = dict(filters)
+    expr = out.get("attr_expr")
+    if expr:
+        if old_map is not None:
+            expr = translate_formula(expr, old_map, reverse=True)
+        if new_map is not None:
+            expr = translate_formula(expr, new_map)
+        out["attr_expr"] = expr
+
+    def _weeks(m):
+        return int(m.attrs.get("weeks", 0)) if m is not None else 0
+    dw = _weeks(new_map) - _weeks(old_map)
+    for key in ("time_from", "time_to"):
+        if out.get(key):
+            out[key] = shift_time_text(out[key], dw)
+    return out
 
 
 def build_spec(rename_map: Optional[Mapping[str, str]],
