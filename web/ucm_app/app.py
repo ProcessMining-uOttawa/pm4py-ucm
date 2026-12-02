@@ -84,6 +84,7 @@ from ucm_app import views as _views
 from ucm_app import windows as _win
 from ucm_app import decomp as _decomp
 from ucm_app import filterwin as _fw
+from ucm_app import guide as _guide
 from ucm_app.ui import (  # noqa: F401
     _embed_html,
 )
@@ -170,6 +171,7 @@ from ucm_app.logdata import (  # noqa: F401
     _endpoint_counts,
     _trace_length_stats,
     _repeat_stats,
+    _guide_log_facts,
     _privacy_mapping,
     _privacy_columns,
     _case_start_histogram,
@@ -2130,7 +2132,11 @@ except Exception:  # pragma: no cover
 def _remember_project(settings: bytes, title: str, log_name: str,
                       log_sha: str, bundle: bool = False) -> None:
     """Queue a project's settings for the browser's Recent list; the bridge
-    writes it on its next render (it also serves as a download callback)."""
+    writes it on its next render (it also serves as a download callback).
+    Also notes what was saved, for 🧭 Next steps (#194)."""
+    st.session_state["_guide_saved_fp"] = st.session_state.get(
+        "_guide_cfg_fp")
+    st.session_state["_guide_ever_saved"] = True
     if not _RECENT_OK:
         return
     import datetime as _dt
@@ -3110,6 +3116,143 @@ def _project_captures(doc, n_dash: int) -> str:
     return "Captures " + ", ".join(bits[:-1]) + " and " + bits[-1] + "."
 
 
+# ---- 🧭 Next steps (#194) ------------------------------------------------------
+# The rules are a table in ucm_app/guide.py; here, the facts they read (all
+# already computed by this run, or cached: nothing costly happens when the
+# window opens), what a card's button does, and the window.
+
+def _guide_facts() -> Dict[str, Any]:
+    """The facts for the rules: the filtered log's shape (cached per
+    filter) and what this session has done."""
+    ss = st.session_state
+    g = globals()
+    spec = dict(g.get("filter_spec") or ())
+    try:
+        attrs = tuple((r["attribute"], r["distinct"]) for r in
+                      _detect_family_attributes(
+                          log_bytes, log_kind, csv_columns,
+                          g.get("filter_spec") or (), file_hash))
+    except Exception:
+        attrs = ()
+    try:
+        f = dict(_guide_log_facts(log_bytes, log_kind, csv_columns,
+                                  g.get("filter_spec") or (), file_hash,
+                                  attrs))
+    except Exception:
+        f = {"has_log": True}
+    m = g.get("mined") or {}
+    fit = m.get("fit") or {}
+    total = int(fit.get("total_cases") or 0)
+    fitting = int(fit.get("fitting_cases") or 0)
+    snap = g.get("_dash_snapshot") or {}
+    verdict = ss.get("_guide_split_verdict")
+    if verdict and verdict[2] != g.get("filter_spec"):
+        verdict = None             # the advisor ran on another population
+    f.update({
+        "table_pending": False,
+        "filters_on": _fw.n_filters(tuple(
+            (k, v) for k, v in spec.items() if k != "pseudonymise")),
+        "renamed": bool(spec.get("rename_map")),
+        "endpoints_on": bool(spec.get("start_activities")
+                             or spec.get("end_activities")),
+        "repeats_on": bool(spec.get("collapse_repeats")),
+        "activity_filter": bool(spec.get("activity_ranks")
+                                or spec.get("exclude_activities")
+                                or spec.get("activity_cap")),
+        "variant_filter": bool(spec.get("variant_ranks")
+                               or spec.get("variant_cap")),
+        "privacy_on": bool(spec.get("pseudonymise")),
+        "mined": bool(m.get("jucm")),
+        "fit_ratio": (fitting / total) if total else None,
+        "n_unfit": total - fitting,
+        "n_maps": int(m.get("n_maps") or 0),
+        "n_nodes": int(m.get("n_nodes") or 0),
+        "prune_on": bool(ss.get("cfg_prune_on")),
+        "overlay_heat": bool(g.get("overlay_heatmap")),
+        "cost_columns": tuple(g.get("cost_columns") or ()),
+        "views_seen": tuple(sorted(ss.get("_guide_views_seen") or ())),
+        "dashboards": len(((snap.get("registry") or {}).get("dashboards"))
+                          or ()),
+        "split_attr": g.get("split_attribute"),
+        "split_verdict": verdict[:2] if verdict else None,
+        "ever_saved": bool(ss.get("_guide_ever_saved")),
+        "saved": bool(ss.get("_guide_ever_saved")) and (
+            ss.get("_guide_saved_fp") == ss.get("_guide_cfg_fp")),
+    })
+    return f
+
+
+def _guide_do(rule_id: str, facts) -> None:
+    """A card's button: set what the rule sets, then ask for its view and
+    window (opened on the next run, where each window has its opener)."""
+    ss = st.session_state
+    act = _guide.rule_by_id(rule_id).action
+    for k, v in (act.set(facts) if act.set else {}).items():
+        ss[k] = v
+    if act.tab:
+        ss[_fw.TAB] = act.tab
+    if act.window == "decomp":
+        _decomp_open(ss.get("cfg_decomp_preset", "auto"))
+        ss["cfg_decomp_preset"] = "Custom"
+    elif act.window:
+        ss[f"_{act.window}_requested"] = True
+    if act.view:
+        ss["goto_view"] = act.view
+
+
+_GUIDE_CSS = """
+<style>
+.pm-journey{display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+  margin:2px 0 6px 0}
+.pm-journey span{font-size:13px;padding:3px 10px;border-radius:12px;
+  border:1px solid var(--pm-view-bd,#2e8b57);color:var(--pm-muted,#666);
+  border-color:rgba(128,128,128,.35)}
+.pm-journey span.done{color:var(--pm-view-fg,#1e6b3a);
+  border-color:var(--pm-view-bd,#2e8b57)}
+.pm-journey span.current{background:var(--pm-view-bg,#e3f1e7);
+  color:var(--pm-view-fg,#1e6b3a);border-color:var(--pm-view-bd,#2e8b57);
+  font-weight:600}
+.pm-journey i{font-style:normal;color:var(--pm-muted,#999)}
+</style>"""
+
+
+@st.dialog("🧭 Next steps", width="large")
+def _guide_dialog(facts, view: str) -> None:
+    steps = _guide.journey(facts)
+    chips = " <i>›</i> ".join(
+        f'<span class="{state}">{"✓ " if state == "done" else ""}{label}'
+        "</span>" for _sid, label, state in steps)
+    st.html(_GUIDE_CSS + f'<div class="pm-journey">{chips}</div>')
+    st.caption("Suggestions from this log and what you have done so far. "
+               "Nothing changes until you click a button.")
+    cards = _guide.suggest(facts, 4)
+    st.markdown("**Suggested now**")
+    if not cards:
+        st.caption("Nothing to suggest: every step that applies to this log "
+                   "has been taken.")
+    for row in range(0, len(cards), 2):
+        cols = st.columns(2)
+        for col, card in zip(cols, cards[row:row + 2]):
+            with col.container(border=True, height="stretch"):
+                stage = dict(_guide.STAGES)[card.rule.stage]
+                st.markdown(f"**{card.rule.title}** "
+                            f":gray-badge[{stage}]")
+                st.caption(card.rule.why)
+                st.markdown(":material/fact_check: " + card.evidence)
+                if st.button(card.rule.action.label,
+                             key=f"guide_go_{card.id}",
+                             type="primary" if card is cards[0]
+                             else "secondary"):
+                    _guide_do(card.id, facts)
+                    st.rerun()
+    lines = _guide.VIEW_FEATURES.get(view) or ()
+    if lines:
+        st.markdown(f"**In the {view} view you can also**")
+        st.markdown("\n".join(f"- {t}" for t in lines))
+    st.markdown("**Learn**")
+    st.markdown(" · ".join(f"[{t}]({u})" for t, u in _guide.LEARN))
+
+
 @st.dialog("Save or export", width="large")
 def _save_window(doc, dash_snapshot):
     ss = st.session_state
@@ -4072,7 +4215,8 @@ with st.sidebar:
     if _rail_open.button("Open…", icon=":material/folder_open:",
                          type="primary", width="stretch", key="open_btn",
                          help="Open a bundled sample, your own log or a "
-                              "saved project."):
+                              "saved project.") or st.session_state.pop(
+                                  "_open_requested", False):
         _open_dialog()
     # Save… (#189): the window needs the whole session's settings, which are
     # gathered at the end of the rail, so the click only asks for it here.
@@ -4411,7 +4555,8 @@ with st.sidebar:
                  disabled="log_bytes" not in st.session_state,
                  help="The metrics printed on the map (① drives the "
                       "heat-map), the heat-map and its scale, and the "
-                      "replay."):
+                      "replay.") or st.session_state.pop(
+                          "_overlay_requested", False):
         _open_overlay_window(_ov_hash, bool(cost_columns))
 
     # The notation switch is in the Model view's toolbar (V7, #197): only the
@@ -5957,8 +6102,9 @@ with _transforms_slot:
         _orig_acts = []
     _rn_label = (f"Rename activities ({len(rename_map)})"
                  if rename_map else "Rename activities…")
-    if _orig_acts and st.button(_rn_label, width="stretch",
-                                key="open_rename", icon=":material/edit:"):
+    if _orig_acts and (st.button(_rn_label, width="stretch",
+                                 key="open_rename", icon=":material/edit:")
+                       or st.session_state.pop("_rename_requested", False)):
         # A fresh editor key per open (seeded from the applied map), so a
         # prior open's cell edits never linger under the new one.
         st.session_state["rename_open_id"] = (
@@ -6002,7 +6148,7 @@ with _transforms_slot:
                  help="Pre-filter the log before mining: activities, case "
                       "attributes, a time window, cycle time, variants. "
                       "Global: every view and export works on the filtered "
-                      "log."):
+                      "log.") or _ss.pop("_filter_requested", False):
         _filter_open()
         _filter_window({
             "log_bytes": log_bytes, "log_kind": log_kind,
@@ -6113,12 +6259,18 @@ if _split_slot.button(_split_label, width="stretch", key="open_split",
                       help="One model per value of a case attribute, for a "
                            "log that mixes several processes. Opens a window "
                            "with the advisor's suggestions and the choice.",
-                      disabled=not _split_choices):
+                      disabled=not _split_choices) or (
+        _split_choices and st.session_state.pop("_split_requested", False)):
     try:
         _split_rows = _split_suggestions(log_bytes, log_kind, csv_columns,
                                          filter_spec, file_hash)
     except Exception:
         _split_rows = []
+    # The advisor's top verdict, for 🧭 Next steps (it ran on this click).
+    if _split_rows:
+        st.session_state["_guide_split_verdict"] = (
+            _split_rows[0]["attribute"], _split_rows[0]["verdict"],
+            filter_spec)
     # Seed the dialog's pick on every open: the committed choice, or — with
     # none set — the advisor's top distinct candidate, so Apply alone
     # takes the suggestion (the maintainer's request).
@@ -6649,7 +6801,15 @@ _rail_card.markdown(
 # an Export menu entry) arrives as `goto_view`, set on the previous run.
 _views.apply_request(st.session_state)
 with _viewbar_slot:
-    _view = _views.render_bar()
+    _vb, _vg = st.columns([1, 0.16], vertical_alignment="bottom",
+                          gap="small")
+    with _vb:
+        _view = _views.render_bar()
+    _vg.button("Next steps", icon="🧭", key="guide_btn", width="stretch",
+               on_click=lambda: st.session_state.update(_guide_requested=True),
+               help="What to try next, from this log and what you have done "
+                    "so far. Suggests only: nothing changes until you click.")
+st.session_state.setdefault("_guide_views_seen", set()).add(_view)
 
 with st.sidebar:
     # ---- The project: the whole session's settings (docs/sessions.md) -----
@@ -6717,6 +6877,15 @@ with st.sidebar:
             st.warning(f"Project save unavailable: {_proj_error}")
         else:
             _save_dialog(_proj_doc, _dash_snapshot)
+    # 🧭 Next steps (#194): the project's fingerprint says what is unsaved.
+    try:
+        st.session_state["_guide_cfg_fp"] = _arg_fingerprint(
+            _json.dumps(_proj_doc.config, sort_keys=True, default=str)
+            if _proj_doc is not None else "")
+    except Exception:
+        pass
+    if st.session_state.pop("_guide_requested", False):
+        _guide_dialog(_guide_facts(), _view)
 
 # ---- Views -----------------------------------------------------------------
 st.markdown(

@@ -148,6 +148,18 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   length_range, require_activities (+require_mode), forbid_activities.
   Since #184 the case filters are stage 2 and every later stage moved up
   by one.
+- **Next steps** (#194): `ucm_app/guide.py` (pure: STAGES, STAGE_DONE,
+  RULES, suggest, journey, log_facts, VIEW_FEATURES, LEARN); app side =
+  `_guide_facts` (reads cached `_guide_log_facts` + session state),
+  `_guide_do` (sets, filter tab, `_<window>_requested` flag, `goto_view`),
+  `_guide_dialog` drawn after the Save dialog. Every window now also opens
+  from a `_<name>_requested` flag (open, save, cols, filter, rename,
+  overlay, split; decomp via `_decomp_open`). Session-only state:
+  `_guide_views_seen`, `_guide_saved_fp`/`_guide_cfg_fp` (unsaved
+  changes), `_guide_split_verdict` (set when the split window opens).
+  Explain is "done" only by visiting Scenarios/Organisation/Dashboards (the
+  heat-map is on by default). `tools/guide_journey_ucm.py` generates the
+  journey UCM from the table. Docs: docs/next_steps.md.
 - **Privacy** (#186): `pm4py_ucm.util.privacy` (public `pseudonymise`),
   spec key `pseudonymise` = sorted pairs (attributes, case_jitter, cases,
   resources, roles, seed, time_shift; seed kept only with case_jitter > 0,

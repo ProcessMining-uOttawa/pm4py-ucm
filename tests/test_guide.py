@@ -1,0 +1,225 @@
+"""🧭 Next steps (#194): the rule table, the ordering, and the rules on the
+bundled samples (ClaimsPaymentLog, CitizenJourneys, Procure-to-Pay)."""
+import os
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "web"))
+
+from ucm_app import filterwin as fw  # noqa: E402  (no streamlit)
+from ucm_app import guide as g  # noqa: E402
+from ucm_app import views  # noqa: E402
+
+SAMPLES = ROOT / "web" / "samples"
+WINDOWS = {"open", "save", "cols", "filter", "rename", "overlay", "split",
+           "decomp"}
+
+
+# ---- the table is consistent ---------------------------------------------------
+
+def test_every_rule_is_well_formed():
+    ids = [r.id for r in g.RULES]
+    assert len(ids) == len(set(ids)) and len(ids) >= 10
+    view_names = {v.name for v in views.VIEWS}
+    for r in g.RULES:
+        assert r.stage in g.STAGE_IDS, r.id
+        assert r.title and r.why and r.condition, r.id
+        a = r.action
+        assert a.label and (a.view or a.window), r.id
+        assert a.view is None or a.view in view_names, r.id
+        assert a.window is None or a.window in WINDOWS, r.id
+        assert a.tab is None or (a.window == "filter"
+                                 and a.tab in fw.TAB_IDS), r.id
+    # Every stage has at least one card, in the journey's order.
+    stages = [r.stage for r in g.RULES]
+    assert set(stages) == set(g.STAGE_IDS)
+    assert [g.STAGE_IDS.index(s) for s in stages] == sorted(
+        g.STAGE_IDS.index(s) for s in stages), "rows out of stage order"
+
+
+def test_no_rule_breaks_on_missing_facts():
+    for r in g.RULES:
+        ev = r.when({})
+        assert ev is None or r.id == "open_log", r.id
+    assert [c.id for c in g.suggest({})] == ["open_log"]
+    assert g.journey({})[0] == ("open", "Open", "current")
+
+
+def _full_facts(**over):
+    """A session where every rule's condition holds."""
+    f = dict(has_log=True, n_cases=1000, n_events=9000, n_activities=45,
+             n_variants=400, top_start="A", top_end="Z",
+             rare_endpoint_cases=50, repeat_events=30, repeat_cases=12,
+             repeat_top="Save", near_duplicates=[("Save", "save")],
+             interval=True, n_resources=12,
+             case_attributes=[("Channel", 3)], table_pending=True,
+             mined=False, fit_ratio=0.7, n_unfit=300, n_maps=1, n_nodes=120,
+             cost_columns=("cost",), views_seen=("Model", "Scenarios"))
+    f.update(over)
+    return f
+
+
+def test_every_rule_can_fire():
+    fired = set()
+    for f in (dict(has_log=False), _full_facts(),
+              _full_facts(table_pending=False),
+              _full_facts(table_pending=False, mined=True,
+                          views_seen=("Model",)),
+              _full_facts(table_pending=False, mined=True,
+                          split_verdict=("Channel", "split")),
+              _full_facts(table_pending=False, mined=True, ever_saved=True,
+                          saved=False)):
+        fired |= {r.id for r in g.RULES if r.when(f)}
+    assert fired == {r.id for r in g.RULES}
+
+
+# ---- ordering --------------------------------------------------------------------
+
+def test_cards_follow_stage_then_table_order():
+    f = _full_facts(table_pending=False, mined=True, views_seen=("Model",))
+    cards = g.suggest(f, limit=50)
+    keys = [(c.stage_done, g.STAGE_IDS.index(c.rule.stage),
+             [r.id for r in g.RULES].index(c.id)) for c in cards]
+    assert keys == sorted(keys)
+    # Prepare is not done (no filter): its cards come first.
+    assert cards[0].rule.stage == "prepare"
+    assert len(g.suggest(f)) == 4
+    # Once filtered, prepare is done: its cards fall behind the others.
+    f2 = dict(f, filters_on=1)
+    assert g.suggest(f2)[0].rule.stage != "prepare"
+
+
+def test_journey_states():
+    f = _full_facts(table_pending=False, mined=True, filters_on=1,
+                    views_seen=("Model", "Scenarios"))
+    states = {sid: st for sid, _l, st in g.journey(f)}
+    assert states["open"] == states["prepare"] == states["mine"] == "done"
+    assert states["explain"] == "done"           # Scenarios visited
+    assert states["compare"] == "current" and states["share"] == "todo"
+
+
+def test_a_stage_with_nothing_to_do_is_not_next():
+    f = _full_facts(table_pending=False, mined=True, rare_endpoint_cases=0,
+                    repeat_events=0, near_duplicates=[], n_activities=10,
+                    n_variants=40)
+    assert g.stage_done(f, "prepare")
+
+
+def test_save_evidence():
+    base = _full_facts(table_pending=False, mined=True)
+    assert "not saved" in g.rule_by_id("save").when(dict(base, filters_on=2))
+    assert g.rule_by_id("save").when(
+        dict(base, filters_on=1, renamed=True)).startswith(
+            "Filters and a rename are")
+    assert g.rule_by_id("save").when(dict(base, saved=True)) is None
+    assert g.rule_by_id("save").when(base).startswith("Nothing is saved")
+
+
+def test_family_card_sets_the_attribute():
+    f = _full_facts(table_pending=False, mined=True,
+                    split_verdict=("Channel", "split or family"))
+    card = next(c for c in g.suggest(f, 50) if c.id == "family")
+    assert "one process with variations" in card.evidence
+    assert card.rule.action.set(f) == {"cfg_family_attrs": ["Channel"]}
+
+
+def test_near_duplicates():
+    assert g.near_duplicates(["Send invoice", "send-invoice", "Pay",
+                              "PAY ", "Ship"]) == [("Send invoice",
+                                                    "send-invoice"),
+                                                   ("Pay", "PAY ")]
+
+
+# ---- the bundled samples ---------------------------------------------------------
+
+def _xes(name):
+    import pm4py
+    path = SAMPLES / name
+    if name.endswith(".zip"):
+        with zipfile.ZipFile(path) as zf:
+            member = next(n for n in zf.namelist() if n.endswith(".xes"))
+            td = tempfile.mkdtemp()
+            target = os.path.join(td, "log.xes")
+            Path(target).write_bytes(zf.read(member))
+            path = target
+    return pm4py.convert_to_dataframe(pm4py.read_xes(str(path)))
+
+
+def _p2p():
+    df = pd.read_csv(SAMPLES / "Procure-to-Pay.csv").rename(columns={
+        "Case ID": "case:concept:name", "Activity": "concept:name",
+        "Complete Timestamp": "time:timestamp",
+        "Start Timestamp": "start_timestamp", "Resource": "org:resource",
+        "Role": "org:role"})
+    for c in ("time:timestamp", "start_timestamp"):
+        df[c] = pd.to_datetime(df[c], format="mixed")
+    return df
+
+
+def _mined(f, fit=0.9, **over):
+    return dict(f, table_pending=False, mined=True, fit_ratio=fit,
+                n_unfit=int((1 - fit) * f["n_cases"]), n_maps=2, n_nodes=50,
+                views_seen=("Model",), **over)
+
+
+@pytest.mark.skipif(not (SAMPLES / "ClaimsPaymentLog.zip").exists(),
+                    reason="sample not present")
+def test_claims():
+    f = g.log_facts(_xes("ClaimsPaymentLog.zip"), [("Channel", 3)])
+    assert f["n_cases"] == 5600 and f["interval"] and f["n_resources"] == 58
+    assert f["repeat_events"] == 0 and f["rare_endpoint_cases"] == 0
+    s = _mined(f, fit=0.89, cost_columns=("FixedCost", "ResourceCost"))
+    ids = [c.id for c in g.suggest(s, 50)]
+    # Nothing to clean: the guide goes straight to explaining the model.
+    assert not {"complete_cases", "collapse_repeats", "simplify",
+                "rename"} & set(ids)
+    assert ids[:4] == ["non_fitting", "heat_map", "costs", "handover"]
+    assert "split_advisor" in ids and "family" in ids
+    assert g.journey(s)[3] == ("explain", "Explain", "current")
+
+
+@pytest.mark.skipif(not (SAMPLES / "CitizenJourneys.xes.gz").exists(),
+                    reason="sample not present")
+def test_citizen_journeys():
+    f = g.log_facts(_xes("CitizenJourneys.xes.gz"), [("Channel", 3)])
+    assert f["n_activities"] == 437 and f["n_resources"] == 0
+    ids = [c.id for c in g.suggest(_mined(f), 50)]
+    assert ids[0] == "simplify"           # 437 activities first
+    # Many legitimate starts and ends (55 services): not cut cases.
+    assert "complete_cases" not in ids
+    assert "handover" not in ids and "pseudonymise" not in ids
+
+
+@pytest.mark.skipif(not (SAMPLES / "Procure-to-Pay.csv").exists(),
+                    reason="sample not present")
+def test_procure_to_pay():
+    f = g.log_facts(_p2p())
+    assert f["interval"] and f["n_resources"] > 1
+    s = _mined(f, fit=0.75)
+    ids = [c.id for c in g.suggest(s, 50)]
+    assert "non_fitting" in ids and "handover" in ids
+    # Low fit after looking at the scenarios: refine the filters.
+    s2 = dict(s, views_seen=("Model", "Scenarios"))
+    assert "refine" in [c.id for c in g.suggest(s2, 50)]
+
+
+def test_the_journey_model_follows_the_table():
+    sys.path.insert(0, str(ROOT / "tools"))
+    from guide_journey_ucm import tree_text
+    text = tree_text(g.STAGES, g.RULES)
+    for r in g.RULES:
+        assert r.title.replace("'", "") in text
+    assert text.index("Open a log") < text.index("Keep complete") < text.index(
+        "Save your work")
+
+
+def test_the_docs_list_every_rule():
+    text = (ROOT / "docs" / "next_steps.md").read_text(encoding="utf-8")
+    missing = [r.title for r in g.RULES if f"| {r.title} |" not in text]
+    assert not missing, f"docs/next_steps.md lacks: {missing}"

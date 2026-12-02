@@ -123,6 +123,14 @@ is an alpha, beta, release candidate or development version.
   complete cases (start / end activities with case counts), trace length,
   and cases with / without activities, each saying how many cases it keeps;
   carried by projects and the Python export.
+- Web app V7 (#194): **🧭 Next steps**, a button at the right of the view
+  bar on every view: the journey (Open › Prepare › Mine › Explain ›
+  Compare › Share), up to four suggested cards with their evidence from the
+  log and a button that opens the right view or window, the open view's
+  other features, and links to learn more. 22 plain rules in one table
+  (`web/ucm_app/guide.py`): order, wording, thresholds and granularity
+  change by editing it. `tools/guide_journey_ucm.py` draws the journey as a
+  Use Case Map from the same table. See `docs/next_steps.md`.
 - Web app V7 (#186): a **Privacy** tab, first in *Filter the log…*:
   pseudonymise case IDs, resources, roles and chosen attributes, shift
   dates by whole weeks and, optionally, each case by its own random ±N
