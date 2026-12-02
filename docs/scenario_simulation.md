@@ -144,7 +144,7 @@ nothing. No custom JavaScript is involved.
 
 | question | decision |
 |---|---|
-| Where does it live? | The **bottom of the Scenarios view**, not a new view |
+| Where does it live? | The Scenarios view's **Simulation tab** (V7, #200; was the bottom of the view), not a new view |
 | Relationship to the performance overlay | Both stay; **only one renders at a time** |
 | Stub traversal | In scope |
 | `Timer` / `WaitingPlace` / `Connect` / `FailurePoint` | Out of scope — never generated |

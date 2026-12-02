@@ -547,21 +547,28 @@ guarded by `variant_id == v_i`) or *data-driven* (a decision tree per
 outside-loop fork turns case attributes into a business-readable rule) —
 a scenario-group name, the per-variant loop-iteration cap and, for
 data-driven mode, the decision-tree depth, then click **Synthesize
-scenarios**. The view reports headline metrics (variants, sequence
-variants, compression, fitness, scenarios, and per-fork condition-mining
-accuracy in data-driven mode). A single **⬇ Prepare downloads** button then
-builds the `.jucm` (with the synthesized `<scenarioGroups>`), `variants.csv`,
-`case_variant_map.csv`, and (data-driven) `condition_mining.csv` — the
-`.jucm` is serialized only when you ask. Works on flat and decomposed models
-alike.
+scenarios**. Three tabs follow, and only the open one runs:
+
+* **Scenarios** — headline metrics (variants, sequence variants,
+  compression, fitness, scenarios) and the variants table.
+* **Conditions** — per-fork condition-mining accuracy and the guard emitted
+  on each branch (data-driven mode; with *variant* the tab says why it is
+  empty).
+* **Simulation** — see below.
+
+One **Export** menu, next to the button, holds every download: the `.jucm`
+with the synthesized `<scenarioGroups>` (*Prepare .jucm…* first: it is
+serialized only when you ask), `variants.csv`, `case_variant_map.csv`,
+(data-driven) `condition_mining.csv`, and the filtered log of the
+Simulation's selection. Works on flat and decomposed models alike.
 
 Scenarios are synthesized on the **single model of the whole log**. When the
 Model view is split by an attribute, this view says so and still uses the
 unsplit model; filter the log to one value to get that value's scenarios.
 
-#### Simulation (bottom of the Scenarios view)
+#### Simulation (the Scenarios view's third tab)
 
-Once scenarios are synthesised, the section at the bottom of this view runs
+Once scenarios are synthesised, the **Simulation** tab runs
 each one the way jUCMNav does — a token per enabled start point, an OR-fork
 picking the branch whose guard holds, an AND-fork spawning a token per arm,
 an AND-join waiting for every one — and reports the same problem kinds
@@ -592,8 +599,8 @@ scenarios walked it, above the overlay's numbers (see below). The performance ov
 highlight is on — both colour the same elements, so only one can be read at
 a time — and the app says so rather than letting it appear to vanish.
 
-**Export the log for the selected variants** reduces the event log to the
-cases of the selected scenarios' variants (XES and CSV, with the global
+**Filtered log**, in the Export menu, reduces the event log to the
+cases of the scenarios selected here (XES and CSV, with the global
 filter already applied). Cases that replayed as noise belong to no variant
 and drop out, which makes this a way to clean a log.
 

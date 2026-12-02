@@ -201,6 +201,20 @@ CSS = """
         font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
         color: var(--pm-muted);
       }
+      /* The open view in green rather than the theme's red: red already
+         marks the primary actions on every page, and the bar is
+         navigation, not an action. The --pm-view-* tokens follow the
+         light / dark theme (see _TOKENS_LIGHT / _TOKENS_DARK). */
+      .st-key-viewbar_wide [data-testid="stBaseButton-segmented_controlActive"] {
+        background: var(--pm-view-bg, #e3f1e7);
+        color: var(--pm-view-fg, #1e6b3a);
+        border-color: var(--pm-view-bd, #2e8b57);
+        font-weight: 600;
+      }
+      .st-key-viewbar_wide [data-testid="stBaseButton-segmented_control"]:hover {
+        color: var(--pm-view-fg, #1e6b3a);
+        border-color: var(--pm-view-bd, #2e8b57);
+      }
       .st-key-viewbar_narrow { display: none; }
       @media (max-width: 640px) {
         .st-key-viewbar_wide { display: none !important; }

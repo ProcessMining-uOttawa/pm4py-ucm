@@ -1914,6 +1914,8 @@ _TOKENS_LIGHT = """
         --pm-card:#ffffff; --pm-chip-bg:#f3e6e8; --pm-chip-fg:#8f001a;
         --pm-chip-n-bg:#efece7; --pm-chip-n-fg:#57534b;
         --pm-hover:#e9e6e0;
+        --pm-a:#145a32; --pm-b:#c2680a;
+        --pm-view-bg:#e3f1e7; --pm-view-fg:#1e6b3a; --pm-view-bd:#2e8b57;
 """
 # Garnet lifts to #ff6b81 on dark for the same reason it does in the
 # island: #8f001a on a dark surface is 1.6:1.
@@ -1924,6 +1926,8 @@ _TOKENS_DARK = """
         --pm-card:#1f232b; --pm-chip-bg:#3a1f26; --pm-chip-fg:#ff8095;
         --pm-chip-n-bg:#2a2f39; --pm-chip-n-fg:#c9c4bb;
         --pm-hover:#2a2f39;
+        --pm-a:#5fcf8a; --pm-b:#f0a050;
+        --pm-view-bg:#1c3a29; --pm-view-fg:#7fdca0; --pm-view-bd:#3fa66a;
 """
 
 st.markdown(
@@ -6082,6 +6086,39 @@ if _view == "Model":
         st.session_state["goto_view"] = "Organisation"
         st.rerun()
 
+#: The Scenarios view's tabs (V7, #200), and the label of each by name.
+_SCENARIO_TABS = (":material/movie: Scenarios", ":material/alt_route: Conditions",
+                  ":material/play_circle: Simulation")
+_SCENARIO_TAB_BY_NAME = {t.split(": ", 1)[1]: t for t in _SCENARIO_TABS}
+#: Green / orange frames for an A / B pair of pickers (the colours of
+#: scenario_coverage.COLOR_A / COLOR_B, lightened on a dark theme).
+_AB_PICK_CSS = (
+    "<style>"
+    ".st-key-{a} [data-baseweb='select'] > div {{ border: 2px solid #145a32; }}"
+    ".st-key-{b} [data-baseweb='select'] > div {{ border: 2px solid #c2680a; }}"
+    ".st-key-{a} label p {{ color: var(--pm-a, #145a32); font-weight: 600; }}"
+    ".st-key-{b} label p {{ color: var(--pm-b, #c2680a); font-weight: 600; }}"
+    "</style>")
+
+
+def _sim_selection(synth_fp, ucm):
+    """The scenarios the Simulation tab has selected, read from any tab.
+
+    The Export menu cuts its filtered log to them; the tab may be closed
+    this run, so the sticky mirrors are read, clamped to the scenarios this
+    synthesis produced."""
+    res, err = _simulate_scenarios(synth_fp, ucm)
+    if err or not res:
+        return ()
+    names = [r.scenario for r in res]
+    if _sticky_get("sim_mode", "coverage") == "coverage":
+        picks = _sticky_get("sim_cov_picks", names[:1]) or []
+        return tuple(n for n in picks if n in names)
+    a = _sticky_get("sim_a", names[0])
+    b = _sticky_get("sim_b", names[min(1, len(names) - 1)])
+    return (a, b) if a in names and b in names else ()
+
+
 # ===== Scenarios view =====================================================
 if _view == "Scenarios":
     st.subheader("Synthesize executable scenarios")
@@ -6093,10 +6130,10 @@ if _view == "Scenarios":
             "to it (**Log filters** in the sidebar).",
             icon=":material/call_split:")
     st.caption(
-        "Concurrency-aware variant clustering on the discovered "
-        "process tree → one ScenarioDef per variant on the URN model, "
-        "attached to the UCM built with the sidebar's decomposition "
-        "setting."
+        "Executable scenarios synthesized from the log's variants. "
+        "**Scenarios** lists them, **Conditions** shows the guards mined "
+        "per OR-fork, and **Simulation** runs them on the model; "
+        "**Export** has the files."
     )
 
     # Detect sklearn so we can grey out data-driven cleanly.
@@ -6162,7 +6199,11 @@ if _view == "Scenarios":
             ),
         )
 
-    run = st.button(
+    # The run button and the Export menu share a row above the tabs; the
+    # menu is filled at the end of the view, once the Simulation tab has
+    # settled the selection its filtered log is cut to.
+    _scn_run_c, _scn_exp_c = st.columns([3, 1], vertical_alignment="bottom")
+    run = _scn_run_c.button(
         "Synthesize scenarios", type="primary", key="run_synth",
     )
 
@@ -6238,49 +6279,6 @@ if _view == "Scenarios":
                 "Configure the run above and click **Synthesize scenarios**."
             )
     else:
-        m1, m2, m3, m4, m5 = st.columns(5)
-        m1.metric("Variants", synth["n_variants"])
-        m2.metric("Sequence variants", synth["n_sequence_variants"])
-        m3.metric(
-            "Compression",
-            f"{synth['compression_ratio']:.3f}"
-            if synth["n_sequence_variants"] else "—",
-        )
-        m4.metric("Fitness", f"{synth['fitness_percentage'] * 100:.1f}%")
-        m5.metric("Scenarios", synth["n_scenarios"])
-
-        if synth["n_noise"]:
-            _gave_up = synth.get("n_budget_exhausted", 0)
-            _msg = (f"{synth['n_noise']} non-conforming case(s) bucketed "
-                    f"as noise (excluded from variants).")
-            if _gave_up:
-                # Separate the two reasons: only one of them says anything
-                # about the model. A truncated search reported alongside
-                # genuine misfits makes a timeout look like a finding.
-                _msg += (
-                    f" **{_gave_up} of those hit the replay search budget "
-                    "rather than being refuted by the model** — their "
-                    "signature was never determined, so the fitness above "
-                    "understates the model. Raising `max_replay_states` "
-                    "would judge them, at the cost of slower failures."
-                )
-            st.warning(_msg)
-
-        st.subheader("Variants")
-        st.dataframe(synth["variants_df"], width="stretch")
-
-        if synth["condition_df"] is not None:
-            st.subheader("Condition mining (per OR-fork)")
-            st.caption(
-                "Per-XOR DecisionTreeClassifier accuracy and the "
-                "post-minimisation expression emitted on each branch. "
-                "`skipped_reason=inside_loop` marks forks the "
-                "data-driven path cannot disambiguate from case-level "
-                "attributes."
-            )
-            st.dataframe(synth["condition_df"], width="stretch")
-
-        st.subheader("Downloads")
         stem = Path(log_name).stem
         # Filename suffix encodes strategy AND decomposition so a user
         # comparing several runs in a single folder can tell them apart.
@@ -6288,290 +6286,357 @@ if _view == "Scenarios":
         if decomposition_preset != "off":
             _suffix_bits.append(f"decomp_{decomposition_preset}")
         _jucm_suffix = "_".join(_suffix_bits)
-        # The .jucm is download-only (this view shows no model), so it is
-        # serialized only when the user asks — on one button, alongside the
-        # variant CSVs. The flag is keyed by the synthesis fingerprint, so a
-        # re-synthesis collapses it again.
-        _synth_dl_fp = st.session_state.get("synth_fp", "")
-        _synth_dl_ready = f"synth_dl::{_synth_dl_fp}"
-        if not st.session_state.get(_synth_dl_ready):
-            st.caption(
-                "Prepares the synthesized `.jucm` and the variant CSVs for "
-                "download. Built only when you ask."
-            )
-            if st.button("⬇ Prepare downloads", type="primary",
-                         key="synth_prep_dl"):
-                st.session_state[_synth_dl_ready] = True
-                st.rerun()
-        else:
-            with st.spinner("Building download files…"):
-                _scn_jucm = _scenario_jucm(_synth_dl_fp, synth["ucm"])
-            d1, d2, d3, d4 = st.columns(4)
-            d1.download_button(
-                "Download .jucm (scenarios)", data=_scn_jucm,
-                file_name=_safe_download_name(
-                    f"{stem}_{_jucm_suffix}", ".jucm"
-                ),
-                mime="application/xml",
-            )
-            d2.download_button(
+
+        # Three tabs, rendered lazily: only the open one runs (Simulation
+        # replays every scenario and draws the model). The open tab is a
+        # sticky main-area widget, so it survives leaving the view.
+        _stab_labels = list(_SCENARIO_TABS)
+        _want_stab = st.session_state.pop("_view_tab::Scenarios", None)
+        if _want_stab in _SCENARIO_TAB_BY_NAME:
+            _sticky_seed("scn_tab", _SCENARIO_TAB_BY_NAME[_want_stab])
+        _sticky("scn_tab", lambda: _stab_labels[0], options=_stab_labels)
+        _scn_tabs = st.tabs(_stab_labels, key="scn_tab", on_change="rerun")
+        _sticky_save("scn_tab")
+        if _scn_tabs[0].open:
+            with _scn_tabs[0]:
+                m1, m2, m3, m4, m5 = st.columns(5)
+                m1.metric("Variants", synth["n_variants"])
+                m2.metric("Sequence variants", synth["n_sequence_variants"])
+                m3.metric(
+                    "Compression",
+                    f"{synth['compression_ratio']:.3f}"
+                    if synth["n_sequence_variants"] else "—",
+                )
+                m4.metric("Fitness", f"{synth['fitness_percentage'] * 100:.1f}%")
+                m5.metric("Scenarios", synth["n_scenarios"])
+
+                if synth["n_noise"]:
+                    _gave_up = synth.get("n_budget_exhausted", 0)
+                    _msg = (f"{synth['n_noise']} non-conforming case(s) bucketed "
+                            f"as noise (excluded from variants).")
+                    if _gave_up:
+                        # Separate the two reasons: only one of them says anything
+                        # about the model. A truncated search reported alongside
+                        # genuine misfits makes a timeout look like a finding.
+                        _msg += (
+                            f" **{_gave_up} of those hit the replay search budget "
+                            "rather than being refuted by the model** — their "
+                            "signature was never determined, so the fitness above "
+                            "understates the model. Raising `max_replay_states` "
+                            "would judge them, at the cost of slower failures."
+                        )
+                    st.warning(_msg)
+
+                st.dataframe(synth["variants_df"], width="stretch")
+        if _scn_tabs[1].open:
+            with _scn_tabs[1]:
+                if synth["condition_df"] is not None:
+                    st.caption(
+                        "Per-XOR DecisionTreeClassifier accuracy and the "
+                        "post-minimisation expression emitted on each branch. "
+                        "`skipped_reason=inside_loop` marks forks the "
+                        "data-driven path cannot disambiguate from case-level "
+                        "attributes."
+                    )
+                    st.dataframe(synth["condition_df"], width="stretch")
+                else:
+                    st.info(
+                        "Conditions are mined only with the **data-driven** "
+                        "condition strategy (above): a decision tree per OR-fork "
+                        "over the case attributes. With **variant**, each scenario "
+                        "replays its variant exactly and no guard is mined.",
+                        icon=":material/info:")
+        if _scn_tabs[2].open:
+            with _scn_tabs[2]:
+                # ---- Simulation ------------------------------------------------
+                # A tab of the Scenarios view rather than a view of its own: it
+                # runs the scenarios defined in the first tab. See
+                # docs/scenario_simulation.md.
+                st.caption(
+                    "Runs each scenario the way jUCMNav does — a token per enabled "
+                    "start point, an OR-fork picking the branch whose guard holds, "
+                    "an AND-join waiting for every arm — then colours what the "
+                    "selected scenarios walked. Hover any element for its detail."
+                )
+
+                _sim_results, _sim_err = _simulate_scenarios(
+                    _synth_fp, synth["ucm"])
+                if _sim_err:
+                    st.warning(f"Nothing to simulate: {_sim_err}")
+                elif not _sim_results:
+                    st.info("No scenarios on this model.")
+                else:
+                    _clean = [r for r in _sim_results if r.ok]
+                    _broken = [r for r in _sim_results if not r.ok]
+                    s1, s2, s3 = st.columns(3)
+                    s1.metric("Scenarios run", len(_sim_results))
+                    s2.metric("Ran cleanly", len(_clean))
+                    s3.metric("With problems", len(_broken),
+                              delta=None if not _broken else "see below",
+                              delta_color="inverse")
+
+                    if _broken:
+                        with st.expander(
+                                f":material/error: {len(_broken)} scenario(s) "
+                                "reported problems", expanded=False):
+                            st.caption(
+                                "The same kinds jUCMNav lists in its Problems view. "
+                                "`infinite_loop` is measured against jUCMNav's "
+                                "*maximum hit count* preference, which is a setting "
+                                "rather than a property of the model."
+                            )
+                            st.dataframe(
+                                pd.DataFrame([
+                                    {"scenario": pr.scenario, "kind": pr.kind,
+                                     "element": pr.node_type, "name": pr.node_name,
+                                     "detail": pr.detail}
+                                    for r in _broken for pr in r.problems
+                                ]), width="stretch")
+
+                    _names = [r.scenario for r in _sim_results]
+                    # These are main-area widgets, so their state must be sticky (see
+                    # _sticky) or leaving the view resets them — and they are persisted
+                    # in a saved project, so the radio's VALUES are the identifiers
+                    # ("coverage" / "compare") that the registry stores, with the words
+                    # supplied by format_func. Same discipline as the view radio: never
+                    # persist a label.
+                    _sticky("sim_mode", lambda: "coverage",
+                            options=tuple(_SIM_MODES))
+                    _sim_mode_key = st.radio(
+                        "Highlight", options=list(_SIM_MODES), horizontal=True,
+                        key="sim_mode", format_func=lambda _m: _SIM_MODES[_m],
+                        help="**Coverage** paints what any of the selected scenarios "
+                             "walked. **Compare A vs B** paints one scenario "
+                             "green, the other orange, and what both walked purple.",
+                    )
+                    _sticky_save("sim_mode")
+
+                    if _sim_mode_key == "coverage":
+                        _sticky("sim_cov_picks", lambda: _names[:1])
+                        # Clamp to the scenarios this synthesis actually produced — a
+                        # resumed project can name scenarios a re-mine no longer has.
+                        # Done here rather than through _sticky's ``options`` because
+                        # that treats an empty list as "restore the default", which
+                        # would undo a deliberately cleared selection on every rerun.
+                        st.session_state["sim_cov_picks"] = [
+                            _n for _n in st.session_state["sim_cov_picks"]
+                            if _n in _names]
+                        _picks = tuple(st.multiselect(
+                            "Scenarios to highlight", options=_names,
+                            key="sim_cov_picks",
+                            help="Coverage is a set: an element a loop enters nine "
+                                 "times is covered once.",
+                        ))
+                        _sticky_save("sim_cov_picks")
+                    else:
+                        ab1, ab2 = st.columns(2)
+                        _sticky("sim_a", lambda: _names[0], options=_names)
+                        with ab1.container(key="sim_pick_a"):
+                            _a = st.selectbox("A (green)", options=_names,
+                                              key="sim_a")
+                        _sticky_save("sim_a")
+                        _sticky("sim_b", lambda: _names[min(1, len(_names) - 1)],
+                                options=_names)
+                        with ab2.container(key="sim_pick_b"):
+                            _b = st.selectbox("B (orange)", options=_names,
+                                              key="sim_b")
+                        _sticky_save("sim_b")
+                        st.html(_AB_PICK_CSS.format(a="sim_pick_a", b="sim_pick_b"))
+                        _picks = (_a, _b)
+                        if _a == _b:
+                            st.info(
+                                "A and B are the same scenario, so everything it "
+                                "walked is shared — pick two to see a difference.")
+
+                    if not _picks:
+                        st.info("Select at least one scenario to highlight.")
+                    else:
+                        _svg_cov, _payload, _svg_cov_err = _simulation_svg(
+                            _synth_fp, style, _sim_mode_key, _picks,
+                            synth["ucm"], _sim_results, currency=currency)
+
+                        if _sim_mode_key == "coverage" and _payload is not None:
+                            # Split rather than one number: a run can walk every
+                            # node and still miss segments, and the gap between the
+                            # two says whether what is left over is real behaviour
+                            # or just empty alternatives.
+                            _ec, _et = _payload.elements
+                            _pc, _pt = _payload.paths
+                            c1, c2 = st.columns(2)
+                            c1.metric(
+                                "Elements", f"{_ec:,} / {_et:,}",
+                                f"{_payload.element_fraction * 100:.1f}%",
+                                delta_color="off",
+                                help="Path nodes: start and end points, "
+                                     "responsibilities, forks and joins, stubs.")
+                            c2.metric(
+                                "Paths", f"{_pc:,} / {_pt:,}",
+                                f"{_payload.path_fraction * 100:.1f}%",
+                                delta_color="off",
+                                help="Path segments between nodes. Usually the "
+                                     "harder number — there are more of them, and "
+                                     "an alternative carrying no responsibility "
+                                     "shows up here and nowhere else.")
+                            st.caption(
+                                "Against the **whole model**, every map included. A "
+                                "single scenario reads low because it walks one path "
+                                "through a model that contains every path. Elements "
+                                "at 100% with paths below it means what is left "
+                                "uncovered is segments, not behaviour."
+                            )
+                            with st.expander("Coverage by element kind",
+                                             expanded=False):
+                                st.caption(
+                                    "One percentage hides that a scenario can walk "
+                                    "every responsibility while leaving most "
+                                    "connections untouched."
+                                )
+                                st.dataframe(pd.DataFrame([
+                                    {"element": k, "covered": v[0], "total": v[1],
+                                     "%": f"{(v[0] / v[1] * 100) if v[1] else 0:.0f}%"}
+                                    for k, v in _payload.by_kind().items()
+                                ]), width="stretch")
+                        elif _payload is not None:
+                            d1, d2, d3, d4 = st.columns(4)
+                            d1.metric("Only A", f"{len(_payload.a_only):,}")
+                            d2.metric("Only B", f"{len(_payload.b_only):,}")
+                            d3.metric("Both", f"{len(_payload.both):,}")
+                            d4.metric("Agreement",
+                                      f"{_payload.agreement * 100:.0f}%")
+                            st.caption(
+                                "Agreement is the share of everything either "
+                                "scenario walked that **both** walked. "
+                                f"{len(_payload.neither):,} element(s) were walked "
+                                "by neither."
+                            )
+
+                        if overlay_heatmap:
+                            st.info(
+                                "The performance overlay's heat-map is suspended "
+                                "while a highlight is on — both colour the same "
+                                "elements, so only one can be read at a time.",
+                                icon=":material/palette:")
+
+                        if _svg_cov:
+                            _svg_viewer(_svg_cov, height=620, key="sim_svg")
+                        else:
+                            st.warning(
+                                "Could not render the highlighted model. "
+                                + (_svg_cov_err or "No picture was produced."))
+
+        # ---- Export ----------------------------------------------------
+        # Every download in one menu, as in the Model view. A "Prepare…"
+        # press reruns the app, which closes the menu; reopening it shows
+        # the ready download.
+        with _scn_exp_c.popover("Export", icon=":material/download:",
+                                width="stretch",
+                                help="Scenarios .jucm, variant tables, and "
+                                     "the log cut to the Simulation's "
+                                     "selection"):
+            st.markdown("**Scenarios**")
+            # The .jucm is serialized only when asked. The flag is keyed by
+            # the synthesis fingerprint, so a re-synthesis re-arms it.
+            _synth_dl_fp = st.session_state.get("synth_fp", "")
+            _synth_dl_ready = f"synth_dl::{_synth_dl_fp}"
+            if not st.session_state.get(_synth_dl_ready):
+                if st.button("Prepare .jucm (scenarios)…", key="synth_prep_dl",
+                             width="stretch",
+                             help="Serializes the model with its scenarios. "
+                                  "Built only when you ask."):
+                    st.session_state[_synth_dl_ready] = True
+                    st.rerun()
+            else:
+                with st.spinner("Building the .jucm…"):
+                    _scn_jucm = _scenario_jucm(_synth_dl_fp, synth["ucm"])
+                st.download_button(
+                    "Download .jucm (scenarios)", data=_scn_jucm,
+                    file_name=_safe_download_name(
+                        f"{stem}_{_jucm_suffix}", ".jucm"),
+                    mime="application/xml", key="synth_jucm_dl",
+                    width="stretch",
+                )
+            st.download_button(
                 "variants.csv", data=synth["variants_csv"],
                 file_name=_safe_download_name(f"{stem}_variants", ".csv"),
-                mime="text/csv",
+                mime="text/csv", key="synth_variants_dl", width="stretch",
             )
-            d3.download_button(
+            st.download_button(
                 "case_variant_map.csv", data=synth["case_map_csv"],
                 file_name=_safe_download_name(
                     f"{stem}_case_variant_map", ".csv"),
-                mime="text/csv",
+                mime="text/csv", key="synth_casemap_dl", width="stretch",
             )
             if synth["condition_csv"] is not None:
-                d4.download_button(
-                    "condition_mining.csv",
-                    data=synth["condition_csv"],
+                st.download_button(
+                    "condition_mining.csv", data=synth["condition_csv"],
                     file_name=_safe_download_name(
-                        f"{stem}_condition_mining", ".csv"
-                    ),
-                    mime="text/csv",
+                        f"{stem}_condition_mining", ".csv"),
+                    mime="text/csv", key="synth_cond_dl", width="stretch",
                 )
             else:
-                d4.caption(
-                    "_condition_mining.csv is only emitted in "
-                    "data-driven mode._"
-                )
+                st.caption("condition_mining.csv comes with the "
+                           "data-driven strategy only.")
 
-        # ---- Simulation ------------------------------------------------
-        # Bottom of the Scenarios view rather than a view of its own: the
-        # scenarios are defined right above, and "Compare" already means
-        # comparing family members. See docs/scenario_simulation.md.
-        st.divider()
-        st.subheader(":material/play_circle: Simulation")
-        st.caption(
-            "Runs each scenario the way jUCMNav does — a token per enabled "
-            "start point, an OR-fork picking the branch whose guard holds, "
-            "an AND-join waiting for every arm — then colours what the "
-            "selected scenarios walked. Hover any element for its detail."
-        )
-
-        _sim_results, _sim_err = _simulate_scenarios(
-            _synth_fp, synth["ucm"])
-        if _sim_err:
-            st.warning(f"Nothing to simulate: {_sim_err}")
-        elif not _sim_results:
-            st.info("No scenarios on this model.")
-        else:
-            _clean = [r for r in _sim_results if r.ok]
-            _broken = [r for r in _sim_results if not r.ok]
-            s1, s2, s3 = st.columns(3)
-            s1.metric("Scenarios run", len(_sim_results))
-            s2.metric("Ran cleanly", len(_clean))
-            s3.metric("With problems", len(_broken),
-                      delta=None if not _broken else "see below",
-                      delta_color="inverse")
-
-            if _broken:
-                with st.expander(
-                        f":material/error: {len(_broken)} scenario(s) "
-                        "reported problems", expanded=False):
-                    st.caption(
-                        "The same kinds jUCMNav lists in its Problems view. "
-                        "`infinite_loop` is measured against jUCMNav's "
-                        "*maximum hit count* preference, which is a setting "
-                        "rather than a property of the model."
-                    )
-                    st.dataframe(
-                        pd.DataFrame([
-                            {"scenario": pr.scenario, "kind": pr.kind,
-                             "element": pr.node_type, "name": pr.node_name,
-                             "detail": pr.detail}
-                            for r in _broken for pr in r.problems
-                        ]), width="stretch")
-
-            _names = [r.scenario for r in _sim_results]
-            # These are main-area widgets, so their state must be sticky (see
-            # _sticky) or leaving the view resets them — and they are persisted
-            # in a saved project, so the radio's VALUES are the identifiers
-            # ("coverage" / "compare") that the registry stores, with the words
-            # supplied by format_func. Same discipline as the view radio: never
-            # persist a label.
-            _sticky("sim_mode", lambda: "coverage",
-                    options=tuple(_SIM_MODES))
-            _sim_mode_key = st.radio(
-                "Highlight", options=list(_SIM_MODES), horizontal=True,
-                key="sim_mode", format_func=lambda _m: _SIM_MODES[_m],
-                help="**Coverage** paints what any of the selected scenarios "
-                     "walked. **Compare A vs B** paints one scenario "
-                     "green, the other orange, and what both walked purple.",
-            )
-            _sticky_save("sim_mode")
-
-            if _sim_mode_key == "coverage":
-                _sticky("sim_cov_picks", lambda: _names[:1])
-                # Clamp to the scenarios this synthesis actually produced — a
-                # resumed project can name scenarios a re-mine no longer has.
-                # Done here rather than through _sticky's ``options`` because
-                # that treats an empty list as "restore the default", which
-                # would undo a deliberately cleared selection on every rerun.
-                st.session_state["sim_cov_picks"] = [
-                    _n for _n in st.session_state["sim_cov_picks"]
-                    if _n in _names]
-                _picks = tuple(st.multiselect(
-                    "Scenarios to highlight", options=_names,
-                    key="sim_cov_picks",
-                    help="Coverage is a set: an element a loop enters nine "
-                         "times is covered once.",
-                ))
-                _sticky_save("sim_cov_picks")
+            # ---- the Simulation's selection as a sub-log ----------------
+            # The selection in the Simulation tab is a set of behavioural
+            # variants, and clustering already knows which cases fell into
+            # each. Selecting the variants worth trusting and exporting their
+            # cases is how a noisy log gets cleaned; cases that replayed as
+            # noise belong to no variant, so they drop out by construction.
+            st.markdown("**Filtered log**")
+            _exp_picks = _sim_selection(_synth_fp, synth["ucm"])
+            if not _exp_picks:
+                st.caption("Select scenarios in the **Simulation** tab: "
+                           "this exports the cases of their variants.")
             else:
-                ab1, ab2 = st.columns(2)
-                _sticky("sim_a", lambda: _names[0], options=_names)
-                _a = ab1.selectbox("A (green)", options=_names, key="sim_a")
-                _sticky_save("sim_a")
-                _sticky("sim_b", lambda: _names[min(1, len(_names) - 1)],
-                        options=_names)
-                _b = ab2.selectbox("B (orange)", options=_names, key="sim_b")
-                _sticky_save("sim_b")
-                _picks = (_a, _b)
-                if _a == _b:
-                    st.info(
-                        "A and B are the same scenario, so everything it "
-                        "walked is shared — pick two to see a difference.")
-
-            if not _picks:
-                st.info("Select at least one scenario to highlight.")
-            else:
-                _svg_cov, _payload, _svg_cov_err = _simulation_svg(
-                    _synth_fp, style, _sim_mode_key, _picks,
-                    synth["ucm"], _sim_results, currency=currency)
-
-                if _sim_mode_key == "coverage" and _payload is not None:
-                    # Split rather than one number: a run can walk every
-                    # node and still miss segments, and the gap between the
-                    # two says whether what is left over is real behaviour
-                    # or just empty alternatives.
-                    _ec, _et = _payload.elements
-                    _pc, _pt = _payload.paths
-                    c1, c2 = st.columns(2)
-                    c1.metric(
-                        "Elements", f"{_ec:,} / {_et:,}",
-                        f"{_payload.element_fraction * 100:.1f}%",
-                        delta_color="off",
-                        help="Path nodes: start and end points, "
-                             "responsibilities, forks and joins, stubs.")
-                    c2.metric(
-                        "Paths", f"{_pc:,} / {_pt:,}",
-                        f"{_payload.path_fraction * 100:.1f}%",
-                        delta_color="off",
-                        help="Path segments between nodes. Usually the "
-                             "harder number — there are more of them, and "
-                             "an alternative carrying no responsibility "
-                             "shows up here and nowhere else.")
-                    st.caption(
-                        "Against the **whole model**, every map included. A "
-                        "single scenario reads low because it walks one path "
-                        "through a model that contains every path. Elements "
-                        "at 100% with paths below it means what is left "
-                        "uncovered is segments, not behaviour."
-                    )
-                    with st.expander("Coverage by element kind",
-                                     expanded=False):
-                        st.caption(
-                            "One percentage hides that a scenario can walk "
-                            "every responsibility while leaving most "
-                            "connections untouched."
-                        )
-                        st.dataframe(pd.DataFrame([
-                            {"element": k, "covered": v[0], "total": v[1],
-                             "%": f"{(v[0] / v[1] * 100) if v[1] else 0:.0f}%"}
-                            for k, v in _payload.by_kind().items()
-                        ]), width="stretch")
-                elif _payload is not None:
-                    d1, d2, d3, d4 = st.columns(4)
-                    d1.metric("Only A", f"{len(_payload.a_only):,}")
-                    d2.metric("Only B", f"{len(_payload.b_only):,}")
-                    d3.metric("Both", f"{len(_payload.both):,}")
-                    d4.metric("Agreement",
-                              f"{_payload.agreement * 100:.0f}%")
-                    st.caption(
-                        "Agreement is the share of everything either "
-                        "scenario walked that **both** walked. "
-                        f"{len(_payload.neither):,} element(s) were walked "
-                        "by neither."
-                    )
-
-                # ---- the selection as a sub-log ------------------------
-                # The selection above is a set of behavioural variants, and
-                # clustering already knows which cases fell into each. So the
-                # same picker that says "highlight these" also says "keep
-                # these": selecting the variants worth trusting and exporting
-                # their cases is how a noisy log gets cleaned, and cases that
-                # replayed as noise belong to no variant, so they drop out by
-                # construction rather than by a threshold.
-                # Stay open once a build has been asked for: the button
-                # triggers a rerun, and an expander that defaults closed would
-                # fold the result away the moment it was ready.
-                _sublog_ready = (st.session_state.get("sim_sublog_for")
-                                 == (_synth_fp, _picks))
-                with st.expander(
-                        ":material/filter_alt: Export the log for the "
-                        "selected variants", expanded=_sublog_ready):
-                    _n_sel = len({_p.split("_", 1)[0] for _p in _picks})
-                    st.caption(
-                        f"The event log reduced to the cases belonging to the "
-                        f"**{_n_sel}** selected variant(s) — same columns, "
-                        f"same order, and the global log filter already "
-                        f"applied, so it re-mines exactly like the model "
-                        f"above. Cases that replayed as noise belong to no "
-                        f"variant and are excluded."
-                    )
-                    if st.button("Prepare the filtered log",
-                                 key="sim_sublog_go",
+                _n_sel = len({_p.split("_", 1)[0] for _p in _exp_picks})
+                st.caption(
+                    f"The cases of the **{_n_sel}** variant(s) selected in "
+                    "the Simulation tab: same columns, same order, the log "
+                    "filter already applied. Noise cases are excluded.")
+                if st.session_state.get("sim_sublog_for") != (_synth_fp,
+                                                              _exp_picks):
+                    if st.button("Prepare the filtered log…",
+                                 key="sim_sublog_go", width="stretch",
                                  help="Serializing XES is not free on a large "
                                       "log, so it is built on request."):
-                        st.session_state["sim_sublog_for"] = (_synth_fp, _picks)
-                    _want = st.session_state.get("sim_sublog_for")
-                    if _want == (_synth_fp, _picks):
-                        try:
-                            _xes, _csv, _nc, _ne = _variant_log_export(
-                                _synth_fp, _picks, log_bytes, log_kind,
-                                csv_columns, filter_spec, file_hash,
-                                synth["clustering"])
-                        except Exception as exc:      # pragma: no cover - env
-                            st.error(f"Could not build the filtered log: "
-                                     f"{type(exc).__name__}: {exc}")
-                        else:
-                            m1, m2 = st.columns(2)
-                            m1.metric("Cases kept", f"{_nc:,}",
-                                      f"{_nc - mined['n_cases']:+,}",
-                                      delta_color="off")
-                            m2.metric("Events kept", f"{_ne:,}",
-                                      f"{_ne - mined['n_events']:+,}",
-                                      delta_color="off")
-                            f1, f2 = st.columns(2)
-                            f1.download_button(
-                                "⬇ filtered log (.xes)", data=_xes,
-                                file_name=_safe_download_name(
-                                    f"{stem}_variants", ".xes"),
-                                mime="application/xml", width="stretch")
-                            f2.download_button(
-                                "⬇ filtered log (.csv)", data=_csv,
-                                file_name=_safe_download_name(
-                                    f"{stem}_variants", ".csv"),
-                                mime="text/csv", width="stretch")
-
-                if overlay_heatmap:
-                    st.info(
-                        "The performance overlay's heat-map is suspended "
-                        "while a highlight is on — both colour the same "
-                        "elements, so only one can be read at a time.",
-                        icon=":material/palette:")
-
-                if _svg_cov:
-                    _svg_viewer(_svg_cov, height=620, key="sim_svg")
+                        st.session_state["sim_sublog_for"] = (_synth_fp,
+                                                              _exp_picks)
+                        st.rerun()
                 else:
-                    st.warning(
-                        "Could not render the highlighted model. "
-                        + (_svg_cov_err or "No picture was produced."))
+                    try:
+                        _xes, _csv, _nc, _ne = _variant_log_export(
+                            _synth_fp, _exp_picks, log_bytes, log_kind,
+                            csv_columns, filter_spec, file_hash,
+                            synth["clustering"])
+                    except Exception as exc:      # pragma: no cover - env
+                        st.error(f"Could not build the filtered log: "
+                                 f"{type(exc).__name__}: {exc}")
+                    else:
+                        st.caption(
+                            f"{_nc:,} cases ({_nc - mined['n_cases']:+,}) · "
+                            f"{_ne:,} events ({_ne - mined['n_events']:+,})")
+                        st.download_button(
+                            "Filtered log (.xes)", data=_xes,
+                            file_name=_safe_download_name(
+                                f"{stem}_variants", ".xes"),
+                            mime="application/xml", key="sim_sublog_xes",
+                            width="stretch")
+                        st.download_button(
+                            "Filtered log (.csv)", data=_csv,
+                            file_name=_safe_download_name(
+                                f"{stem}_variants", ".csv"),
+                            mime="text/csv", key="sim_sublog_csv",
+                            width="stretch")
+
+    with st.expander("Technical details"):
+        st.caption(
+            "Concurrency-aware variant clustering on the discovered "
+            "process tree → one ScenarioDef per variant on the URN model, "
+            "attached to the UCM built with the sidebar's decomposition "
+            "setting. The simulation follows jUCMNav's traversal semantics; "
+            "see docs/scenario_simulation.md."
+        )
 
 #: The Family view's tabs (V7, #199), and the label of each by name: the
 #: open tab is stored by label (what st.tabs reports).
@@ -7111,17 +7176,8 @@ if _view == "Family":
                                                 key="cmp_cell_b",
                                                 format_func=_cell_fmt)
                     _sticky_save("cmp_cell_b")
-                    st.html(
-                        "<style>"
-                        ".st-key-cmp_pick_a [data-baseweb='select'] > div "
-                        "{ border: 2px solid #145a32; }"
-                        ".st-key-cmp_pick_b [data-baseweb='select'] > div "
-                        "{ border: 2px solid #c2680a; }"
-                        ".st-key-cmp_pick_a label p { color: #145a32; "
-                        "font-weight: 600; }"
-                        ".st-key-cmp_pick_b label p { color: #c2680a; "
-                        "font-weight: 600; }"
-                        "</style>")
+                    st.html(_AB_PICK_CSS.format(a="cmp_pick_a",
+                                                b="cmp_pick_b"))
                     _ia, _ib = _labels.index(_a_label), _labels.index(_b_label)
                     _A, _B = _stats.cells[_ia], _stats.cells[_ib]
 
