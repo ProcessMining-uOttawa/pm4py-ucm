@@ -174,7 +174,16 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `_TOKENS_LIGHT/_DARK`. `views.py` is an imported module: a dev server
   must be restarted to pick up a change to it (app.py reruns).
 
-Still open in #196: `0.10.0a1`, the second deployment.
+**0.10.0a1** (2026-12-02): `next` carries version `0.10.0a1` — a GitHub
+pre-release only, **not on PyPI** (the maintainer's choice: the Streamlit
+app installs the checkout with `-e .`, so it needs no PyPI build). The
+second Streamlit Cloud app follows `next` (main file
+`web/streamlit_app_v7.py`; the maintainer creates and owns it). While the
+version is a pre-release (`constants._prerelease_kind`) the app says so:
+"(pre-release)" in the tab title, an amber rail badge, and a strip above
+the view bar linking to the stable app. Bump to `0.10.0a2` / `b1` / `rc1`
+in the same three places (pyproject, `__version__`,
+`codegen.GENERATOR_VERSION`); the label disappears at `0.10.0`.
 
 ---
 

@@ -95,7 +95,9 @@ from ucm_app.constants import (  # noqa: F401
     _SAMPLE_DESCRIPTIONS,
     _SAMPLE_FEATURES,
     _SIM_MODES,
+    _STABLE_APP_URL,
     _TABLE_KINDS,
+    _prerelease_kind,
 )
 from ucm_app.logio import (  # noqa: F401
     _arg_fingerprint,
@@ -1881,8 +1883,11 @@ def _fmt_duration_s(seconds) -> str:
 
 # The rail is this app's primary navigation, not an optional settings
 # drawer — it must never open collapsed, whatever the viewport.
+#: Set while the package version is a pre-release (0.10.0a1, …): the app
+#: then says so in the tab title, in the rail and at the top of the page.
+_PRERELEASE = _prerelease_kind(getattr(pm4py_ucm, "__version__", ""))
 st.set_page_config(
-    page_title="PM4Py-UCM",
+    page_title="PM4Py-UCM" + (" (pre-release)" if _PRERELEASE else ""),
     page_icon=str(_LOGO_PATH) if _LOGO_PATH.is_file() else None,
     layout="wide", initial_sidebar_state="expanded",
 )
@@ -1925,6 +1930,7 @@ _TOKENS_LIGHT = """
         --pm-hover:#e9e6e0;
         --pm-a:#145a32; --pm-b:#c2680a;
         --pm-view-bg:#e3f1e7; --pm-view-fg:#1e6b3a; --pm-view-bd:#2e8b57;
+        --pm-pre-bg:#fff4d6; --pm-pre-fg:#6b4200; --pm-pre-bd:#e0a800;
 """
 # Garnet lifts to #ff6b81 on dark for the same reason it does in the
 # island: #8f001a on a dark surface is 1.6:1.
@@ -1937,6 +1943,7 @@ _TOKENS_DARK = """
         --pm-hover:#2a2f39;
         --pm-a:#5fcf8a; --pm-b:#f0a050;
         --pm-view-bg:#1c3a29; --pm-view-fg:#7fdca0; --pm-view-bd:#3fa66a;
+        --pm-pre-bg:#33270b; --pm-pre-fg:#ffd27a; --pm-pre-bd:#a77a12;
 """
 
 st.markdown(
@@ -1980,6 +1987,23 @@ st.markdown(
         text-align: center;
       }
       .pm-byline a { color: var(--pm-muted); text-decoration: none; }
+      /* Pre-release label (rail badge and top-of-page strip): amber, in
+         both themes, so it never reads as an error or as the green of
+         navigation. */
+      .pm-pre {
+        display:inline-block; font-size:10.5px; font-weight:700;
+        letter-spacing:.05em; text-transform:uppercase;
+        color:var(--pm-pre-fg); background:var(--pm-pre-bg);
+        border:1px solid var(--pm-pre-bd);
+        border-radius:10px; padding:1px 8px; margin:2px auto 4px;
+      }
+      .pm-pre-strip {
+        font-size:13px; color:var(--pm-pre-fg); background:var(--pm-pre-bg);
+        border:1px solid var(--pm-pre-bd); border-radius:8px;
+        padding:6px 12px; margin:0 0 10px;
+      }
+      .pm-pre-strip a { color:var(--pm-pre-fg); font-weight:600;
+                        text-decoration:underline; }
       .pm-byline a:hover {
         text-decoration: underline; color: var(--pm-ink);
       }
@@ -4001,6 +4025,12 @@ with st.sidebar:
         f'rel="noopener">Daniel Amyot</a>, uOttawa, 2026</div>',
         unsafe_allow_html=True,
     )
+    if _PRERELEASE:
+        st.markdown(
+            f'<div style="text-align:center"><span class="pm-pre" '
+            f'title="A {_PRERELEASE} of the next version: features and '
+            f'saved projects may still change.">Pre-release · '
+            f'{_PRERELEASE}</span></div>', unsafe_allow_html=True)
     # The log card (V7, #187): what is open. Filled in further down, once
     # the log is read and mined; until then it says no log is open.
     _rail_card = st.empty()
@@ -4370,6 +4400,16 @@ with st.sidebar:
 # The views are the app's main navigation, so they sit at the top of the main
 # area, always visible (the sidebar collapses on a narrow window). The slot
 # is reserved here and filled once a log is loaded, just before the views.
+# A pre-release says so above it, on every page, with the way back to the
+# stable app.
+if _PRERELEASE:
+    st.markdown(
+        f'<div class="pm-pre-strip"><b>Pre-release</b> — pm4py-ucm '
+        f'{_html_escape_min(_version)} ({_PRERELEASE}), the new interface '
+        f'under development. Features and saved projects may still change. '
+        f'The stable version: <a href="{_STABLE_APP_URL}" target="_blank" '
+        f'rel="noopener">pm4py-ucm.streamlit.app</a>.</div>',
+        unsafe_allow_html=True)
 _viewbar_slot = st.container()
 if _RECENT_OK:
     try:

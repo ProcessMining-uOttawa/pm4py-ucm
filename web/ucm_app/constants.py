@@ -71,3 +71,21 @@ _TABLE_SUFFIXES = {
     ".parquet": "parquet", ".pq": "parquet",
 }
 _LOG_SUFFIXES = (".xes.gz", ".xes", ".zip", ".gz") + tuple(_TABLE_SUFFIXES)
+
+
+#: The stable app (the 0.9 line, from ``main``), named by a pre-release.
+_STABLE_APP_URL = "https://pm4py-ucm.streamlit.app/"
+
+
+def _prerelease_kind(version: str):
+    """``"alpha"`` / ``"beta"`` / ``"release candidate"`` / ``"development"``
+    for a PEP 440 pre-release or development version (``0.10.0a1``,
+    ``0.10.0rc2``, ``0.10.0.dev3``), else ``None`` — so the app labels
+    itself a pre-release exactly while the package version says so, and
+    the label goes away by itself with the final release."""
+    import re
+    m = re.search(r"\d(a|b|rc|\.dev)\d*$", str(version or "").strip())
+    if not m:
+        return None
+    return {"a": "alpha", "b": "beta", "rc": "release candidate",
+            ".dev": "development"}[m.group(1)]

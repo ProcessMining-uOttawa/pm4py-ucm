@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0a1] — 2026-12-02 (pre-release)
+
+The first pre-release of the 0.10 line: web app **V7**, from the `next`
+branch, deployed as its own Streamlit app for testing. Not published on
+PyPI (`pip install pm4py-ucm` still installs 0.9.7); a GitHub pre-release
+marks the tag. The app labels itself a pre-release — "(pre-release)" in
+the browser tab, an amber badge in the rail, and a strip at the top of
+every page linking to the stable app — exactly while the package version
+is an alpha, beta, release candidate or development version.
+
 ### Added
 
 - `decomposition.plan_outline(tree, decomposition)`: the maps a
