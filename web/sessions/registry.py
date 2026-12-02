@@ -225,6 +225,8 @@ WIDGET_PARAMS: Dict[str, str] = {
 NOT_PERSISTED: Dict[str, str] = {
     "model_svg_height": "a display preference (the Model diagram window's "
                         "height), not part of the analysis",
+    "family_tab": "a display choice (the Family view's open tab: Cells, "
+                  "Compare or Report), not part of the analysis",
     "cfg_prune_on": "derived on restore: the Infrequent paths section is "
                     "open exactly when prune_min_cases or prune_min_share "
                     "is set",

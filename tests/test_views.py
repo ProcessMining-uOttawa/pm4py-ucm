@@ -33,7 +33,10 @@ def test_the_default_view_is_the_projects_default():
 
 def test_current_falls_back_on_an_unknown_view():
     assert views.current({}) == "Model"
-    assert views.current({"view": "Compare"}) == "Compare"
+    # Compare was merged into Family (#199): it opens Family's Compare tab.
+    state = {"view": "Compare"}
+    assert views.current(state) == "Family"
+    assert state == {"view": "Family", "_view_tab::Family": "Compare"}
     # A project saved by a newer app may name a view this one lacks.
     assert views.current({"view": "Goal model"}) == "Model"
 

@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `handover_graph(node_urls=True)` also marks nodes and edges with SVG
   classes (`pm-perf pm-<id>`, `pm-from-<id> pm-to-<id>`), so a viewer can
   highlight one performer's hand-offs.
+- `FamilyStats.pair_verdict(a, b)`: whether two family members are alike
+  (same activities, OR-fork shares and median durations close) or what
+  differs, in one line.
 
 ### Changed
 
@@ -33,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   edges"), a **Performers** table, and a **Rates & calendar** tab reserved
   for #175. Opening the view mines the network. The Model view keeps
   performers as components, the cost overlays and *Costs by performer*.
+- Web app V7 (#199): **Family and Compare are one view.** The attribute
+  choice (with *💡 Suggest attributes*) sits above three tabs — Cells,
+  Compare, Report — rendered lazily; A/B pickers coloured green/orange
+  with case counts and a one-line verdict; the report and the model files
+  in Report. `active_view: "Compare"` opens Family on its Compare tab.
 
 ## [0.9.7] — 2026-11-29
 

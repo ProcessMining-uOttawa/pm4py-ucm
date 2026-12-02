@@ -2438,8 +2438,9 @@ def _apply_project_config(cfg, fh, csv_columns=None):
         # pick up when it renders (see the Family downloads section).
         ss["_pending_family_dedup"] = bool(cfg["family_dedup"])
     if _fa:
-        notes.append("the Family tab re-mines automatically when you open it; "
-                     "Compare then follows.")
+        notes.append("the Family view re-mines the family automatically "
+                     "when you open its Cells tab; Compare and Report then "
+                     "follow.")
     ss["_project_restore"] = pr
     return notes
 
@@ -3684,7 +3685,7 @@ def _overlay_window(h: str, has_costs: bool):
             captions=[n + ("" if family or i == 0 else " · needs a family")
                       for i, n in enumerate(_HEAT_SCOPE_NOTES)],
             help="In the single-model Model view the last two are the whole "
-                 "model; they differ in the Family and Compare views.")
+                 "model; they differ in the Family view.")
         st.checkbox(
             "Replay the log for traversal counts", key="ovl_replay",
             help="The traversal metrics count how often the log walks the "
@@ -4046,7 +4047,7 @@ with st.sidebar:
                 "Unlike the noise threshold, this acts on the finished model, "
                 "using how often the log actually walks each branch, so the "
                 "structure of what remains does not change. In a split model "
-                "and in the Family and Compare views, every model is judged on "
+                "and in the Family view, every model is judged on "
                 "its own cases."
             ),
         )
@@ -6572,17 +6573,26 @@ if _view == "Scenarios":
                         "Could not render the highlighted model. "
                         + (_svg_cov_err or "No picture was produced."))
 
+#: The Family view's tabs (V7, #199), and the label of each by name: the
+#: open tab is stored by label (what st.tabs reports).
+_FAMILY_TABS = (":material/grid_view: Cells", ":material/balance: Compare",
+                ":material/description: Report")
+_FAMILY_TAB_BY_NAME = {t.split(": ", 1)[1]: t for t in _FAMILY_TABS}
+_FAMILY_STALE_NOTE = (
+    "The attributes above changed since the family was mined: mine it "
+    "again in the **Cells** tab to compare and report on them.")
+
 # ===== Family view ========================================================
 if _view == "Family":
     st.subheader("Model family by case attributes")
     st.caption(
-        "Partition the log by 1–2 case-level attributes (e.g. cancer "
-        "type × age group) and mine one model per combination. The "
-        "sidebar's decomposition setting applies to every cell (flat "
-        "vs decomposed). Outputs: a grid rendering, one .jucm per "
-        "cell (zip), a combined multi-map .jucm, and an overarching "
-        "model whose **dynamic stub** selects the applicable plug-in "
-        "via attribute conditions, with one strategy per combination."
+        "One model per value (or pair of values) of 1–2 case-level "
+        "attributes, compared side by side. **Cells** mines the family "
+        "(the sidebar's decomposition applies to every cell), "
+        "**Compare** puts two of its processes side by side, and "
+        "**Report** holds the interactive report and the model files "
+        "(one .jucm per cell, a combined .jucm, and an umbrella model "
+        "whose **dynamic stub** selects the applicable plug-in)."
     )
 
     try:
@@ -6613,9 +6623,13 @@ if _view == "Family":
                 log_bytes, log_kind, csv_columns, filter_spec, file_hash)
         except Exception:
             _advice = []
-        if _advice:
-            with st.expander("💡 Suggested attributes to partition on",
-                             expanded=True):
+        # The attribute row (V7, #199): the two pickers and the advisor,
+        # above the tabs, so all three tabs share one choice.
+        pc1, pc2, pc_s = st.columns(3, vertical_alignment="bottom")
+        with pc_s.popover("💡 Suggest attributes", width="stretch"):
+            if not _advice:
+                st.caption("No suggestion for this log.")
+            else:
                 st.caption(
                     "Ranked by discriminative power — control-flow divergence "
                     "(how much the trace variant depends on the attribute) plus "
@@ -6633,8 +6647,7 @@ if _view == "Family":
                         "this log — the scores are low, so partitioning may "
                         "just reproduce similar models. (The ranking is "
                         "relative.)")
-
-        with st.expander("Detected case attributes", expanded=False):
+            st.markdown("**Detected case attributes**")
             st.dataframe(
                 pd.DataFrame(attr_rows), width="stretch",
                 hide_index=True,
@@ -6645,7 +6658,6 @@ if _view == "Family":
 
         # These config widgets live in the main area, so their state must be
         # made sticky (see _sticky) or navigating away and back resets them.
-        pc1, pc2 = st.columns(2)
 
         def _top_family_attribute():
             # The partition advisor's top suggestion (when it is a real one)
@@ -6667,7 +6679,7 @@ if _view == "Family":
         _attr2_opts = [_NONE_OPT] + [a for a in attr_names if a != attr1]
         _sticky("family_attr2", lambda: _NONE_OPT, options=_attr2_opts)
         attr2 = pc2.selectbox(
-            "Second attribute (optional)",
+            "Second attribute",
             options=_attr2_opts,
             key="family_attr2",
         )
@@ -6677,931 +6689,1001 @@ if _view == "Family":
         )
         # Stash for the project gather (which runs on any view).
         st.session_state["cfg_family_attrs"] = list(selected_attrs)
-
-        pc3, pc4, pc5 = st.columns(3)
-        _sticky("cfg_family_min_cases",
-                lambda: int(_rv("cfg_family_min_cases", 10)))
-        family_min_cases = pc3.number_input(
-            "Min cases per cell", min_value=1, max_value=100_000,
-            step=1, key="cfg_family_min_cases",
-            help=(
-                "Combinations with fewer cases are skipped (shown "
-                "grayed in the grid). Models mined from a handful of "
-                "traces overfit badly."
-            ),
-        )
-        _sticky_save("cfg_family_min_cases")
-        _sticky("cfg_family_max_values",
-                lambda: int(_rv("cfg_family_max_values", 8)))
-        family_max_values = pc4.number_input(
-            "Max values per attribute", min_value=2, max_value=20,
-            step=1, key="cfg_family_max_values",
-            help=(
-                "Cardinality cap per axis; the least frequent values "
-                "merge into an 'Other' bucket."
-            ),
-        )
-        _sticky_save("cfg_family_max_values")
-        _any_numeric = any(
-            attr_type.get(a) == "integer" for a in selected_attrs
-        )
-        _sticky("cfg_family_bins", lambda: int(_rv("cfg_family_bins", 4)))
-        family_bins = pc5.number_input(
-            "Bins (numeric attributes)", min_value=2, max_value=10,
-            step=1, disabled=not _any_numeric,
-            key="cfg_family_bins",
-            help=(
-                "Numeric attributes (e.g. age) are partitioned into "
-                "this many quantile ranges. A column with at most this "
-                "many distinct whole-number values (e.g. priority levels "
-                "1-5) gets one bin per value instead of ranges."
-            ),
-        )
-        _sticky_save("cfg_family_bins")
-
-        # Coverage heatmap BEFORE mining — see the cell sizes before
-        # committing to mining N models. A first (unfiltered) pass
-        # supplies the value axes for the per-attribute value filters;
-        # the displayed preview then honours the filters.
-        preview = None
-        family_include_values = None
-        try:
-            base_preview = _family_preview(
-                log_bytes, log_kind, csv_columns,
-                selected_attrs, int(family_min_cases),
-                int(family_max_values), int(family_bins),
-                None, filter_spec, file_hash,
-            )
-            filter_cols = st.columns(len(selected_attrs))
-            selections: Dict[str, Tuple[str, ...]] = {}
-            for i, attr in enumerate(selected_attrs):
-                display = (attr[len("case:"):]
-                           if attr.startswith("case:") else attr)
-                options = base_preview["axes"].get(display, [])
-                _vkey = f"family_values_{attr}"
-                _sticky(_vkey, lambda o=options: list(_rv(_vkey, o)),
-                        options=options)
-                picked = filter_cols[i].multiselect(
-                    f"Values of {display}",
-                    options=options,
-                    key=_vkey,
+        # Three tabs, rendered lazily: only the open one runs (the Compare
+        # tab draws two models, the Report tab builds the report). The open
+        # tab is a sticky main-area widget, like the pickers above.
+        _ftab_labels = list(_FAMILY_TABS)
+        _want_tab = st.session_state.pop("_view_tab::Family", None)
+        if _want_tab in _FAMILY_TAB_BY_NAME:
+            _sticky_seed("family_tab", _FAMILY_TAB_BY_NAME[_want_tab])
+        _sticky("family_tab", lambda: _ftab_labels[0], options=_ftab_labels)
+        _fam_tabs = st.tabs(_ftab_labels, key="family_tab", on_change="rerun")
+        _sticky_save("family_tab")
+        _mined_attrs = st.session_state.get("family_attrs_mined")
+        _family_stale = (st.session_state.get("family_result") is not None
+                         and _mined_attrs is not None
+                         and tuple(_mined_attrs) != tuple(selected_attrs))
+        if _fam_tabs[0].open:
+            with _fam_tabs[0]:
+                pc3, pc4, pc5 = st.columns(3)
+                _sticky("cfg_family_min_cases",
+                        lambda: int(_rv("cfg_family_min_cases", 10)))
+                family_min_cases = pc3.number_input(
+                    "Min cases per cell", min_value=1, max_value=100_000,
+                    step=1, key="cfg_family_min_cases",
                     help=(
-                        "Deselect values to exclude them from the "
-                        "family — their cases are dropped entirely."
+                        "Combinations with fewer cases are skipped (shown "
+                        "grayed in the grid). Models mined from a handful of "
+                        "traces overfit badly."
                     ),
                 )
-                _sticky_save(_vkey)
-                if picked and len(picked) < len(options):
-                    selections[attr] = tuple(picked)
-            family_include_values = (
-                tuple(sorted(selections.items())) if selections else None
-            )
-            st.session_state["cfg_family_include_values"] = (
-                family_include_values)
-            preview = (
-                base_preview if family_include_values is None
-                else _family_preview(
-                    log_bytes, log_kind, csv_columns,
-                    selected_attrs, int(family_min_cases),
-                    int(family_max_values), int(family_bins),
-                    family_include_values, filter_spec, file_hash,
+                _sticky_save("cfg_family_min_cases")
+                _sticky("cfg_family_max_values",
+                        lambda: int(_rv("cfg_family_max_values", 8)))
+                family_max_values = pc4.number_input(
+                    "Max values per attribute", min_value=2, max_value=20,
+                    step=1, key="cfg_family_max_values",
+                    help=(
+                        "Cardinality cap per axis; the least frequent values "
+                        "merge into an 'Other' bucket."
+                    ),
                 )
-            )
-        except Exception as exc:
-            st.error(
-                f"Partitioning failed: {type(exc).__name__}: {exc}"
-            )
-            with st.expander("Show technical details"):
-                st.code(traceback.format_exc(), language="text")
-
-        if preview is not None:
-            st.markdown("**Case coverage per combination** "
-                        "(mined cells need ≥ min cases)")
-            st.dataframe(preview["pivot"], width="stretch")
-            pm1, pm2, pm3, pm4 = st.columns(4)
-            pm1.metric("Cells to mine", preview["n_cells"])
-            pm2.metric("Skipped (small)", preview["n_skipped"])
-            cov = (
-                preview["covered_cases"] / preview["total_cases"] * 100
-                if preview["total_cases"] else 0.0
-            )
-            pm3.metric("Case coverage", f"{cov:.1f}%")
-            pm4.metric("Dropped cases", preview["dropped_cases"])
-            if prune_spec:
-                st.caption(
-                    ":material/content_cut: These numbers are the "
-                    "partition's, before mining. The sidebar's **Infrequent "
-                    "paths** settings then prune each model from its own "
-                    "cases"
-                    + (", and the cases on the removed paths are dropped, "
-                       "so the mined family covers fewer cases than shown "
-                       "here; which ones is only known once each model is "
-                       "mined." if prune_spec[2] else "."))
-
-            # The "merge identical plug-ins" option only shapes the umbrella
-            # .jucm download, so it lives down in the Prepare-downloads
-            # section (near the buttons it affects), not here before mining.
-            run_family = st.button(
-                "Mine model family", type="primary", key="run_family",
-                disabled=preview["n_cells"] == 0,
-            )
-            # A project resumed with family attributes auto-mines the family
-            # once, so opening this tab reproduces the family (and Compare)
-            # rather than showing only the coverage preview. Consumed once.
-            _family_auto = False
-            if (not run_family and preview["n_cells"] > 0
-                    and st.session_state.pop("_family_auto_mine", False)):
-                run_family = True
-                _family_auto = True
-            if preview["n_cells"] == 0:
-                st.session_state.pop("_family_auto_mine", False)
-                st.warning(
-                    "No combination reaches the minimum case count — "
-                    "lower 'Min cases per cell' or pick different "
-                    "attributes."
+                _sticky_save("cfg_family_max_values")
+                _any_numeric = any(
+                    attr_type.get(a) == "integer" for a in selected_attrs
                 )
+                _sticky("cfg_family_bins", lambda: int(_rv("cfg_family_bins", 4)))
+                family_bins = pc5.number_input(
+                    "Bins (numeric attributes)", min_value=2, max_value=10,
+                    step=1, disabled=not _any_numeric,
+                    key="cfg_family_bins",
+                    help=(
+                        "Numeric attributes (e.g. age) are partitioned into "
+                        "this many quantile ranges. A column with at most this "
+                        "many distinct whole-number values (e.g. priority levels "
+                        "1-5) gets one bin per value instead of ranges."
+                    ),
+                )
+                _sticky_save("cfg_family_bins")
 
-            # NOTE: the notation style is deliberately NOT part of
-            # this fingerprint — it only affects grid rendering,
-            # which has its own cache (_render_family_grid). Toggling
-            # UCM ↔ BPMN must never invalidate the mined family.
-            # family_dedup is deliberately NOT in this fingerprint: it only
-            # shapes the umbrella `.jucm` (built on demand by
-            # _family_umbrella, which keys on it separately), not the mined
-            # family — so toggling it must neither re-mine nor invalidate the
-            # result (and re-mining is what raised the CacheReplayClosureError
-            # when it was in the key).
-            _family_fp = _arg_fingerprint(
-                file_hash, log_kind, csv_columns, selected_attrs,
-                int(family_min_cases), int(family_max_values),
-                int(family_bins), family_include_values,
-                noise_threshold, decomposition_spec,
-                resource_attribute, effective_min_support,
-                overlay_nodes, overlay_edges, filter_spec, prune_spec,
-            )
-            stashed_family_fp = st.session_state.get("family_fp")
-            family_params_changed = (
-                stashed_family_fp is not None
-                and stashed_family_fp != _family_fp
-            )
-            if family_params_changed and not run_family:
-                st.session_state.pop("family_fp", None)
-                st.session_state.pop("family_result", None)
-
-            if run_family:
+                # Coverage heatmap BEFORE mining — see the cell sizes before
+                # committing to mining N models. A first (unfiltered) pass
+                # supplies the value axes for the per-attribute value filters;
+                # the displayed preview then honours the filters.
+                preview = None
+                family_include_values = None
                 try:
-                    with st.status("Mining model family...",
-                                   expanded=True) as status:
-                        fam = _mine_family(
+                    base_preview = _family_preview(
+                        log_bytes, log_kind, csv_columns,
+                        selected_attrs, int(family_min_cases),
+                        int(family_max_values), int(family_bins),
+                        None, filter_spec, file_hash,
+                    )
+                    filter_cols = st.columns(len(selected_attrs))
+                    selections: Dict[str, Tuple[str, ...]] = {}
+                    for i, attr in enumerate(selected_attrs):
+                        display = (attr[len("case:"):]
+                                   if attr.startswith("case:") else attr)
+                        options = base_preview["axes"].get(display, [])
+                        _vkey = f"family_values_{attr}"
+                        _sticky(_vkey, lambda o=options: list(_rv(_vkey, o)),
+                                options=options)
+                        picked = filter_cols[i].multiselect(
+                            f"Values of {display}",
+                            options=options,
+                            key=_vkey,
+                            help=(
+                                "Deselect values to exclude them from the "
+                                "family — their cases are dropped entirely."
+                            ),
+                        )
+                        _sticky_save(_vkey)
+                        if picked and len(picked) < len(options):
+                            selections[attr] = tuple(picked)
+                    family_include_values = (
+                        tuple(sorted(selections.items())) if selections else None
+                    )
+                    st.session_state["cfg_family_include_values"] = (
+                        family_include_values)
+                    preview = (
+                        base_preview if family_include_values is None
+                        else _family_preview(
                             log_bytes, log_kind, csv_columns,
                             selected_attrs, int(family_min_cases),
                             int(family_max_values), int(family_bins),
-                            family_include_values,
-                            noise_threshold, decomposition_spec,
-                            resource_attribute, effective_min_support,
-                            overlay_nodes, overlay_edges,
-                            file_hash, filter_spec,
-                            compute_traversal=_replay_ok,
-                            _status=status,
-                            _progress=_ProgressUI(status),
-                            prune_spec=prune_spec,
-                            cost_columns=cost_columns,
+                            family_include_values, filter_spec, file_hash,
                         )
-                        status.update(label="Done.", state="complete")
-                    st.session_state["family_fp"] = _family_fp
-                    st.session_state["family_result"] = fam
-                    if _family_auto:
-                        st.caption("Re-mined automatically from the loaded "
-                                   "project.")
+                    )
                 except Exception as exc:
                     st.error(
-                        f"Family mining failed: "
-                        f"{type(exc).__name__}: {exc}"
+                        f"Partitioning failed: {type(exc).__name__}: {exc}"
                     )
                     with st.expander("Show technical details"):
                         st.code(traceback.format_exc(), language="text")
-                    st.stop()
 
-            fam = st.session_state.get("family_result")
-            if fam is None:
-                if family_params_changed:
-                    st.info(
-                        "Settings changed since the last run — click "
-                        "**Mine model family** to regenerate."
+                if preview is not None:
+                    st.markdown("**Case coverage per combination** "
+                                "(mined cells need ≥ min cases)")
+                    st.dataframe(preview["pivot"], width="stretch")
+                    pm1, pm2, pm3, pm4 = st.columns(4)
+                    pm1.metric("Cells to mine", preview["n_cells"])
+                    pm2.metric("Skipped (small)", preview["n_skipped"])
+                    cov = (
+                        preview["covered_cases"] / preview["total_cases"] * 100
+                        if preview["total_cases"] else 0.0
                     )
-                else:
-                    st.info(
-                        "Review the coverage above, then click "
-                        "**Mine model family**."
-                    )
-            else:
-                # Variation-point / plug-in counts come from the umbrella,
-                # which is now assembled only when the user prepares
-                # downloads — so they are shown there, next to the umbrella
-                # download, rather than in this always-on row.
-                fm1, fm2, fm3 = st.columns(3)
-                fm1.metric("Models mined", fam["n_cells"])
-                fm2.metric("Skipped cells", fam["n_skipped"])
-                fcov = (
-                    fam["covered_cases"] / fam["total_cases"] * 100
-                    if fam["total_cases"] else 0.0
-                )
-                fm3.metric("Case coverage", f"{fcov:.1f}%")
-                _prune_note(fam.get("prune"))
-
-                # SVG is the default grid view: one 2-D vector matrix,
-                # crisp at any zoom with selectable text, and cheap to
-                # build (per-cell graphviz SVG, no rasterising). The PNG is
-                # a download prepared on demand below. Cached per notation,
-                # independent of mining — switching UCM ↔ BPMN re-renders
-                # but never re-mines.
-                grid_png = None  # rendered lazily (fallback / on-demand)
-                # Each cell is its own graphviz run, so on a family with
-                # many members a mute spinner leaves the user guessing
-                # whether anything is happening. Count them instead.
-                _grid_status = st.status(
-                    f"Rendering family grid ({notation})…", expanded=False)
-
-                def _grid_progress(done, total, label):
-                    # LABEL ONLY. This callback fires inside a @st.cache_data
-                    # function, so every element it touches is recorded for
-                    # cache replay -- and a child element created on this
-                    # status block (a progress bar was the original sin here)
-                    # replays into a block that no longer exists, raising
-                    # CacheReplayClosureError on the next cache hit. Mutating
-                    # the status's own label replays safely. Same rule, and
-                    # the same reason, as _ProgressUI.
-                    total = max(total, 1)
-                    pct = int(round(100 * min(done / total, 1.0)))
-                    _grid_status.update(
-                        label=f"Rendering family grid ({notation}) — "
-                              f"{done} of {total} cells ({pct}%)"
-                              + (f": {label}" if label else ""))
-
-                grid_svg, grid_svg_err = _render_family_grid_svg(
-                    st.session_state["family_fp"], style, fam["family"],
-                    _progress=_grid_progress, **_view_heat_args(),
-                )
-                _grid_status.update(
-                    label=f"Family grid rendered ({notation}).",
-                    state="complete")
-                if grid_svg is not None:
-                    _svg_viewer(grid_svg, height=640, key="familysvg")
-                    _fam_heat = (
-                        _heat_note(
-                            overlay_nodes[0] if overlay_nodes else None,
-                            overlay_edges[0] if overlay_edges else None,
-                            overlay_heat_scope)
-                        if overlay_heatmap else "")
-                    st.caption(
-                        "One panel per combination (rows × columns) — "
-                        "captions show each cell's case count and share of "
-                        "the log. Vector SVG: Ctrl + scroll to zoom, drag to pan; "
-                        "for a decomposed member, click a stub to jump to "
-                        "its sub-map. Download SVG or a raster PNG below."
-                        + _fam_heat
-                    )
-                else:
-                    # SVG failed — fall back to the raster grid so the
-                    # family stays visible, and say why.
-                    with st.spinner(f"Rendering family grid ({notation})..."):
-                        grid_png, grid_preview, grid_error = (
-                            _render_family_grid(
-                                st.session_state["family_fp"], style,
-                                fam["family"], **_view_heat_args(),
-                            )
-                        )
-                    if grid_preview is not None:
-                        _fb64 = base64.b64encode(grid_preview).decode("ascii")
-                        st.markdown(
-                            f'<img src="data:image/png;base64,{_fb64}" '
-                            f'width="{_DISPLAY_WIDTH_PX}" '
-                            f'style="max-width:100%; height:auto; '
-                            f'cursor: zoom-in;" data-opentab="1" '
-                            f'title="Double-click to open in a new browser tab" '
-                            f'alt="Model family grid" />',
-                            unsafe_allow_html=True,
-                        )
+                    pm3.metric("Case coverage", f"{cov:.1f}%")
+                    pm4.metric("Dropped cases", preview["dropped_cases"])
+                    if prune_spec:
                         st.caption(
-                            f"SVG render failed ({grid_svg_err}); showing "
-                            "the raster grid. Double-click to open it in a "
-                            "new browser tab."
-                        )
-                        _open_image_in_tab_button(
-                            _fb64, label="Open grid in new tab ⧉")
-                    elif grid_error:
-                        st.warning(f"Grid rendering unavailable: {grid_error}")
+                            ":material/content_cut: These numbers are the "
+                            "partition's, before mining. The sidebar's **Infrequent "
+                            "paths** settings then prune each model from its own "
+                            "cases"
+                            + (", and the cases on the removed paths are dropped, "
+                               "so the mined family covers fewer cases than shown "
+                               "here; which ones is only known once each model is "
+                               "mined." if prune_spec[2] else "."))
 
-                st.subheader("Cells")
-                st.dataframe(
-                    fam["summary_df"], width="stretch",
-                    hide_index=True,
-                )
-
-                st.subheader("Downloads")
-                stem = Path(log_name).stem
-                _fam_fp = st.session_state["family_fp"]
-                # The download files (per-cell zip, combined and umbrella
-                # .jucm, grid PNG, interactive report) are the expensive,
-                # download-only artifacts — the umbrella and combined
-                # assemblies alone dominate a family mine. They are built
-                # only when the user asks, on one button, so mining a family
-                # just to browse the grid stays fast. The flag is keyed by
-                # the mine fingerprint, so a re-mine collapses it again.
-                _dl_ready = f"family_dl::{_fam_fp}"
-                if not st.session_state.get(_dl_ready):
-                    st.caption(
-                        "Prepares the model files — per-cell models (.zip), "
-                        "combined and umbrella `.jucm`, the raster grid PNG, "
-                        "and the interactive report — plus the umbrella's "
-                        "variation-point counts. Built only when you ask, so "
-                        "mining stays fast. (The grid SVG above is already "
-                        "vector-quality.)"
+                    # The "merge identical plug-ins" option only shapes the umbrella
+                    # .jucm download, so it lives down in the Prepare-downloads
+                    # section (near the buttons it affects), not here before mining.
+                    run_family = st.button(
+                        "Mine model family", type="primary", key="run_family",
+                        disabled=preview["n_cells"] == 0,
                     )
-                    if st.button("⬇ Prepare downloads", type="primary",
-                                 key="family_prep_dl"):
-                        st.session_state[_dl_ready] = True
-                        st.rerun()
-                else:
-                    # Shapes only the umbrella .jucm, so it sits here by the
-                    # downloads. Keyed on the mine fingerprint (per family).
-                    # Toggling it rebuilds just the umbrella (which caches on
-                    # it), never the family.
-                    # A restored project stashes its de-dup value as pending
-                    # (the checkbox key needs the family fingerprint, unknown at
-                    # load); consume it here so a resumed project's setting
-                    # takes effect. Seed the key (no value=, so no "set via
-                    # Session State API" warning) then let the widget own it.
-                    _dedup_key = f"family_dedup::{_fam_fp}"
-                    if ("_pending_family_dedup" in st.session_state
-                            and _dedup_key not in st.session_state):
-                        st.session_state[_dedup_key] = bool(
-                            st.session_state.pop("_pending_family_dedup"))
-                    st.session_state.setdefault(_dedup_key, False)
-                    family_dedup = st.checkbox(
-                        "Merge behaviourally identical plug-ins (umbrella)",
-                        key=_dedup_key,
-                        help="Combinations whose mined process trees are "
-                             "identical share one plug-in map, its condition "
-                             "the simplified OR of the members'. Off by "
-                             "default — it only shapes the umbrella `.jucm` "
-                             "below and the merge costs extra CPU.")
-                    st.session_state["cfg_family_dedup"] = family_dedup
-                    with st.spinner("Building download files…"):
-                        _df = _filtered_log_df(
-                            log_bytes, log_kind, csv_columns, filter_spec,
-                            file_hash)
-                        _umb_bytes, _n_vp, _n_pl = _family_umbrella(
-                            _fam_fp, fam["family"], _df, family_dedup,
-                            overlay_nodes, overlay_edges)
-                        _combined = _family_combined_jucm(
-                            _fam_fp, fam["family"], _df,
-                            overlay_nodes, overlay_edges)
-                        _zip = _family_zip_bytes(_fam_fp, fam["family"])
-                        _report_bytes, _report_error = _build_family_report(
-                            _fam_fp, style, fam["family"], fam["stats"],
-                            currency=currency, **_view_heat_args())
-                        _grid_png, _, _grid_png_err = _render_family_grid(
-                            _fam_fp, style, fam["family"], **_view_heat_args())
+                    # A project resumed with family attributes auto-mines the family
+                    # once, so opening this tab reproduces the family (and Compare)
+                    # rather than showing only the coverage preview. Consumed once.
+                    _family_auto = False
+                    if (not run_family and preview["n_cells"] > 0
+                            and st.session_state.pop("_family_auto_mine", False)):
+                        run_family = True
+                        _family_auto = True
+                    if preview["n_cells"] == 0:
+                        st.session_state.pop("_family_auto_mine", False)
+                        st.warning(
+                            "No combination reaches the minimum case count — "
+                            "lower 'Min cases per cell' or pick different "
+                            "attributes."
+                        )
+
+                    # NOTE: the notation style is deliberately NOT part of
+                    # this fingerprint — it only affects grid rendering,
+                    # which has its own cache (_render_family_grid). Toggling
+                    # UCM ↔ BPMN must never invalidate the mined family.
+                    # family_dedup is deliberately NOT in this fingerprint: it only
+                    # shapes the umbrella `.jucm` (built on demand by
+                    # _family_umbrella, which keys on it separately), not the mined
+                    # family — so toggling it must neither re-mine nor invalidate the
+                    # result (and re-mining is what raised the CacheReplayClosureError
+                    # when it was in the key).
+                    _family_fp = _arg_fingerprint(
+                        file_hash, log_kind, csv_columns, selected_attrs,
+                        int(family_min_cases), int(family_max_values),
+                        int(family_bins), family_include_values,
+                        noise_threshold, decomposition_spec,
+                        resource_attribute, effective_min_support,
+                        overlay_nodes, overlay_edges, filter_spec, prune_spec,
+                    )
+                    stashed_family_fp = st.session_state.get("family_fp")
+                    family_params_changed = (
+                        stashed_family_fp is not None
+                        and stashed_family_fp != _family_fp
+                    )
+                    if family_params_changed and not run_family:
+                        st.session_state.pop("family_fp", None)
+                        st.session_state.pop("family_result", None)
+
+                    if run_family:
                         try:
-                            _fam_bpmn = _family_bpmn_zip(
-                                _fam_fp, fam["family"], _umb_bytes,
-                                **_view_heat_args())
-                            _fam_bpmn_err = None
-                        except Exception as _exc:
-                            _fam_bpmn, _fam_bpmn_err = None, str(_exc)
+                            with st.status("Mining model family...",
+                                           expanded=True) as status:
+                                fam = _mine_family(
+                                    log_bytes, log_kind, csv_columns,
+                                    selected_attrs, int(family_min_cases),
+                                    int(family_max_values), int(family_bins),
+                                    family_include_values,
+                                    noise_threshold, decomposition_spec,
+                                    resource_attribute, effective_min_support,
+                                    overlay_nodes, overlay_edges,
+                                    file_hash, filter_spec,
+                                    compute_traversal=_replay_ok,
+                                    _status=status,
+                                    _progress=_ProgressUI(status),
+                                    prune_spec=prune_spec,
+                                    cost_columns=cost_columns,
+                                )
+                                status.update(label="Done.", state="complete")
+                            st.session_state["family_fp"] = _family_fp
+                            st.session_state["family_result"] = fam
+                            st.session_state["family_attrs_mined"] = list(
+                                selected_attrs)
+                            if _family_auto:
+                                st.caption("Re-mined automatically from the loaded "
+                                           "project.")
+                        except Exception as exc:
+                            st.error(
+                                f"Family mining failed: "
+                                f"{type(exc).__name__}: {exc}"
+                            )
+                            with st.expander("Show technical details"):
+                                st.code(traceback.format_exc(), language="text")
+                            st.stop()
 
-                    # Umbrella-derived metrics, shown here beside the umbrella
-                    # file because that is what they describe (and what was
-                    # just assembled to compute them).
-                    umc1, umc2 = st.columns(2)
-                    umc1.metric(
-                        "Variation points", _n_vp,
-                        help=(
-                            "Dynamic stubs on the umbrella's root map — "
-                            "the places where the cell processes actually "
-                            "diverge. Structure outside the stubs is "
-                            "shared by every combination."
-                        ),
-                    )
-                    umc2.metric(
-                        "Variant plug-ins", _n_pl,
-                        help=(
-                            "Total conditioned plug-in maps across the "
-                            "variation points, after merging behaviourally "
-                            "identical variants (when enabled)."
-                        ),
-                    )
-
-                    fd1, fd2, fd3, fd4, fd5, fd6 = st.columns(6)
-                    fd1.download_button(
-                        "Per-cell models (.zip)", data=_zip,
-                        file_name=_safe_download_name(f"{stem}_family", ".zip"),
-                        mime="application/zip",
-                    )
-                    fd2.download_button(
-                        "Combined .jucm", data=_combined,
-                        file_name=_safe_download_name(
-                            f"{stem}_family_combined", ".jucm",
-                        ),
-                        mime="application/xml",
-                        help="Every cell model as an independent root map "
-                             "in one file (shared definitions).",
-                    )
-                    fd3.download_button(
-                        "Umbrella .jucm (dynamic stub)", data=_umb_bytes,
-                        file_name=_safe_download_name(
-                            f"{stem}_family_umbrella", ".jucm",
-                        ),
-                        mime="application/xml",
-                        help="Overarching model: dynamic stub + one "
-                             "conditioned plug-in per (merged) cell + one "
-                             "strategy per combination.",
-                    )
-                    if grid_svg is not None:
-                        fd4.download_button(
-                            "Grid SVG", data=grid_svg.encode("utf-8"),
-                            file_name=_safe_download_name(
-                                f"{stem}_family_grid_{style}", ".svg",
-                            ),
-                            mime="image/svg+xml",
-                            help="Vector grid — crisp at any zoom, text "
-                                 "selectable.",
+                    fam = st.session_state.get("family_result")
+                    if fam is None:
+                        if family_params_changed:
+                            st.info(
+                                "Settings changed since the last run — click "
+                                "**Mine model family** to regenerate."
+                            )
+                        else:
+                            st.info(
+                                "Review the coverage above, then click "
+                                "**Mine model family**."
+                            )
+                    else:
+                        # Variation-point / plug-in counts come from the umbrella,
+                        # which is now assembled only when the user prepares
+                        # downloads — so they are shown there, next to the umbrella
+                        # download, rather than in this always-on row.
+                        fm1, fm2, fm3 = st.columns(3)
+                        fm1.metric("Models mined", fam["n_cells"])
+                        fm2.metric("Skipped cells", fam["n_skipped"])
+                        fcov = (
+                            fam["covered_cases"] / fam["total_cases"] * 100
+                            if fam["total_cases"] else 0.0
                         )
-                    elif grid_svg_err:
-                        fd4.caption(f"SVG unavailable: {grid_svg_err}")
-                    if _grid_png is not None:
-                        fd4.download_button(
-                            "Grid PNG", data=_grid_png,
-                            file_name=_safe_download_name(
-                                f"{stem}_family_grid_{style}", ".png",
-                            ),
-                            mime="image/png", key="family_grid_png_download",
+                        fm3.metric("Case coverage", f"{fcov:.1f}%")
+                        _prune_note(fam.get("prune"))
+
+                        # SVG is the default grid view: one 2-D vector matrix,
+                        # crisp at any zoom with selectable text, and cheap to
+                        # build (per-cell graphviz SVG, no rasterising). The PNG is
+                        # a download prepared on demand below. Cached per notation,
+                        # independent of mining — switching UCM ↔ BPMN re-renders
+                        # but never re-mines.
+                        grid_png = None  # rendered lazily (fallback / on-demand)
+                        # Each cell is its own graphviz run, so on a family with
+                        # many members a mute spinner leaves the user guessing
+                        # whether anything is happening. Count them instead.
+                        _grid_status = st.status(
+                            f"Rendering family grid ({notation})…", expanded=False)
+
+                        def _grid_progress(done, total, label):
+                            # LABEL ONLY. This callback fires inside a @st.cache_data
+                            # function, so every element it touches is recorded for
+                            # cache replay -- and a child element created on this
+                            # status block (a progress bar was the original sin here)
+                            # replays into a block that no longer exists, raising
+                            # CacheReplayClosureError on the next cache hit. Mutating
+                            # the status's own label replays safely. Same rule, and
+                            # the same reason, as _ProgressUI.
+                            total = max(total, 1)
+                            pct = int(round(100 * min(done / total, 1.0)))
+                            _grid_status.update(
+                                label=f"Rendering family grid ({notation}) — "
+                                      f"{done} of {total} cells ({pct}%)"
+                                      + (f": {label}" if label else ""))
+
+                        grid_svg, grid_svg_err = _render_family_grid_svg(
+                            st.session_state["family_fp"], style, fam["family"],
+                            _progress=_grid_progress, **_view_heat_args(),
                         )
-                    elif _grid_png_err:
-                        fd4.caption(f"PNG unavailable: {_grid_png_err}")
-                    if _report_bytes is not None:
-                        fd5.download_button(
-                            "Interactive report (.html)", data=_report_bytes,
-                            file_name=_safe_download_name(
-                                f"{stem}_family_report", ".html",
-                            ),
-                            mime="text/html",
-                            help="Self-contained statistics report — "
-                                 "sortable tables, heatmaps, pairwise "
-                                 "process comparison with model images. "
-                                 "Opens offline in any browser; see the "
-                                 "Compare tab for the interactive version.",
+                        _grid_status.update(
+                            label=f"Family grid rendered ({notation}).",
+                            state="complete")
+                        if grid_svg is not None:
+                            _svg_viewer(grid_svg, height=640, key="familysvg")
+                            _fam_heat = (
+                                _heat_note(
+                                    overlay_nodes[0] if overlay_nodes else None,
+                                    overlay_edges[0] if overlay_edges else None,
+                                    overlay_heat_scope)
+                                if overlay_heatmap else "")
+                            st.caption(
+                                "One panel per combination (rows × columns) — "
+                                "captions show each cell's case count and share of "
+                                "the log. Vector SVG: Ctrl + scroll to zoom, drag to pan; "
+                                "for a decomposed member, click a stub to jump to "
+                                "its sub-map. Download SVG or a raster PNG below."
+                                + _fam_heat
+                            )
+                        else:
+                            # SVG failed — fall back to the raster grid so the
+                            # family stays visible, and say why.
+                            with st.spinner(f"Rendering family grid ({notation})..."):
+                                grid_png, grid_preview, grid_error = (
+                                    _render_family_grid(
+                                        st.session_state["family_fp"], style,
+                                        fam["family"], **_view_heat_args(),
+                                    )
+                                )
+                            if grid_preview is not None:
+                                _fb64 = base64.b64encode(grid_preview).decode("ascii")
+                                st.markdown(
+                                    f'<img src="data:image/png;base64,{_fb64}" '
+                                    f'width="{_DISPLAY_WIDTH_PX}" '
+                                    f'style="max-width:100%; height:auto; '
+                                    f'cursor: zoom-in;" data-opentab="1" '
+                                    f'title="Double-click to open in a new browser tab" '
+                                    f'alt="Model family grid" />',
+                                    unsafe_allow_html=True,
+                                )
+                                st.caption(
+                                    f"SVG render failed ({grid_svg_err}); showing "
+                                    "the raster grid. Double-click to open it in a "
+                                    "new browser tab."
+                                )
+                                _open_image_in_tab_button(
+                                    _fb64, label="Open grid in new tab ⧉")
+                            elif grid_error:
+                                st.warning(f"Grid rendering unavailable: {grid_error}")
+
+                        st.markdown("**Cells**")
+                        st.dataframe(
+                            fam["summary_df"], width="stretch",
+                            hide_index=True,
                         )
-                    elif _report_error:
-                        fd5.caption(f"Report unavailable: {_report_error}")
-                    if _fam_bpmn is not None:
-                        fd6.download_button(
-                            "BPMN 2.0 (.zip)", data=_fam_bpmn,
-                            file_name=_safe_download_name(
-                                f"{stem}_family_bpmn", ".zip",
-                            ),
-                            mime="application/zip",
-                            help="One standard BPMN 2.0 file per cell plus "
-                                 "the umbrella as family_umbrella.bpmn (its "
-                                 "variation points are inclusive choices "
-                                 "over the cell plug-ins, each a drill-down "
-                                 "sub-process). Components become "
-                                 "lanes; the active heat-map rides as "
-                                 "colours, on the family-wide scale when "
-                                 "that scope is selected.",
-                        )
-                    elif _fam_bpmn_err:
-                        fd6.caption(f"BPMN unavailable: {_fam_bpmn_err}")
-
-# ===== Compare view =======================================================
-if _view == "Compare":
-    st.subheader("Compare the family's processes")
-    _cmp_fam = st.session_state.get("family_result")
-    if _cmp_fam is None or "stats" not in _cmp_fam:
-        st.info(
-            "Mine a model family in the **Family** tab first — this tab "
-            "ranks its combinations and compares any two of them side "
-            "by side (statistics, models, activities, and choices)."
-        )
-    else:
-        _stats = _cmp_fam["stats"]
-        _prune_note(_cmp_fam.get("prune"))
-        _cmp_fp = st.session_state.get("family_fp", "")
-        _labels = _stats.cell_labels
-
-        # ---- family-wide ranking table --------------------------------
-        st.markdown(
-            "**Family overview** — one row per combination; click a "
-            "column header to rank. Durations are per case; "
-            "`duration_total_s` is the **total** across all of the "
-            "cell's cases"
-            + (", and so are the costs (`cost_total`)."
-               if getattr(_stats, "has_cost", False) else ".")
-        )
-        _proc = _stats.process_frame()
-        # Explicit format per column — raw floats would print with
-        # full precision (e.g. 13.929231); never show more than two
-        # decimals.
-        _proc_fmts = {}
-        for _c in _proc.columns:
-            if _c.startswith("duration_"):
-                _proc_fmts[_c] = _fmt_duration_s
-            elif _c.startswith("cost_"):
-                _proc_fmts[_c] = lambda v: _fmt_cost_v(v, currency)
-            elif _c.startswith("events_per_case"):
-                _proc_fmts[_c] = "{:.2f}"
-            elif _c == "rework_case_fraction":
-                _proc_fmts[_c] = "{:.1%}"
-            elif _c == "rework_mean_repeats":
-                _proc_fmts[_c] = "{:.2f}"
-            elif _c.endswith("_pct"):
-                _proc_fmts[_c] = "{:.1f}%"
-            else:
-                _proc_fmts[_c] = "{:,.0f}"
-        st.dataframe(
-            _heat_styler(_proc, _proc_fmts), width="stretch",
-        )
-        if not _stats.has_intervals:
-            st.caption(
-                "No `start_timestamp` column in this log — activity "
-                "service times are not derivable (case durations and "
-                "frequencies are unaffected)."
-            )
-
-        st.divider()
-
-        # ---- pair selection --------------------------------------------
-        # Main-area selectboxes, so make them sticky (survive leaving/returning
-        # to the view). The first-render default comes from a resumed project
-        # best-effort (_rv), clamped to the cells the family actually has.
-        sc1, sc2 = st.columns(2)
-        _sticky("cmp_cell_a", lambda: _rv("cmp_cell_a", None) or _labels[0],
-                options=_labels)
-        _a_label = sc1.selectbox("Process A", _labels, key="cmp_cell_a")
-        _sticky_save("cmp_cell_a")
-        _sticky("cmp_cell_b",
-                lambda: _rv("cmp_cell_b", None) or _labels[min(1, len(_labels) - 1)],
-                options=_labels)
-        _b_label = sc2.selectbox("Process B", _labels, key="cmp_cell_b")
-        _sticky_save("cmp_cell_b")
-        _ia, _ib = _labels.index(_a_label), _labels.index(_b_label)
-        _A, _B = _stats.cells[_ia], _stats.cells[_ib]
-
-        _card_defs = [
-            ("Cases", lambda c: c.n_cases, lambda v: f"{v:,.0f}",
-             "normal"),
-            ("Events/case (mean)",
-             lambda c: c.events_per_case.get("mean"),
-             lambda v: f"{v:.1f}", "normal"),
-            ("Variants", lambda c: c.variants.get("n_variants"),
-             lambda v: f"{v:,.0f}", "normal"),
-            ("Rework rate (cases w/ a repeat)",
-             lambda c: c.rework.get("case_fraction"),
-             lambda v: f"{v * 100:.0f}%", "inverse"),
-        ]
-        if _stats.has_timestamps:
-            _card_defs[2:2] = [
-                ("Mean duration", lambda c: c.duration.get("mean"),
-                 _fmt_duration_s, "inverse"),
-                ("Median duration", lambda c: c.duration.get("median"),
-                 _fmt_duration_s, "inverse"),
-                ("TOTAL duration", lambda c: c.duration.get("total"),
-                 _fmt_duration_s, "inverse"),
-            ]
-        if getattr(_stats, "has_cost", False):
-            _card_defs[-1:-1] = [
-                ("Mean cost / case", lambda c: c.cost.get("mean"),
-                 lambda v: _fmt_cost_v(v, currency), "inverse"),
-                ("Median cost / case", lambda c: c.cost.get("median"),
-                 lambda v: _fmt_cost_v(v, currency), "inverse"),
-                ("TOTAL cost", lambda c: c.cost.get("total"),
-                 lambda v: _fmt_cost_v(v, currency), "inverse"),
-            ]
-        # Rows of three — six side-by-side columns truncate the
-        # "A -> B" values on ordinary screens.
-        _cards = []
-        for _row_start in range(0, len(_card_defs), 3):
-            _n = min(3, len(_card_defs) - _row_start)
-            _cards.extend(st.columns(3)[:_n])
-        for _col, (_t, _get, _fmt, _dcolor) in zip(_cards, _card_defs):
-            _va, _vb = _get(_A), _get(_B)
-            if _va is None or _vb is None:
-                _col.metric(_t, "—")
-                continue
-            _d = _vb - _va
-            _delta = ("+" if _d > 0 else "") + _fmt(_d) + (
-                f" ({_d / abs(_va) * 100:+.0f}%)" if _va else ""
-            )
-            _col.metric(
-                _t, f"{_fmt(_va)} → {_fmt(_vb)}",
-                delta=_delta if _d else None,
-                delta_color=_dcolor if _d else "off",
-                help="A → B; the delta is B minus A.",
-            )
-
-        # ---- models side by side ----------------------------------------
-        # SVG is the on-screen default (crisp zoom/pan, selectable text);
-        # a decomposed member's stubs are clickable and stay inside that
-        # member. PNG stays available as a download.
-        st.caption("Zoom and drag to pan each model. For a decomposed "
-                   "member, click a stub to jump to its sub-map; a "
-                   "dynamic stub opens a plug-in picker."
-                   + (_heat_note(
-                       overlay_nodes[0] if overlay_nodes else None,
-                       overlay_edges[0] if overlay_edges else None,
-                       overlay_heat_scope) if overlay_heatmap else ""))
-        _cmp_stem = Path(log_name).stem
-        _imc = st.columns(2)
-        for _col, _tag, _idx, _cell in (
-                (_imc[0], "A", _ia, _A), (_imc[1], "B", _ib, _B)):
-            with _col:
-                _cap = (
-                    f"{_tag} — {_cell.label} · n={_cell.n_cases} "
-                    f"({_cell.coverage * 100:.1f}% of the log)"
-                )
-                _csvg = _render_family_cell_svg(
-                    _cmp_fp, style, _idx, _cmp_fam["family"],
-                    currency=currency, **_view_heat_args(),
-                )
-                if _csvg is not None:
-                    _svg_viewer(_csvg, height=460, key=f"cmpsvg{_tag}")
-                    st.caption(_cap)
-                    _dlc = st.columns(2)
-                    _dlc[0].download_button(
-                        "SVG", data=_csvg.encode("utf-8"),
-                        file_name=_safe_download_name(
-                            f"{_cmp_stem}_compare_{_tag}_{style}", ".svg"),
-                        mime="image/svg+xml", key=f"cmpsvgdl{_tag}",
+                        st.caption(":material/arrow_forward: **Compare** puts two "
+                                   "of these processes side by side; **Report** has "
+                                   "the interactive report and the model files.")
+        if _fam_tabs[1].open:
+            with _fam_tabs[1]:
+                _cmp_fam = st.session_state.get("family_result")
+                if _cmp_fam is None or "stats" not in _cmp_fam:
+                    st.info(
+                        "Mine the family in the **Cells** tab first — this tab "
+                        "ranks its combinations and compares any two of them side "
+                        "by side (statistics, models, activities, and choices)."
                     )
-                    _png = _render_family_cell(
-                        _cmp_fp, style, _idx, _cmp_fam["family"],
-                        **_view_heat_args(),
-                    )
-                    if _png is not None:
-                        _dlc[1].download_button(
-                            "PNG", data=_png,
-                            file_name=_safe_download_name(
-                                f"{_cmp_stem}_compare_{_tag}_{style}", ".png"),
-                            mime="image/png", key=f"cmppngdl{_tag}",
-                        )
-                    continue
-                # SVG unavailable — fall back to the PNG image (with the
-                # shared double-click-to-open-in-a-new-tab behaviour).
-                _png = _render_family_cell(
-                    _cmp_fp, style, _idx, _cmp_fam["family"],
-                    **_view_heat_args(),
-                )
-                if _png is not None:
-                    _cb64 = base64.b64encode(_png).decode("ascii")
-                    st.markdown(
-                        f'<img src="data:image/png;base64,{_cb64}" '
-                        f'style="max-width:100%; height:auto; '
-                        f'cursor: zoom-in;" '
-                        f'data-opentab="1" '
-                        f'title="Double-click to open in a new browser tab" '
-                        f'alt="Compare {_tag} model" />',
-                        unsafe_allow_html=True,
-                    )
-                    st.caption(_cap)
+                elif _family_stale:
+                    st.info(_FAMILY_STALE_NOTE, icon=":material/sync_problem:")
                 else:
-                    st.caption(_cap + " — rendering unavailable")
+                    _stats = _cmp_fam["stats"]
+                    _prune_note(_cmp_fam.get("prune"))
+                    _cmp_fp = st.session_state.get("family_fp", "")
+                    _labels = _stats.cell_labels
 
-        # ---- activity / edge comparison ---------------------------------
-        def _delta_frame(names, entry_of, key, per_case, kind,
-                         row_name):
-            """Rows: A value, B value, Δ, ratio for every named entry
-            present in either cell; returns (frame, formats). ``kind``
-            is ``"count"`` | ``"time"`` | ``"ratio"`` | ``"cost"``."""
-            is_time = kind == "time"
-            rows = []
-            for name in names:
-                ea = entry_of(_A, name) or {}
-                eb = entry_of(_B, name) or {}
-                va, vb = ea.get(key), eb.get(key)
-                if va is None and vb is None:
-                    continue
-                if per_case and kind == "count":
-                    va = None if va is None else va / _A.n_cases
-                    vb = None if vb is None else vb / _B.n_cases
-                rows.append({
-                    row_name: name,
-                    f"A — {_A.label}": va,
-                    f"B — {_B.label}": vb,
-                    "Δ (B−A)": (
-                        vb - va if va is not None and vb is not None
-                        else None
-                    ),
-                    "ratio B/A": (
-                        vb / va
-                        if va not in (None, 0) and vb is not None
-                        else None
-                    ),
-                })
-            frame = pd.DataFrame(rows).set_index(row_name)
-            if is_time:
-                fmts = {c: _fmt_duration_s for c in frame.columns
-                        if c != "ratio B/A"}
-            elif kind == "cost":
-                fmts = {c: (lambda v: _fmt_cost_v(v, currency))
-        for c in frame.columns
-                        if c != "ratio B/A"}
-            elif kind == "ratio":
-                fmts = {c: "{:.1%}" for c in frame.columns
-                        if c != "ratio B/A"}
-            elif per_case:
-                fmts = {c: "{:.2f}" for c in frame.columns
-                        if c != "ratio B/A"}
-            else:
-                fmts = {c: "{:,.0f}" for c in frame.columns
-                        if c != "ratio B/A"}
-            fmts["ratio B/A"] = "{:.2f}×"
-            return frame, fmts
+                    # ---- family-wide ranking table --------------------------------
+                    st.markdown(
+                        "**Family overview** — one row per combination; click a "
+                        "column header to rank. Durations are per case; "
+                        "`duration_total_s` is the **total** across all of the "
+                        "cell's cases"
+                        + (", and so are the costs (`cost_total`)."
+                           if getattr(_stats, "has_cost", False) else ".")
+                    )
+                    _proc = _stats.process_frame()
+                    # Explicit format per column — raw floats would print with
+                    # full precision (e.g. 13.929231); never show more than two
+                    # decimals.
+                    _proc_fmts = {}
+                    for _c in _proc.columns:
+                        if _c.startswith("duration_"):
+                            _proc_fmts[_c] = _fmt_duration_s
+                        elif _c.startswith("cost_"):
+                            _proc_fmts[_c] = lambda v: _fmt_cost_v(v, currency)
+                        elif _c.startswith("events_per_case"):
+                            _proc_fmts[_c] = "{:.2f}"
+                        elif _c == "rework_case_fraction":
+                            _proc_fmts[_c] = "{:.1%}"
+                        elif _c == "rework_mean_repeats":
+                            _proc_fmts[_c] = "{:.2f}"
+                        elif _c.endswith("_pct"):
+                            _proc_fmts[_c] = "{:.1f}%"
+                        else:
+                            _proc_fmts[_c] = "{:,.0f}"
+                    st.dataframe(
+                        _heat_styler(_proc, _proc_fmts), width="stretch",
+                    )
+                    if not _stats.has_intervals:
+                        st.caption(
+                            "No `start_timestamp` column in this log — activity "
+                            "service times are not derivable (case durations and "
+                            "frequencies are unaffected)."
+                        )
 
-        st.markdown("**Activity comparison** (Δ and ratio are B vs A)")
-        _metric_opts = [
-            ("frequency", "frequency (executions)", "count"),
-            ("relative_frequency", "relative frequency (share of events)",
-             "ratio"),
-            ("case_coverage", "case coverage (cases)", "count"),
-            ("repeat_frequency", "repeat frequency (rework executions)",
-             "count"),
-        ]
-        if _stats.has_intervals:
-            _metric_opts += [
-                ("mean_time", "mean service time", "time"),
-                ("median_time", "median service time", "time"),
-                ("min_time", "min service time", "time"),
-                ("max_time", "max service time", "time"),
-                ("std_time", "std service time", "time"),
-                ("p90_time", "P90 service time", "time"),
-                ("p95_time", "P95 service time", "time"),
-                ("total_time", "total service time", "time"),
-            ]
-        if _stats.has_timestamps:
-            # Sojourn = time since the case's previous event — the
-            # activity-level time statistic that works WITHOUT a
-            # start_timestamp column.
-            _metric_opts += [
-                ("sojourn_mean_time",
-                 "mean sojourn time (since previous event)", "time"),
-                ("sojourn_median_time", "median sojourn time", "time"),
-                ("sojourn_min_time", "min sojourn time", "time"),
-                ("sojourn_max_time", "max sojourn time", "time"),
-                ("sojourn_std_time", "std sojourn time", "time"),
-                ("sojourn_p90_time", "P90 sojourn time", "time"),
-                ("sojourn_p95_time", "P95 sojourn time", "time"),
-                ("sojourn_total_time", "total sojourn time", "time"),
-            ]
-        if getattr(_stats, "has_cost", False):
-            # The overlay's eight cost aggregates per execution.
-            _metric_opts += [
-                ("cost_mean", "mean cost (per execution)", "cost"),
-                ("cost_median", "median cost", "cost"),
-                ("cost_min", "min cost", "cost"),
-                ("cost_max", "max cost", "cost"),
-                ("cost_std", "std cost", "cost"),
-                ("cost_p90", "P90 cost", "cost"),
-                ("cost_p95", "P95 cost", "cost"),
-                ("cost_total", "total cost", "cost"),
-            ]
-        ac1, ac2 = st.columns([2, 1])
-        _m_label = ac1.selectbox(
-            "Metric", [m[1] for m in _metric_opts], key="cmp_metric",
-        )
-        _m_key, _, _m_kind = next(
-            m for m in _metric_opts if m[1] == _m_label
-        )
-        _per_case = ac2.checkbox(
-            "Per case", value=False, key="cmp_percase",
-            disabled=_m_kind != "count",
-            help="Divide by the cell's case count — cells differ "
-                 "hugely in size, so absolute counts mislead.",
-        )
-        _cmp_df, _cmp_fmts = _delta_frame(
-            _stats.activity_names,
-            lambda c, n: c.activity.get(n), _m_key,
-            _per_case, _m_kind, "activity",
-        )
-        st.dataframe(
-            _heat_styler(_cmp_df, _cmp_fmts), width="stretch",
-        )
+                    st.divider()
 
-        if _stats.edge_names:
-            _wait_label = (
-                "waiting time" if _stats.has_intervals
-                else "waiting time (completion-to-completion)"
-            )
-            st.markdown(
-                "**Edge comparison** — directly-follows handovers "
-                "between two activities (Δ and ratio are B vs A)"
-            )
-            _e_opts = [
-                ("frequency", "frequency (traversals)", "count"),
-                ("case_frequency", "case frequency (distinct cases)",
-                 "count"),
-                ("relative_frequency",
-                 "relative frequency (share of traversals)", "ratio"),
-                ("mean_time", f"mean {_wait_label}", "time"),
-                ("median_time", f"median {_wait_label}", "time"),
-                ("min_time", f"min {_wait_label}", "time"),
-                ("max_time", f"max {_wait_label}", "time"),
-                ("std_time", f"std {_wait_label}", "time"),
-                ("p90_time", f"P90 {_wait_label}", "time"),
-                ("p95_time", f"P95 {_wait_label}", "time"),
-                ("total_time", f"total {_wait_label}", "time"),
-            ]
-            ec1, ec2 = st.columns([2, 1])
-            _e_label = ec1.selectbox(
-                "Edge metric", [m[1] for m in _e_opts],
-                key="cmp_emetric",
-            )
-            _e_key, _, _e_kind = next(
-                m for m in _e_opts if m[1] == _e_label
-            )
-            _e_per_case = ec2.checkbox(
-                "Per case", value=False, key="cmp_epercase",
-                disabled=_e_kind != "count",
-            )
-            _edge_df, _edge_fmts = _delta_frame(
-                _stats.edge_names,
-                lambda c, n: c.edges.get(n), _e_key,
-                _e_per_case, _e_kind, "edge",
-            )
-            st.dataframe(
-                _heat_styler(_edge_df, _edge_fmts),
-                width="stretch",
-            )
-            if not _stats.has_intervals:
-                st.caption(
-                    "Single-timestamp log: waiting times are measured "
-                    "completion-to-completion, so they include the "
-                    "successor activity's own duration."
-                )
+                    # ---- pair selection --------------------------------------------
+                    # Main-area selectboxes, so make them sticky (survive leaving/returning
+                    # to the view). The first-render default comes from a resumed project
+                    # best-effort (_rv), clamped to the cells the family actually has.
+                    # A in green and B in orange, the Scenarios simulation's
+                    # colours (#199); each option names its case count.
+                    sc1, sc2 = st.columns(2)
+                    _n_of = {c.label: c.n_cases for c in _stats.cells}
+                    _cell_fmt = (lambda l: f"{l} · {_n_of.get(l, 0):,} cases")
+                    _sticky("cmp_cell_a", lambda: _rv("cmp_cell_a", None) or _labels[0],
+                            options=_labels)
+                    with sc1.container(key="cmp_pick_a"):
+                        _a_label = st.selectbox("Process A", _labels,
+                                                key="cmp_cell_a",
+                                                format_func=_cell_fmt)
+                    _sticky_save("cmp_cell_a")
+                    _sticky("cmp_cell_b",
+                            lambda: _rv("cmp_cell_b", None) or _labels[min(1, len(_labels) - 1)],
+                            options=_labels)
+                    with sc2.container(key="cmp_pick_b"):
+                        _b_label = st.selectbox("Process B", _labels,
+                                                key="cmp_cell_b",
+                                                format_func=_cell_fmt)
+                    _sticky_save("cmp_cell_b")
+                    st.html(
+                        "<style>"
+                        ".st-key-cmp_pick_a [data-baseweb='select'] > div "
+                        "{ border: 2px solid #145a32; }"
+                        ".st-key-cmp_pick_b [data-baseweb='select'] > div "
+                        "{ border: 2px solid #c2680a; }"
+                        ".st-key-cmp_pick_a label p { color: #145a32; "
+                        "font-weight: 600; }"
+                        ".st-key-cmp_pick_b label p { color: #c2680a; "
+                        "font-weight: 600; }"
+                        "</style>")
+                    _ia, _ib = _labels.index(_a_label), _labels.index(_b_label)
+                    _A, _B = _stats.cells[_ia], _stats.cells[_ib]
 
-        # ---- choices ------------------------------------------------------
-        st.markdown("**Choices** — OR-fork branch shares, aligned "
-                    "across the family")
-        if not _stats.choices:
-            st.caption("The family's processes contain no OR-fork "
-                       "choices.")
-        for _ch in _stats.choices:
-            _meta = ("shared skeleton fork" if _ch.shared
-                     else "variation-point fork (not in every process)")
-            if _ch.inside_loop:
-                _meta += (" · inside a loop — counts are evaluations "
-                          "across iterations")
-            with st.expander(_ch.full_name,
-                             expanded=len(_stats.choices) <= 6):
-                st.caption(_meta)
-                _ch_rows = {}
-                for _tag, _idx2, _cell2 in (
-                        ("A — " + _A.label, _ia, _A),
-                        ("B — " + _B.label, _ib, _B)):
-                    _counts = _ch.counts[_idx2]
-                    if _counts is None:
-                        _ch_rows[_tag] = {
-                            b: None for b in _ch.branches
-                        }
-                        continue
-                    _total = sum(_counts) or 1
-                    _ch_rows[_tag] = {
-                        b: c / _total * 100
-                        for b, c in zip(_ch.branches, _counts)
-                    }
-                    _ch_rows[_tag]["n"] = sum(_counts)
-                _ch_df = pd.DataFrame.from_dict(_ch_rows, orient="index")
-                _ch_fmts = {b: "{:.1f}%" for b in _ch.branches}
-                _ch_fmts["n"] = "{:,.0f}"
-                st.dataframe(
-                    _heat_styler(_ch_df, _ch_fmts),
-                    width="stretch",
-                )
+                    _card_defs = [
+                        ("Cases", lambda c: c.n_cases, lambda v: f"{v:,.0f}",
+                         "normal"),
+                        ("Events/case (mean)",
+                         lambda c: c.events_per_case.get("mean"),
+                         lambda v: f"{v:.1f}", "normal"),
+                        ("Variants", lambda c: c.variants.get("n_variants"),
+                         lambda v: f"{v:,.0f}", "normal"),
+                        ("Rework rate (cases w/ a repeat)",
+                         lambda c: c.rework.get("case_fraction"),
+                         lambda v: f"{v * 100:.0f}%", "inverse"),
+                    ]
+                    if _stats.has_timestamps:
+                        _card_defs[2:2] = [
+                            ("Mean duration", lambda c: c.duration.get("mean"),
+                             _fmt_duration_s, "inverse"),
+                            ("Median duration", lambda c: c.duration.get("median"),
+                             _fmt_duration_s, "inverse"),
+                            ("TOTAL duration", lambda c: c.duration.get("total"),
+                             _fmt_duration_s, "inverse"),
+                        ]
+                    if getattr(_stats, "has_cost", False):
+                        _card_defs[-1:-1] = [
+                            ("Mean cost / case", lambda c: c.cost.get("mean"),
+                             lambda v: _fmt_cost_v(v, currency), "inverse"),
+                            ("Median cost / case", lambda c: c.cost.get("median"),
+                             lambda v: _fmt_cost_v(v, currency), "inverse"),
+                            ("TOTAL cost", lambda c: c.cost.get("total"),
+                             lambda v: _fmt_cost_v(v, currency), "inverse"),
+                        ]
+                    # Rows of three — six side-by-side columns truncate the
+                    # "A -> B" values on ordinary screens.
+                    _cards = []
+                    for _row_start in range(0, len(_card_defs), 3):
+                        _n = min(3, len(_card_defs) - _row_start)
+                        _cards.extend(st.columns(3)[:_n])
+                    for _col, (_t, _get, _fmt, _dcolor) in zip(_cards, _card_defs):
+                        _va, _vb = _get(_A), _get(_B)
+                        if _va is None or _vb is None:
+                            _col.metric(_t, "—")
+                            continue
+                        _d = _vb - _va
+                        _delta = ("+" if _d > 0 else "") + _fmt(_d) + (
+                            f" ({_d / abs(_va) * 100:+.0f}%)" if _va else ""
+                        )
+                        _col.metric(
+                            _t, f"{_fmt(_va)} → {_fmt(_vb)}",
+                            delta=_delta if _d else None,
+                            delta_color=_dcolor if _d else "off",
+                            help="A → B; the delta is B minus A.",
+                        )
+                    if _ia != _ib:
+                        _verdict = _stats.pair_verdict(_ia, _ib)
+                        st.markdown(
+                            (":green[:material/check_circle:] "
+                             if _verdict["alike"] else
+                             ":orange[:material/compare_arrows:] ")
+                            + f"**{_verdict['text']}**",
+                            help="Alike = no activity only one of them "
+                                 "executes, every OR-fork share within "
+                                 "0.05 of the other's, and median case "
+                                 "durations within 10 %.")
+                        if _verdict["only_a"] or _verdict["only_b"]:
+                            st.caption(" · ".join(x for x in (
+                                ("only in A: " + ", ".join(_verdict["only_a"]))
+                                if _verdict["only_a"] else "",
+                                ("only in B: " + ", ".join(_verdict["only_b"]))
+                                if _verdict["only_b"] else "") if x))
 
-        # ---- report download ----------------------------------------------
-        st.divider()
-        _rep_bytes, _rep_err = _build_family_report(
-            _cmp_fp, style, _cmp_fam["family"], _stats,
-            currency=currency, **_view_heat_args(),
-        )
-        if _rep_bytes is not None:
-            st.download_button(
-                "Download the interactive report (.html)",
-                data=_rep_bytes,
-                file_name=_safe_download_name(
-                    f"{Path(log_name).stem}_family_report", ".html",
-                ),
-                mime="text/html",
-                help="Everything on this tab (and more) as ONE "
-                     "self-contained offline HTML file — sortable "
-                     "heat-mapped tables, pair comparison with the "
-                     "model images embedded, choice bars, and a model "
-                     "gallery. Open it several times to compare "
-                     "several pairs side by side.",
-                key="cmp_report_dl",
-            )
-        elif _rep_err:
-            st.caption(f"Report unavailable: {_rep_err}")
+                    # ---- models side by side ----------------------------------------
+                    # SVG is the on-screen default (crisp zoom/pan, selectable text);
+                    # a decomposed member's stubs are clickable and stay inside that
+                    # member. PNG stays available as a download.
+                    st.caption("Zoom and drag to pan each model. For a decomposed "
+                               "member, click a stub to jump to its sub-map; a "
+                               "dynamic stub opens a plug-in picker."
+                               + (_heat_note(
+                                   overlay_nodes[0] if overlay_nodes else None,
+                                   overlay_edges[0] if overlay_edges else None,
+                                   overlay_heat_scope) if overlay_heatmap else ""))
+                    _cmp_stem = Path(log_name).stem
+                    _imc = st.columns(2)
+                    for _col, _tag, _idx, _cell in (
+                            (_imc[0], "A", _ia, _A), (_imc[1], "B", _ib, _B)):
+                        with _col:
+                            _cap = (
+                                f"{_tag} — {_cell.label} · n={_cell.n_cases} "
+                                f"({_cell.coverage * 100:.1f}% of the log)"
+                            )
+                            _csvg = _render_family_cell_svg(
+                                _cmp_fp, style, _idx, _cmp_fam["family"],
+                                currency=currency, **_view_heat_args(),
+                            )
+                            if _csvg is not None:
+                                _svg_viewer(_csvg, height=460, key=f"cmpsvg{_tag}")
+                                st.caption(_cap)
+                                _dlc = st.columns(2)
+                                _dlc[0].download_button(
+                                    "SVG", data=_csvg.encode("utf-8"),
+                                    file_name=_safe_download_name(
+                                        f"{_cmp_stem}_compare_{_tag}_{style}", ".svg"),
+                                    mime="image/svg+xml", key=f"cmpsvgdl{_tag}",
+                                )
+                                _png = _render_family_cell(
+                                    _cmp_fp, style, _idx, _cmp_fam["family"],
+                                    **_view_heat_args(),
+                                )
+                                if _png is not None:
+                                    _dlc[1].download_button(
+                                        "PNG", data=_png,
+                                        file_name=_safe_download_name(
+                                            f"{_cmp_stem}_compare_{_tag}_{style}", ".png"),
+                                        mime="image/png", key=f"cmppngdl{_tag}",
+                                    )
+                                continue
+                            # SVG unavailable — fall back to the PNG image (with the
+                            # shared double-click-to-open-in-a-new-tab behaviour).
+                            _png = _render_family_cell(
+                                _cmp_fp, style, _idx, _cmp_fam["family"],
+                                **_view_heat_args(),
+                            )
+                            if _png is not None:
+                                _cb64 = base64.b64encode(_png).decode("ascii")
+                                st.markdown(
+                                    f'<img src="data:image/png;base64,{_cb64}" '
+                                    f'style="max-width:100%; height:auto; '
+                                    f'cursor: zoom-in;" '
+                                    f'data-opentab="1" '
+                                    f'title="Double-click to open in a new browser tab" '
+                                    f'alt="Compare {_tag} model" />',
+                                    unsafe_allow_html=True,
+                                )
+                                st.caption(_cap)
+                            else:
+                                st.caption(_cap + " — rendering unavailable")
+
+                    # ---- activity / edge comparison ---------------------------------
+                    def _delta_frame(names, entry_of, key, per_case, kind,
+                                     row_name):
+                        """Rows: A value, B value, Δ, ratio for every named entry
+                        present in either cell; returns (frame, formats). ``kind``
+                        is ``"count"`` | ``"time"`` | ``"ratio"`` | ``"cost"``."""
+                        is_time = kind == "time"
+                        rows = []
+                        for name in names:
+                            ea = entry_of(_A, name) or {}
+                            eb = entry_of(_B, name) or {}
+                            va, vb = ea.get(key), eb.get(key)
+                            if va is None and vb is None:
+                                continue
+                            if per_case and kind == "count":
+                                va = None if va is None else va / _A.n_cases
+                                vb = None if vb is None else vb / _B.n_cases
+                            rows.append({
+                                row_name: name,
+                                f"A — {_A.label}": va,
+                                f"B — {_B.label}": vb,
+                                "Δ (B−A)": (
+                                    vb - va if va is not None and vb is not None
+                                    else None
+                                ),
+                                "ratio B/A": (
+                                    vb / va
+                                    if va not in (None, 0) and vb is not None
+                                    else None
+                                ),
+                            })
+                        frame = pd.DataFrame(rows).set_index(row_name)
+                        if is_time:
+                            fmts = {c: _fmt_duration_s for c in frame.columns
+                                    if c != "ratio B/A"}
+                        elif kind == "cost":
+                            fmts = {c: (lambda v: _fmt_cost_v(v, currency))
+                    for c in frame.columns
+                                    if c != "ratio B/A"}
+                        elif kind == "ratio":
+                            fmts = {c: "{:.1%}" for c in frame.columns
+                                    if c != "ratio B/A"}
+                        elif per_case:
+                            fmts = {c: "{:.2f}" for c in frame.columns
+                                    if c != "ratio B/A"}
+                        else:
+                            fmts = {c: "{:,.0f}" for c in frame.columns
+                                    if c != "ratio B/A"}
+                        fmts["ratio B/A"] = "{:.2f}×"
+                        return frame, fmts
+
+                    st.markdown("**Activity comparison** (Δ and ratio are B vs A)")
+                    _metric_opts = [
+                        ("frequency", "frequency (executions)", "count"),
+                        ("relative_frequency", "relative frequency (share of events)",
+                         "ratio"),
+                        ("case_coverage", "case coverage (cases)", "count"),
+                        ("repeat_frequency", "repeat frequency (rework executions)",
+                         "count"),
+                    ]
+                    if _stats.has_intervals:
+                        _metric_opts += [
+                            ("mean_time", "mean service time", "time"),
+                            ("median_time", "median service time", "time"),
+                            ("min_time", "min service time", "time"),
+                            ("max_time", "max service time", "time"),
+                            ("std_time", "std service time", "time"),
+                            ("p90_time", "P90 service time", "time"),
+                            ("p95_time", "P95 service time", "time"),
+                            ("total_time", "total service time", "time"),
+                        ]
+                    if _stats.has_timestamps:
+                        # Sojourn = time since the case's previous event — the
+                        # activity-level time statistic that works WITHOUT a
+                        # start_timestamp column.
+                        _metric_opts += [
+                            ("sojourn_mean_time",
+                             "mean sojourn time (since previous event)", "time"),
+                            ("sojourn_median_time", "median sojourn time", "time"),
+                            ("sojourn_min_time", "min sojourn time", "time"),
+                            ("sojourn_max_time", "max sojourn time", "time"),
+                            ("sojourn_std_time", "std sojourn time", "time"),
+                            ("sojourn_p90_time", "P90 sojourn time", "time"),
+                            ("sojourn_p95_time", "P95 sojourn time", "time"),
+                            ("sojourn_total_time", "total sojourn time", "time"),
+                        ]
+                    if getattr(_stats, "has_cost", False):
+                        # The overlay's eight cost aggregates per execution.
+                        _metric_opts += [
+                            ("cost_mean", "mean cost (per execution)", "cost"),
+                            ("cost_median", "median cost", "cost"),
+                            ("cost_min", "min cost", "cost"),
+                            ("cost_max", "max cost", "cost"),
+                            ("cost_std", "std cost", "cost"),
+                            ("cost_p90", "P90 cost", "cost"),
+                            ("cost_p95", "P95 cost", "cost"),
+                            ("cost_total", "total cost", "cost"),
+                        ]
+                    ac1, ac2 = st.columns([2, 1])
+                    _m_label = ac1.selectbox(
+                        "Metric", [m[1] for m in _metric_opts], key="cmp_metric",
+                    )
+                    _m_key, _, _m_kind = next(
+                        m for m in _metric_opts if m[1] == _m_label
+                    )
+                    _per_case = ac2.checkbox(
+                        "Per case", value=False, key="cmp_percase",
+                        disabled=_m_kind != "count",
+                        help="Divide by the cell's case count — cells differ "
+                             "hugely in size, so absolute counts mislead.",
+                    )
+                    _cmp_df, _cmp_fmts = _delta_frame(
+                        _stats.activity_names,
+                        lambda c, n: c.activity.get(n), _m_key,
+                        _per_case, _m_kind, "activity",
+                    )
+                    st.dataframe(
+                        _heat_styler(_cmp_df, _cmp_fmts), width="stretch",
+                    )
+
+                    if _stats.edge_names:
+                        _wait_label = (
+                            "waiting time" if _stats.has_intervals
+                            else "waiting time (completion-to-completion)"
+                        )
+                        st.markdown(
+                            "**Edge comparison** — directly-follows handovers "
+                            "between two activities (Δ and ratio are B vs A)"
+                        )
+                        _e_opts = [
+                            ("frequency", "frequency (traversals)", "count"),
+                            ("case_frequency", "case frequency (distinct cases)",
+                             "count"),
+                            ("relative_frequency",
+                             "relative frequency (share of traversals)", "ratio"),
+                            ("mean_time", f"mean {_wait_label}", "time"),
+                            ("median_time", f"median {_wait_label}", "time"),
+                            ("min_time", f"min {_wait_label}", "time"),
+                            ("max_time", f"max {_wait_label}", "time"),
+                            ("std_time", f"std {_wait_label}", "time"),
+                            ("p90_time", f"P90 {_wait_label}", "time"),
+                            ("p95_time", f"P95 {_wait_label}", "time"),
+                            ("total_time", f"total {_wait_label}", "time"),
+                        ]
+                        ec1, ec2 = st.columns([2, 1])
+                        _e_label = ec1.selectbox(
+                            "Edge metric", [m[1] for m in _e_opts],
+                            key="cmp_emetric",
+                        )
+                        _e_key, _, _e_kind = next(
+                            m for m in _e_opts if m[1] == _e_label
+                        )
+                        _e_per_case = ec2.checkbox(
+                            "Per case", value=False, key="cmp_epercase",
+                            disabled=_e_kind != "count",
+                        )
+                        _edge_df, _edge_fmts = _delta_frame(
+                            _stats.edge_names,
+                            lambda c, n: c.edges.get(n), _e_key,
+                            _e_per_case, _e_kind, "edge",
+                        )
+                        st.dataframe(
+                            _heat_styler(_edge_df, _edge_fmts),
+                            width="stretch",
+                        )
+                        if not _stats.has_intervals:
+                            st.caption(
+                                "Single-timestamp log: waiting times are measured "
+                                "completion-to-completion, so they include the "
+                                "successor activity's own duration."
+                            )
+
+                    # ---- choices ------------------------------------------------------
+                    st.markdown("**Choices** — OR-fork branch shares, aligned "
+                                "across the family")
+                    if not _stats.choices:
+                        st.caption("The family's processes contain no OR-fork "
+                                   "choices.")
+                    for _ch in _stats.choices:
+                        _meta = ("shared skeleton fork" if _ch.shared
+                                 else "variation-point fork (not in every process)")
+                        if _ch.inside_loop:
+                            _meta += (" · inside a loop — counts are evaluations "
+                                      "across iterations")
+                        with st.expander(_ch.full_name,
+                                         expanded=len(_stats.choices) <= 6):
+                            st.caption(_meta)
+                            _ch_rows = {}
+                            for _tag, _idx2, _cell2 in (
+                                    ("A — " + _A.label, _ia, _A),
+                                    ("B — " + _B.label, _ib, _B)):
+                                _counts = _ch.counts[_idx2]
+                                if _counts is None:
+                                    _ch_rows[_tag] = {
+                                        b: None for b in _ch.branches
+                                    }
+                                    continue
+                                _total = sum(_counts) or 1
+                                _ch_rows[_tag] = {
+                                    b: c / _total * 100
+                                    for b, c in zip(_ch.branches, _counts)
+                                }
+                                _ch_rows[_tag]["n"] = sum(_counts)
+                            _ch_df = pd.DataFrame.from_dict(_ch_rows, orient="index")
+                            _ch_fmts = {b: "{:.1f}%" for b in _ch.branches}
+                            _ch_fmts["n"] = "{:,.0f}"
+                            st.dataframe(
+                                _heat_styler(_ch_df, _ch_fmts),
+                                width="stretch",
+                            )
+        if _fam_tabs[2].open:
+            with _fam_tabs[2]:
+                _rep_fam = st.session_state.get("family_result")
+                if _rep_fam is None or "stats" not in _rep_fam:
+                    st.info("Mine the family in the **Cells** tab first: the "
+                            "report and the model files describe the mined "
+                            "family.")
+                elif _family_stale:
+                    st.info(_FAMILY_STALE_NOTE, icon=":material/sync_problem:")
+                else:
+                    fam = _rep_fam
+                    st.markdown("**Interactive report**")
+                    _rep_bytes, _rep_err = _build_family_report(
+                        st.session_state["family_fp"], style, fam["family"],
+                        fam["stats"], currency=currency, **_view_heat_args(),
+                    )
+                    if _rep_bytes is not None:
+                        st.download_button(
+                            "Download the interactive report (.html)",
+                            data=_rep_bytes,
+                            file_name=_safe_download_name(
+                                f"{Path(log_name).stem}_family_report", ".html",
+                            ),
+                            mime="text/html", type="primary",
+                            icon=":material/download:",
+                            help="The Compare tab (and more) as ONE "
+                                 "self-contained offline HTML file — sortable "
+                                 "heat-mapped tables, pair comparison with the "
+                                 "model images embedded, choice bars, and a "
+                                 "model gallery. Open it several times to "
+                                 "compare several pairs side by side.",
+                            key="cmp_report_dl",
+                        )
+                    elif _rep_err:
+                        st.caption(f"Report unavailable: {_rep_err}")
+                    st.divider()
+                    grid_svg, grid_svg_err = _render_family_grid_svg(
+                        st.session_state["family_fp"], style, fam["family"],
+                        **_view_heat_args())
+                    st.markdown("**Model files**")
+                    stem = Path(log_name).stem
+                    _fam_fp = st.session_state["family_fp"]
+                    # The download files (per-cell zip, combined and umbrella
+                    # .jucm, grid PNG, interactive report) are the expensive,
+                    # download-only artifacts — the umbrella and combined
+                    # assemblies alone dominate a family mine. They are built
+                    # only when the user asks, on one button, so mining a family
+                    # just to browse the grid stays fast. The flag is keyed by
+                    # the mine fingerprint, so a re-mine collapses it again.
+                    _dl_ready = f"family_dl::{_fam_fp}"
+                    if not st.session_state.get(_dl_ready):
+                        st.caption(
+                            "Prepares the model files — per-cell models (.zip), "
+                            "combined and umbrella `.jucm`, the raster grid PNG, "
+                            "and the interactive report — plus the umbrella's "
+                            "variation-point counts. Built only when you ask, so "
+                            "mining stays fast. (The grid SVG is in the "
+                            "**Cells** tab, already vector-quality.)"
+                        )
+                        if st.button("⬇ Prepare downloads",
+                                     key="family_prep_dl"):
+                            st.session_state[_dl_ready] = True
+                            st.rerun()
+                    else:
+                        # Shapes only the umbrella .jucm, so it sits here by the
+                        # downloads. Keyed on the mine fingerprint (per family).
+                        # Toggling it rebuilds just the umbrella (which caches on
+                        # it), never the family.
+                        # A restored project stashes its de-dup value as pending
+                        # (the checkbox key needs the family fingerprint, unknown at
+                        # load); consume it here so a resumed project's setting
+                        # takes effect. Seed the key (no value=, so no "set via
+                        # Session State API" warning) then let the widget own it.
+                        _dedup_key = f"family_dedup::{_fam_fp}"
+                        if ("_pending_family_dedup" in st.session_state
+                                and _dedup_key not in st.session_state):
+                            st.session_state[_dedup_key] = bool(
+                                st.session_state.pop("_pending_family_dedup"))
+                        st.session_state.setdefault(_dedup_key, False)
+                        family_dedup = st.checkbox(
+                            "Merge behaviourally identical plug-ins (umbrella)",
+                            key=_dedup_key,
+                            help="Combinations whose mined process trees are "
+                                 "identical share one plug-in map, its condition "
+                                 "the simplified OR of the members'. Off by "
+                                 "default — it only shapes the umbrella `.jucm` "
+                                 "below and the merge costs extra CPU.")
+                        st.session_state["cfg_family_dedup"] = family_dedup
+                        with st.spinner("Building download files…"):
+                            _df = _filtered_log_df(
+                                log_bytes, log_kind, csv_columns, filter_spec,
+                                file_hash)
+                            _umb_bytes, _n_vp, _n_pl = _family_umbrella(
+                                _fam_fp, fam["family"], _df, family_dedup,
+                                overlay_nodes, overlay_edges)
+                            _combined = _family_combined_jucm(
+                                _fam_fp, fam["family"], _df,
+                                overlay_nodes, overlay_edges)
+                            _zip = _family_zip_bytes(_fam_fp, fam["family"])
+                            _report_bytes, _report_error = _build_family_report(
+                                _fam_fp, style, fam["family"], fam["stats"],
+                                currency=currency, **_view_heat_args())
+                            _grid_png, _, _grid_png_err = _render_family_grid(
+                                _fam_fp, style, fam["family"], **_view_heat_args())
+                            try:
+                                _fam_bpmn = _family_bpmn_zip(
+                                    _fam_fp, fam["family"], _umb_bytes,
+                                    **_view_heat_args())
+                                _fam_bpmn_err = None
+                            except Exception as _exc:
+                                _fam_bpmn, _fam_bpmn_err = None, str(_exc)
+
+                        # Umbrella-derived metrics, shown here beside the umbrella
+                        # file because that is what they describe (and what was
+                        # just assembled to compute them).
+                        umc1, umc2 = st.columns(2)
+                        umc1.metric(
+                            "Variation points", _n_vp,
+                            help=(
+                                "Dynamic stubs on the umbrella's root map — "
+                                "the places where the cell processes actually "
+                                "diverge. Structure outside the stubs is "
+                                "shared by every combination."
+                            ),
+                        )
+                        umc2.metric(
+                            "Variant plug-ins", _n_pl,
+                            help=(
+                                "Total conditioned plug-in maps across the "
+                                "variation points, after merging behaviourally "
+                                "identical variants (when enabled)."
+                            ),
+                        )
+
+                        fd1, fd2, fd3, fd4, fd5, fd6 = st.columns(6)
+                        fd1.download_button(
+                            "Per-cell models (.zip)", data=_zip,
+                            file_name=_safe_download_name(f"{stem}_family", ".zip"),
+                            mime="application/zip",
+                        )
+                        fd2.download_button(
+                            "Combined .jucm", data=_combined,
+                            file_name=_safe_download_name(
+                                f"{stem}_family_combined", ".jucm",
+                            ),
+                            mime="application/xml",
+                            help="Every cell model as an independent root map "
+                                 "in one file (shared definitions).",
+                        )
+                        fd3.download_button(
+                            "Umbrella .jucm (dynamic stub)", data=_umb_bytes,
+                            file_name=_safe_download_name(
+                                f"{stem}_family_umbrella", ".jucm",
+                            ),
+                            mime="application/xml",
+                            help="Overarching model: dynamic stub + one "
+                                 "conditioned plug-in per (merged) cell + one "
+                                 "strategy per combination.",
+                        )
+                        if grid_svg is not None:
+                            fd4.download_button(
+                                "Grid SVG", data=grid_svg.encode("utf-8"),
+                                file_name=_safe_download_name(
+                                    f"{stem}_family_grid_{style}", ".svg",
+                                ),
+                                mime="image/svg+xml",
+                                help="Vector grid — crisp at any zoom, text "
+                                     "selectable.",
+                            )
+                        elif grid_svg_err:
+                            fd4.caption(f"SVG unavailable: {grid_svg_err}")
+                        if _grid_png is not None:
+                            fd4.download_button(
+                                "Grid PNG", data=_grid_png,
+                                file_name=_safe_download_name(
+                                    f"{stem}_family_grid_{style}", ".png",
+                                ),
+                                mime="image/png", key="family_grid_png_download",
+                            )
+                        elif _grid_png_err:
+                            fd4.caption(f"PNG unavailable: {_grid_png_err}")
+                        if _report_bytes is not None:
+                            fd5.download_button(
+                                "Interactive report (.html)", data=_report_bytes,
+                                file_name=_safe_download_name(
+                                    f"{stem}_family_report", ".html",
+                                ),
+                                mime="text/html",
+                                help="Self-contained statistics report — "
+                                     "sortable tables, heatmaps, pairwise "
+                                     "process comparison with model images. "
+                                     "Opens offline in any browser.",
+                            )
+                        elif _report_error:
+                            fd5.caption(f"Report unavailable: {_report_error}")
+                        if _fam_bpmn is not None:
+                            fd6.download_button(
+                                "BPMN 2.0 (.zip)", data=_fam_bpmn,
+                                file_name=_safe_download_name(
+                                    f"{stem}_family_bpmn", ".zip",
+                                ),
+                                mime="application/zip",
+                                help="One standard BPMN 2.0 file per cell plus "
+                                     "the umbrella as family_umbrella.bpmn (its "
+                                     "variation points are inclusive choices "
+                                     "over the cell plug-ins, each a drill-down "
+                                     "sub-process). Components become "
+                                     "lanes; the active heat-map rides as "
+                                     "colours, on the family-wide scale when "
+                                     "that scope is selected.",
+                            )
+                        elif _fam_bpmn_err:
+                            fd6.caption(f"BPMN unavailable: {_fam_bpmn_err}")
 
 # ===== Organisation view (#198) ============================================
 # Who does the work and who hands it to whom: the hand-over network (moved
