@@ -284,6 +284,16 @@ def apply_log_filters(log, filter_spec):
         from pm4py_ucm.algo.dashboards import predicate_case_ids
         keep_ids = set(predicate_case_ids(df, str(attr_expr)))
         df = df[df["case:concept:name"].isin(keep_ids)]
+    # The time window: after the case attributes and before the cycle-time
+    # and variant filters, so their populations (the percentile band, the
+    # variant ranks) are the cases in the window, as the filter window shows
+    # them. Before #190 it came last, which ranked variants on one
+    # population and applied the ranks to another.
+    t_from, t_to = spec.get("time_from"), spec.get("time_to")
+    if t_from or t_to:
+        from pm4py_ucm.util.timing import filter_time_window
+        df = filter_time_window(df, t_from, t_to,
+                                spec.get("time_mode", "traces_intersecting"))
     dpct = spec.get("duration_pct")
     if dpct:
         lo_pct, hi_pct = dpct       # percentile band; 0 = fastest, 100 = slowest
@@ -306,13 +316,6 @@ def apply_log_filters(log, filter_spec):
         selected = [k for k, _ in ranked[lo - 1:hi]]
         if selected:
             df = pm4py.filter_variants(df, selected, retain=True)
-    t_from, t_to = spec.get("time_from"), spec.get("time_to")
-    if t_from or t_to:
-        mode = spec.get("time_mode", "traces_intersecting")
-        ts = pd.to_datetime(df["time:timestamp"], utc=True, errors="coerce")
-        lo = t_from or ts.min().strftime("%Y-%m-%d %H:%M:%S")
-        hi = t_to or ts.max().strftime("%Y-%m-%d %H:%M:%S")
-        df = pm4py.filter_time_range(df, lo, hi, mode=mode)
     return df
 
 

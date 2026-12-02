@@ -82,6 +82,7 @@ _PILImage.MAX_IMAGE_PIXELS = 1_000_000_000
 from ucm_app import views as _views
 from ucm_app import windows as _win
 from ucm_app import decomp as _decomp
+from ucm_app import filterwin as _fw
 from ucm_app.ui import (  # noqa: F401
     _embed_html,
 )
@@ -161,6 +162,11 @@ from ucm_app.tables import (  # noqa: F401
 from ucm_app.logdata import (  # noqa: F401
     _activity_names,
     _as_hashable,
+    _activity_counts,
+    _case_attribute_info,
+    _case_start_histogram,
+    _duration_percentiles,
+    _filter_counts,
     _filter_summary,
     _filtered_log_df,
     _filtered_log_export,
@@ -2248,71 +2254,29 @@ def _log_fingerprint(name: str, payload: bytes) -> str:
 # (state helpers — moved to ucm_app/state.py)
 
 def _apply_filter_spec_to_state(fspec, fh, pr):
-    """Reverse-map a saved ``filter_spec`` onto the filter widgets. ``pr`` is
-    the restore slot for the value=/default= widgets."""
+    """Reverse-map a saved ``filter_spec`` onto the app's filter state: the
+    rename map, the two one-click reductions, and the *Filter the log…*
+    window's committed filters (``_fw.COMMITTED``, a plain session key no
+    widget owns). ``pr`` (the restore slot) is no longer written: since
+    #190 no filter lives in a widget outside the window."""
     ss = st.session_state
     spec = {k: v for k, v in (tuple(pair) for pair in (fspec or []))}
     if "rename_map" in spec:
         ss["rename_map_applied"] = {
             str(a): str(b) for a, b in (tuple(p) for p in spec["rename_map"])}
-    if any(k in spec for k in ("activity_ranks", "exclude_activities",
-                               "variant_ranks", "variant_cap", "activity_cap",
-                               "time_from", "time_to", "duration_pct",
-                               "attr_expr")):
-        pr["log_filter_on"] = True
     if "activity_cap" in spec:
         # Like ``variant_cap``: a plain session entry, not a widget value.
         ss["_activity_cap"] = tuple(str(a) for a in spec["activity_cap"])
     if "variant_cap" in spec:
-        # A one-click variant reduction: a plain session entry, not a widget
-        # value — the sidebar merges it back into the spec each run. Coerced
-        # to tuples because a project round-trips through JSON as lists.
+        # A one-click variant reduction: a plain session entry — the rail
+        # merges it back into the spec each run. Coerced to tuples because a
+        # project round-trips through JSON as lists.
         _lo, _hi, _base = spec["variant_cap"]
         ss["_variant_cap"] = (int(_lo), int(_hi), _as_hashable(_base))
-    if "activity_ranks" in spec:
-        _lo, _hi = spec["activity_ranks"]
-        pr[f"flt_arank::{fh}"] = (int(_lo), int(_hi))
-    if "exclude_activities" in spec:
-        pr[f"flt_excl::{fh}"] = list(spec["exclude_activities"])
-    if spec.get("attr_expr"):
-        pr[f"flt_attrexpr::{fh}"] = str(spec["attr_expr"])
-    if "duration_pct" in spec:
-        _lo, _hi = spec["duration_pct"]
-        pr[f"flt_cyc::{fh}"] = (int(_lo), int(_hi))
-    if "time_from" in spec or "time_to" in spec:
-        _lo, _hi = spec.get("time_from"), spec.get("time_to")
-        if _lo and _hi:
-            pr[f"flt_date::{fh}"] = (
-                date.fromisoformat(_lo[:10]), date.fromisoformat(_hi[:10]))
-        _mode = spec.get("time_mode", "traces_intersecting")
-        ss[f"flt_tmode::{fh}"] = (
-            "fully inside" if _mode == "traces_contained" else "intersecting")
-    if "variant_ranks" in spec:
-        # The variant widget's key embeds a fingerprint of the OTHER filters
-        # (rename + activity + date); rebuild it here with the SAME types the
-        # app uses so the fingerprint — hence the key — matches exactly. This
-        # slider takes no value=, so seed its key directly.
-        partial = {}
-        if "rename_map" in spec:
-            partial["rename_map"] = tuple(
-                (str(a), str(b))
-                for a, b in (tuple(p) for p in spec["rename_map"]))
-        if "activity_ranks" in spec:
-            partial["activity_ranks"] = (int(spec["activity_ranks"][0]),
-                                         int(spec["activity_ranks"][1]))
-        if "exclude_activities" in spec:
-            partial["exclude_activities"] = tuple(spec["exclude_activities"])
-        if spec.get("attr_expr"):
-            partial["attr_expr"] = str(spec["attr_expr"])
-        if "duration_pct" in spec:
-            partial["duration_pct"] = (int(spec["duration_pct"][0]),
-                                       int(spec["duration_pct"][1]))
-        for tk in ("time_from", "time_to", "time_mode"):
-            if tk in spec:
-                partial[tk] = spec[tk]
-        _vsig = _arg_fingerprint(tuple(sorted(partial.items())))
-        _lo, _hi = spec["variant_ranks"]
-        ss[f"flt_vrank::{fh}::{_vsig}"] = (int(_lo), int(_hi))
+    ss[_fw.COMMITTED] = _fw.coerce(spec)
+    # Bind them to this log, so the rail's "a different log clears the
+    # filters" check does not drop what was just restored.
+    ss["_filter_log_fh"] = fh
 
 
 def _seed_csv_state(cols, fh):
@@ -4020,8 +3984,8 @@ with st.sidebar:
         ),
     )
 
-    # One control that both discloses the section and switches it on, as
-    # for Log filters (see the note there): shut and off, or open and on.
+    # One control that both discloses the section and switches it on: shut
+    # and off, or open and on (as the V6 Log filters section was).
     # The three settings are only rendered while it is open, and Streamlit
     # drops the state of a widget it does not render, so they are mirrored
     # with _sticky: closing the section and opening it again brings back
@@ -4562,6 +4526,7 @@ if st.session_state.pop("_cols_requested", False):
 decomposition_spec = st.session_state["applied_decomp"]
 
 # ---- Log filters (applied before mining the model + scenarios) -------------
+# Edited in the Filter the log… window (V7, #190; see _filter_window).
 # Rendered here, after the CSV mapping is resolved, so the choices can be read
 # from the (unfiltered) log. The result — a hashable ``filter_spec`` — feeds
 # _mine and _synthesize through _log_and_tree, so changing a filter re-mines
@@ -4661,6 +4626,628 @@ def _rename_dialog(orig_acts, applied_map, seed_suffix):
         st.rerun()
 
 
+# ---- Filter the log… (V7, #190) --------------------------------------------
+# A window over a DRAFT of the filters: a live summary of what the draft
+# keeps, one tab per kind of filter in the order they apply, and nothing
+# mined until "Apply & re-mine". The draft is a plain session dict
+# (``_fw.DRAFT``); each widget is seeded from it before it is drawn and
+# writes back through its on_change, because Streamlit drops the state of a
+# widget it does not draw, and only the open tab's widgets are drawn.
+
+def _fw_draft() -> Dict[str, Any]:
+    return st.session_state.setdefault(
+        _fw.DRAFT, {"filters": {}, "activity_cap": None, "variant_cap": None})
+
+
+def _fw_set(key: str, value) -> None:
+    """Set (or, for ``None``, clear) one draft filter."""
+    flt = _fw_draft()["filters"]
+    if value is None:
+        flt.pop(key, None)
+    else:
+        flt[key] = value
+
+
+def _fw_seed(widget_key: str, value) -> None:
+    """Seed a window widget from the draft unless it is already drawn."""
+    if widget_key not in st.session_state:
+        st.session_state[widget_key] = value
+
+
+#: Every widget key the window uses, so Reset / Cancel / reopening can drop
+#: them and the next draw re-seeds from the draft.
+_FW_WIDGETS = ("fw_arank", "fw_excl", "fw_search", "fw_show", "fw_attr",
+               "fw_from", "fw_to", "fw_cyc", "fw_vrank", "fw_vpct")
+
+
+def _fw_drop_widgets() -> None:
+    for _k in _FW_WIDGETS:
+        st.session_state.pop(_k, None)
+    for _k in [k for k in st.session_state if str(k).startswith("fw_tbl::")]:
+        st.session_state.pop(_k, None)
+
+
+def _filter_open() -> None:
+    """Seed the draft from the committed filters (the rail button)."""
+    ss = st.session_state
+    ss[_fw.DRAFT] = {
+        "filters": dict(ss.get(_fw.COMMITTED) or {}),
+        "activity_cap": ss.get("_activity_cap"),
+        "variant_cap": ss.get("_variant_cap"),
+    }
+    ss.setdefault(_fw.TAB, _fw.TAB_IDS[0])
+    _fw_drop_widgets()
+
+
+def _filter_reset() -> None:
+    st.session_state[_fw.DRAFT] = {
+        "filters": {}, "activity_cap": None, "variant_cap": None}
+    _fw_drop_widgets()
+
+
+def _filter_apply() -> None:
+    ss = st.session_state
+    d = _fw_draft()
+    ss[_fw.COMMITTED] = _fw.coerce(d["filters"])
+    for _key, _val in (("_activity_cap", d["activity_cap"]),
+                       ("_variant_cap", d["variant_cap"])):
+        if _val:
+            ss[_key] = _val
+        else:
+            ss.pop(_key, None)
+    ss.pop(_fw.DRAFT, None)
+    _fw_drop_widgets()
+
+
+def _filter_cancel() -> None:
+    st.session_state.pop(_fw.DRAFT, None)
+    _fw_drop_widgets()
+
+
+def _fw_summary(counts, totals) -> None:
+    """The live summary: cases kept with a bar, then events, activities,
+    variants as "kept of all"."""
+    c, e, a, v = counts
+    tc, te, ta, tv = totals
+    pct = (100.0 * c / tc) if tc else 0.0
+    st.html(
+        '<div class="pm-fw-sum">'
+        '<div class="pm-fw-sum__cases">'
+        f'<div class="pm-fw-bar"><div style="width:{pct:.1f}%"></div></div>'
+        f'<span><b>{c:,} of {tc:,} cases</b> kept ({pct:.0f}%)</span></div>'
+        f'<span><b>{e:,} of {te:,}</b> events</span>'
+        f'<span><b>{a:,} of {ta:,}</b> activities</span>'
+        + (f'<span><b>{v:,} of {tv:,}</b> variants</span>' if v <= tv else
+           # Trimming to a window cuts cases short, which makes new
+           # sequences: more variants than the whole log, not "246 of 164".
+           f'<span><b>{v:,}</b> variants (whole log: {tv:,})</span>')
+        + '</div>'
+        '<style>'
+        '.pm-fw-sum{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:end;'
+        'border:1px solid var(--pm-border);border-radius:10px;'
+        'padding:10px 14px;font-size:14px;color:var(--pm-ink)}'
+        '.pm-fw-sum__cases{flex:1 1 260px;min-width:220px}'
+        '.pm-fw-bar{height:10px;border-radius:5px;background:var(--pm-hover);'
+        'overflow:hidden;margin-bottom:4px}'
+        '.pm-fw-bar>div{height:100%;background:#e0473c;border-radius:5px}'
+        '</style>')
+
+
+def _fw_table_edited(tbl_key: str, rows) -> None:
+    """A tick or untick in the activities table (a callback, so the summary
+    above is recomputed with it on the same run)."""
+    ed = st.session_state.get(tbl_key) or {}
+    excl = set(_fw_draft()["filters"].get("exclude_activities") or ())
+    for i, chg in (ed.get("edited_rows") or {}).items():
+        if "keep" not in chg or int(i) >= len(rows):
+            continue
+        (excl.discard if chg["keep"] else excl.add)(rows[int(i)])
+    _fw_set("exclude_activities", tuple(sorted(excl)) or None)
+    st.session_state.pop("fw_excl", None)
+
+
+def _fw_exclude_hits(names, keep_only: bool) -> None:
+    """*Exclude matches* / *Keep only matches* (callbacks)."""
+    hits = set(_fw.matches(names, st.session_state.get("fw_search", "")))
+    excl = set(_fw_draft()["filters"].get("exclude_activities") or ())
+    excl = (set(names) - hits) if keep_only else (excl | hits)
+    _fw_set("exclude_activities", tuple(sorted(excl)) or None)
+    st.session_state.pop("fw_excl", None)
+
+
+def _fw_activities_tab(ctx, dspec) -> None:
+    d = _fw_draft()
+    flt = d["filters"]
+    pop_spec = _fw.before(dspec, 2)
+    acts = _activity_counts(ctx["log_bytes"], ctx["log_kind"],
+                            ctx["csv_columns"], pop_spec, ctx["file_hash"])
+    n = len(acts)
+    if not n:
+        st.info("No activities to filter.")
+        return
+    names = [a for a, _ in acts]
+    if d["activity_cap"]:
+        _cap = d["activity_cap"]
+        cc1, cc2 = st.columns([3, 1], vertical_alignment="center")
+        cc1.caption(f"One-click reduction: the {len(_cap):,} most frequent "
+                    "activities as they stood when it was applied.")
+        cc2.button("Remove", key="fw_acap_rm", icon=":material/close:",
+                   width="stretch",
+                   on_click=lambda: _fw_draft().update(activity_cap=None))
+
+    left, right = st.columns([1.15, 1], gap="medium")
+    with left:
+        cum = _fw.cumulative_share(x for _, x in acts)
+        _fw_seed("fw_arank", tuple(flt.get("activity_ranks") or (1, n)))
+        lo, hi = st.session_state["fw_arank"]
+        lo, hi = max(1, min(lo, n)), max(1, min(hi, n))
+        share = cum[hi - 1] - (cum[lo - 2] if lo > 1 else 0.0)
+        st.markdown(f"**Keep the most frequent activities:** ranks "
+                    f"{lo}–{hi} = **{share:.1f}%** of events")
+        _curve = pd.DataFrame({"rank": range(1, n + 1), "share": cum})
+        _curve["kept"] = _curve["rank"].between(lo, hi)
+        import altair as alt
+        _base = alt.Chart(_curve).encode(
+            x=alt.X("rank:Q", title="activity rank (1 = most frequent)",
+                    scale=alt.Scale(domain=[1, max(n, 2)], nice=False)),
+            y=alt.Y("share:Q", title="% of events",
+                    scale=alt.Scale(domain=[0, 100])))
+        _chart = (
+            _base.transform_filter("datum.kept").mark_area(
+                color="#e0473c", opacity=0.15)
+            + _base.mark_line(color="#e0473c")
+            + alt.Chart(pd.DataFrame({"r": [hi]})).mark_rule(
+                color="#e0473c", strokeDash=[4, 3]).encode(x="r:Q"))
+        st.altair_chart(_chart.properties(height=150), width="stretch")
+        if n > 1:
+            def _on_arank():
+                _fw_set("activity_ranks",
+                        _fw.clamp_range(st.session_state["fw_arank"], n))
+            st.slider("Activities by frequency rank", 1, n, key="fw_arank",
+                      on_change=_on_arank, label_visibility="collapsed",
+                      help="Rank 1 = most frequent. Drag the ends to keep the "
+                           "most frequent, the least frequent, or a middle "
+                           "band.")
+    with right:
+        _fw_seed("fw_search", "")
+        q = st.text_input("Find activities", key="fw_search",
+                          placeholder="part of a name", icon=":material/search:")
+        hits = _fw.matches(names, q)
+        if q.strip():
+            st.caption(f"{len(hits):,} match{'es' if len(hits) != 1 else ''}")
+        b1, b2 = st.columns(2)
+        b1.button("Exclude matches", key="fw_ex_m", width="stretch",
+                  disabled=not hits, on_click=_fw_exclude_hits,
+                  args=(names, False))
+        b2.button("Keep only matches", key="fw_keep_m", width="stretch",
+                  disabled=not hits, on_click=_fw_exclude_hits,
+                  args=(names, True))
+
+        def _on_excl():
+            _fw_set("exclude_activities",
+                    tuple(sorted(st.session_state["fw_excl"])) or None)
+        _fw_seed("fw_excl", [a for a in names
+                             if a in set(flt.get("exclude_activities") or ())])
+        st.multiselect("Excluded by hand", options=names, key="fw_excl",
+                       on_change=_on_excl, placeholder="none",
+                       help="Dropped from every trace, whatever their rank. "
+                            "Remove a chip to bring one back.")
+
+    # The table: never every row at once — it scrolls in a fixed height and
+    # the chips and the search narrow it.
+    spec_now = dict(_fw.build_spec(None, d["activity_cap"], None, flt))
+    rows = []
+    for r, (a, x) in enumerate(acts, start=1):
+        why = _fw.why_out(r, a, spec_now)
+        rows.append({"keep": not why, "#": r, "activity": a, "events": x,
+                     "why out": why})
+    _fw_seed("fw_show", "All")
+    show = st.segmented_control("Show", ["All", "Kept", "Out"], key="fw_show",
+                                label_visibility="collapsed")
+    if show == "Kept":
+        rows = [r for r in rows if r["keep"]]
+    elif show == "Out":
+        rows = [r for r in rows if not r["keep"]]
+    if q.strip():
+        rows = [r for r in rows if r["activity"] in set(hits)]
+    n_kept = sum(1 for r in rows if r["keep"])
+    st.caption(f"Showing {len(rows):,} of {n:,} · {n_kept:,} kept · sorted by "
+               "frequency. Untick a row to exclude it; tick an excluded one "
+               "to bring it back (rows out by rank follow the slider).")
+    _tbl_key = "fw_tbl::" + _arg_fingerprint(
+        tuple(r["activity"] for r in rows), tuple(r["keep"] for r in rows))
+    if rows:
+        st.data_editor(
+            pd.DataFrame(rows), key=_tbl_key, hide_index=True,
+            width="stretch", height=min(36 * (len(rows) + 1) + 3, 320),
+            disabled=["#", "activity", "events", "why out"],
+            on_change=_fw_table_edited,
+            args=(_tbl_key, [r["activity"] for r in rows]),
+            column_config={
+                "keep": st.column_config.CheckboxColumn("", width=40),
+                "#": st.column_config.NumberColumn(width=50),
+                "events": st.column_config.ProgressColumn(
+                    "events", format="%d", min_value=0,
+                    max_value=max(x for _, x in acts)),
+            },
+        )
+
+
+def _fw_check_formula(text: str, attrs, activities):
+    """``(ok, problems)`` for an ƒ filter: a parse error, or anything that
+    would make it select nothing (see ``predicate_problems``). A filter that
+    is not ok is never applied: it would empty the log."""
+    from pm4py_ucm.algo.dashboards import parse_formula, predicate_problems
+    from pm4py_ucm.algo.dashboards.formula import FormulaError
+    try:
+        ast = parse_formula(text)
+    except FormulaError as exc:
+        return False, [f"Does not read as a formula: {exc}"]
+    probs = predicate_problems(ast, activities=activities, attributes=attrs)
+    return not probs, probs
+
+
+def _fw_set_formula(text: str, attrs, activities) -> None:
+    """Validate first, then set the draft — in a callback, so the summary at
+    the top of the window counts the result on the same run."""
+    text = (text or "").strip()
+    d = _fw_draft()
+    if not text:
+        d.pop("attr_problems", None)
+        _fw_set("attr_expr", None)
+        return
+    ok, probs = _fw_check_formula(text, attrs, activities)
+    if ok:
+        d.pop("attr_problems", None)
+        _fw_set("attr_expr", text)
+    else:
+        d["attr_problems"] = (text, probs)
+        _fw_set("attr_expr", None)
+
+
+def _fw_cases_tab(ctx, dspec) -> None:
+    flt = _fw_draft()["filters"]
+    pop = _fw.before(dspec, 3)
+    # Arguments spelled out: tools/cache_audit.py cannot see through *args.
+    info = _case_attribute_info(ctx["log_bytes"], ctx["log_kind"],
+                                ctx["csv_columns"], pop, ctx["file_hash"])
+    attrs = _fw.attribute_map(info)
+    acts = [a for a, _ in _activity_counts(
+        ctx["log_bytes"], ctx["log_kind"], ctx["csv_columns"], pop,
+        ctx["file_hash"])]
+    q = _duration_percentiles(ctx["log_bytes"], ctx["log_kind"],
+                              ctx["csv_columns"], pop, ctx["file_hash"])
+    examples = _fw.example_formulas(info, acts,
+                                    (q[50] / 86400.0) if q else None)
+
+    def _on_attr():
+        _fw_set_formula(st.session_state.get("fw_attr", ""), attrs, acts)
+
+    def _use(text):
+        st.session_state["fw_attr"] = text
+        _fw_set_formula(text, attrs, acts)
+
+    # A formula restored from a project or kept from an earlier draft is
+    # checked against this log too: one naming a missing attribute would
+    # keep no case.
+    if flt.get("attr_expr") and "fw_attr" not in st.session_state:
+        ok, _p = _fw_check_formula(flt["attr_expr"], attrs, acts)
+        if not ok:
+            _fw_set_formula(flt["attr_expr"], attrs, acts)
+            st.rerun(scope="fragment")
+    _fw_seed("fw_attr", flt.get("attr_expr")
+             or (_fw_draft().get("attr_problems") or ("",))[0])
+    h1, h2 = st.columns([3, 1.1], vertical_alignment="bottom")
+    h1.markdown("**Keep the cases where (ƒ)**")
+    with h2.popover("Attributes", icon=":material/list:", width="stretch",
+                    help="The case attributes of this log, their kind and "
+                         "their values or range."):
+        if info:
+            st.dataframe(pd.DataFrame(_fw.attribute_table(info)),
+                         hide_index=True, width="stretch",
+                         column_config={"values / range": st.column_config.
+                                        TextColumn(width="large")})
+            st.caption('Categorical: attr("Name") == "value" (or !=). '
+                       'Numeric: attr("Name") > 500, <, >=, <=. Counted on '
+                       "the cases the Activities tab keeps.")
+        else:
+            st.caption("This log has no case attributes: use duration(), "
+                       'contains("Activity"), count("Activity") or '
+                       "time_between(a, b).")
+    st.text_area(
+        "Keep the cases where (ƒ)", key="fw_attr", on_change=_on_attr,
+        height=90, label_visibility="collapsed",
+        placeholder=(examples[0][1] if examples else 'duration() > 5'),
+        help="Keep the cases whose ƒ expression is true — the grammar of a "
+             "custom dashboard metric. Categorical attribute: "
+             'attr("Name") == "Value" (or !=). Numeric: attr("Name") > 500. '
+             'Combine with and / or / not; functions duration() (days), '
+             'count("Act"), contains("Act"), time_between(a, b). Press '
+             "Ctrl+Enter or click outside to check it. Empty keeps every "
+             "case.")
+    bad = _fw_draft().get("attr_problems")
+    if bad and bad[0] == (st.session_state.get("fw_attr") or "").strip():
+        st.error("Not applied — fix this first:\n\n"
+                 + "\n".join(f"* {p}" for p in bad[1]),
+                 icon=":material/error:")
+    elif flt.get("attr_expr"):
+        st.caption(":material/check: Applied in the draft (see the counts "
+                   "above).")
+    if examples:
+        st.caption("Examples from this log — click one to use it:")
+        with st.container(horizontal=True, gap="small"):
+            for i, (what, text) in enumerate(examples):
+                st.button(f"`{text}`", key=f"fw_ex_{i}",
+                          help=f"Keeps {what}.",
+                          on_click=_use, args=(text,), type="tertiary")
+
+
+def _fw_time_tab(ctx, dspec) -> None:
+    flt = _fw_draft()["filters"]
+    dmin, dmax = ctx["dmin"], ctx["dmax"]
+    if not (dmin and dmax and dmin != dmax):
+        st.info("The log's timestamps do not span more than one day, so "
+                "there is no window to choose.")
+        return
+    lo_d, hi_d = date.fromisoformat(dmin), date.fromisoformat(dmax)
+
+    def _from_spec(key, default):
+        v = flt.get(key)
+        try:
+            return date.fromisoformat(str(v)[:10]) if v else default
+        except ValueError:
+            return default
+
+    def _whole():
+        for _k in ("time_from", "time_to"):
+            _fw_set(_k, None)
+        st.session_state["fw_from"], st.session_state["fw_to"] = lo_d, hi_d
+    c1, c2, c3 = st.columns([1, 1, 0.55], vertical_alignment="bottom")
+    c3.button("Whole log", key="fw_whole", width="stretch",
+              icon=":material/all_inclusive:", on_click=_whole)
+
+    def _on_dates():
+        f = st.session_state.get("fw_from") or lo_d
+        t = st.session_state.get("fw_to") or hi_d
+        if f > t:
+            f, t = t, f
+        if (f, t) == (lo_d, hi_d):
+            _fw_set("time_from", None)
+            _fw_set("time_to", None)
+        else:
+            _fw_set("time_from", f.strftime("%Y-%m-%d 00:00:00"))
+            _fw_set("time_to", t.strftime("%Y-%m-%d 23:59:59"))
+            _fw_set("time_mode", _fw_draft()["filters"].get(
+                "time_mode", _fw_draft().get("mode", _fw.DEFAULT_TIME_MODE)))
+    _fw_seed("fw_from", _from_spec("time_from", lo_d))
+    _fw_seed("fw_to", _from_spec("time_to", hi_d))
+    f = c1.date_input("From", key="fw_from", min_value=lo_d, max_value=hi_d,
+                      on_change=_on_dates)
+    t = c2.date_input("To", key="fw_to", min_value=lo_d, max_value=hi_d,
+                      on_change=_on_dates)
+    rows, unit = _case_start_histogram(
+        ctx["log_bytes"], ctx["log_kind"], ctx["csv_columns"],
+        _fw.before(dspec, 4), ctx["file_hash"])
+    if rows:
+        import altair as alt
+        _h = pd.DataFrame(rows, columns=["period", "cases"])
+        _h["period"] = pd.to_datetime(_h["period"])
+        _h["label"] = _h["period"].dt.strftime(
+            "%b %Y" if unit == "month" else "%Y-%m-%d")
+        _f, _t = pd.Timestamp(f or lo_d), pd.Timestamp(t or hi_d)
+        _h["in window"] = (_h["period"] >= _f - pd.Timedelta(
+            days=31 if unit == "month" else 7 if unit == "week" else 1)) & (
+            _h["period"] <= _t)
+        st.altair_chart(
+            alt.Chart(_h).mark_bar().encode(
+                x=alt.X("label:O", title=None, sort=None,
+                        axis=alt.Axis(labelAngle=0, labelOverlap=True)),
+                y=alt.Y("cases:Q", title="cases"),
+                color=alt.Color("in window:N", legend=None, scale=alt.Scale(
+                    domain=[True, False], range=["#e0473c", "#cfc9bf"])),
+                tooltip=[alt.Tooltip("period:T", title=unit),
+                         alt.Tooltip("cases:Q", format=",")],
+            ).properties(height=150),
+            width="stretch")
+        st.caption(f"Cases starting per {unit}; red = in the window.")
+
+    st.markdown("**Which cases count as “in the window”?**")
+    cur = flt.get("time_mode") or _fw_draft().get("mode") \
+        or _fw.DEFAULT_TIME_MODE
+
+    def _pick(mode):
+        _fw_draft()["mode"] = mode
+        if _fw_draft()["filters"].get("time_from") \
+                or _fw_draft()["filters"].get("time_to"):
+            _fw_set("time_mode", mode)
+    # Cards of a fixed width in a row that wraps: five side by side on a
+    # wide window, fewer per row on a narrow one, one per row on a phone.
+    with st.container(horizontal=True, gap="small"):
+        for mode, (title, gloss, new) in _fw.TIME_MODES.items():
+            with st.container(border=True, width=152,
+                              key=f"fw_card_{mode}"):
+                st.image(_fw.time_mode_svg(mode), width="stretch")
+                st.button(title, key=f"fw_mode_{mode}", width="stretch",
+                          type="primary" if mode == cur else "secondary",
+                          on_click=_pick, args=(mode,))
+                st.caption(gloss + (" · *new*" if new else ""))
+    st.caption(
+        "Red = kept. *Inside*, *touching* and *trim* are pm4py's "
+        "contained, intersecting and events modes. *First* / *last event* "
+        "select on the case's earliest start or latest recorded event — "
+        "which says when the case was last seen, not that it finished: "
+        "a case still open when the log was extracted ends there too. "
+        "Keeping only finished cases (those that reach an end activity) "
+        "is a separate filter, planned for the Cleaning tab (#185).")
+
+
+def _fw_cycle_tab(ctx, dspec) -> None:
+    flt = _fw_draft()["filters"]
+    if not (ctx["dmin"] and ctx["dmax"] and ctx["dmin"] != ctx["dmax"]):
+        st.info("Every case has the same duration in a log whose timestamps "
+                "span one day at most, so there is nothing to band.")
+        return
+
+    def _on_cyc():
+        v = tuple(st.session_state["fw_cyc"])
+        _fw_set("duration_pct", None if v == (0, 100) else
+                (int(v[0]), int(v[1])))
+    _fw_seed("fw_cyc", tuple(flt.get("duration_pct") or (0, 100)))
+    lo, hi = st.slider(
+        "Cycle-time percentile (case duration)", 0, 100, key="fw_cyc",
+        step=1, on_change=_on_cyc,
+        help="Keep cases by end-to-end cycle time (earliest start to latest "
+             "completion). 0 = fastest, 100 = slowest: 0–10 keeps the "
+             "fastest 10% of cases, 90–100 the slowest 10%.")
+    q = _duration_percentiles(ctx["log_bytes"], ctx["log_kind"],
+                              ctx["csv_columns"], _fw.before(dspec, 5),
+                              ctx["file_hash"])
+    if q:
+        st.caption(
+            f"Keeps cases lasting **{_fw.human_duration(q[lo])}** to "
+            f"**{_fw.human_duration(q[hi])}** (the whole range: "
+            f"{_fw.human_duration(q[0])} to {_fw.human_duration(q[100])}; "
+            f"median {_fw.human_duration(q[50])}). Measured on the cases "
+            "the earlier tabs keep.")
+
+
+def _fw_variants_tab(ctx, dspec) -> None:
+    d = _fw_draft()
+    flt = d["filters"]
+    if d["variant_cap"]:
+        _vc = d["variant_cap"]
+        vc1, vc2 = st.columns([3, 1], vertical_alignment="center")
+        vc1.caption(f"One-click reduction: the {int(_vc[1]):,} most frequent "
+                    "variants as they stood when it was applied (it keeps "
+                    "those cases, so filtering further cannot widen it).")
+        vc2.button("Remove", key="fw_vcap_rm", icon=":material/close:",
+                   width="stretch",
+                   on_click=lambda: _fw_draft().update(variant_cap=None))
+    n, cum = _variant_filter_options(
+        ctx["log_bytes"], ctx["log_kind"], ctx["csv_columns"],
+        _fw.before(dspec, 6), ctx["file_hash"])
+    if n <= 1:
+        st.info("The cases the earlier tabs keep follow "
+                f"{'one variant' if n == 1 else 'no variant'}: nothing to "
+                "rank.")
+        return
+    want = flt.get("variant_ranks") or (1, n)
+    want = (max(1, min(want[0], n)), max(1, min(want[1], n)))
+    if tuple(st.session_state.get("fw_vrank", want)) != want or \
+            max(st.session_state.get("fw_vrank", (1, 1))) > n:
+        st.session_state.pop("fw_vrank", None)
+    _fw_seed("fw_vrank", want)
+    _fw_seed("fw_vpct", cum[want[1] - 1] if want[0] == 1 else None)
+
+    def _hi_for(pct):
+        for i, c in enumerate(cum):
+            if c >= pct:
+                return i + 1
+        return n
+
+    def _on_vrank():
+        lo, hi = st.session_state["fw_vrank"]
+        st.session_state["fw_vpct"] = cum[hi - 1] if lo == 1 else None
+        _fw_set("variant_ranks", _fw.clamp_range((lo, hi), n))
+
+    def _on_vpct():
+        p = st.session_state.get("fw_vpct")
+        if p is None:
+            return
+        st.session_state["fw_vrank"] = (1, _hi_for(float(p)))
+        _fw_set("variant_ranks",
+                _fw.clamp_range(st.session_state["fw_vrank"], n))
+    v1, v2 = st.columns([2, 1], vertical_alignment="bottom")
+    v1.slider("Variants by frequency rank", 1, n, key="fw_vrank",
+              on_change=_on_vrank,
+              help="A variant is a distinct ordered activity sequence; rank "
+                   "1 = most frequent. Ranked on the cases the earlier tabs "
+                   "keep.")
+    v2.number_input("…or the top variants covering (% of cases)",
+                    min_value=0.0, max_value=100.0, step=0.5, key="fw_vpct",
+                    on_change=_on_vpct,
+                    help="Snaps the slider so the most frequent variants "
+                         "cover at least this share of cases. Blank when "
+                         "the low handle is not at rank 1.")
+    lo, hi = st.session_state["fw_vrank"]
+    st.caption(f"{n:,} variants among the cases the earlier tabs keep; "
+               f"ranks {lo}–{hi} cover "
+               f"{(cum[hi - 1] - (cum[lo - 2] if lo > 1 else 0)):.1f}% of "
+               "them.")
+
+
+_FW_TAB_FN = {"activities": _fw_activities_tab, "cases": _fw_cases_tab,
+              "time": _fw_time_tab, "cycle": _fw_cycle_tab,
+              "variants": _fw_variants_tab}
+
+
+@st.dialog("Filter the log", width="large", on_dismiss=_filter_cancel)
+def _filter_window(ctx) -> None:
+    ss = st.session_state
+    d = _fw_draft()
+    dspec = _fw.build_spec(ctx["rename_map"], d["activity_cap"],
+                           d["variant_cap"], d["filters"])
+    st.caption(
+        f"{ctx['log_name']}: {ctx['n_acts']:,} activities. Applied before "
+        "mining, in the order of the tabs; nothing is re-mined until "
+        "**Apply & re-mine**.")
+    try:
+        counts = _filter_counts(ctx["log_bytes"], ctx["log_kind"],
+                                ctx["csv_columns"], dspec, ctx["file_hash"])
+        totals = _filter_counts(ctx["log_bytes"], ctx["log_kind"],
+                                ctx["csv_columns"], ctx["base_spec"],
+                                ctx["file_hash"])
+        _fw_summary(counts, totals)
+        if counts[0] == 0:
+            st.warning("These filters keep no case: there would be nothing "
+                       "to mine.", icon=":material/block:")
+    except Exception as exc:          # a bad ƒ or a broken log
+        counts = None
+        st.warning(f"Could not count what these filters keep: {exc}")
+    badges = _fw.badges(dspec)
+    nav, body = st.columns([1, 3.3], gap="medium")
+    with nav:
+        for tid, icon, label, _stage, _keys in _fw.TABS:
+            n_on = badges.get(tid, 0)
+            st.button(label + (f"  :green-badge[{n_on}]" if n_on else ""),
+                      key=f"fw_nav_{tid}", icon=icon, width="stretch",
+                      type="secondary" if ss.get(_fw.TAB) == tid
+                      else "tertiary",
+                      on_click=ss.__setitem__, args=(_fw.TAB, tid))
+    with body:
+        _FW_TAB_FN.get(ss.get(_fw.TAB), _fw_activities_tab)(ctx, dspec)
+    st.divider()
+    f1, _gap, f2, f3 = st.columns([1, 1.4, 1, 1.3])
+    f1.button("Reset all", key="fw_reset", icon=":material/restart_alt:",
+              width="stretch", on_click=_filter_reset,
+              help="Clear every filter in this window (and the one-click "
+                   "reductions). Nothing changes until Apply.")
+    if f2.button("Cancel", key="fw_cancel", width="stretch"):
+        _filter_cancel()
+        st.rerun()
+    if f3.button("Apply & re-mine", key="fw_apply", type="primary",
+                 width="stretch", disabled=bool(counts) and counts[0] == 0):
+        _filter_apply()
+        st.rerun()
+    # The tab list reads as navigation, like the view bar: left-aligned,
+    # the open tab in the view bar's green, hover tinted green, not red.
+    st.html(
+        "<style>"
+        "[class*='st-key-fw_nav_'] button,"
+        "[class*='st-key-fw_nav_'] button > div"
+        "{justify-content:flex-start;text-align:left}"
+        "[class*='st-key-fw_nav_'] button:hover"
+        "{color:var(--pm-view-fg,#1e6b3a)}"
+        "[class*='st-key-fw_mode_'] button[kind='primary']"
+        "{background:var(--pm-view-bg,#e3f1e7);color:var(--pm-view-fg,#1e6b3a);"
+        "border-color:var(--pm-view-bd,#2e8b57);font-weight:600}"
+        "[class*='st-key-fw_card_'] button p{font-size:13px;line-height:1.25}"
+        "[class*='st-key-fw_nav_'] button[kind='secondary']"
+        "{background:var(--pm-view-bg,#e3f1e7);color:var(--pm-view-fg,#1e6b3a);"
+        "border-color:var(--pm-view-bd,#2e8b57);font-weight:600}"
+        "</style>")
+
+
 with _transforms_slot:
     # ---- Activity rename (a pre-mining transform; edited in a modal) ------
     # The committed map (from the dialog's Apply) drives mining. It folds into
@@ -4689,298 +5276,45 @@ with _transforms_slot:
             f"{'y' if len(rename_map) == 1 else 'ies'} renamed before mining.")
     _rename_spec = tuple(sorted(rename_map.items()))
 
-    # ---- Log filters ------------------------------------------------------
-    # Rename + filters both accumulate into ``_flt`` → ``filter_spec``.
-    _flt: Dict[str, Any] = {}
-    if rename_map:
-        _flt["rename_map"] = _rename_spec
+    # ---- Log filters (V7, #190): the Filter the log… window ---------------
+    # The committed filters are a plain session dict (``_fw.COMMITTED``);
+    # with the rename and the two one-click reductions they make the one
+    # hashable ``filter_spec`` every view is mined from.
+    _ss = st.session_state
     # A filter tuned to one log's activity ranks means nothing on the next,
-    # so loading a different log clears the toggle: filtering starts off.
-    if st.session_state.get("_filter_log_fh") != file_hash:
-        st.session_state["_filter_log_fh"] = file_hash
-        st.session_state.pop("log_filter_on", None)
-
-    # A one-click reduction from the cost screen sets this. Handled *here*,
-    # before the checkbox exists, because that is the only place the widget
-    # key may legally be dropped — inside the button press it is already
-    # instantiated and assignment raises. Relying on the value=/restore slot
-    # instead left the box unticked while its filter was in force, which is
-    # precisely the mismatch that causes trouble later.
-    _forced_on = bool(st.session_state.pop("_force_filter_on", False))
-    if _forced_on:
-        # Assign, don't drop-and-pass-value=. Session state outranks value=
-        # and is what the frontend renders; dropping the key instead left the
-        # server returning True (so the filter applied and its sliders
-        # appeared) while the box itself still drew unticked, because the
-        # widget id had not changed. Assignment is legal *here* — the widget
-        # does not exist yet on this run — and illegal inside the button
-        # press that set the flag, which is why the flag exists at all.
-        st.session_state["log_filter_on"] = True
-
-    # One control, not an expander wrapping a checkbox. Streamlit exposes no
-    # open/closed state for an expander, so "switch filtering on when the
-    # user opens the panel" cannot be detected — and opening a panel only to
-    # tick the box inside it is two clicks for one intention. Making the
-    # disclosure control the toggle collapses that to one: the section is
-    # shut and filtering off, or open and filtering on.
-    _filter_on = st.checkbox(
-        ":material/filter_alt: Log filters", value=_rv("log_filter_on", False),
-        key="log_filter_on",
-        help="Pre-filter the log before mining — opening this switches "
-             "filtering on. The range sliders have two handles — keep the "
-             "most or the least frequent, or a band in the middle. Changing "
-             "a filter re-mines. The filter is global: every view (Model, "
-             "Scenarios, Family, Compare, Dashboards) and its exports work "
-             "on the filtered log.",
-    )
-    # The controls live in a plain container so every ``_flt_exp.<widget>``
-    # call below keeps working unchanged.
-    _flt_exp = st.container()
-    if _filter_on:
-        try:
-            (_f_acts, _f_dmin, _f_dmax,
-             _f_ncases, _f_nev) = _log_filter_options(
-                log_bytes, log_kind, csv_columns, _rename_spec, file_hash)
-        except Exception as _f_exc:
-            (_f_acts, _f_dmin, _f_dmax,
-             _f_ncases, _f_nev) = [], None, None, 0, 0
-            _flt_exp.warning(f"Could not read filter options: {_f_exc}")
+    # so loading a different log starts unfiltered (a project restore binds
+    # its filters to the log it opens, see _apply_filter_spec_to_state).
+    if _ss.get("_filter_log_fh") != file_hash:
+        _ss["_filter_log_fh"] = file_hash
+        _ss.pop(_fw.COMMITTED, None)
+    filter_spec = _fw.build_spec(rename_map, _ss.get("_activity_cap"),
+                                 _ss.get("_variant_cap"),
+                                 _ss.get(_fw.COMMITTED))
+    _n_flt = _fw.n_filters(filter_spec)
+    try:
+        (_f_acts, _f_dmin, _f_dmax,
+         _f_ncases, _f_nev) = _log_filter_options(
+            log_bytes, log_kind, csv_columns, _rename_spec, file_hash)
+    except Exception:
+        _f_acts, _f_dmin, _f_dmax, _f_ncases, _f_nev = [], None, None, 0, 0
+    if _n_flt:
         _filter_totals = (len(_f_acts), _f_ncases, _f_nev)
-        _k = file_hash
-
-        # The two one-click reductions from the cost screen. Both are plain
-        # session entries naming what they selected, merged into the spec
-        # here — see ``_quick_filter`` for why neither may live in a widget.
-        _acap = st.session_state.get("_activity_cap")
-        if _acap:
-            _flt["activity_cap"] = tuple(_acap)
-            _flt_exp.caption(
-                f"One-click reduction: the {len(_acap):,} most frequent "
-                "activities of the log as it stood when it was applied. It "
-                "names those activities, so no later filter re-ranks them.")
-            if _flt_exp.button("Remove the activity reduction",
-                               key=f"flt_acapclear::{_k}", width="stretch"):
-                st.session_state.pop("_activity_cap", None)
-                st.rerun()
-
-        # Activities by frequency rank — a two-handled range slider.
-        if len(_f_acts) > 1:
-            _na = len(_f_acts)
-            _ar = _flt_exp.slider(
-                "Activities by frequency rank", 1, _na,
-                value=_rv(f"flt_arank::{_k}", (1, _na)),
-                key=f"flt_arank::{_k}",
-                help="Rank 1 = most frequent. Drag the ends to keep the most "
-                     "frequent, the least frequent, or a middle band; the "
-                     "full range keeps them all.")
-            if tuple(_ar) != (1, _na):
-                _flt["activity_ranks"] = (int(_ar[0]), int(_ar[1]))
-        if _f_acts:
-            _excl = _flt_exp.multiselect(
-                "Exclude activities", options=sorted(_f_acts),
-                default=_rv(f"flt_excl::{_k}", []),
-                key=f"flt_excl::{_k}",
-                help="Also drop these specific activities from every trace. "
-                     "Sorted alphabetically.")
-            if _excl:
-                _flt["exclude_activities"] = tuple(sorted(_excl))
-        # Attribute predicate (the ƒ language) — keep cases whose per-case
-        # expression is true. Reuses the dashboards' formula grammar; placed
-        # before the cycle-time / variant widgets so their populations reflect
-        # it (attr_expr rides in _partial_spec, re-minting the variant widget).
-        try:
-            _attr_rows = _detect_family_attributes(
-                log_bytes, log_kind, csv_columns,
-                tuple(sorted(_flt.items())), file_hash)
-        except Exception:
-            _attr_rows = []
-        _attr_labels = [
-            (r["attribute"][len("case:"):] if r["attribute"].startswith("case:")
-             else r["attribute"]) for r in _attr_rows]
-        _attr_expr = _flt_exp.text_input(
-            "Attribute filter (ƒ)",
-            value=_rv(f"flt_attrexpr::{_k}", ""),
-            key=f"flt_attrexpr::{_k}",
-            placeholder='attr("Channel") == "Web" and duration() > 5',
-            help=(
-                "Keep cases whose per-case ƒ expression is true — the same "
-                "grammar as a custom dashboard metric. Categorical attribute: "
-                'attr("Name") == "Value" (or !=), OR-ed for a set. Numeric: '
-                'attr("Name") > 500. Combine with and / or / not, and the '
-                'functions duration(), count("Act"), contains("Act"), '
-                "time_between(a, b). Leave empty to skip."),
-        )
-        if _attr_expr and _attr_expr.strip():
-            from pm4py_ucm.algo.dashboards import compile_formula
-            _c = compile_formula(
-                _attr_expr, activities=tuple(_f_acts),
-                attributes=tuple(_attr_labels))
-            if not _c["ok"]:
-                _flt_exp.error(f"ƒ error: {_c['error']}")
-            else:
-                _flt["attr_expr"] = _attr_expr.strip()
-                if _c["unknown"]:
-                    _flt_exp.caption(
-                        "⚠ not in this log: " + ", ".join(_c["unknown"]))
-        if _attr_labels:
-            _flt_exp.caption("Attributes: " + ", ".join(sorted(_attr_labels)))
-        # Date range — a two-handled slider over the log's own span (fewer
-        # clicks than two calendars). Placed before the variant filter so the
-        # variant count/coverage below can be recomputed on the date-narrowed
-        # log.
-        if _f_dmin and _f_dmax and _f_dmin != _f_dmax:
-            _lo, _hi = date.fromisoformat(_f_dmin), date.fromisoformat(_f_dmax)
-            _dr = _flt_exp.slider(
-                "Date range", min_value=_lo, max_value=_hi,
-                value=_rv(f"flt_date::{_k}", (_lo, _hi)),
-                key=f"flt_date::{_k}",
-                help="Drag the ends to restrict the time window.")
-            if (isinstance(_dr, (list, tuple)) and len(_dr) == 2
-                    and (_dr[0] != _lo or _dr[1] != _hi)):
-                _flt["time_from"] = _dr[0].strftime("%Y-%m-%d 00:00:00")
-                _flt["time_to"] = _dr[1].strftime("%Y-%m-%d 23:59:59")
-                _tmode = _flt_exp.radio(
-                    "Cases in the window", ["intersecting", "fully inside"],
-                    horizontal=True, key=f"flt_tmode::{_k}",
-                    help="'intersecting' keeps cases that overlap the window; "
-                         "'fully inside' keeps only cases that start and end "
-                         "within it.")
-                _flt["time_mode"] = (
-                    "traces_contained" if _tmode == "fully inside"
-                    else "traces_intersecting")
-        # End-to-end cycle time — a two-handled percentile band over per-case
-        # duration (earliest start to latest completion). Needs a real time
-        # span (else every case has the same/zero duration and the band is
-        # meaningless).
-        if _f_dmin and _f_dmax and _f_dmin != _f_dmax:
-            _cyc = _flt_exp.slider(
-                "Cycle-time percentile (case duration)", 0, 100,
-                value=_rv(f"flt_cyc::{_k}", (0, 100)), step=1,
-                key=f"flt_cyc::{_k}",
-                help="Keep cases by end-to-end cycle time (earliest start to "
-                     "latest completion; first to last event when the log "
-                     "has no start timestamps). 0 = fastest, 100 = slowest. "
-                     "Drag the left handle "
-                     "in to drop the fastest cases, the right handle in to drop "
-                     "the slowest, or pick a middle band — e.g. 0–10 keeps the "
-                     "fastest 10% of cases, 90–100 the slowest 10%.")
-            if (isinstance(_cyc, (list, tuple)) and len(_cyc) == 2
-                    and tuple(_cyc) != (0, 100)):
-                _flt["duration_pct"] = (int(_cyc[0]), int(_cyc[1]))
-        # Variants by frequency rank — LAST, because the variant count and the
-        # per-rank case coverage are recomputed on the log AFTER the activity +
-        # date filters above (excluding an activity or narrowing the window
-        # changes which traces, hence which variants, exist). The variant
-        # widgets are keyed on a signature of those upstream filters, so
-        # changing an upstream filter re-mints them (resetting to the full,
-        # recomputed range) rather than leaving a now-out-of-range selection.
-
-        # A one-click variant reduction from the cost screen. It rides in the
-        # spec as a case selection frozen at the moment it was clicked (see
-        # ``_apply_log_filters``), NOT as a value seeded into the slider
-        # below: a rank range is relative to a population, so an activity
-        # filter applied afterwards shrinks that population and re-reading
-        # the cap against it silently widens the log back to every case.
-        # Added before ``_partial_spec`` so the slider's own population — and
-        # therefore its key — is computed on the already-reduced log.
-        _vcap = st.session_state.get("_variant_cap")
-        if _vcap:
-            _flt["variant_cap"] = (int(_vcap[0]), int(_vcap[1]),
-                                   _as_hashable(_vcap[2]))
-            _flt_exp.caption(
-                f"One-click reduction: the {int(_vcap[1]):,} most frequent "
-                "variants of the log as it stood when it was applied. It "
-                "keeps those cases, so filtering further cannot widen it.")
-            if _flt_exp.button("Remove the variant reduction",
-                               key=f"flt_vcapclear::{_k}", width="stretch"):
-                st.session_state.pop("_variant_cap", None)
-                st.rerun()
-
-        _partial_spec = tuple(sorted(_flt.items()))
-        try:
-            _f_nvar, _f_vcum = _variant_filter_options(
-                log_bytes, log_kind, csv_columns, _partial_spec, file_hash)
-        except Exception as _v_exc:
-            _f_nvar, _f_vcum = 0, ()
-            _flt_exp.warning(f"Could not read variant options: {_v_exc}")
-        # A two-handled range slider kept in sync with a "case coverage %" box.
-        # The box is only meaningful when the low handle is at rank 1 (keeping
-        # the *top* variants): it shows the share of CASES covered by variants
-        # 1…hi, editing it snaps the slider so the top variants cover at least
-        # that share, and moving the slider updates it. When the low handle
-        # leaves rank 1 the box is blanked (a middle/least band has no "top
-        # coverage").
-        if _f_nvar > 1:
-            _vsig = _arg_fingerprint(_partial_spec)
-            _vrank_key = f"flt_vrank::{_k}::{_vsig}"
-            _vpct_key = f"flt_vpct::{_k}::{_vsig}"
-            # (A one-click reduction from the cost screen does NOT seed this
-            # slider. It used to, and that is what made it evaporate: this
-            # key embeds a fingerprint of the upstream filters, so applying
-            # an activity reduction afterwards re-minted the key and the cap
-            # was re-clamped to ``min(cap, variants-after-projection)``. When
-            # the projection dropped the variant count below the cap that
-            # clamp equalled the full range, the guard below dropped
-            # ``variant_ranks`` from the spec, and every case the reduction
-            # had removed came back. It now travels as ``variant_cap``.)
-            # Both widgets are controlled purely via session_state (no
-            # ``value=`` passed) so the callbacks can drive either one without
-            # tripping Streamlit's "default value but also set via Session
-            # State" warning — passing ``value=`` *and* mutating session_state
-            # for the same key conflicts, and the mutation is then ignored
-            # (which silently broke the slider→box direction). Seeded once per
-            # (log, upstream-filter) signature. The box is seeded to ``None``
-            # (blank + nullable float, its type inferred from the float
-            # min/max/step) so it can be blanked when the low handle leaves
-            # rank 1.
-            if _vrank_key not in st.session_state:
-                st.session_state[_vrank_key] = (1, _f_nvar)
-            if _vpct_key not in st.session_state:
-                st.session_state[_vpct_key] = None
-
-            def _pct_to_hi(_pct: float) -> int:
-                """Smallest 1-based rank whose cumulative coverage ≥ pct."""
-                for _i, _c in enumerate(_f_vcum):
-                    if _c >= _pct:
-                        return _i + 1
-                return _f_nvar
-
-            def _sync_pct_from_slider():
-                _lo, _hi = st.session_state[_vrank_key]
-                st.session_state[_vpct_key] = (
-                    _f_vcum[_hi - 1] if (_lo == 1 and _f_vcum) else None)
-
-            def _sync_slider_from_pct():
-                _p = st.session_state.get(_vpct_key)
-                if _p is None:
-                    return
-                st.session_state[_vrank_key] = (1, _pct_to_hi(float(_p)))
-
-            _vr = _flt_exp.slider(
-                "Variants by frequency rank", 1, _f_nvar,
-                key=_vrank_key, on_change=_sync_pct_from_slider,
-                help="A variant is a distinct ordered activity sequence; "
-                     "rank 1 = most frequent. Recomputed on the activity/date-"
-                     "filtered log. The full range keeps them all.")
-            _flt_exp.number_input(
-                "…or top variants by case coverage (%)",
-                min_value=0.0, max_value=100.0, step=0.5,
-                key=_vpct_key, on_change=_sync_slider_from_pct,
-                help="The share of (filtered) CASES covered by the most-"
-                     "frequent variants (1…N). Typing a percentage snaps the "
-                     "slider so those top variants cover at least that share; "
-                     "moving the slider updates this. Blank when the low handle "
-                     "is not at rank 1.")
-            if tuple(_vr) != (1, _f_nvar):
-                _flt["variant_ranks"] = (int(_vr[0]), int(_vr[1]))
-    # Rename + filters combined. Assembled outside ``if _filter_on`` so a
-    # rename with no filter still produces a spec (and re-mines).
-    filter_spec = tuple(sorted(_flt.items()))
-    _n_filters = len(_flt) - (1 if "rename_map" in _flt else 0)
-    if _filter_on and _n_filters:
-        _flt_exp.caption(
-            f"{_n_filters} filter(s) active — the model is mined on the "
-            "filtered log.")
+    if st.button(f"Filter the log ({_n_flt})" if _n_flt
+                 else "Filter the log…", key="open_filters",
+                 icon=":material/filter_alt:", width="stretch",
+                 help="Pre-filter the log before mining: activities, case "
+                      "attributes, a time window, cycle time, variants. "
+                      "Global: every view and export works on the filtered "
+                      "log."):
+        _filter_open()
+        _filter_window({
+            "log_bytes": log_bytes, "log_kind": log_kind,
+            "csv_columns": csv_columns, "file_hash": file_hash,
+            "rename_map": rename_map, "log_name": log_name,
+            "base_spec": _fw.build_spec(rename_map, None, None, None),
+            "n_acts": len(_f_acts), "activities": tuple(_f_acts),
+            "dmin": _f_dmin, "dmax": _f_dmax,
+        })
 
 # ---- Split by attribute (Model view) ----------------------------------------
 # A button in the sidebar slot under the decomposition controls that opens
@@ -5229,7 +5563,7 @@ if _risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
         "usable.** Faster miner settings exist, but on logs like this one "
         "they return a model with every activity and no control flow, "
         "which leaves nothing to cluster or synthesize scenarios from. "
-        "Use the sidebar's **Log filter**:\n\n"
+        "Use **Filter the log…** in the sidebar:\n\n"
         "* **Activities by frequency rank** — drops rare activities. They "
         "disappear from the model entirely, and the alphabet shrinks.\n"
         "* **Trace variants by frequency rank** — keeps every activity but "
@@ -5240,7 +5574,7 @@ if _risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
     )
 
     # One-click reductions for the two conditions that trip the screen. They
-    # write into the sidebar's own filter widgets rather than a private
+    # write into the log filters (shown in the Filter the log… window) rather than a private
     # setting, so the choice is visible where filters live, survives a
     # refresh, and travels with an exported project.
     def _quick_filter(**spec) -> None:
@@ -5254,7 +5588,7 @@ if _risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
         # variants" is exactly that case, and it reverted the alphabet.
         merged = {k: v for k, v in (tuple(p) for p in (filter_spec or ()))}
         merged.update(spec)
-        pr = dict(st.session_state.get("_project_restore") or {})
+        pr: Dict[str, Any] = {}
         # ONE RULE FOR BOTH REDUCTIONS, and every bug in this gate came from
         # breaking it: a one-click reduction records *what it selected* in a
         # plain session entry, and never lives in a widget.
@@ -5291,29 +5625,15 @@ if _risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
                     if k != "activity_ranks")),
                 file_hash)
             st.session_state["_activity_cap"] = tuple(_ranked[_lo - 1:_hi])
-        merged.pop("variant_ranks", None)
-        merged.pop("activity_ranks", None)
+        # The click's own rank range became a cap above; every other filter
+        # already in force stays committed as it was (an activity rank range
+        # survives a variant reduction, and the other way round).
+        for _done in spec:
+            merged.pop(_done, None)
         _seed = {k: v for k, v in merged.items()
                  if k not in ("variant_cap", "activity_cap")}
         _apply_filter_spec_to_state(tuple(sorted(_seed.items())), file_hash,
                                     pr)
-        # ``pr`` reaches widgets through value=/default=, which Streamlit
-        # honours only on a widget's *first* render — after that the session
-        # key wins and the restored value is ignored. Assigning the key
-        # instead is refused outright ("cannot be modified after the widget
-        # ... is instantiated"), since these run inside a button press, after
-        # the sidebar has rendered. Dropping the key is the way through: the
-        # next run rebuilds the widget as if fresh, so value= applies. It is
-        # the same idiom this file already uses to clear the filter toggle
-        # when a different log is loaded.
-        for _key in pr:
-            st.session_state.pop(_key, None)
-        st.session_state["_project_restore"] = pr
-        # The filter toggle travels as a plain flag rather than through the
-        # restore slot: it renders every run, so value= is ignored. Assigning
-        # a plain key here is legal; the sidebar consumes it before building
-        # the checkbox.
-        st.session_state["_force_filter_on"] = True
         # Deliberately NOT consenting to mine here. The re-run re-screens the
         # reduced log: if it now passes both thresholds the gate does not
         # appear and mining just proceeds, and if the *other* condition is
@@ -5349,10 +5669,10 @@ if _risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
     _acts = _quick + [(("Mine using my filters"), None)]
     _cols = st.columns(len(_acts))
     for _i, (_label, _spec) in enumerate(_acts):
-        _help = ("Apply this to the sidebar's Log filters, then re-check "
-                 "the log." if _spec else
-                 "Mine the log as currently filtered — adjust the sidebar's "
-                 "Log filters first if you want to reduce it further.")
+        _help = ("Apply this to the log filters (Filter the log… in the "
+                 "sidebar), then re-check the log." if _spec else
+                 "Mine the log as currently filtered — open Filter the log… "
+                 "in the sidebar first if you want to reduce it further.")
         # Key on what the button *does*, never on its position. The row's
         # membership changes between renders — once a reduction is applied
         # its button drops out — so an index key silently re-points at a
@@ -5373,7 +5693,7 @@ if _risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
             "afterwards, so you can apply the second as well before mining.")
     elif _quick:
         st.caption(
-            "The reduction appears in the sidebar's **Log filters**, and "
+            "The reduction appears in **Filter the log…** (sidebar), and "
             "mining starts once the log is under the thresholds.")
     st.stop()
 
@@ -6127,7 +6447,7 @@ if _view == "Scenarios":
             f"The Model view is split by `{split_attribute}`. Scenarios are "
             "synthesized on the **single** model of the whole log, not on "
             "the split one. To get scenarios for one value, filter the log "
-            "to it (**Log filters** in the sidebar).",
+            "to it (**Filter the log…** in the sidebar).",
             icon=":material/call_split:")
     st.caption(
         "Executable scenarios synthesized from the log's variants. "

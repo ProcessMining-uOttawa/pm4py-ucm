@@ -208,7 +208,7 @@ right after it is mined. The dict takes `min_cases`, `min_share`,
 ## 7. In the web app
 
 The sidebar's **Infrequent paths** checkbox, under the miner settings,
-works like *Log filters*: ticking it opens the section and switches the
+works like the V6 *Log filters* section did: ticking it opens the section and switches the
 removal on, unticking it closes the section and switches it off. Inside
 are *Minimum branch share (%)*, *Minimum cases per branch* and the
 checkbox *Drop the cases on removed paths*; both thresholds at 0 removes

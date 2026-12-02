@@ -204,6 +204,14 @@ def test_filter_spec_subkeys_restore_matches_the_transform():
     assert transform and restore, "could not find the filter functions"
     keys = set(re.findall(r'spec\.get\(\s*["\']([a-z_]+)["\']', transform))
     assert "duration_pct" in keys, "sanity: the transform reads the cycle key"
+    # Since #190 the window's filters are restored through filterwin.coerce
+    # (the restore hands it the whole spec), so a key counts as restored
+    # when either names it.
+    import inspect
+    from ucm_app import filterwin
+    assert "_fw.coerce(spec)" in restore, (
+        "the restore no longer hands the spec to filterwin.coerce")
+    restore += inspect.getsource(filterwin.coerce)
     missing = sorted(k for k in keys if f'"{k}"' not in restore)
     assert not missing, (
         f"_apply_filter_spec_to_state does not restore filter key(s): "

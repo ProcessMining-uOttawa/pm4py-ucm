@@ -554,6 +554,92 @@ def evaluate(ast: Dict[str, Any], base: Dict[str, Any], n_cases: int):
     return ev(ast)
 
 
+def predicate_problems(ast: Dict[str, Any], *, activities=(),
+                       attributes: Optional[Dict[str, Tuple[str, Any]]] = None
+                       ) -> List[str]:
+    """Why a predicate cannot select what it says, on a given log.
+
+    :func:`unknown_names` is a soft warning for a dashboard widget, where an
+    unknown name only blanks one number. A **log filter** built from the
+    same predicate keeps no case at all when it names something the log
+    lacks, so this is the strict check the filter uses before applying it:
+
+    * an activity or a case attribute the log does not have;
+    * a categorical attribute compared with a number
+      (``attr("Channel") > 5``), which matches nothing;
+    * ``attr("X") == "v"`` / ``!=`` with a value ``X`` never takes, or a
+      non-numeric value against a numeric attribute.
+
+    ``attributes`` maps each case attribute (its name with or without the
+    ``case:`` prefix) to ``(type, values)``: ``type`` is ``"integer"`` for a
+    numeric attribute, anything else for a categorical one, and ``values``
+    the categorical values (ignored for a numeric one). Returns one
+    sentence per problem; empty when the predicate is sound.
+    """
+    attrs: Dict[str, Tuple[str, Any]] = {}
+    for name, info in (attributes or {}).items():
+        attrs[str(name)] = info
+        if str(name).startswith("case:"):
+            attrs.setdefault(str(name)[len("case:"):], info)
+    names = sorted(n for n in attrs if not n.startswith("case:"))
+    shown = ", ".join(f'"{n}"' for n in names[:12]) + (" …" if len(names) > 12 else "")
+    out: List[str] = []
+    acts = set(activities)
+    for a in referenced_activities(ast):
+        if a not in acts:
+            out.append(f'No activity "{a}" in this log.')
+    for a in referenced_attributes(ast):
+        if a not in attrs:
+            out.append(f'No case attribute "{a}" in this log'
+                       + (f" (it has {shown})." if names else
+                          " (it has no case attributes)."))
+
+    def attr_of(node):
+        if (node.get("t") == "call" and node.get("fn") == "attr"
+                and node["args"] and node["args"][0].get("t") == "str"):
+            return node["args"][0]["v"]
+        return None
+
+    def walk(node):
+        if node.get("t") == "cmp":
+            for side, other in ((node["l"], node["r"]),
+                                (node["r"], node["l"])):
+                name = attr_of(side)
+                if name is None or name not in attrs:
+                    continue
+                kind, values = attrs[name]
+                numeric = kind == "integer"
+                if other.get("t") == "str":
+                    v = other["v"]
+                    if numeric:
+                        try:
+                            float(v)
+                        except ValueError:
+                            out.append(f'"{name}" is numeric: compare it '
+                                       f'with a number, not "{v}".')
+                    elif node["op"] in ("==", "!=") and values is not None                             and v not in {str(x) for x in values}:
+                        some = ", ".join(f'"{x}"' for x in list(values)[:8])
+                        out.append(f'No case has "{name}" = "{v}". Its '
+                                   f'values are {some}'
+                                   + (" …" if len(values) > 8 else "") + ".")
+                elif not numeric and node["op"] not in ("==", "!="):
+                    out.append(f'"{name}" is categorical: use '
+                               f'attr("{name}") == "value" (or !=), not '
+                               f'"{node["op"]}".')
+                elif not numeric and other.get("t") == "num":
+                    out.append(f'"{name}" is categorical: compare it with a '
+                               'quoted value, attr("' + name + '") == "value".')
+        for key in ("l", "r", "e"):
+            if isinstance(node.get(key), dict):
+                walk(node[key])
+        for a in node.get("args", []):
+            if isinstance(a, dict):
+                walk(a)
+
+    walk(ast)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # One-call compile, for the editor and the widget
 # ---------------------------------------------------------------------------

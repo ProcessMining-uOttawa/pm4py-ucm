@@ -124,6 +124,20 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   with the Simulation tab closed. A/B pickers share `_AB_PICK_CSS` with
   Family's Compare (`--pm-a` / `--pm-b` tokens lift them on dark).
 
+- **Filter the log… window** (#190, `_filter_window`; pure parts in
+  `ucm_app/filterwin.py`): committed filters = plain dict
+  `flt_committed` (+ `_activity_cap`, `_variant_cap`, `rename_map_applied`
+  as before) → `filterwin.build_spec` → `filter_spec` (same shape as V6).
+  The rail button seeds a draft (`_fw_draft`, plain dict); every widget is
+  seeded from it (`_fw_seed`) and writes back via on_change/on_click
+  CALLBACKS — a button handled in the body runs after the summary at the
+  top, which then shows stale counts. Tabs are buttons (`_fw.TAB`), not
+  st.tabs. `before(spec, stage)` = a tab's population; the apply order in
+  `_apply_log_filters`/codegen was changed so the time window is stage 4
+  (before cycle time, variants). Restore: `_apply_filter_spec_to_state` →
+  `filterwin.coerce`; the old `flt_*` widget keys and `log_filter_on` are
+  gone. `st.html` strips SVG — the mode pictures go through `st.image`.
+
 - **View bar in green**: `views.CSS` restyles the active segment
   (`stBaseButton-segmented_controlActive`) from the `--pm-view-*` tokens in
   `_TOKENS_LIGHT/_DARK`. `views.py` is an imported module: a dev server

@@ -60,6 +60,7 @@ from .formula import (  # noqa: F401
     FormulaError,
     compile_formula,
     parse as parse_formula,
+    predicate_problems,
     result_type,
 )
 from .engine import (  # noqa: F401
