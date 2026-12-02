@@ -243,22 +243,20 @@ def apply_log_filters(log, filter_spec):
     rename = spec.get("rename_map")
     if rename:
         df = apply_rename(df, dict(rename))
-    vcap = spec.get("variant_cap")
-    if vcap:
-        # A one-click variant reduction from the cost screen, bound to the
-        # CASES it selected on the log filtered by ``base`` (the spec in
-        # force when it was clicked). Not a rank range re-read here: ranks
-        # are relative to a population, and the activity filter below
-        # shrinks it, which would silently widen the log back out.
-        lo, hi, base = vcap
-        base_df = apply_log_filters(df, as_hashable(base))
-        ranked = sorted(pm4py.get_variants(base_df).items(),
-                        key=lambda kv: kv[1], reverse=True)
-        selected = [k for k, _ in ranked[lo - 1:hi]]
-        if selected:
-            kept = pm4py.filter_variants(base_df, selected, retain=True)
-            df = df[df["case:concept:name"].isin(
-                set(kept["case:concept:name"]))]
+    # The order is the filter window's tab order (V7, #190 follow-up):
+    # rename, ƒ on the case as recorded, activities, time window, cycle
+    # time, then the variant reduction and ranks. ƒ comes before the
+    # activity filters so contains / starts_with / ends_with / duration()
+    # read the case as it happened, not what is left of it.
+    renamed = df
+    attr_expr = spec.get("attr_expr")
+    if attr_expr and str(attr_expr).strip():
+        # Keep cases whose per-case ƒ predicate is true, via the same fact
+        # table + formula evaluator the dashboards use (attr("X") == "Web",
+        # attr("amount") > 500 and duration() < 30, ...).
+        from pm4py_ucm.algo.dashboards import predicate_case_ids
+        keep_ids = set(predicate_case_ids(df, str(attr_expr)))
+        df = df[df["case:concept:name"].isin(keep_ids)]
     ranks = spec.get("activity_ranks")
     exclude = spec.get("exclude_activities")
     acap = spec.get("activity_cap")
@@ -276,14 +274,6 @@ def apply_log_filters(log, filter_spec):
         keep -= set(exclude or ())
         df = pm4py.filter_event_attribute_values(
             df, "concept:name", keep, level="event", retain=True)
-    attr_expr = spec.get("attr_expr")
-    if attr_expr and str(attr_expr).strip():
-        # Keep cases whose per-case ƒ predicate is true, via the same fact
-        # table + formula evaluator the dashboards use (attr("X") == "Web",
-        # attr("amount") > 500 and duration() < 30, ...).
-        from pm4py_ucm.algo.dashboards import predicate_case_ids
-        keep_ids = set(predicate_case_ids(df, str(attr_expr)))
-        df = df[df["case:concept:name"].isin(keep_ids)]
     # The time window: after the case attributes and before the cycle-time
     # and variant filters, so their populations (the percentile band, the
     # variant ranks) are the cases in the window, as the filter window shows
@@ -308,6 +298,22 @@ def apply_log_filters(log, filter_spec):
                 hi_i += 1
             keep_cases = set(dur.index[lo_i:hi_i])
             df = df[df["case:concept:name"].isin(keep_cases)]
+    vcap = spec.get("variant_cap")
+    if vcap:
+        # A one-click variant reduction from the cost screen, bound to the
+        # CASES it selected on the log filtered by ``base`` (the spec in
+        # force when it was clicked). Not a rank range re-read here: ranks
+        # are relative to a population, and the activity filter below
+        # shrinks it, which would silently widen the log back out.
+        lo, hi, base = vcap
+        base_df = apply_log_filters(renamed, as_hashable(base))
+        ranked = sorted(pm4py.get_variants(base_df).items(),
+                        key=lambda kv: kv[1], reverse=True)
+        selected = [k for k, _ in ranked[lo - 1:hi]]
+        if selected:
+            kept = pm4py.filter_variants(base_df, selected, retain=True)
+            df = df[df["case:concept:name"].isin(
+                set(kept["case:concept:name"]))]
     vranks = spec.get("variant_ranks")
     if vranks:
         lo, hi = vranks

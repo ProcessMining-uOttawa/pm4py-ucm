@@ -26,6 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `traces_intersecting` and `events` (trim), and new `case_started` /
   `case_completed` (select on a case's start or end); `case_bounds(log)`
   gives each case's start and end as `case_durations` defines them.
+- ƒ functions **`starts_with("A", "B", …)`** and **`ends_with("Y", "Z", …)`**:
+  1 when the case starts (at its earliest start) or ends (at its latest
+  completion) with any of the activities, ties included — in the log
+  filter, the dashboards' custom metrics (Python and the browser engine,
+  held together by the parity test) and the exported script.
+  `pm4py_ucm.util.timing.endpoint_activities(log, last=)` counts the cases
+  starting / ending with each activity by the same rule.
 - `predicate_problems(ast, activities=, attributes=)` (dashboards formula):
   why an ƒ predicate cannot select what it says on a given log — an
   unknown activity or attribute, a value the attribute never takes, a
@@ -75,12 +82,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   log, and refuses an expression that would keep no case (unknown
   attribute or value) with an error to fix. Saved projects keep their
   filters and time mode; the Python export mirrors the new modes.
-- **The time window now applies before the cycle-time and variant
-  filters** (after the case attributes), in the app and in exported
-  scripts. It used to apply last, so a variant rank range was chosen on
-  the windowed log but applied to the unwindowed one. A saved project
-  combining a time window with a cycle-time or variant filter can keep a
-  different set of cases than before.
+- **The filters apply in the order of the window's tabs**, in the app and
+  in exported scripts: rename → Cases (ƒ) → Activities → Time window →
+  Cycle time → Variants (one-click reduction, then ranks); a test holds
+  the tabs, the app and the export to it. Three things moved:
+  - the **time window** now applies before cycle time and variants (it
+    used to come last, so a variant rank range was chosen on the windowed
+    log but applied to the unwindowed one);
+  - the **ƒ filter** now applies before the activity filters, so it reads
+    each case as recorded (excluding an activity no longer changes what
+    `contains` / `count` / `duration()` see);
+  - the **one-click variant reduction** applies with the variant ranks,
+    where the window shows it, instead of first (its selection is still
+    made on the log as it stood when it was clicked).
+
+  A saved project combining these filters can keep a different set of
+  cases than before.
 
 ## [0.9.7] — 2026-11-29
 

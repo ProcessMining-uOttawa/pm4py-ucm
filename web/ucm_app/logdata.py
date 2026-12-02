@@ -189,20 +189,19 @@ def _apply_log_filters(log, filter_spec):
     * ``rename_map`` (tuple of ``(original, new)`` pairs) — relabel activities
       FIRST, so every downstream step (and the mined model + exports) sees the
       new names;
-    * ``variant_cap`` ``(lo, hi, base_spec)`` — a one-click variant reduction
-      from the cost screen. Keeps the CASES that variants ``lo…hi`` selected
-      on the log filtered by ``base_spec`` (the spec in force when it was
-      clicked), so a filter applied afterwards cannot widen it back;
-    * ``activity_cap`` (tuple of names) — the other one-click reduction,
-      recorded the same way: the activity NAMES it selected, not a rank
-      range to be re-read against whatever the log looks like later;
+    * ``attr_expr`` (ƒ string) — keep cases whose per-case predicate is
+      true, e.g. ``attr("Channel") == "Web"``, ``attr("amount") > 500 and
+      duration() < 30`` or ``starts_with("A") and not ends_with("Z")``.
+      Evaluated on the case as recorded (after the rename only), so
+      ``contains`` / ``starts_with`` / ``ends_with`` / ``duration()`` are
+      not changed by the activity filters below;
+    * ``activity_cap`` (tuple of names) — the one-click activity reduction:
+      the activity NAMES it selected, not a rank range to be re-read
+      against whatever the log looks like later;
     * ``activity_ranks`` ``(lo, hi)`` — keep activities whose 1-based
       frequency rank falls in ``[lo, hi]`` (rank 1 = most frequent), so a
       range slider can keep the most, the least, or a middle band;
     * ``exclude_activities`` (tuple) — drop these activity names;
-    * ``attr_expr`` (ƒ string) — keep cases whose per-case attribute
-      predicate is true, e.g. ``attr("Channel") == "Web"`` or
-      ``attr("amount") > 500 and duration() < 30``;
     * ``time_from`` / ``time_to`` (``"%Y-%m-%d %H:%M:%S"`` strings) +
       ``time_mode`` (one of ``pm4py_ucm.util.timing.TIME_MODES``) — keep
       the cases (or, for ``events``, the events) in the window;
@@ -210,9 +209,14 @@ def _apply_log_filters(log, filter_spec):
       (earliest start to latest completion; first to last event on a log
       without start timestamps) falls in the ``[lo, hi]`` percentile band
       of the remaining cases (0 = fastest, 100 = slowest);
+    * ``variant_cap`` ``(lo, hi, base_spec)`` — the one-click variant
+      reduction from the cost screen. Keeps the CASES that variants
+      ``lo…hi`` selected on the renamed log filtered by ``base_spec`` (the
+      spec in force when it was clicked), so no other filter can widen it;
     * ``variant_ranks`` ``(lo, hi)`` — keep trace variants ranked in
       ``[lo, hi]`` by frequency.
 
+    This is the order of the *Filter the log…* window's tabs.
     Activity filters remove the matching events from every trace (the process
     then flows around them); the model is re-mined on the filtered log.
     """
@@ -225,29 +229,22 @@ def _apply_log_filters(log, filter_spec):
     if rename:
         df = _apply_rename(df, dict(rename))
 
-    # A one-click variant reduction from the cost screen, bound to the CASES
-    # it selected rather than to a rank range re-evaluated later. Ranks are
-    # relative to a population, and every filter above shrinks that
-    # population: on a log where projecting onto the top 50 activities
-    # collapses 7,223 distinct sequences to 1,200, a later re-read of "keep
-    # the top 2,000" selects all 1,200 — the reduction silently becomes a
-    # no-op and every case it had dropped comes back. ``base`` is the spec
-    # that was in force at the moment the reduction was clicked, so the
-    # selection is recomputed against exactly the log the user was looking
-    # at and then applied as a case filter, which survives any later filter.
-    # ``base`` never contains ``variant_cap`` (so this cannot recurse) nor
-    # ``rename_map`` (already applied to ``df`` just above).
-    vcap = spec.get("variant_cap")
-    if vcap:
-        lo, hi, base = vcap
-        base_df = _apply_log_filters(df, _as_hashable(base))
-        ranked = sorted(pm4py.get_variants(base_df).items(),
-                        key=lambda kv: kv[1], reverse=True)
-        selected = [k for k, _ in ranked[lo - 1:hi]]
-        if selected:
-            kept = pm4py.filter_variants(base_df, selected, retain=True)
-            df = df[df["case:concept:name"].isin(
-                set(kept["case:concept:name"]))]
+    # The order is the filter window's tab order (V7, #190 follow-up):
+    # rename, ƒ on the case as recorded, activities, time window, cycle
+    # time, then the variant reduction and ranks. ƒ comes before the
+    # activity filters so contains / starts_with / ends_with / duration()
+    # read the case as it happened, not what is left of it.
+    renamed = df
+    # Attribute predicate (the ƒ language): keep the cases whose per-case
+    # expression is true — e.g. attr("Channel") == "Web", attr("amount") > 500
+    # and duration() < 30. Reuses the dashboards' fact table + formula
+    # evaluator so the same grammar works here. Applied before the cycle-time
+    # and variant filters so those populations are the attribute-filtered cases.
+    attr_expr = spec.get("attr_expr")
+    if attr_expr and str(attr_expr).strip():
+        from pm4py_ucm.algo.dashboards import predicate_case_ids
+        keep_ids = set(predicate_case_ids(df, str(attr_expr)))
+        df = df[df["case:concept:name"].isin(keep_ids)]
 
     ranks = spec.get("activity_ranks")
     exclude = spec.get("exclude_activities")
@@ -266,17 +263,6 @@ def _apply_log_filters(log, filter_spec):
         keep -= set(exclude or ())
         df = pm4py.filter_event_attribute_values(
             df, "concept:name", keep, level="event", retain=True)
-
-    # Attribute predicate (the ƒ language): keep the cases whose per-case
-    # expression is true — e.g. attr("Channel") == "Web", attr("amount") > 500
-    # and duration() < 30. Reuses the dashboards' fact table + formula
-    # evaluator so the same grammar works here. Applied before the cycle-time
-    # and variant filters so those populations are the attribute-filtered cases.
-    attr_expr = spec.get("attr_expr")
-    if attr_expr and str(attr_expr).strip():
-        from pm4py_ucm.algo.dashboards import predicate_case_ids
-        keep_ids = set(predicate_case_ids(df, str(attr_expr)))
-        df = df[df["case:concept:name"].isin(keep_ids)]
 
     # The time window: after the case attributes and before the cycle-time
     # and variant filters, so their populations (the percentile band, the
@@ -308,6 +294,32 @@ def _apply_log_filters(log, filter_spec):
                 hi_i += 1
             keep_cases = set(dur.index[lo_i:hi_i])
             df = df[df["case:concept:name"].isin(keep_cases)]
+
+    # A one-click variant reduction from the cost screen, bound to the CASES
+    # it selected rather than to a rank range re-evaluated later. Ranks are
+    # relative to a population, and every filter above shrinks that
+    # population: on a log where projecting onto the top 50 activities
+    # collapses 7,223 distinct sequences to 1,200, a later re-read of "keep
+    # the top 2,000" selects all 1,200 — the reduction silently becomes a
+    # no-op and every case it had dropped comes back. ``base`` is the spec
+    # that was in force at the moment the reduction was clicked, so the
+    # selection is recomputed against exactly the log the user was looking
+    # at and then applied as a case filter, which survives any later filter.
+    # ``base`` never contains ``variant_cap`` (so this cannot recurse) nor
+    # ``rename_map`` (already applied to ``renamed``), and it is applied to
+    # ``renamed`` — the log as it stood before any filter — so the selection
+    # does not depend on where in the order this step runs.
+    vcap = spec.get("variant_cap")
+    if vcap:
+        lo, hi, base = vcap
+        base_df = _apply_log_filters(renamed, _as_hashable(base))
+        ranked = sorted(pm4py.get_variants(base_df).items(),
+                        key=lambda kv: kv[1], reverse=True)
+        selected = [k for k, _ in ranked[lo - 1:hi]]
+        if selected:
+            kept = pm4py.filter_variants(base_df, selected, retain=True)
+            df = df[df["case:concept:name"].isin(
+                set(kept["case:concept:name"]))]
 
     vranks = spec.get("variant_ranks")
     if vranks:
@@ -591,6 +603,22 @@ def _case_attribute_info(log_bytes: bytes, log_kind: str, csv_columns,
             row["values"] = tuple((str(v), int(n)) for v, n in vc.items())
         out.append(row)
     return tuple(out)
+
+
+@st.cache_data(show_spinner=False)
+def _endpoint_counts(log_bytes: bytes, log_kind: str, csv_columns,
+                     filter_spec: Tuple, _file_hash: str):
+    """``(starts, ends)``: ``((activity, cases), …)`` most frequent first —
+    which activities the cases of the log as ``filter_spec`` leaves it
+    start and end with (``pm4py_ucm.util.timing.endpoint_activities``)."""
+    from pm4py_ucm.util.timing import endpoint_activities
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    if df is None or len(df) == 0:
+        return (), ()
+    return tuple(tuple((str(a), int(n)) for a, n in
+                       endpoint_activities(df, last=last).items())
+                 for last in (False, True))
 
 
 @st.cache_data(show_spinner=False)

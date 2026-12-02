@@ -1838,6 +1838,16 @@ _PARITY_SPECS = [
      "params": {"formula": 'contains("B") and duration() > 5'}},
     {"id": "cust-not", "metric": "custom", "viz": "kpi",
      "params": {"formula": 'not contains("B")'}},
+    # starts_with / ends_with: variadic, ties at the edge, and mixed with
+    # the other functions.
+    {"id": "cust-starts", "metric": "custom", "viz": "kpi",
+     "params": {"formula": 'starts_with("A")'}},
+    {"id": "cust-ends-any", "metric": "custom", "viz": "kpi",
+     "params": {"formula": 'ends_with("C", "B")'}},
+    {"id": "cust-endpoints", "metric": "custom", "viz": "kpi", "agg": "avg",
+     "params": {"formula": 'duration() where starts_with("A") and not ends_with("C")'}},
+    {"id": "cust-starts-missing", "metric": "custom", "viz": "kpi",
+     "params": {"formula": 'starts_with("nope")'}},
     {"id": "cust-tb", "metric": "custom", "viz": "kpi", "agg": "median",
      "params": {"formula": 'time_between("A", "C")'}},
     {"id": "cust-seg", "metric": "custom", "viz": "table", "agg": "avg",

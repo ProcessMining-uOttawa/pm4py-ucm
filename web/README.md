@@ -255,6 +255,25 @@ events, activities and variants, each against the whole log — recomputed
 as you change anything. Below, one tab per kind of filter, **in the order
 they apply**, each with a badge counting its filters:
 
+- **Cases (ƒ)** — a predicate over the case, using the **same ƒ grammar
+  as a custom dashboard metric**: keep the cases it evaluates true for. It
+  comes **first**, so it reads each case as recorded — excluding an
+  activity in the next tab does not change what `contains`, `starts_with`,
+  `ends_with` or `duration()` say about a case. Categorical: `attr("Channel") == "Web"` (or `!=`,
+  OR-ed for a set). Numeric / temporal: `attr("amount") > 500 and duration()
+  < 30`, also `count("Act")`, `contains("Act")`, `time_between(a, b)`, and
+  **`starts_with("A", "B", …)` / `ends_with("Y", "Z", …)`** (the case
+  starts / ends with any of them), and
+  `and` / `or` / `not`. **Attributes** lists the log's case attributes
+  with their kind and their values (with case counts) or range, and the
+  activities cases start and end with (with case counts), and the
+  **examples are built from the log itself** (one of its categorical
+  values, a numeric attribute above its median, its median duration, its
+  start and end activities, its activities) — click one to use it. An expression that cannot select
+  anything — an attribute or activity the log lacks, a value the attribute
+  never takes, a number compared with a categorical attribute — is an
+  **error to fix**, listed with the attribute names or values to use, and
+  is not applied: it never empties the log.
 - **Activities** — a **cumulative curve** of the share of events kept by the
   most frequent activities, a two-handled rank slider (keep the most, the
   least, or a middle band), a **search** with *Exclude matches* / *Keep only
@@ -264,20 +283,6 @@ they apply**, each with a badge counting its filters:
   untick a row to exclude it, and a *why out* column says why a row is
   dropped. The one-click activity reduction from the cost screen appears
   here with a *Remove* button.
-- **Cases (attributes, ƒ)** — a predicate over case attributes, using the
-  **same ƒ grammar as a custom dashboard metric**: keep the cases it
-  evaluates true for. Categorical: `attr("Channel") == "Web"` (or `!=`,
-  OR-ed for a set). Numeric / temporal: `attr("amount") > 500 and duration()
-  < 30`, also `count("Act")`, `contains("Act")`, `time_between(a, b)`, and
-  `and` / `or` / `not`. **Attributes** lists the log's case attributes
-  with their kind and their values (with case counts) or range, and the
-  **examples are built from the log itself** (one of its categorical
-  values, a numeric attribute above its median, its median duration, its
-  activities) — click one to use it. An expression that cannot select
-  anything — an attribute or activity the log lacks, a value the attribute
-  never takes, a number compared with a categorical attribute — is an
-  **error to fix**, listed with the attribute names or values to use, and
-  is not applied: it never empties the log.
 - **Time window** — *From* / *To* over a histogram of **case starts** per
   day, week or month (red = in the window; *Whole log* resets it), and
   **which cases count as in the window**, each mode with a small picture:
@@ -297,9 +302,10 @@ they apply**, each with a badge counting its filters:
   reduction appears here with a *Remove* button.
 
 Every tab counts on the log the tabs before it leave, and the filters
-apply in that order: rename, the one-click variant reduction, activities,
-case attributes, time window, cycle time, variants. (Until #190 the time
-window applied last, after the variant ranks it is now ranked before.)
+apply in exactly that order: rename, Cases (ƒ), Activities, Time window,
+Cycle time, Variants (the one-click variant reduction, then the ranks). A
+test holds the tabs, the app and the exported Python script to that one
+order.
 
 Both transforms — the rename and the filters — are **global**: every view
 and every export works over the same renamed, filtered log. The Model
@@ -788,6 +794,8 @@ same language is the sidebar's **Attribute filter (ƒ)**.
 | `count("act")` | how many times *act* occurs in the case |
 | `time_between("a", "b")` | days from the first *a* to the first *b* after it; null if that never happens |
 | `timestamp("act")` | epoch seconds of the first *act*; null if absent |
+| `starts_with("a", "b", …)` | `1` if the case starts with any of the activities (the one at its earliest start; every one on a tie), else `0` |
+| `ends_with("y", "z", …)` | `1` if the case ends with any of the activities (at its latest completion), else `0` |
 | `attr("name")` | a **numeric** case attribute; null if absent or non-numeric. For a categorical one use the equality form `attr("name") == "value"` (or `!=`), which yields `1` / `0` |
 
 **Operators**, from lowest to highest precedence: the trailing `where` <
@@ -806,6 +814,8 @@ cases only.
 | --- | --- |
 | `duration() where attr("Claim_Value") > 500` | case duration, over claims above 500 |
 | `contains("Appeal")` | share of cases that were appealed → *percent* |
+| `ends_with("Reject Claim", "Withdraw")` | share of cases ending in a rejection or a withdrawal |
+| `duration() where starts_with("Online Claim")` | case duration, for cases opened online |
 | `count("Rework") / count("Assess")` | rework ratio per case |
 | `time_between("Register", "Pay") where attr("Claim_Value") > 1000` | register → pay days, high-value claims only |
 

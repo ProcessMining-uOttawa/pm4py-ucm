@@ -59,6 +59,11 @@ Functions (all per case):
 ``time_between(a, b)``  days, first ``a`` to the first ``b`` after it;
                         null when that never happens
 ``timestamp(act)``      epoch seconds of the first ``act``, else null
+``starts_with(a, …)``   1 if the case starts with any of the activities
+                        (the one(s) at its earliest start; all of them on
+                        a tie), else 0
+``ends_with(a, …)``     1 if the case ends with any of the activities
+                        (the one(s) at its latest completion), else 0
 ``attr(name)``          a **numeric** case attribute (null if absent or
                         non-numeric) for use in arithmetic / inequalities;
                         for a categorical attribute use the equality form
@@ -91,6 +96,9 @@ FUNCTIONS: Dict[str, int] = {
     "time_between": 2,
     "timestamp": 1,
     "attr": 1,
+    # -1 = one or more arguments (any of these activities).
+    "starts_with": -1,
+    "ends_with": -1,
 }
 
 #: Functions that make the whole formula time-valued.
@@ -320,7 +328,11 @@ class _Parser:
                 args.append(self._arg())
         self._expect("rparen", f"a closing ) for {name}(")
         want = FUNCTIONS[name]
-        if len(args) != want:
+        if want < 0:
+            if not args:
+                raise FormulaError(
+                    f"{name}() takes at least one activity, got none.")
+        elif len(args) != want:
             raise FormulaError(
                 f"{name}() takes {want} argument"
                 f"{'' if want == 1 else 's'}, got {len(args)}.")
@@ -380,7 +392,8 @@ def result_type(ast: Dict[str, Any]) -> str:
     # logical, or a bare contains() (which is itself 0/1).
     if top["t"] in ("cmp", "logic", "not"):
         return "percent"
-    if top["t"] == "call" and top["fn"] == "contains":
+    if top["t"] == "call" and top["fn"] in ("contains", "starts_with",
+                                            "ends_with"):
         return "percent"
     if _references_time(ast):
         return "time"
@@ -409,7 +422,7 @@ def _string_args(node: Dict[str, Any], fn: str) -> List[str]:
 
 def referenced_activities(ast: Dict[str, Any]) -> List[str]:
     names: set = set()
-    for fn in ("contains", "count", "timestamp"):
+    for fn in ("contains", "count", "timestamp", "starts_with", "ends_with"):
         names.update(_string_args(ast, fn))
     for a, b in _pairs(ast):
         names.update((a, b))
@@ -427,6 +440,20 @@ def _pairs(node: Dict[str, Any]) -> List[Tuple[str, str]]:
             out += _pairs(v)
     for a in node.get("args", []):
         out += _pairs(a)
+    return out
+
+
+def _calls(node: Dict[str, Any], fn: str) -> List[Dict[str, Any]]:
+    """Every call of ``fn`` in the AST."""
+    out: List[Dict[str, Any]] = []
+    if node.get("t") == "call" and node.get("fn") == fn:
+        out.append(node)
+    for k, v in node.items():
+        if isinstance(v, dict):
+            out += _calls(v, fn)
+    for a in node.get("args", []):
+        if isinstance(a, dict):
+            out += _calls(a, fn)
     return out
 
 
@@ -555,8 +582,8 @@ def evaluate(ast: Dict[str, Any], base: Dict[str, Any], n_cases: int):
 
 
 def predicate_problems(ast: Dict[str, Any], *, activities=(),
-                       attributes: Optional[Dict[str, Tuple[str, Any]]] = None
-                       ) -> List[str]:
+                       attributes: Optional[Dict[str, Tuple[str, Any]]] = None,
+                       starts=None, ends=None) -> List[str]:
     """Why a predicate cannot select what it says, on a given log.
 
     :func:`unknown_names` is a soft warning for a dashboard widget, where an
@@ -573,8 +600,10 @@ def predicate_problems(ast: Dict[str, Any], *, activities=(),
     ``attributes`` maps each case attribute (its name with or without the
     ``case:`` prefix) to ``(type, values)``: ``type`` is ``"integer"`` for a
     numeric attribute, anything else for a categorical one, and ``values``
-    the categorical values (ignored for a numeric one). Returns one
-    sentence per problem; empty when the predicate is sound.
+    the categorical values (ignored for a numeric one). ``starts`` /
+    ``ends``, when given, are the activities cases start / end with: a
+    ``starts_with`` / ``ends_with`` naming none of them selects nothing.
+    Returns one sentence per problem; empty when the predicate is sound.
     """
     attrs: Dict[str, Tuple[str, Any]] = {}
     for name, info in (attributes or {}).items():
@@ -593,6 +622,20 @@ def predicate_problems(ast: Dict[str, Any], *, activities=(),
             out.append(f'No case attribute "{a}" in this log'
                        + (f" (it has {shown})." if names else
                           " (it has no case attributes)."))
+
+    for fn, known, verb in (("starts_with", starts, "start"),
+                            ("ends_with", ends, "end")):
+        if known is None:
+            continue
+        known = list(known)
+        for node in _calls(ast, fn):
+            named = [a["v"] for a in node["args"] if a.get("t") == "str"]
+            if named and all(a in acts for a in named)                     and not set(named) & set(known):
+                some = ", ".join(f'"{x}"' for x in known[:8])
+                out.append(
+                    f'No case {verb}s with {", ".join(chr(34) + a + chr(34) for a in named)}. '
+                    f'Cases {verb} with {some}'
+                    + (" …" if len(known) > 8 else "") + ".")
 
     def attr_of(node):
         if (node.get("t") == "call" and node.get("fn") == "attr"

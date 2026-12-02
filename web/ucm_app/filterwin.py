@@ -28,23 +28,23 @@ KEYS = ("activity_ranks", "exclude_activities", "attr_expr", "time_from",
 #: The order ``_apply_log_filters`` applies the spec in, as stages. A tab's
 #: population is the log after every stage before its own.
 ORDER = {
-    "rename_map": 0, "variant_cap": 1,
+    "rename_map": 0,
+    "attr_expr": 1,
     "activity_cap": 2, "activity_ranks": 2, "exclude_activities": 2,
-    "attr_expr": 3,
-    "time_from": 4, "time_to": 4, "time_mode": 4,
-    "duration_pct": 5,
+    "time_from": 3, "time_to": 3, "time_mode": 3,
+    "duration_pct": 4,
+    "variant_cap": 5,
     "variant_ranks": 6,
 }
 
 #: The tabs, in the order the filters apply: (id, icon, label, stage, the
 #: spec keys that count towards its badge).
 TABS = (
+    ("cases", ":material/badge:", "Cases (ƒ)", 1, ("attr_expr",)),
     ("activities", ":material/extension:", "Activities", 2,
      ("activity_ranks", "exclude_activities", "activity_cap")),
-    ("cases", ":material/badge:", "Cases (attributes, ƒ)", 3,
-     ("attr_expr",)),
-    ("time", ":material/date_range:", "Time window", 4, ("time_window",)),
-    ("cycle", ":material/timer:", "Cycle time", 5, ("duration_pct",)),
+    ("time", ":material/date_range:", "Time window", 3, ("time_window",)),
+    ("cycle", ":material/timer:", "Cycle time", 4, ("duration_pct",)),
     ("variants", ":material/alt_route:", "Variants", 6,
      ("variant_ranks", "variant_cap")),
 )
@@ -261,8 +261,8 @@ def _quotable(name: str) -> bool:
     return '"' not in name and "\\" not in name
 
 
-def example_formulas(info, activities, median_days: Optional[float]
-                     ) -> Tuple[Tuple[str, str], ...]:
+def example_formulas(info, activities, median_days: Optional[float],
+                     starts=(), ends=()) -> Tuple[Tuple[str, str], ...]:
     """Examples that work on **this** log: ``(what it keeps, formula)``.
 
     Built from its own attributes, values, activities and median duration,
@@ -289,6 +289,20 @@ def example_formulas(info, activities, median_days: Optional[float]
         d = round(median_days, 1) if median_days < 10 else round(median_days)
         out.append(("cases slower than the median",
                     f"duration() > {_num(d)}"))
+    # Endpoints: ``starts`` / ``ends`` are ((activity, cases), …), most
+    # frequent first. Only offered when cases do not all share one.
+    st_ = [a for a, _ in starts or () if _quotable(a)]
+    en_ = [a for a, _ in ends or () if _quotable(a)]
+    if len(en_) >= 2:
+        out.append((f"cases ending with {en_[0]} or {en_[1]}",
+                    f'ends_with("{en_[0]}", "{en_[1]}")'))
+    if len(st_) >= 2:
+        out.append((f"cases starting with {st_[1]}",
+                    f'starts_with("{st_[1]}")'))
+    if st_ and len(en_) >= 2:
+        out.append((f"cases starting with {st_[0]} that do not end with "
+                    f"{en_[0]}",
+                    f'starts_with("{st_[0]}") and not ends_with("{en_[0]}")'))
     acts = [a for a in activities or () if _quotable(a)]
     if len(acts) > 2:
         # The most frequent activities are often in every case; one from
@@ -321,3 +335,9 @@ def attribute_table(info):
                      "values / range": what, "cases missing it":
                      f'{r["missing_pct"]:.0f}%'})
     return rows
+
+
+def stage(tab_id: str) -> int:
+    """The stage of a tab: its population is ``before(spec, stage(tab))``,
+    the log the tabs before it leave."""
+    return next(t[3] for t in TABS if t[0] == tab_id)

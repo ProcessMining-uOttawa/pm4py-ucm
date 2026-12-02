@@ -334,7 +334,10 @@ module docstring of
 
 * functions: `duration()` (days), `contains(act)` (0/1), `count(act)`,
   `time_between(a, b)` (days; null when `b` never follows `a`),
-  `timestamp(act)` (epoch seconds of the first `act`), `attr(name)`;
+  `timestamp(act)` (epoch seconds of the first `act`), `attr(name)`,
+  `starts_with(a, …)` / `ends_with(a, …)` (0/1: the case starts / ends
+  with any of the activities — at its earliest start / latest
+  completion, ties included);
 * `+ - * /`, the comparisons `== != > >= < <=`, `and` / `or` / `not`,
   parentheses;
 * a trailing `where <predicate>` that drops non-matching cases to null.

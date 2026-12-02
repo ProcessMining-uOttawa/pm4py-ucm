@@ -154,8 +154,11 @@ def test_badges_and_populations():
     assert fw.badges(spec) == {"activities": 2, "cases": 0, "time": 1,
                                "cycle": 0, "variants": 2}
     assert fw.n_filters(spec) == 5
-    # The Activities tab ranks the log after the rename and the variant cap.
-    assert [k for k, _ in fw.before(spec, 2)] == ["rename_map", "variant_cap"]
+    # The Activities tab ranks the log after the rename (and ƒ, absent here).
+    assert [k for k, _ in fw.before(spec, fw.stage("activities"))] == [
+        "rename_map"]
+    # The variant ranks are counted after the one-click variant reduction.
+    assert "variant_cap" in dict(fw.before(spec, fw.stage("variants")))
     # The Variants tab ranks everything but its own ranks.
     assert "variant_ranks" not in dict(fw.before(spec, 6))
     assert "time_mode" in dict(fw.before(spec, 6))
@@ -215,14 +218,20 @@ INFO = ({"name": "Channel", "type": "enumeration", "distinct": 3,
 
 def test_examples_are_built_from_the_log_and_pass_the_check():
     from pm4py_ucm.algo.dashboards import parse_formula, predicate_problems
-    ex = fw.example_formulas(INFO, ["Register", "Verify"], 15.8)
+    ex = fw.example_formulas(INFO, ["Register", "Verify"], 15.8,
+                             starts=(("Register", 90), ("Online", 10)),
+                             ends=(("Close", 70), ("Reject", 30)))
     texts = [t for _, t in ex]
+    assert 'ends_with("Close", "Reject")' in texts
+    assert 'starts_with("Online")' in texts
+    assert 'starts_with("Register") and not ends_with("Close")' in texts
     assert 'attr("Channel") == "Email"' in texts
     assert 'attr("amount") > 512' in texts
     assert "duration() > 16" in texts
     for t in texts:
         assert predicate_problems(
-            parse_formula(t), activities=["Register", "Verify"],
+            parse_formula(t), activities=["Register", "Verify", "Online",
+                                          "Close", "Reject"],
             attributes=fw.attribute_map(INFO)) == [], t
 
 
@@ -343,3 +352,55 @@ def test_filters_survive_a_saved_bundle_and_its_restore():
                             ss.get(fw.COMMITTED))
     assert rebuilt == tuple(p for p in spec if p[0] != "variant_cap")
     assert ss[fw.COMMITTED]["time_mode"] == "case_completed"
+
+
+
+# ---- the UI order is the order the tool applies ------------------------------
+
+def _read_order(src: str, func: str):
+    """The spec keys in the order ``func`` first reads them."""
+    import re
+    body = src[src.index(f"def {func}("):]
+    body = body[:body.index("\n    return df\n")]
+    seen = []
+    for k in re.findall(r'spec\.get\(\s*"([a-z_]+)"', body):
+        if k not in seen:
+            seen.append(k)
+    return seen
+
+
+def test_tabs_follow_the_order_filters_apply_in():
+    """The window's tabs, the stage table, the app's _apply_log_filters and
+    the exported apply_log_filters all agree on one order."""
+    from sessions import codegen
+    stages = [t[3] for t in fw.TABS]
+    assert stages == sorted(stages), "tabs out of stage order"
+    for tid, _icon, _label, stage, keys in fw.TABS:
+        for k in keys:
+            if k in fw.ORDER and k != "variant_cap":
+                assert fw.ORDER[k] == stage, (tid, k)
+    root = Path(__file__).resolve().parent.parent
+    app = _read_order((root / "web" / "ucm_app" / "logdata.py")
+                      .read_text(encoding="utf-8"), "_apply_log_filters")
+    gen = _read_order(codegen._HELPERS, "apply_log_filters")
+    assert app == gen, (app, gen)
+    ranks = [fw.ORDER[k] for k in app if k in fw.ORDER]
+    assert ranks == sorted(ranks), f"applied out of order: {app}"
+    assert [t[0] for t in fw.TABS] == ["cases", "activities", "time",
+                                       "cycle", "variants"]
+
+
+@pytest.mark.parametrize("which", [0, 1], ids=["app", "export"])
+def test_the_formula_sees_the_case_as_recorded(which):
+    """ƒ comes before the activity filters: excluding an activity does not
+    change what contains / starts_with / ends_with say about a case."""
+    apply = _pipelines()[which]
+    log = _log([("a", "Start", "2024-01-01"), ("a", "Mid", "2024-01-02"),
+                ("a", "End", "2024-01-03"),
+                ("b", "Mid", "2024-01-01"), ("b", "End", "2024-01-02")])
+    spec = tuple(sorted({"attr_expr": 'starts_with("Start") and '
+                                      'ends_with("End")',
+                         "exclude_activities": ("Start", "End")}.items()))
+    out = apply(log, spec)
+    assert _cases(out) == ["a"]
+    assert sorted(out["concept:name"]) == ["Mid"]
