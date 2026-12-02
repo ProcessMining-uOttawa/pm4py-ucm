@@ -234,6 +234,20 @@ def _apply_log_filters(log, filter_spec):
     spec = dict(filter_spec)
     df = log if isinstance(log, pd.DataFrame) else pm4py.convert_to_dataframe(log)
 
+    # Privacy (#186): pseudonymise FIRST, on the whole log, so the numbering
+    # (Case 1 = the first case, Resource 1 = the busiest) never depends on
+    # another filter, and every later filter, view and export sees only
+    # pseudonyms. Values the filters name are stated in pseudonyms too.
+    priv = spec.get("pseudonymise")
+    if priv:
+        from pm4py_ucm.util.privacy import pseudonymise
+        opts = dict(priv)
+        df = pseudonymise(
+            df, cases=bool(opts.get("cases", True)),
+            resources=bool(opts.get("resources", True)),
+            roles=bool(opts.get("roles", False)),
+            attributes=dict(opts.get("attributes") or ()),
+            time_shift=bool(opts.get("time_shift", False)))[0]
     rename = spec.get("rename_map")
     if rename:
         df = _apply_rename(df, dict(rename))
@@ -349,7 +363,7 @@ def _apply_log_filters(log, filter_spec):
     vcap = spec.get("variant_cap")
     if vcap:
         lo, hi, base = vcap
-        base_df = _apply_log_filters(renamed, _as_hashable(base))
+        base_df = _apply_log_filters(renamed, tuple(p for p in _as_hashable(base) if p[0] != "pseudonymise"))
         ranked = sorted(pm4py.get_variants(base_df).items(),
                         key=lambda kv: kv[1], reverse=True)
         selected = [k for k, _ in ranked[lo - 1:hi]]
@@ -449,7 +463,8 @@ def _parse_rename_upload(uploaded) -> Dict[str, str]:
 
 @st.cache_data(show_spinner=False)
 def _log_filter_options(log_bytes: bytes, log_kind: str, csv_columns,
-                        rename_spec: Tuple, _file_hash: str):
+                        rename_spec: Tuple, _file_hash: str,
+                        privacy: Tuple = ()):
     """Upstream choices for the log-filter UI, from the log after only the
     activity **rename** is applied (rename is the first transform, so the
     filter's activity/date/variant choices are stated in the new names): the
@@ -460,6 +475,8 @@ def _log_filter_options(log_bytes: bytes, log_kind: str, csv_columns,
     recomputed by :func:`_variant_filter_options`. Cached; only read when
     filtering is enabled."""
     df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    if privacy:          # the dates the Time tab offers, shifted (#186)
+        df = _apply_log_filters(df, (("pseudonymise", privacy),))
     if rename_spec:
         df = _apply_rename(df, dict(rename_spec))
     acts = list(df["concept:name"].value_counts().index)
@@ -670,6 +687,56 @@ def _trace_length_stats(log_bytes: bytes, log_kind: str, csv_columns,
         return 0, 0, 0
     n = trace_lengths(df)
     return int(n.min()), float(n.median()), int(n.max())
+
+
+@st.cache_data(show_spinner=False)
+def _privacy_mapping(log_bytes: bytes, log_kind: str, csv_columns,
+                     privacy: Tuple, _file_hash: str):
+    """The mapping (original → pseudonym) the Privacy step makes with these
+    settings (#186): ``pm4py_ucm.pseudonymise``'s second result. ``None``
+    for no settings."""
+    if not privacy:
+        return None
+    from pm4py_ucm.util.privacy import pseudonymise
+    from ucm_app.filterwin import privacy_kwargs
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    return pseudonymise(df, **privacy_kwargs(privacy))[1]
+
+
+@st.cache_data(show_spinner=False)
+def _privacy_columns(log_bytes: bytes, log_kind: str, csv_columns,
+                     _file_hash: str):
+    """What the Privacy tab lists (#186): ``(rows, counts)`` with ``rows`` =
+    ``(column, "case"|"event", numeric, distinct values, examples)`` for
+    every attribute column, and ``counts`` = cases, resources and roles
+    (``None`` for a column the log lacks) and whether it has start
+    timestamps."""
+    from pm4py_ucm.util.privacy import core_columns
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    core = set(core_columns(df))
+    case = df["case:concept:name"]
+    rows = []
+    for col in df.columns:
+        if col in core:
+            continue
+        s = df[col]
+        numeric = (pd.api.types.is_numeric_dtype(s)
+                   and not pd.api.types.is_bool_dtype(s))
+        try:
+            per_case = int(s.groupby(case).nunique(dropna=True).max() or 0) <= 1
+        except TypeError:          # unhashable cells
+            per_case = False
+        vals = s.dropna().astype(str).unique()[:3]
+        ex = ", ".join(v if len(v) <= 18 else v[:17] + "…" for v in vals)
+        rows.append((str(col), "case" if per_case else "event", bool(numeric),
+                     int(s.nunique(dropna=True)), ex))
+
+    def _n(c):
+        return int(df[c].nunique(dropna=True)) if c in df.columns else None
+    counts = {"cases": int(case.nunique()), "resources": _n("org:resource"),
+              "roles": _n("org:role"),
+              "interval": "start_timestamp" in df.columns}
+    return tuple(rows), counts
 
 
 @st.cache_data(show_spinner=False)

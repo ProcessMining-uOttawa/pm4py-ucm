@@ -148,6 +148,17 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   length_range, require_activities (+require_mode), forbid_activities.
   Since #184 the case filters are stage 2 and every later stage moved up
   by one.
+- **Privacy** (#186): `pm4py_ucm.util.privacy` (public `pseudonymise`),
+  spec key `pseudonymise` = sorted pairs (attributes, cases, resources,
+  roles, time_shift), ORDER 0 and applied BEFORE the rename; first tab.
+  The committed spec is in PSEUDONYM space: switching the step restates the
+  ƒ condition and time window (`filterwin.carry_filters`, app
+  `_privacy_switch`). The variant cap's base drops the key (its base is
+  applied to the already-pseudonymised log). Bundle with the step on =
+  `sessions.privacy.pseudonymised_bundle` (CSV with std column names, spec
+  minus the step). Leak test `tests/test_privacy_leaks.py` (uses the DOT
+  source of the hand-over graph — rendering it with Graphviz on Windows
+  took minutes). Docs: docs/privacy.md.
 - **Repeated events** (#184): `pm4py_ucm.util.repeats` (`collapse_repeats`,
   `repeat_summary`, public), spec key `collapse_repeats = (activities |
   None, within_s | None, "first"|"last"|"merge", sum_columns)` — the cost

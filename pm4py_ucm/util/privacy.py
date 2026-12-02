@@ -1,0 +1,220 @@
+"""Pseudonymise an event log before sharing it (#186).
+
+Case IDs, the people who did the work, their roles and chosen attributes
+are replaced by numbered pseudonyms: ``Case 1…``, ``Resource 1…``,
+``Role 1…``, ``<attribute> 1…``. Optionally every timestamp moves by a whole
+number of weeks so absolute dates disappear while every duration, ordering
+and weekday stays the same.
+
+The pseudonyms are **numbered, never derived from the original value** (a
+short hash of a claim number or a name can be brute-forced back), and
+**deterministic** for a given log and settings, so a project resumed on the
+same log gets the same names:
+
+* cases are numbered by when they start (earliest start, the start
+  timestamp on an interval log), ties in log order — ``Case 1`` is the
+  first case;
+* resources, roles and attribute values by how many events carry them,
+  most first — ``Resource 1`` is the busiest — ties in log order.
+
+Pseudonymisation is **not anonymisation**: a rare variant, a small group or
+an exact duration can still point to a person. The mapping (original →
+pseudonym) is returned so the user can re-identify findings locally; it
+must never travel with the pseudonymised log.
+
+Idea credited to the authors of logprep4pm (``anonymizeCaseIDs``, inspired
+in their words by Disco).
+"""
+from __future__ import annotations
+
+import re
+from typing import Dict, Mapping, Optional, Tuple
+
+__all__ = ["pseudonymise", "ATTRIBUTE_ACTIONS", "REFERENCE_WEEK",
+           "translate_formula", "shift_time_text", "core_columns"]
+
+_CASE, _ACT, _TS, _START = ("case:concept:name", "concept:name",
+                            "time:timestamp", "start_timestamp")
+_RES, _ROLE = "org:resource", "org:role"
+
+#: What can happen to an attribute column.
+ATTRIBUTE_ACTIONS = ("keep", "drop", "pseudonymise", "bin")
+
+#: The Monday the shifted log's first event falls in (a whole number of
+#: weeks from the original, so weekdays and business calendars line up).
+REFERENCE_WEEK = "2000-01-03"
+
+_BINS = 5
+
+
+def core_columns(log_df) -> Tuple[str, ...]:
+    """The columns the privacy settings treat on their own (case id,
+    activity, timestamps, resource, role); every other column is an
+    attribute with its own action."""
+    return tuple(c for c in (_CASE, _ACT, _TS, _START, _RES, _ROLE,
+                             "lifecycle:transition") if c in log_df.columns)
+
+
+def _label(column: str) -> str:
+    """``case:Channel`` → ``Channel``: the pseudonyms' stem."""
+    return column[5:] if column.startswith("case:") else column
+
+
+def _numbered(values, stem: str, order=None) -> Dict:
+    """``{original: "<stem> i"}``: by descending count (or by ``order``,
+    a list of originals), ties in first-appearance order."""
+    import pandas as pd
+    s = pd.Series(values).dropna()
+    if order is None:
+        first = {v: i for i, v in enumerate(pd.unique(s))}
+        counts = s.value_counts(sort=False)
+        order = sorted(counts.index, key=lambda v: (-counts[v], first[v]))
+    return {v: f"{stem} {i}" for i, v in enumerate(order, start=1)}
+
+
+def _week_shift(log_df, ts_col, start_col):
+    """Whole weeks that move the log's first event into REFERENCE_WEEK."""
+    import pandas as pd
+    t = pd.to_datetime(log_df[ts_col])
+    first = t.min()
+    if start_col and start_col in log_df.columns:
+        s = pd.to_datetime(log_df[start_col]).min()
+        if pd.notna(s) and (pd.isna(first) or s < first):
+            first = s
+    if pd.isna(first):
+        return 0
+    day = first.tz_localize(None) if first.tzinfo else first
+    monday = (day.normalize() - pd.Timedelta(days=day.weekday()))
+    ref = pd.Timestamp(REFERENCE_WEEK)
+    return int(round((ref - monday) / pd.Timedelta(weeks=1)))
+
+
+def _bin(series):
+    """A numeric column → ``_BINS`` quantile ranges (``"120–250"``)."""
+    import pandas as pd
+    num = pd.to_numeric(series, errors="coerce")
+    ok = num.dropna()
+    if ok.nunique() < 2:
+        return series.where(series.isna(), "all")
+    cats = pd.qcut(num, q=min(_BINS, ok.nunique()), duplicates="drop")
+
+    def fmt(x):
+        return f"{x:g}"
+    labels = {c: f"{fmt(c.left)}–{fmt(c.right)}"
+              for c in cats.cat.categories}
+    return cats.map(labels).astype(object)
+
+
+def pseudonymise(log_df, cases: bool = True, resources: bool = True,
+                 roles: bool = False,
+                 attributes: Optional[Mapping[str, str]] = None,
+                 time_shift: bool = False, *,
+                 case_id_col: str = _CASE, resource_col: str = _RES,
+                 role_col: str = _ROLE, timestamp_col: str = _TS,
+                 start_timestamp_col: Optional[str] = _START):
+    """``(log, mapping)``: the pseudonymised copy of ``log_df`` and a
+    ``DataFrame`` with columns ``column``, ``original``, ``pseudonym``.
+
+    ``attributes`` maps a column to ``"keep"`` (the default for any column
+    not named), ``"drop"``, ``"pseudonymise"`` (values → ``<name> 1…``) or
+    ``"bin"`` (numbers → five quantile ranges). ``time_shift`` moves every
+    datetime column by whole weeks so the first event falls in the week of
+    :data:`REFERENCE_WEEK`; the shift is in ``mapping.attrs["weeks"]`` (and
+    a ``(time shift)`` row). Rows keep their order and index.
+    """
+    import pandas as pd
+
+    attributes = dict(attributes or {})
+    for col, how in attributes.items():
+        if how not in ATTRIBUTE_ACTIONS:
+            raise ValueError(f"attributes[{col!r}] must be one of "
+                             f"{ATTRIBUTE_ACTIONS}, not {how!r}")
+    df = log_df.copy()
+    rows = []
+
+    def _apply(col, table):
+        df[col] = log_df[col].map(table).where(log_df[col].notna(), None)
+        rows.extend((col, str(o), p) for o, p in table.items())
+
+    if cases and case_id_col in df.columns:
+        t = pd.to_datetime(log_df[timestamp_col])
+        if start_timestamp_col and start_timestamp_col in log_df.columns:
+            st_ = pd.to_datetime(log_df[start_timestamp_col])
+            t = st_.where(st_.notna() & (st_ < t), t)
+        starts = pd.DataFrame({"c": log_df[case_id_col].to_numpy(),
+                               "t": t.to_numpy()})
+        first_seen = {c: i for i, c in enumerate(pd.unique(starts["c"]))}
+        begin = starts.groupby("c", sort=False)["t"].min()
+        order = sorted(begin.index, key=lambda c: (
+            pd.isna(begin[c]), begin[c] if pd.notna(begin[c]) else 0,
+            first_seen[c]))
+        _apply(case_id_col, _numbered(None, "Case", order=order))
+    if resources and resource_col in df.columns:
+        _apply(resource_col, _numbered(log_df[resource_col], "Resource"))
+    if roles and role_col in df.columns:
+        _apply(role_col, _numbered(log_df[role_col], "Role"))
+
+    core = set(core_columns(log_df))
+    for col, how in attributes.items():
+        if col not in df.columns or col in core or how == "keep":
+            continue
+        if how == "drop":
+            df = df.drop(columns=[col])
+        elif how == "pseudonymise":
+            _apply(col, _numbered(log_df[col], _label(col)))
+        else:
+            df[col] = _bin(log_df[col])
+
+    weeks = 0
+    if time_shift:
+        weeks = _week_shift(log_df, timestamp_col, start_timestamp_col)
+        delta = pd.Timedelta(weeks=weeks)
+        for col in df.columns:
+            if pd.api.types.is_datetime64_any_dtype(df[col]):
+                df[col] = df[col] + delta
+        rows.append(("(time shift)", "", f"{weeks:+d} weeks"))
+    mapping = pd.DataFrame(rows, columns=["column", "original", "pseudonym"])
+    mapping.attrs["weeks"] = weeks
+    return df, mapping
+
+
+# ---- carrying filters across the switch ----------------------------------
+
+_CMP = re.compile(
+    r'(attr\(\s*"(?P<a1>[^"]+)"\s*\)\s*(?:==|!=)\s*)"(?P<v1>[^"]*)"'
+    r'|"(?P<v2>[^"]*)"(?P<mid>\s*(?:==|!=)\s*attr\(\s*"(?P<a2>[^"]+)"\s*\))')
+
+
+def translate_formula(expr: str, mapping, reverse: bool = False) -> str:
+    """Rewrite the string literals an ƒ expression compares with a
+    pseudonymised attribute — ``attr("Channel") == "Web"`` →
+    ``attr("Channel") == "Channel 2"`` (or back, with ``reverse``). A value
+    the mapping does not know is left as it is (the filter's own check then
+    says it matches nothing)."""
+    if not expr or mapping is None or len(mapping) == 0:
+        return expr
+    table: Dict[str, Dict[str, str]] = {}
+    for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
+            index=False):
+        src, dst = (p, o) if reverse else (o, p)
+        table.setdefault(_label(col), {})[src] = dst
+
+    def sub(m):
+        if m.group("a1") is not None:
+            t = table.get(m.group("a1"), {})
+            v = m.group("v1")
+            return f'{m.group(1)}"{t.get(v, v)}"'
+        t = table.get(m.group("a2"), {})
+        v = m.group("v2")
+        return f'"{t.get(v, v)}"{m.group("mid")}'
+    return _CMP.sub(sub, expr)
+
+
+def shift_time_text(text: Optional[str], weeks: int) -> Optional[str]:
+    """A ``"%Y-%m-%d %H:%M:%S"`` bound moved by ``weeks`` (a time window
+    set before the dates were shifted, or after)."""
+    if not text or not weeks:
+        return text
+    import pandas as pd
+    t = pd.Timestamp(str(text)) + pd.Timedelta(weeks=weeks)
+    return t.strftime("%Y-%m-%d %H:%M:%S")

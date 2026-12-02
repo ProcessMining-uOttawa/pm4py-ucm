@@ -169,6 +169,8 @@ from ucm_app.logdata import (  # noqa: F401
     _endpoint_counts,
     _trace_length_stats,
     _repeat_stats,
+    _privacy_mapping,
+    _privacy_columns,
     _case_start_histogram,
     _duration_percentiles,
     _filter_counts,
@@ -3146,16 +3148,41 @@ def _save_window(doc, dash_snapshot):
     with k_bundle.container(border=True):
         st.markdown("**:material/inventory_2: Bundle (log inside)** "
                     ":red-badge[to share]")
-        bundle = _sessions.save_bundle(doc, log_name,
-                                       st.session_state["log_bytes"])
+        committed = dict(ss.get(_fw.COMMITTED) or {})
+        priv = _fw.coerce_privacy(committed.get("pseudonymise"))
+        log_args = (ss["log_bytes"], ss.get("log_kind", ""),
+                    ss.get("applied_csv_columns"), ss.get("log_hash", ""))
+        if priv:
+            from sessions.privacy import pseudonymised_bundle
+            plog = _filtered_log_df(log_args[0], log_args[1], log_args[2],
+                                    (("pseudonymise", priv),), log_args[3])
+            pmap = _privacy_mapping(log_args[0], log_args[1], log_args[2],
+                                    priv, log_args[3])
+            bundle = pseudonymised_bundle(doc, plog, pmap, log_name)
+        else:
+            bundle = _sessions.save_bundle(doc, log_name, ss["log_bytes"])
         st.caption(f"`{stem}.ucmproj.zip` · {_bytes_text(len(bundle))}")
-        st.markdown("Self-contained: anyone can reopen it with **Open…**. "
-                    "It ships the event data.")
-        st.checkbox(
+        if priv:
+            st.markdown("Self-contained: anyone can reopen it with "
+                        "**Open…**. It ships the **pseudonymised** log, "
+                        "never the original nor the mapping.")
+        else:
+            st.markdown("Self-contained: anyone can reopen it with "
+                        "**Open…**. It ships the event data.")
+        want = st.checkbox(
             "Pseudonymise cases, people and chosen attributes first",
-            value=False, disabled=True, key="save_pseudonymise",
-            help="Coming with issue #186: the bundle will then store the "
-                 "pseudonymised log.")
+            value=bool(priv), key=f"save_pseudonymise_{bool(priv)}",
+            help="Turns on the Privacy step of *Filter the log…* (case IDs "
+                 "and resources; choose more there) and re-mines, so every "
+                 "view and export shows what you share. Untick to turn it "
+                 "off.")
+        if want != bool(priv):
+            new = (_fw.coerce_privacy(dict(_fw.PRIVACY_DEFAULTS))
+                   if want else None)
+            ss[_fw.COMMITTED] = _privacy_switch(
+                log_args, priv, new, committed)
+            ss["_save_requested"] = True     # reopen on the re-mined run
+            st.rerun()
         st.download_button(
             "Download", data=bundle, file_name=f"{stem}.ucmproj.zip",
             mime="application/zip", width="stretch", type="primary",
@@ -4784,7 +4811,8 @@ _FW_WIDGETS = ("fw_arank", "fw_excl", "fw_search", "fw_show", "fw_attr",
                "fw_from", "fw_to", "fw_cyc", "fw_vrank", "fw_vpct",
                "fw_starts", "fw_ends", "fw_len", "fw_req", "fw_reqmode",
                "fw_forbid", "fw_rep_on", "fw_rep_keep", "fw_rep_within",
-               "fw_rep_acts")
+               "fw_rep_acts", "fw_priv_on", "fw_priv_cases", "fw_priv_res",
+               "fw_priv_roles", "fw_priv_time", "fw_priv_attrs")
 
 
 def _fw_drop_widgets() -> None:
@@ -5174,6 +5202,212 @@ def _fw_kept(ctx, pop, extra) -> str:
                           ctx["file_hash"])[0]
     pct = 100.0 * kept / total if total else 0.0
     return f"keeps **{kept:,} of {total:,} cases** ({pct:.0f}%)"
+
+
+# ---- Privacy (#186) ----------------------------------------------------------
+
+#: The Privacy tab's switches → their widget keys.
+_FW_PRIV_KEYS = {"cases": "fw_priv_cases", "resources": "fw_priv_res",
+                 "roles": "fw_priv_roles", "time_shift": "fw_priv_time"}
+_PRIV_LABEL = {"keep": "keep", "drop": "drop", "pseudonymise": "pseudonymise",
+               "bin": "bin (numbers)"}
+
+
+def _privacy_in_use() -> set:
+    """Columns other settings rely on (split, family, a custom performer
+    attribute): they may be pseudonymised but not dropped or binned."""
+    ss = st.session_state
+    used = set()
+    if ss.get("cfg_split_attr") not in (None, _NONE_OPT):
+        used.add(str(ss["cfg_split_attr"]))
+    used.update(str(a) for a in ss.get("cfg_family_attrs") or ())
+    if ss.get("cfg_resource_choice") == _RES_OTHER:
+        used.update(a.strip() for a in str(
+            ss.get("cfg_resource_custom", "")).split(",") if a.strip())
+    return used
+
+
+def _privacy_switch(log, old, new, filters: Dict[str, Any]) -> Dict[str, Any]:
+    """``filters`` restated for a change of the privacy step from ``old`` to
+    ``new`` (``log`` = (bytes, kind, csv_columns, file_hash))."""
+    if old == new:
+        return dict(filters)
+    old_map = _privacy_mapping(log[0], log[1], log[2], old or (), log[3])
+    new_map = _privacy_mapping(log[0], log[1], log[2], new or (), log[3])
+    out = _fw.carry_filters(filters, old_map, new_map)
+    if new:
+        out["pseudonymise"] = new
+    else:
+        out.pop("pseudonymise", None)
+    return out
+
+
+def _fw_priv_set(ctx, new) -> None:
+    """Put a new privacy setting in the draft, carrying the ƒ condition and
+    the time window across, and let their widgets re-seed."""
+    d = _fw_draft()
+    flt = d["filters"]
+    log = (ctx["log_bytes"], ctx["log_kind"], ctx["csv_columns"],
+           ctx["file_hash"])
+    carried = _privacy_switch(log, flt.get("pseudonymise"), new, flt)
+    if carried.get("attr_expr") != flt.get("attr_expr") or any(
+            carried.get(k) != flt.get(k) for k in ("time_from", "time_to")):
+        d["priv_carried"] = True
+    flt.clear()
+    flt.update(carried)
+    d.pop("attr_problems", None)
+    for k in ("fw_attr", "fw_from", "fw_to"):
+        st.session_state.pop(k, None)
+
+
+def _fw_priv_changed(ctx) -> None:
+    """Any Privacy control changed: rebuild the setting from the widgets."""
+    ss = st.session_state
+    if not ss.get("fw_priv_on"):
+        _fw_priv_set(ctx, None)
+        return
+    defaults = dict(_fw.PRIVACY_DEFAULTS)
+    cur = dict(_fw_draft()["filters"].get("pseudonymise") or defaults)
+    new = {k: bool(ss.get(w, defaults[k])) for k, w in _FW_PRIV_KEYS.items()}
+    new["attributes"] = dict(cur.get("attributes") or ())
+    # A table edit: the rows it was drawn with are in the draft.
+    names = _fw_draft().get("priv_rows") or ()
+    numeric = set(_fw_draft().get("priv_numeric") or ())
+    used = _privacy_in_use()
+    notes = []
+    for i, change in ((ss.get("fw_priv_attrs") or {}).get(
+            "edited_rows") or {}).items():
+        i = int(i)
+        if "Action" not in change or i >= len(names):
+            continue
+        col, how = names[i], change["Action"]
+        how = next((k for k, v in _PRIV_LABEL.items() if v == how), how)
+        if how == "bin" and col not in numeric:
+            how = "pseudonymise"
+            notes.append(f"`{col}` is not numeric: pseudonymised instead "
+                         "of binned.")
+        if how in ("drop", "bin") and col in used:
+            how = "pseudonymise"
+            notes.append(f"`{col}` is used by a split, the family or the "
+                         "performers: pseudonymised instead.")
+        new["attributes"][col] = how
+    _fw_draft()["priv_notes"] = notes
+    _fw_priv_set(ctx, _fw.coerce_privacy(new))
+
+
+def _fw_privacy_tab(ctx, dspec) -> None:
+    """Pseudonymise case IDs, people and chosen attributes (#186), first,
+    on the whole log."""
+    ss = st.session_state
+    d = _fw_draft()
+    cur = d["filters"].get("pseudonymise")
+    rows, have = _privacy_columns(ctx["log_bytes"], ctx["log_kind"],
+                                  ctx["csv_columns"], ctx["file_hash"])
+    st.markdown("**Pseudonymise** — numbered names instead of case IDs, "
+                "people and chosen attributes")
+    st.caption("Applied first, on the whole log: every view, export and "
+               "bundle then shows only pseudonyms. *Case 1* is the first "
+               "case to start, *Resource 1* the busiest. Pseudonymisation is "
+               "**not anonymisation**: a rare path, a small group or an exact "
+               "duration can still point to a person.")
+    _fw_seed("fw_priv_on", bool(cur))
+    st.toggle("Pseudonymise this log", key="fw_priv_on",
+              on_change=_fw_priv_changed, args=(ctx,))
+    if not ss.get("fw_priv_on"):
+        return
+    opts = dict(cur or _fw.PRIVACY_DEFAULTS)
+    # Seeded in the run that draws them (see _fw_repeats_section).
+    for k, w in _FW_PRIV_KEYS.items():
+        _fw_seed(w, bool(opts.get(k)))
+    c1, c2 = st.columns(2)
+    c1.checkbox(f"Case IDs → *Case 1 … Case {have['cases']:,}*",
+                key="fw_priv_cases", on_change=_fw_priv_changed, args=(ctx,),
+                help="Numbered by when each case starts.")
+    n_res, n_roles = have["resources"], have["roles"]
+    c1.checkbox("Resources → *Resource 1 …*"
+                + (f" ({n_res:,})" if n_res else " (none in this log)"),
+                key="fw_priv_res", on_change=_fw_priv_changed, args=(ctx,),
+                disabled=not n_res,
+                help="`org:resource`, numbered by events, busiest first. "
+                     "A performer attribute of your own: pseudonymise it "
+                     "in the table below.")
+    c2.checkbox("Roles → *Role 1 …*"
+                + (f" ({n_roles:,})" if n_roles else " (none in this log)"),
+                key="fw_priv_roles", on_change=_fw_priv_changed, args=(ctx,),
+                disabled=not n_roles,
+                help="`org:role`. Roles are often fine to share, and "
+                     "useful to the reader.")
+    c2.checkbox("Shift dates by whole weeks", key="fw_priv_time",
+                on_change=_fw_priv_changed, args=(ctx,),
+                help="Every timestamp moves so the first event falls in the "
+                     "week of 3 January 2000. Durations, orderings and "
+                     "weekdays stay exactly the same.")
+
+    cost = set(ss.get("cfg_cost_cols") or ())
+    shown = [r for r in rows if r[0] not in cost]
+    if shown:
+        acts = dict(opts.get("attributes") or ())
+        d["priv_rows"] = [r[0] for r in shown]
+        d["priv_numeric"] = [r[0] for r in shown if r[2]]
+        table = pd.DataFrame({
+            "Attribute": [r[0] for r in shown],
+            "Level": [r[1] for r in shown],
+            "Values": [r[3] for r in shown],
+            "Examples": [r[4] for r in shown],
+            "Action": [_PRIV_LABEL[acts.get(r[0], "keep")] for r in shown]})
+        st.markdown("**Other attributes**" + (
+            " — the cost columns ("
+            + ", ".join(f"`{c}`" for c in sorted(cost)) + ") are kept"
+            if cost else ""))
+        st.data_editor(
+            table, key="fw_priv_attrs", hide_index=True, width="stretch",
+            disabled=["Attribute", "Level", "Values", "Examples"],
+            on_change=_fw_priv_changed, args=(ctx,),
+            column_config={"Action": st.column_config.SelectboxColumn(
+                "Action", options=list(_PRIV_LABEL.values()),
+                required=True, width="small",
+                help="keep · drop the column · pseudonymise its values "
+                     "(name 1, 2 … by frequency) · bin numbers into five "
+                     "ranges")},
+            height=min(36 * (len(shown) + 1) + 3, 320))
+    for note in d.get("priv_notes") or ():
+        st.caption(":material/info: " + note)
+
+    cur = d["filters"].get("pseudonymise")
+    if not cur:
+        st.caption("Nothing is pseudonymised with these choices.")
+        return
+    mapping = _privacy_mapping(ctx["log_bytes"], ctx["log_kind"],
+                               ctx["csv_columns"], cur, ctx["file_hash"])
+    if d.get("priv_carried"):
+        st.caption(":material/sync_alt: The ƒ condition and the time window "
+                   "are restated in the new values.")
+    per = mapping[mapping["column"] != "(time shift)"].groupby(
+        "column", sort=False).size()
+    _names = {"case:concept:name": "case IDs", "org:resource": "resources",
+              "org:role": "roles"}
+    parts = [f"{n:,} {_names.get(c, f'`{c}` values')}"
+             for c, n in per.items()]
+    o = dict(cur)
+    dropped = sum(1 for _c, a in o.get("attributes") or () if a == "drop")
+    binned = sum(1 for _c, a in o.get("attributes") or () if a == "bin")
+    if dropped:
+        parts.append(f"{dropped} column{'s' if dropped > 1 else ''} dropped")
+    if binned:
+        parts.append(f"{binned} binned")
+    if mapping.attrs.get("weeks"):
+        parts.append(f"dates moved {mapping.attrs['weeks']:+,} weeks")
+    st.caption("Pseudonymised: " + " · ".join(parts) + ".")
+    m1, m2 = st.columns([1, 2], vertical_alignment="center")
+    m1.download_button(
+        "Mapping (.csv)", data=mapping.to_csv(index=False).encode("utf-8"),
+        file_name=_safe_download_name(
+            Path(ctx["log_name"]).stem + "-pseudonym-mapping", ".csv"),
+        mime="text/csv", icon=":material/key:", on_click="ignore",
+        key="fw_priv_map", width="stretch")
+    m2.caption("Original → pseudonym, to re-identify findings yourself. "
+               "Keep it apart: it is never put in a project, a bundle or "
+               "an export.")
 
 
 def _fw_repeats_section(ctx, dspec) -> None:
@@ -5591,7 +5825,8 @@ def _fw_variants_tab(ctx, dspec) -> None:
                "them.")
 
 
-_FW_TAB_FN = {"cleaning": _fw_cleaning_tab,
+_FW_TAB_FN = {"privacy": _fw_privacy_tab,
+              "cleaning": _fw_cleaning_tab,
               "activities": _fw_activities_tab, "cases": _fw_cases_tab,
               "time": _fw_time_tab, "cycle": _fw_cycle_tab,
               "variants": _fw_variants_tab}
@@ -5601,6 +5836,17 @@ _FW_TAB_FN = {"cleaning": _fw_cleaning_tab,
 def _filter_window(ctx) -> None:
     ss = st.session_state
     d = _fw_draft()
+    # Shifting the dates (Privacy, #186) moves the span the Time tab offers.
+    _dpriv = d["filters"].get("pseudonymise") or ()
+    if _dpriv != (ctx.get("privacy") or ()):
+        try:
+            _o = _log_filter_options(
+                ctx["log_bytes"], ctx["log_kind"], ctx["csv_columns"],
+                tuple(sorted((ctx["rename_map"] or {}).items())),
+                ctx["file_hash"], _dpriv)
+            ctx = {**ctx, "dmin": _o[1], "dmax": _o[2], "privacy": _dpriv}
+        except Exception:
+            pass
     dspec = _fw.build_spec(ctx["rename_map"], d["activity_cap"],
                            d["variant_cap"], d["filters"])
     st.caption(
@@ -5707,10 +5953,12 @@ with _transforms_slot:
                                  _ss.get("_variant_cap"),
                                  _ss.get(_fw.COMMITTED))
     _n_flt = _fw.n_filters(filter_spec)
+    _privacy = dict(filter_spec).get("pseudonymise") or ()
     try:
         (_f_acts, _f_dmin, _f_dmax,
          _f_ncases, _f_nev) = _log_filter_options(
-            log_bytes, log_kind, csv_columns, _rename_spec, file_hash)
+            log_bytes, log_kind, csv_columns, _rename_spec, file_hash,
+            _privacy)
     except Exception:
         _f_acts, _f_dmin, _f_dmax, _f_ncases, _f_nev = [], None, None, 0, 0
     if _n_flt:
@@ -5729,7 +5977,7 @@ with _transforms_slot:
             "rename_map": rename_map, "log_name": log_name,
             "base_spec": _fw.build_spec(rename_map, None, None, None),
             "n_acts": len(_f_acts), "activities": tuple(_f_acts),
-            "dmin": _f_dmin, "dmax": _f_dmax,
+            "dmin": _f_dmin, "dmax": _f_dmax, "privacy": _privacy,
         })
 
 # ---- Split by attribute (Model view) ----------------------------------------
@@ -6346,6 +6594,10 @@ if resource_attribute:
                f' ✓</span>')
 _chips += (f'<span class="pm-log__chip pm-log__chip--n">{_n_attrs} case '
            f'attr{"s" if _n_attrs != 1 else ""}</span>')
+if dict(filter_spec).get("pseudonymise"):
+    _chips += ('<span class="pm-log__chip pm-log__chip--flt" title="Case IDs, '
+               'people and chosen attributes show as pseudonyms (Filter the '
+               'log… › Privacy)">pseudonymised</span>')
 if _n_filters:
     _chips += (f'<span class="pm-log__chip pm-log__chip--flt">{_n_filters} '
                f'filter{"s" if _n_filters != 1 else ""} on</span>')

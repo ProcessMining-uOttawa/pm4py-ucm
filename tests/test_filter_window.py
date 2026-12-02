@@ -151,7 +151,8 @@ def test_badges_and_populations():
         "activity_ranks": (1, 9), "exclude_activities": ("Q",),
         "time_from": LO, "time_to": HI, "time_mode": "events",
         "variant_ranks": (1, 3)})
-    assert fw.badges(spec) == {"cleaning": 0, "activities": 2, "cases": 0,
+    assert fw.badges(spec) == {"privacy": 0, "cleaning": 0,
+                               "activities": 2, "cases": 0,
                                "time": 1, "cycle": 0, "variants": 2}
     assert fw.n_filters(spec) == 5
     # The Activities tab ranks the log after the rename (and ƒ, absent here).
@@ -383,7 +384,7 @@ def test_tabs_follow_the_order_filters_apply_in():
     assert stages == sorted(stages), "tabs out of stage order"
     # A tab's filters apply after the previous tab's and no later than its
     # own stage (Cleaning spans two: Repeated events, then the case filters).
-    prev = 0
+    prev = -1
     for tid, _icon, _label, stage, keys in fw.TABS:
         for k in keys:
             if k in fw.ORDER and k != "variant_cap":
@@ -397,7 +398,8 @@ def test_tabs_follow_the_order_filters_apply_in():
     assert app == gen, (app, gen)
     ranks = [fw.ORDER[k] for k in app if k in fw.ORDER]
     assert ranks == sorted(ranks), f"applied out of order: {app}"
-    assert [t[0] for t in fw.TABS] == ["cleaning", "cases", "activities",
+    assert [t[0] for t in fw.TABS] == ["privacy", "cleaning", "cases",
+                                       "activities",
                                        "time", "cycle", "variants"]
 
 

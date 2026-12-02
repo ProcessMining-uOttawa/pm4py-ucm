@@ -49,6 +49,14 @@ is an alpha, beta, release candidate or development version.
   activities, how="any"|"all")` and `filter_cases_without(log,
   activities)` — whole cases, on the case as recorded, ties included.
   Ideas credited to the logprep4pm authors.
+- `pseudonymise(log, cases=True, resources=True, roles=False,
+  attributes={...}, time_shift=False)` (#186, `util.privacy`): numbered
+  pseudonyms (`Case 1…` by case start, `Resource 1…` busiest first,
+  `Role 1…`, `<attribute> 1…`), attributes kept, dropped, pseudonymised or
+  binned, dates moved by whole weeks (durations and weekdays unchanged);
+  returns the log and the mapping. Deterministic, never hash-based.
+  `translate_formula` / `shift_time_text` restate ƒ conditions and dates.
+  See `docs/privacy.md`. Idea credited to the logprep4pm authors.
 - `collapse_repeats(log, activities=None, within=None, keep="first"|"last"|
   "merge", agg=None)` (#184, `util.repeats`): runs of the same activity in
   a case collapse to their first or last event, or merge into one (first
@@ -113,6 +121,15 @@ is an alpha, beta, release candidate or development version.
   complete cases (start / end activities with case counts), trace length,
   and cases with / without activities, each saying how many cases it keeps;
   carried by projects and the Python export.
+- Web app V7 (#186): a **Privacy** tab, first in *Filter the log…*:
+  pseudonymise case IDs, resources, roles and chosen attributes and shift
+  dates, applied first on the whole log, with the mapping as a download
+  (never saved anywhere). Filters naming pseudonymised values (ƒ, time
+  window) are restated. *Save… › Bundle* gets a working *Pseudonymise
+  first* box, and a bundle saved with the step on ships the pseudonymised
+  log, never the original or the mapping. A *pseudonymised* chip on the
+  log card. A test searches every export for an original case ID or
+  resource name.
 - Web app V7 (#184): **Repeated events** at the top of the Cleaning tab:
   collapse runs of one activity (first, last or merged, the cost columns
   summed), optionally only within *n* seconds and only for chosen
