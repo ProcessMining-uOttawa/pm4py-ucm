@@ -86,6 +86,7 @@ from .util.case_filters import (  # noqa: E402
     filter_endpoints,
     filter_trace_length,
 )
+from .util.repeats import collapse_repeats, repeat_summary  # noqa: E402
 from .algo.scenario_coverage import (  # noqa: E402
     Coverage,
     Comparison,
@@ -115,6 +116,8 @@ __all__ = [
     "filter_trace_length",
     "filter_cases_with",
     "filter_cases_without",
+    "collapse_repeats",
+    "repeat_summary",
     "resolve_variant_names",
     "write_condition_mining_report",
     "discover_ucm_family",

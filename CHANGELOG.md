@@ -49,6 +49,15 @@ is an alpha, beta, release candidate or development version.
   activities, how="any"|"all")` and `filter_cases_without(log,
   activities)` — whole cases, on the case as recorded, ties included.
   Ideas credited to the logprep4pm authors.
+- `collapse_repeats(log, activities=None, within=None, keep="first"|"last"|
+  "merge", agg=None)` (#184, `util.repeats`): runs of the same activity in
+  a case collapse to their first or last event, or merge into one (first
+  event's performer and attributes, first start to last completion, the
+  columns in `agg` aggregated — e.g. costs summed). `within` keeps
+  repeats more than *n* seconds apart; on an interval log overlapping
+  events are concurrency, not a repeat. Vectorised (no loop over cases).
+  `repeat_summary(log, …)` says what it would remove, per activity.
+  Ideas credited to the logprep4pm authors.
 - `formula.REFERENCE`: the ƒ language at a glance (every function, the
   operators, examples), shown in the app and held complete by a test.
 - `predicate_problems(ast, activities=, attributes=)` (dashboards formula):
@@ -104,6 +113,12 @@ is an alpha, beta, release candidate or development version.
   complete cases (start / end activities with case counts), trace length,
   and cases with / without activities, each saying how many cases it keeps;
   carried by projects and the Python export.
+- Web app V7 (#184): **Repeated events** at the top of the Cleaning tab:
+  collapse runs of one activity (first, last or merged, the cost columns
+  summed), optionally only within *n* seconds and only for chosen
+  activities, with the events and cases it removes and a per-activity
+  table. Applied right after the rename, before every other filter;
+  carried by projects and the Python export.
 - Web app V7: **opening a log shows progress.** The Open window closes at
   once ("Opening …"), a *Reading …* box names the parsing and profiling
   steps and the counts found, then mining shows its own progress. Before,
@@ -112,7 +127,7 @@ is an alpha, beta, release candidate or development version.
   the full description) in the filter window's Cases tab and in the
   Dashboards view.
 - **The filters apply in the order of the window's tabs**, in the app and
-  in exported scripts: rename → Cleaning → Cases (ƒ) → Activities → Time window →
+  in exported scripts: rename → Cleaning (repeated events first) → Cases (ƒ) → Activities → Time window →
   Cycle time → Variants (one-click reduction, then ranks); a test holds
   the tabs, the app and the export to it. Three things moved:
   - the **time window** now applies before cycle time and variants (it

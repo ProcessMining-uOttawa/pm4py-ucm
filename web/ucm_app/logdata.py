@@ -7,7 +7,7 @@ from __future__ import annotations
 import io
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 import streamlit as st
@@ -189,6 +189,10 @@ def _apply_log_filters(log, filter_spec):
     * ``rename_map`` (tuple of ``(original, new)`` pairs) — relabel activities
       FIRST, so every downstream step (and the mined model + exports) sees the
       new names;
+    * ``collapse_repeats`` ``(activities | None, within_s | None, keep,
+      sum_columns)`` — runs of one activity in a case collapse to their
+      first or last event, or merge into one (cost columns summed)
+      (``pm4py_ucm.util.repeats``);
     * ``start_activities`` / ``end_activities`` (tuples), ``length_range``
       ``(lo, hi)``, ``require_activities`` (+ ``require_mode`` ``"any"`` /
       ``"all"``), ``forbid_activities`` — the Cleaning tab's whole-case
@@ -240,6 +244,16 @@ def _apply_log_filters(log, filter_spec):
     # case-level filters come before the activity filters so they read the
     # case as it happened, not what is left of it.
     renamed = df
+    # Repeated events (#184): runs of one activity collapse to one event
+    # (first, last or merged) right after the rename, before every other
+    # filter — so "Save" and "Save draft" renamed alike count as a repeat,
+    # and excluding an activity later cannot join two runs into one.
+    rep = spec.get("collapse_repeats")
+    if rep:
+        from pm4py_ucm.util.repeats import collapse_repeats
+        sums = tuple(rep[3]) if len(rep) > 3 else ()
+        df = collapse_repeats(df, rep[0] or None, rep[1], rep[2],
+                              {c: "sum" for c in sums} or None)
     # Cleaning (#185): whole cases by how they start and end, their length,
     # and the activities they contain — on the case as recorded.
     starts_, ends_ = spec.get("start_activities"), spec.get("end_activities")
@@ -656,6 +670,30 @@ def _trace_length_stats(log_bytes: bytes, log_kind: str, csv_columns,
         return 0, 0, 0
     n = trace_lengths(df)
     return int(n.min()), float(n.median()), int(n.max())
+
+
+@st.cache_data(show_spinner=False)
+def _repeat_stats(log_bytes: bytes, log_kind: str, csv_columns,
+                  filter_spec: Tuple, _file_hash: str,
+                  activities: Optional[Tuple[str, ...]] = None,
+                  within: Optional[float] = None):
+    """What *Repeated events* (#184) would remove from the log as
+    ``filter_spec`` leaves it: ``(rows, cases_affected, n_events, n_cases,
+    interval)`` with ``rows`` = ``(activity, runs, events_removed, cases)``
+    most removed first, and ``interval`` whether the log has start
+    timestamps (a merge then spans its run)."""
+    from pm4py_ucm.util.repeats import repeat_summary
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    if df is None or len(df) == 0:
+        return (), 0, 0, 0, False
+    summ = repeat_summary(df, activities, within)
+    rows = tuple((str(a), int(r.runs), int(r.events_removed), int(r.cases))
+                 for a, r in summ.iterrows())
+    return (rows, int(summ.attrs.get("cases", 0)), int(len(df)),
+            int(df["case:concept:name"].nunique()),
+            "start_timestamp" in df.columns
+            and bool(df["start_timestamp"].notna().any()))
 
 
 @st.cache_data(show_spinner=False)

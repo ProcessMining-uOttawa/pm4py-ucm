@@ -168,6 +168,7 @@ from ucm_app.logdata import (  # noqa: F401
     _case_attribute_info,
     _endpoint_counts,
     _trace_length_stats,
+    _repeat_stats,
     _case_start_histogram,
     _duration_percentiles,
     _filter_counts,
@@ -4782,7 +4783,8 @@ def _fw_seed(widget_key: str, value) -> None:
 _FW_WIDGETS = ("fw_arank", "fw_excl", "fw_search", "fw_show", "fw_attr",
                "fw_from", "fw_to", "fw_cyc", "fw_vrank", "fw_vpct",
                "fw_starts", "fw_ends", "fw_len", "fw_req", "fw_reqmode",
-               "fw_forbid")
+               "fw_forbid", "fw_rep_on", "fw_rep_keep", "fw_rep_within",
+               "fw_rep_acts")
 
 
 def _fw_drop_widgets() -> None:
@@ -5174,11 +5176,126 @@ def _fw_kept(ctx, pop, extra) -> str:
     return f"keeps **{kept:,} of {total:,} cases** ({pct:.0f}%)"
 
 
+def _fw_repeats_section(ctx, dspec) -> None:
+    """*Repeated events* (#184): collapse runs of one activity in a case to
+    their first or last event, or merge them — applied right after the
+    rename, before every other filter."""
+    flt = _fw_draft()["filters"]
+    pop = _fw.before(dspec, _fw.REPEATS_STAGE)
+    cur = flt.get("collapse_repeats")
+    st.markdown("**Repeated events** — the same activity several times in "
+                "a row")
+    # Every repeat in the log, whatever the settings: the scope's options.
+    rows_all, *_rest = _repeat_stats(
+        ctx["log_bytes"], ctx["log_kind"], ctx["csv_columns"], pop,
+        ctx["file_hash"], None, None)
+    interval = _rest[-1]
+    if not rows_all and not cur:
+        st.caption("No activity repeats consecutively in any case of this "
+                   "log: nothing to collapse.")
+        return
+    st.caption("A form saved three times, a status written on every poll, a "
+               "double click logged twice: such runs become self-loops on "
+               "the map and inflate frequencies and rework. Applied first, "
+               "right after the rename. On an interval log, overlapping "
+               "events are concurrency, not a repeat.")
+    removable = {a: n for a, _r, n, _c in rows_all}
+    cost_cols = tuple(st.session_state.get("cfg_cost_cols") or ())
+
+    def _on_change():
+        ss = st.session_state
+        if not ss.get("fw_rep_on"):
+            _fw_set("collapse_repeats", None)
+            return
+        within = ss.get("fw_rep_within")
+        _fw_set("collapse_repeats", _fw.coerce_repeats((
+            tuple(ss.get("fw_rep_acts") or ()) or None,
+            None if within is None else float(within),
+            ss.get("fw_rep_keep") or "first", cost_cols)))
+
+    _fw_seed("fw_rep_on", bool(cur))
+    st.toggle("Collapse repeated events", key="fw_rep_on",
+              on_change=_on_change,
+              help="A run is consecutive events of one activity in a case. "
+                   "Each run becomes one event.")
+    if not st.session_state.get("fw_rep_on"):
+        n_ev = sum(removable.values())
+        st.caption(f"{len(removable):,} activit"
+                   f"{'y repeats' if len(removable) == 1 else 'ies repeat'}"
+                   f" in a row; collapsing would remove up to {n_ev:,} "
+                   "events.")
+        return
+    # Seeded here, in the run that draws them: a value seeded while the
+    # section was folded (toggle off) reached the segmented control as no
+    # selection at all.
+    _fw_seed("fw_rep_keep", cur[2] if cur else "first")
+    _fw_seed("fw_rep_within",
+             int(cur[1]) if cur and cur[1] is not None else None)
+    _fw_seed("fw_rep_acts", list(cur[0] or ()) if cur else [])
+    k1, k2 = st.columns([3, 2], vertical_alignment="bottom")
+    k1.segmented_control(
+        "Keep", list(_fw.REPEAT_KEEP), key="fw_rep_keep", required=True,
+        format_func=_fw.REPEAT_KEEP.get, on_change=_on_change,
+        help="**First** / **Last**: the run's first or last event, as "
+             "recorded. **Merge**: one event with the first event's "
+             "performer and attributes, from the first start to the last "
+             "completion" + (", the cost columns summed" if cost_cols
+                             else "") + ".")
+    k2.number_input("Only when each follows within (s)", min_value=0,
+                    step=1, key="fw_rep_within", on_change=_on_change,
+                    placeholder="any gap",
+                    help="Seconds from one event's completion to the next "
+                         "one's start. Empty = any gap; a threshold keeps "
+                         "genuine rework done later.")
+    opts = list(removable)
+    for a in st.session_state.get("fw_rep_acts") or ():
+        if a not in removable:
+            opts.append(a)
+    st.multiselect("Only these activities", opts, key="fw_rep_acts",
+                   placeholder="every activity",
+                   format_func=lambda a: (f"{a} · {removable[a]:,} repeats"
+                                          if a in removable else a),
+                   on_change=_on_change,
+                   help="Collapsing a genuinely repeated activity is a "
+                        "modelling choice: restrict it to the activities "
+                        "whose repeats are noise.")
+    cur = _fw_draft()["filters"].get("collapse_repeats")
+    if not cur:
+        return
+    rows, n_cases_hit, n_ev, n_cases, _iv = _repeat_stats(
+        ctx["log_bytes"], ctx["log_kind"], ctx["csv_columns"], pop,
+        ctx["file_hash"], cur[0], cur[1])
+    gone = sum(r[2] for r in rows)
+    if not gone:
+        st.caption("With these settings nothing repeats: no event is "
+                   "removed.")
+        return
+    pct_e = 100.0 * gone / n_ev if n_ev else 0.0
+    pct_c = 100.0 * n_cases_hit / n_cases if n_cases else 0.0
+    note = ""
+    if cur[2] == "merge":
+        note = (" Merged events sum " + ", ".join(f"`{c}`" for c in cur[3])
+                + "." if cur[3] else "")
+        if not interval:
+            note += (" This log has no start timestamps, so a merged event "
+                     "is timed at its run's last event.")
+    st.caption(f"Removes **{gone:,} of {n_ev:,} events** ({pct_e:.1f}%) in "
+               f"**{n_cases_hit:,} of {n_cases:,} cases** ({pct_c:.0f}%)."
+               + note)
+    with st.expander(f"Per activity ({len(rows)})",
+                     icon=":material/table_rows:"):
+        st.dataframe(
+            [{"Activity": a, "Runs": r, "Events removed": e, "Cases": c}
+             for a, r, e, c in rows],
+            hide_index=True, width="stretch")
+
+
 def _fw_cleaning_tab(ctx, dspec) -> None:
     """Whole cases by how they start and end, their length, and the
     activities they contain (#185) — on the case as recorded."""
     flt = _fw_draft()["filters"]
     pop = _fw.before(dspec, _fw.stage("cleaning"))
+    _fw_repeats_section(ctx, dspec)
     # Arguments spelled out: tools/cache_audit.py cannot see through **kw.
     starts, ends = _endpoint_counts(ctx["log_bytes"], ctx["log_kind"],
                                     ctx["csv_columns"], pop, ctx["file_hash"])
