@@ -22,7 +22,7 @@ TAB = "_fw_tab"
 
 #: The filters the window edits (the one-click caps and the rename are not
 #: among them: they have their own keys and controls).
-KEYS = ("start_activities", "end_activities", "length_range",
+KEYS = ("collapse_repeats", "start_activities", "end_activities", "length_range",
         "require_activities", "require_mode", "forbid_activities",
         "activity_ranks", "exclude_activities", "attr_expr", "time_from",
         "time_to", "time_mode", "duration_pct", "variant_ranks")
@@ -31,30 +31,39 @@ KEYS = ("start_activities", "end_activities", "length_range",
 #: population is the log after every stage before its own.
 ORDER = {
     "rename_map": 0,
-    "start_activities": 1, "end_activities": 1, "length_range": 1,
-    "require_activities": 1, "require_mode": 1, "forbid_activities": 1,
-    "attr_expr": 2,
-    "activity_cap": 3, "activity_ranks": 3, "exclude_activities": 3,
-    "time_from": 4, "time_to": 4, "time_mode": 4,
-    "duration_pct": 5,
-    "variant_cap": 6,
-    "variant_ranks": 7,
+    "collapse_repeats": 1,
+    "start_activities": 2, "end_activities": 2, "length_range": 2,
+    "require_activities": 2, "require_mode": 2, "forbid_activities": 2,
+    "attr_expr": 3,
+    "activity_cap": 4, "activity_ranks": 4, "exclude_activities": 4,
+    "time_from": 5, "time_to": 5, "time_mode": 5,
+    "duration_pct": 6,
+    "variant_cap": 7,
+    "variant_ranks": 8,
 }
 
 #: The tabs, in the order the filters apply: (id, icon, label, stage, the
-#: spec keys that count towards its badge).
+#: spec keys that count towards its badge). A tab's stage is that of its
+#: LAST filters, so its population (``before(spec, stage)``) is what its
+#: case-level sections see; the Cleaning tab's first section, *Repeated
+#: events* (#184), is stage :data:`REPEATS_STAGE` and reads the log before it.
 TABS = (
-    ("cleaning", ":material/cleaning_services:", "Cleaning", 1,
-     ("endpoints", "length_range", "require_activities",
+    ("cleaning", ":material/cleaning_services:", "Cleaning", 2,
+     ("collapse_repeats", "endpoints", "length_range", "require_activities",
       "forbid_activities")),
-    ("cases", ":material/badge:", "Cases (ƒ)", 2, ("attr_expr",)),
-    ("activities", ":material/extension:", "Activities", 3,
+    ("cases", ":material/badge:", "Cases (ƒ)", 3, ("attr_expr",)),
+    ("activities", ":material/extension:", "Activities", 4,
      ("activity_ranks", "exclude_activities", "activity_cap")),
-    ("time", ":material/date_range:", "Time window", 4, ("time_window",)),
-    ("cycle", ":material/timer:", "Cycle time", 5, ("duration_pct",)),
-    ("variants", ":material/alt_route:", "Variants", 7,
+    ("time", ":material/date_range:", "Time window", 5, ("time_window",)),
+    ("cycle", ":material/timer:", "Cycle time", 6, ("duration_pct",)),
+    ("variants", ":material/alt_route:", "Variants", 8,
      ("variant_ranks", "variant_cap")),
 )
+REPEATS_STAGE = 1
+
+#: What *Repeated events* keeps of a run, as the window words it.
+REPEAT_KEEP = {"first": "First event", "last": "Last event",
+               "merge": "Merge into one"}
 TAB_IDS = tuple(t[0] for t in TABS)
 
 #: The time-window modes, by the identifier the spec stores (see
@@ -81,6 +90,9 @@ def coerce(spec: Mapping[str, Any]) -> Dict[str, Any]:
     """The window's entries of a saved spec, with the types the app uses
     (a project round-trips through JSON, which turns tuples into lists)."""
     out: Dict[str, Any] = {}
+    rep = coerce_repeats(spec.get("collapse_repeats"))
+    if rep:
+        out["collapse_repeats"] = rep
     for key in ("start_activities", "end_activities", "require_activities",
                 "forbid_activities"):
         if spec.get(key):
@@ -105,6 +117,29 @@ def coerce(spec: Mapping[str, Any]) -> Dict[str, Any]:
         mode = spec.get("time_mode") or DEFAULT_TIME_MODE
         out["time_mode"] = mode if mode in TIME_MODES else DEFAULT_TIME_MODE
     return out
+
+
+def coerce_repeats(value) -> Optional[Tuple]:
+    """``collapse_repeats`` as the app stores it: ``(activities | None,
+    within_seconds | None, keep, sum_columns)`` — or ``None`` when off or
+    malformed. ``sum_columns`` are the cost columns a merge sums (the
+    choice in force when the filter was set, so the spec says everything
+    the export needs)."""
+    if not value:
+        return None
+    try:
+        acts, within, keep = value[0], value[1], value[2]
+        sums = value[3] if len(value) > 3 else ()
+    except (TypeError, IndexError):
+        return None
+    if keep not in REPEAT_KEEP:
+        return None
+    acts = tuple(sorted(str(a) for a in acts)) if acts else None
+    within = float(within) if within not in (None, "") else None
+    if within is not None and within < 0:
+        within = None
+    sums = tuple(sorted(str(c) for c in sums or ())) if keep == "merge" else ()
+    return (acts, within, keep, sums)
 
 
 def build_spec(rename_map: Optional[Mapping[str, str]],

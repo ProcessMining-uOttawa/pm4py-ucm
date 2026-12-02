@@ -249,6 +249,16 @@ def apply_log_filters(log, filter_spec):
     # case-level filters come before the activity filters so they read the
     # case as it happened, not what is left of it.
     renamed = df
+    # Repeated events (#184): runs of one activity collapse to one event
+    # (first, last or merged) right after the rename, before every other
+    # filter — so "Save" and "Save draft" renamed alike count as a repeat,
+    # and excluding an activity later cannot join two runs into one.
+    rep = spec.get("collapse_repeats")
+    if rep:
+        from pm4py_ucm.util.repeats import collapse_repeats
+        sums = tuple(rep[3]) if len(rep) > 3 else ()
+        df = collapse_repeats(df, rep[0] or None, rep[1], rep[2],
+                              {c: "sum" for c in sums} or None)
     # Cleaning (#185): whole cases by how they start and end, their length,
     # and the activities they contain — on the case as recorded.
     starts_, ends_ = spec.get("start_activities"), spec.get("end_activities")

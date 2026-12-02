@@ -88,6 +88,13 @@ cases performing it — a different quantity whenever a case repeats more
 than once. The process-level `rework` of [§4](#4-process-metrics-per-family-cell--sub-log)
 is the share of cases in which *any* activity repeats.
 
+All of these are measured on the log **as filtered**: when *Repeated
+events* is on in the filter window's Cleaning tab (`collapse_repeats`,
+#184), runs of one activity have already been collapsed to one event, so
+the collapsed activities show no back-to-back repeats and their rework
+counts only repeats separated by other activities (or, with a *within*
+threshold, repeats further apart than it).
+
 `std` is the **sample** standard deviation (`ddof = 1`) and is omitted
 when the metric has fewer than two samples; `p90` / `p95` are the 90th /
 95th percentiles by **linear interpolation** (numpy/pandas default).

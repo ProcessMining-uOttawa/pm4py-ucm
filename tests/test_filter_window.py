@@ -258,6 +258,7 @@ _CLAIMS = (Path(__file__).resolve().parent.parent / "web" / "samples"
 #: Every filter the window sets, with a new time mode, as a saved project
 #: stores it (JSON lists).
 _SPEC = [
+    ["collapse_repeats", [None, 3600, "merge", []]],
     ["start_activities", ["Register Claim"]],
     ["end_activities", ["Close Claim"]],
     ["length_range", [3, 60]],
@@ -333,6 +334,7 @@ def test_filters_survive_a_saved_bundle_and_its_restore():
     from sessions.io import load, save_bundle
     from tests.test_session_param_drift import _restore
     committed = {
+        "collapse_repeats": (("Save",), 30.0, "merge", ("cost",)),
         "exclude_activities": ("Close Claim",),
         "attr_expr": 'attr("Channel") == "Online"',
         "time_from": "2022-11-01 00:00:00", "time_to": "2023-04-13 23:59:59",
@@ -379,10 +381,15 @@ def test_tabs_follow_the_order_filters_apply_in():
     from sessions import codegen
     stages = [t[3] for t in fw.TABS]
     assert stages == sorted(stages), "tabs out of stage order"
+    # A tab's filters apply after the previous tab's and no later than its
+    # own stage (Cleaning spans two: Repeated events, then the case filters).
+    prev = 0
     for tid, _icon, _label, stage, keys in fw.TABS:
         for k in keys:
             if k in fw.ORDER and k != "variant_cap":
-                assert fw.ORDER[k] == stage, (tid, k)
+                assert prev < fw.ORDER[k] <= stage, (tid, k)
+        prev = stage
+    assert fw.ORDER["collapse_repeats"] == fw.REPEATS_STAGE
     root = Path(__file__).resolve().parent.parent
     app = _read_order((root / "web" / "ucm_app" / "logdata.py")
                       .read_text(encoding="utf-8"), "_apply_log_filters")

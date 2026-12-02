@@ -146,6 +146,17 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
 - **Cleaning tab** (#185): `pm4py_ucm.util.case_filters` (public),
   stage 1 in `filterwin.ORDER` (before ƒ), keys start/end_activities,
   length_range, require_activities (+require_mode), forbid_activities.
+  Since #184 the case filters are stage 2 and every later stage moved up
+  by one.
+- **Repeated events** (#184): `pm4py_ucm.util.repeats` (`collapse_repeats`,
+  `repeat_summary`, public), spec key `collapse_repeats = (activities |
+  None, within_s | None, "first"|"last"|"merge", sum_columns)` — the cost
+  columns in force when it was set are stored in the spec, so the export
+  sums the same ones. Stage `filterwin.REPEATS_STAGE` = 1, right after the
+  rename; drawn at the top of the Cleaning tab (whose stage is now 2:
+  a tab's stage is that of its LAST filters). Trap: a widget seeded with
+  `_fw_seed` in a run that does NOT draw it (here: the toggle was off)
+  came back with no selection — seed in the run that draws it.
 - **Opening in two steps**: a closed st.dialog stays on screen (greyed)
   until the NEXT run ends. `_close_open_window(name)` sets `_opening`; the
   next run holds `log_bytes` aside so the page draws as "no log" (the
