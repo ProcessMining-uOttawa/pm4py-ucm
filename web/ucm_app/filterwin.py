@@ -22,30 +22,37 @@ TAB = "_fw_tab"
 
 #: The filters the window edits (the one-click caps and the rename are not
 #: among them: they have their own keys and controls).
-KEYS = ("activity_ranks", "exclude_activities", "attr_expr", "time_from",
+KEYS = ("start_activities", "end_activities", "length_range",
+        "require_activities", "require_mode", "forbid_activities",
+        "activity_ranks", "exclude_activities", "attr_expr", "time_from",
         "time_to", "time_mode", "duration_pct", "variant_ranks")
 
 #: The order ``_apply_log_filters`` applies the spec in, as stages. A tab's
 #: population is the log after every stage before its own.
 ORDER = {
     "rename_map": 0,
-    "attr_expr": 1,
-    "activity_cap": 2, "activity_ranks": 2, "exclude_activities": 2,
-    "time_from": 3, "time_to": 3, "time_mode": 3,
-    "duration_pct": 4,
-    "variant_cap": 5,
-    "variant_ranks": 6,
+    "start_activities": 1, "end_activities": 1, "length_range": 1,
+    "require_activities": 1, "require_mode": 1, "forbid_activities": 1,
+    "attr_expr": 2,
+    "activity_cap": 3, "activity_ranks": 3, "exclude_activities": 3,
+    "time_from": 4, "time_to": 4, "time_mode": 4,
+    "duration_pct": 5,
+    "variant_cap": 6,
+    "variant_ranks": 7,
 }
 
 #: The tabs, in the order the filters apply: (id, icon, label, stage, the
 #: spec keys that count towards its badge).
 TABS = (
-    ("cases", ":material/badge:", "Cases (ƒ)", 1, ("attr_expr",)),
-    ("activities", ":material/extension:", "Activities", 2,
+    ("cleaning", ":material/cleaning_services:", "Cleaning", 1,
+     ("endpoints", "length_range", "require_activities",
+      "forbid_activities")),
+    ("cases", ":material/badge:", "Cases (ƒ)", 2, ("attr_expr",)),
+    ("activities", ":material/extension:", "Activities", 3,
      ("activity_ranks", "exclude_activities", "activity_cap")),
-    ("time", ":material/date_range:", "Time window", 3, ("time_window",)),
-    ("cycle", ":material/timer:", "Cycle time", 4, ("duration_pct",)),
-    ("variants", ":material/alt_route:", "Variants", 6,
+    ("time", ":material/date_range:", "Time window", 4, ("time_window",)),
+    ("cycle", ":material/timer:", "Cycle time", 5, ("duration_pct",)),
+    ("variants", ":material/alt_route:", "Variants", 7,
      ("variant_ranks", "variant_cap")),
 )
 TAB_IDS = tuple(t[0] for t in TABS)
@@ -74,7 +81,15 @@ def coerce(spec: Mapping[str, Any]) -> Dict[str, Any]:
     """The window's entries of a saved spec, with the types the app uses
     (a project round-trips through JSON, which turns tuples into lists)."""
     out: Dict[str, Any] = {}
-    for key in ("activity_ranks", "duration_pct", "variant_ranks"):
+    for key in ("start_activities", "end_activities", "require_activities",
+                "forbid_activities"):
+        if spec.get(key):
+            out[key] = tuple(sorted(str(a) for a in spec[key]))
+    if out.get("require_activities"):
+        mode = spec.get("require_mode") or "any"
+        out["require_mode"] = mode if mode in ("any", "all") else "any"
+    for key in ("activity_ranks", "duration_pct", "variant_ranks",
+                "length_range"):
         if spec.get(key) is not None:
             lo, hi = spec[key]
             out[key] = (int(lo), int(hi))
@@ -121,6 +136,8 @@ def badges(spec: Tuple) -> Dict[str, int]:
     keys = {k for k, _ in spec}
     if keys & {"time_from", "time_to"}:
         keys.add("time_window")        # one filter, two bounds
+    if keys & {"start_activities", "end_activities"}:
+        keys.add("endpoints")          # complete cases: one filter
     return {tid: sum(1 for k in counted if k in keys)
             for tid, _, _, _, counted in TABS}
 

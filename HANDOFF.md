@@ -143,6 +143,21 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `filterwin.coerce`; the old `flt_*` widget keys and `log_filter_on` are
   gone. `st.html` strips SVG — the mode pictures go through `st.image`.
 
+- **Cleaning tab** (#185): `pm4py_ucm.util.case_filters` (public),
+  stage 1 in `filterwin.ORDER` (before ƒ), keys start/end_activities,
+  length_range, require_activities (+require_mode), forbid_activities.
+- **Opening in two steps**: a closed st.dialog stays on screen (greyed)
+  until the NEXT run ends. `_close_open_window(name)` sets `_opening`; the
+  next run holds `log_bytes` aside so the page draws as "no log" (the
+  rail's widgets still render — a run that skips a widget makes Streamlit
+  DROP its value: noise went to 0.0 and decomposition to "off" when that
+  run stopped before the sidebar), shows "Opening…", and a
+  `st.fragment(run_every=0.3)` reruns the app. Then `_read_new_log` shows a
+  Reading status. Don't add an early st.stop() before the sidebar.
+- **ƒ reference**: `formula.REFERENCE` rendered by `_fw_formula_reference`
+  (Cases tab + Dashboards view); a test checks it, dash-engine.js and
+  dash-ui.js name every FUNCTIONS entry.
+
 - **View bar in green**: `views.CSS` restyles the active segment
   (`stBaseButton-segmented_controlActive`) from the `--pm-view-*` tokens in
   `_TOKENS_LIGHT/_DARK`. `views.py` is an imported module: a dev server

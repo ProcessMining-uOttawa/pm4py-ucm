@@ -189,6 +189,11 @@ def _apply_log_filters(log, filter_spec):
     * ``rename_map`` (tuple of ``(original, new)`` pairs) — relabel activities
       FIRST, so every downstream step (and the mined model + exports) sees the
       new names;
+    * ``start_activities`` / ``end_activities`` (tuples), ``length_range``
+      ``(lo, hi)``, ``require_activities`` (+ ``require_mode`` ``"any"`` /
+      ``"all"``), ``forbid_activities`` — the Cleaning tab's whole-case
+      filters (``pm4py_ucm.util.case_filters``): complete cases, trace
+      length, cases with / without activities;
     * ``attr_expr`` (ƒ string) — keep cases whose per-case predicate is
       true, e.g. ``attr("Channel") == "Web"``, ``attr("amount") > 500 and
       duration() < 30`` or ``starts_with("A") and not ends_with("Z")``.
@@ -230,11 +235,29 @@ def _apply_log_filters(log, filter_spec):
         df = _apply_rename(df, dict(rename))
 
     # The order is the filter window's tab order (V7, #190 follow-up):
-    # rename, ƒ on the case as recorded, activities, time window, cycle
-    # time, then the variant reduction and ranks. ƒ comes before the
-    # activity filters so contains / starts_with / ends_with / duration()
-    # read the case as it happened, not what is left of it.
+    # rename, cleaning and ƒ on the case as recorded, activities, time
+    # window, cycle time, then the variant reduction and ranks. The
+    # case-level filters come before the activity filters so they read the
+    # case as it happened, not what is left of it.
     renamed = df
+    # Cleaning (#185): whole cases by how they start and end, their length,
+    # and the activities they contain — on the case as recorded.
+    starts_, ends_ = spec.get("start_activities"), spec.get("end_activities")
+    if starts_ or ends_:
+        from pm4py_ucm.util.case_filters import filter_endpoints
+        df = filter_endpoints(df, starts_, ends_)
+    length = spec.get("length_range")
+    if length:
+        from pm4py_ucm.util.case_filters import filter_trace_length
+        df = filter_trace_length(df, length[0], length[1])
+    required = spec.get("require_activities")
+    if required:
+        from pm4py_ucm.util.case_filters import filter_cases_with
+        df = filter_cases_with(df, required, spec.get("require_mode") or "any")
+    forbidden = spec.get("forbid_activities")
+    if forbidden:
+        from pm4py_ucm.util.case_filters import filter_cases_without
+        df = filter_cases_without(df, forbidden)
     # Attribute predicate (the ƒ language): keep the cases whose per-case
     # expression is true — e.g. attr("Channel") == "Web", attr("amount") > 500
     # and duration() < 30. Reuses the dashboards' fact table + formula
@@ -619,6 +642,20 @@ def _endpoint_counts(log_bytes: bytes, log_kind: str, csv_columns,
     return tuple(tuple((str(a), int(n)) for a, n in
                        endpoint_activities(df, last=last).items())
                  for last in (False, True))
+
+
+@st.cache_data(show_spinner=False)
+def _trace_length_stats(log_bytes: bytes, log_kind: str, csv_columns,
+                        filter_spec: Tuple, _file_hash: str):
+    """``(min, median, max)`` events per case of the log as ``filter_spec``
+    leaves it — the Cleaning tab's length slider. ``(0, 0, 0)`` if empty."""
+    from pm4py_ucm.util.case_filters import trace_lengths
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    if df is None or len(df) == 0:
+        return 0, 0, 0
+    n = trace_lengths(df)
+    return int(n.min()), float(n.median()), int(n.max())
 
 
 @st.cache_data(show_spinner=False)

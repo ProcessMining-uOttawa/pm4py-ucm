@@ -76,3 +76,22 @@ def test_an_endpoint_no_case_has_is_a_problem():
     # Without the endpoint lists (a dashboard), no such check.
     assert predicate_problems(ast, activities=["Register", "Close", "Pay"],
                               attributes={}) == []
+
+
+def test_the_reference_and_the_editors_name_every_function():
+    """The in-app ƒ reference, the browser engine and the dashboard
+    editor's function list all know every function of the grammar."""
+    import re
+    from pathlib import Path
+    from pm4py_ucm.algo.dashboards.formula import FUNCTIONS, REFERENCE
+    syntax = " ".join(syn for _t, rows in REFERENCE for syn, _ in rows)
+    assets = (Path(__file__).resolve().parent.parent / "pm4py_ucm" / "algo"
+              / "dashboards" / "assets")
+    engine = (assets / "dash-engine.js").read_text(encoding="utf-8")
+    ui = (assets / "dash-ui.js").read_text(encoding="utf-8")
+    js_funcs = re.search(r"FORMULA_FUNCTIONS = \{(.*?)\};", engine, re.S)
+    for fn in FUNCTIONS:
+        assert f"{fn}(" in syntax, f"{fn} missing from formula.REFERENCE"
+        assert re.search(rf"\b{fn}:", js_funcs.group(1)), f"{fn} not in JS"
+        assert f'["{fn}(' in ui or f'[\\"{fn}(' in ui or f"{fn}(" in ui, \
+            f"{fn} missing from the dashboard editor's list"

@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   held together by the parity test) and the exported script.
   `pm4py_ucm.util.timing.endpoint_activities(log, last=)` counts the cases
   starting / ending with each activity by the same rule.
+- Case-level cleaning filters (#185) in `pm4py_ucm` (`util.case_filters`):
+  `filter_endpoints(log, start_activities, end_activities)` (complete
+  cases), `filter_trace_length(log, lo, hi)`, `filter_cases_with(log,
+  activities, how="any"|"all")` and `filter_cases_without(log,
+  activities)` — whole cases, on the case as recorded, ties included.
+  Ideas credited to the logprep4pm authors.
+- `formula.REFERENCE`: the ƒ language at a glance (every function, the
+  operators, examples), shown in the app and held complete by a test.
 - `predicate_problems(ast, activities=, attributes=)` (dashboards formula):
   why an ƒ predicate cannot select what it says on a given log — an
   unknown activity or attribute, a value the attribute never takes, a
@@ -82,8 +90,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   log, and refuses an expression that would keep no case (unknown
   attribute or value) with an error to fix. Saved projects keep their
   filters and time mode; the Python export mirrors the new modes.
+- Web app V7 (#185): a **Cleaning** tab, first in *Filter the log…*:
+  complete cases (start / end activities with case counts), trace length,
+  and cases with / without activities, each saying how many cases it keeps;
+  carried by projects and the Python export.
+- Web app V7: **opening a log shows progress.** The Open window closes at
+  once ("Opening …"), a *Reading …* box names the parsing and profiling
+  steps and the counts found, then mining shows its own progress. Before,
+  the closed window stayed on screen, greyed, over the whole first run.
+- Web app V7: an **ƒ reference** (functions, operators, examples, a link to
+  the full description) in the filter window's Cases tab and in the
+  Dashboards view.
 - **The filters apply in the order of the window's tabs**, in the app and
-  in exported scripts: rename → Cases (ƒ) → Activities → Time window →
+  in exported scripts: rename → Cleaning → Cases (ƒ) → Activities → Time window →
   Cycle time → Variants (one-click reduction, then ranks); a test holds
   the tabs, the app and the export to it. Three things moved:
   - the **time window** now applies before cycle time and variants (it

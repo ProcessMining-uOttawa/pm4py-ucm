@@ -244,11 +244,29 @@ def apply_log_filters(log, filter_spec):
     if rename:
         df = apply_rename(df, dict(rename))
     # The order is the filter window's tab order (V7, #190 follow-up):
-    # rename, ƒ on the case as recorded, activities, time window, cycle
-    # time, then the variant reduction and ranks. ƒ comes before the
-    # activity filters so contains / starts_with / ends_with / duration()
-    # read the case as it happened, not what is left of it.
+    # rename, cleaning and ƒ on the case as recorded, activities, time
+    # window, cycle time, then the variant reduction and ranks. The
+    # case-level filters come before the activity filters so they read the
+    # case as it happened, not what is left of it.
     renamed = df
+    # Cleaning (#185): whole cases by how they start and end, their length,
+    # and the activities they contain — on the case as recorded.
+    starts_, ends_ = spec.get("start_activities"), spec.get("end_activities")
+    if starts_ or ends_:
+        from pm4py_ucm.util.case_filters import filter_endpoints
+        df = filter_endpoints(df, starts_, ends_)
+    length = spec.get("length_range")
+    if length:
+        from pm4py_ucm.util.case_filters import filter_trace_length
+        df = filter_trace_length(df, length[0], length[1])
+    required = spec.get("require_activities")
+    if required:
+        from pm4py_ucm.util.case_filters import filter_cases_with
+        df = filter_cases_with(df, required, spec.get("require_mode") or "any")
+    forbidden = spec.get("forbid_activities")
+    if forbidden:
+        from pm4py_ucm.util.case_filters import filter_cases_without
+        df = filter_cases_without(df, forbidden)
     attr_expr = spec.get("attr_expr")
     if attr_expr and str(attr_expr).strip():
         # Keep cases whose per-case ƒ predicate is true, via the same fact
