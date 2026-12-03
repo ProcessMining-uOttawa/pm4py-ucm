@@ -223,3 +223,24 @@ def test_the_docs_list_every_rule():
     text = (ROOT / "docs" / "next_steps.md").read_text(encoding="utf-8")
     missing = [r.title for r in g.RULES if f"| {r.title} |" not in text]
     assert not missing, f"docs/next_steps.md lacks: {missing}"
+
+
+def test_every_stage_page_lists_all_its_steps():
+    """Clicking a stage shows every card of it: suggested now, done (what
+    was done) or not needed yet (when it would be) — so the first stages
+    can always be entered again, and every feature found."""
+    f = dict(has_log=True, log_name="claims.zip", mined=True, renamed=True,
+             n_maps=3, views_seen=("Model", "Scenarios"))
+    for sid in g.STAGE_IDS:
+        page = g.stage_cards(f, sid)
+        assert [r.id for r, _s, _t in page] == [r.id for r in g.RULES
+                                                if r.stage == sid]
+        assert all(s in ("now", "done", "later") and t for _r, s, t in page)
+    status = {r.id: s for sid in g.STAGE_IDS
+              for r, s, _t in g.stage_cards(f, sid)}
+    assert status["open_log"] == status["mine"] == status["rename"] == "done"
+    assert status["decompose"] == "done" and status["non_fitting"] == "done"
+    assert status["collapse_repeats"] == "later"
+    later = dict(((r.id, t) for r, s, t in g.stage_cards(f, "prepare")
+                  if s == "later"))
+    assert later["collapse_repeats"].startswith("Suggested when:")

@@ -1,15 +1,20 @@
 # 🧭 Next steps (#194)
 
-A button at the right end of the view bar, on every view, opens a window
-that suggests what to try next:
+An amber **Next steps** button, the view bar's **Guide** group (under the
+two view dropdowns on a narrow window), opens a window that suggests what
+to try next:
 
-- **the journey** — Open › Prepare › Mine › Explain › Compare › Share; a
-  stage shows ✓ once done, the first one not done is highlighted;
+- **the journey** — Suggested now › Open › Prepare › Mine › Explain ›
+  Compare › Share; a stage shows ✓ once done, the first one not done is
+  highlighted. **Click a stage** to see all of its steps: those suggested
+  now (with their evidence), those done (and what was done), and the others
+  with when they become useful — each with its button, so every step can be
+  entered again and every feature found;
 - **suggested now** — up to four cards, each with a title, one sentence,
   its **evidence** (why it is shown, in this log's own numbers) and a
   button that opens the view or window it is about;
 - **in this view you can also** — the open view's other features;
-- **learn** — the walkthrough, the metrics, Use Case Maps, privacy.
+- **learn** — the walkthrough, the metrics, privacy.
 
 Plain rules, no AI: deterministic, and every card says why it is there.
 The guide never acts by itself: nothing changes until a button is
@@ -26,7 +31,7 @@ Everything is in one table, `web/ucm_app/guide.py`:
 |---|---|
 | the order of the journey | `STAGES` |
 | when a stage counts as done | `STAGE_DONE` (a stage with no card to offer also counts as done) |
-| a card's text, condition or button | its row in `RULES`: `title`, `why`, `when` (returns the evidence, or `None`), `action` (`view`, `window`, filter `tab`, settings to `set`), `condition` (a few words, for the model) |
+| a card's text, condition or button | its row in `RULES`: `title`, `why`, `when` (returns the evidence, or `None`), `action` (`view`, `window`, filter `tab`, settings to `set`), `condition` (a few words, for the model and for "Suggested when"), `done` (what was done, for the stage page) |
 | the order of the cards | the order of the rows: cards of the stages not done come first, in stage order, then in table order |
 | the granularity | add, split or merge rows |
 | a threshold | the named constants above the rules (`MANY_ACTIVITIES = 30`, `VARIANT_RATIO = 0.2`, …) |

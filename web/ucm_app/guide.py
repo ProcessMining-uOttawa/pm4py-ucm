@@ -33,7 +33,7 @@ from typing import (Any, Callable, Dict, Iterable, List, Mapping, Optional,
                     Tuple)
 
 __all__ = ["STAGES", "STAGE_DONE", "RULES", "Rule", "Action", "Card",
-           "suggest", "journey", "stage_done", "log_facts", "VIEW_FEATURES", "LEARN",
+           "suggest", "stage_cards", "journey", "stage_done", "log_facts", "VIEW_FEATURES", "LEARN",
            "rule_by_id"]
 
 Facts = Mapping[str, Any]
@@ -94,6 +94,8 @@ class Rule:
     #: The condition in a few words — the label on its branch in the
     #: journey model (tools/guide_journey_ucm.py) and in the docs.
     condition: str = ""
+    #: What was done, when it was (a stage's page shows it ticked).
+    done: Optional[Callable[[Facts], Optional[str]]] = None
 
 
 @dataclass(frozen=True)
@@ -343,106 +345,127 @@ RULES: Tuple[Rule, ...] = (
          "Start from a bundled sample or your own log (XES, CSV, Excel, "
          "Parquet), or a saved project.",
          _open_log, Action("Open…", window="open"),
-         condition='no log open'),
+         condition='no log open',
+         done=lambda f: f"{f.get('log_name') or 'A log'} is open." if f.get("has_log") else None),
     Rule("map_columns", "open", "Map the table's columns",
          "Say which columns hold the case, the activity and the time.",
          _map_columns, Action("Map columns…", window="open"),
-         condition='table log, columns not mapped'),
+         condition='table log, columns not mapped',
+         done=lambda f: "The columns are mapped." if f.get("has_log") and not f.get("table_pending") else None),
     # ---- Prepare
     Rule("complete_cases", "prepare", "Keep complete cases",
          "Cases cut by the extraction window add spurious starts and ends "
          "and shorten cycle times.",
          _complete_cases, Action("Cleaning…", window="filter",
                                  tab="cleaning"),
-         condition='1-30% of cases start or end rarely'),
+         condition='1-30% of cases start or end rarely',
+         done=lambda f: "Only complete cases are kept." if f.get("endpoints_on") else None),
     Rule("collapse_repeats", "prepare", "Collapse repeated events",
          "The same activity several times in a row shows as a self-loop "
          "and inflates frequencies and rework.",
          _collapse_repeats, Action("Cleaning…", window="filter",
                                    tab="cleaning"),
-         condition='an activity repeats in a row'),
+         condition='an activity repeats in a row',
+         done=lambda f: "Repeated events are collapsed." if f.get("repeats_on") else None),
     Rule("rename", "prepare", "Merge near-duplicate activities",
          "Two names for one step split its counts and its paths.",
          _rename, Action("Rename…", window="rename"),
-         condition='near-duplicate activity names'),
+         condition='near-duplicate activity names',
+         done=lambda f: "Activities are renamed." if f.get("renamed") else None),
     Rule("simplify", "prepare", "Focus on the main activities",
          "Keep the most frequent activities; the process flows around the "
          "others.",
          _simplify, Action("Activities…", window="filter", tab="activities"),
-         condition='more than 30 activities'),
+         condition='more than 30 activities',
+         done=lambda f: "An activity filter is on." if f.get("activity_filter") else None),
     Rule("main_variants", "prepare", "Keep the main variants",
          "The few frequent paths usually tell the story; the rare ones are "
          "noise or exceptions.",
          _main_variants, Action("Variants…", window="filter",
                                 tab="variants"),
-         condition='variants > 20% of cases'),
+         condition='variants > 20% of cases',
+         done=lambda f: "A variant filter is on." if f.get("variant_filter") else None),
     # ---- Mine
     Rule("mine", "mine", "Mine the map",
          "The Model view mines a Use Case Map from the log.",
          _mine, Action("Model view", view="Model"),
-         condition='not mined yet'),
+         condition='not mined yet',
+         done=lambda f: "The map is mined." if f.get("mined") else None),
     Rule("drop_infrequent", "mine", "Drop infrequent paths",
          "Rare paths crowd the map; dropping them keeps what most cases do.",
          _drop_infrequent, Action("Turn on", view="Model",
                                   set=lambda f: {"cfg_prune_on": True}),
-         condition='map > 80 elements'),
+         condition='map > 80 elements',
+         done=lambda f: "Infrequent paths are dropped." if f.get("prune_on") else None),
     Rule("decompose", "mine", "Split the map into sub-maps",
          "A custom decomposition gives each phase its own map behind a stub.",
          _decompose, Action("Decomposition…", window="decomp"),
-         condition='one map > 60 elements'),
+         condition='one map > 60 elements',
+         done=lambda f: f"The model has {f.get('n_maps')} maps." if int(f.get("n_maps") or 0) > 1 else None),
     # ---- Explain
     Rule("non_fitting", "explain", "Look at the cases that do not fit",
          "They are exceptions, errors or a part of the process the map "
          "leaves out.",
          _non_fitting, Action("Scenarios view", view="Scenarios"),
-         condition='fitness < 100%'),
+         condition='fitness < 100%',
+         done=lambda f: "Scenarios view visited." if _seen(f, "Scenarios") else None),
     Rule("heat_map", "explain", "See where time goes",
          "A heat-map colours each activity by its time.",
          _heat_map, Action("Performance overlay…", window="overlay"),
-         condition='heat-map off'),
+         condition='heat-map off',
+         done=lambda f: "The heat-map is on." if f.get("overlay_heat") else None),
     Rule("costs", "explain", "Price the process",
          "Costs per activity on the map, and per performer.",
          _costs, Action("Organisation view", view="Organisation"),
-         condition='cost columns mapped'),
+         condition='cost columns mapped',
+         done=lambda f: "Organisation view visited." if f.get("cost_columns") and _seen(f, "Organisation") else None),
     Rule("handover", "explain", "Who hands work to whom",
          "The hand-over network and each performer's profile.",
          _handover, Action("Organisation view", view="Organisation"),
-         condition='several performers'),
+         condition='several performers',
+         done=lambda f: "Organisation view visited." if _seen(f, "Organisation") else None),
     Rule("dashboard", "explain", "Build a dashboard",
          "Charts of cases, activities and times, suggested from this log.",
          _dashboard, Action("Dashboards view", view="Dashboards"),
-         condition='no dashboard yet'),
+         condition='no dashboard yet',
+         done=lambda f: "A dashboard exists." if int(f.get("dashboards") or 0) else ("Dashboards view visited." if _seen(f, "Dashboards") else None)),
     Rule("refine", "explain", "Refine the filters",
          "What the map leaves out often points back to the data.",
          _refine, Action("Filter the log…", window="filter",
                          tab="variants"),
-         condition='fitness < 80%, no filter'),
+         condition='fitness < 80%, no filter',
+         done=lambda f: "Filters are on." if f.get("filters_on") else None),
     # ---- Compare
     Rule("split_advisor", "compare", "Ask the split advisor",
          "It tells whether an attribute separates processes or only varies "
          "one.",
          _split_advisor, Action("Split by attribute…", window="split"),
-         condition='a case attribute with 2-12 values'),
+         condition='a case attribute with 2-12 values',
+         done=lambda f: f"The advisor ran: *{f['split_verdict'][0]}*, {f['split_verdict'][1]}." if f.get("split_verdict") else None),
     Rule("split_by", "compare", "Split by attribute",
          "One model per value, for a log that mixes processes.",
          _split_by, Action("Split by attribute…", window="split"),
-         condition='advisor: split'),
+         condition='advisor: split',
+         done=lambda f: f"Split by *{f.get('split_attr')}*." if f.get("split_attr") else None),
     Rule("family", "compare", "Compare a family of models",
          "One model per value, side by side, with what differs.",
          _family, Action("Family view", view="Family",
                          set=lambda f: ({"cfg_family_attrs": [_first_attr(f)]}
                                         if _first_attr(f) else {})),
-         condition='advisor: one process, variations'),
+         condition='advisor: one process, variations',
+         done=lambda f: "Family view visited." if _seen(f, "Family") else None),
     # ---- Share
     Rule("pseudonymise", "share", "Pseudonymise before sharing",
          "Numbered names instead of case IDs and people; the mapping stays "
          "with you.",
          _pseudonymise, Action("Privacy…", window="filter", tab="privacy"),
-         condition='people named, privacy off'),
+         condition='people named, privacy off',
+         done=lambda f: "The log is pseudonymised." if f.get("privacy_on") else None),
     Rule("save", "share", "Save your work",
          "A project reopens with every setting; a bundle carries the log.",
          _save, Action("Save…", window="save"),
-         condition='unsaved changes'),
+         condition='unsaved changes',
+         done=lambda f: "Saved, with no change since." if f.get("saved") else None),
     Rule("export", "share", "Export the model",
          "A .jucm for jUCMNav, BPMN, or a Python pipeline that redoes it all.",
          _export, Action("Save or export…", window="save"),
@@ -482,6 +505,30 @@ def journey(f: Facts) -> List[Tuple[str, str, str]]:
         else:
             state = "todo"
         out.append((sid, label, state))
+    return out
+
+
+def stage_cards(f: Facts, sid: str) -> List[Tuple[Rule, str, str]]:
+    """Every card of a stage, for its page: ``(rule, status, text)`` with
+    status ``now`` (its condition holds; text = the evidence), ``done``
+    (text = what was done) or ``later`` (text = when it appears) — so every
+    feature can be found, even when it does not apply yet."""
+    out = []
+    for r in RULES:
+        if r.stage != sid:
+            continue
+        ev = _evidence(r, f)
+        if ev:
+            out.append((r, "now", ev))
+            continue
+        try:
+            did = r.done(f) if r.done else None
+        except Exception:
+            did = None
+        if did:
+            out.append((r, "done", did))
+        else:
+            out.append((r, "later", f"Suggested when: {r.condition}."))
     return out
 
 
@@ -602,8 +649,6 @@ _DOCS = "https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main"
 LEARN: Tuple[Tuple[str, str], ...] = (
     ("Walkthrough of the app", f"{_DOCS}/web/README.md"),
     ("What every number means", f"{_DOCS}/docs/metrics.md"),
-    ("Use Case Maps in one page",
-     "https://en.wikipedia.org/wiki/Use_case_map"),
     # On `next` until 0.10 is released.
     ("Sharing a log safely",
      "https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/next/docs/"

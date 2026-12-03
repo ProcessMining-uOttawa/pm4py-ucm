@@ -1936,6 +1936,8 @@ _TOKENS_LIGHT = """
         --pm-a:#145a32; --pm-b:#c2680a;
         --pm-view-bg:#e3f1e7; --pm-view-fg:#1e6b3a; --pm-view-bd:#2e8b57;
         --pm-pre-bg:#fff4d6; --pm-pre-fg:#6b4200; --pm-pre-bd:#e0a800;
+        --pm-guide-bg:#ffcf33; --pm-guide-fg:#3d2a00; --pm-guide-bd:#d9a400;
+        --pm-guide-hover:#ffd95c;
 """
 # Garnet lifts to #ff6b81 on dark for the same reason it does in the
 # island: #8f001a on a dark surface is 1.6:1.
@@ -1949,6 +1951,8 @@ _TOKENS_DARK = """
         --pm-a:#5fcf8a; --pm-b:#f0a050;
         --pm-view-bg:#1c3a29; --pm-view-fg:#7fdca0; --pm-view-bd:#3fa66a;
         --pm-pre-bg:#33270b; --pm-pre-fg:#ffd27a; --pm-pre-bd:#a77a12;
+        --pm-guide-bg:#f2c230; --pm-guide-fg:#1f1600; --pm-guide-bd:#ffd95c;
+        --pm-guide-hover:#ffd95c;
 """
 
 st.markdown(
@@ -3202,49 +3206,93 @@ def _guide_do(rule_id: str, facts) -> None:
 
 _GUIDE_CSS = """
 <style>
-.pm-journey{display:flex;flex-wrap:wrap;gap:6px;align-items:center;
-  margin:2px 0 6px 0}
-.pm-journey span{font-size:13px;padding:3px 10px;border-radius:12px;
-  border:1px solid var(--pm-view-bd,#2e8b57);color:var(--pm-muted,#666);
-  border-color:rgba(128,128,128,.35)}
-.pm-journey span.done{color:var(--pm-view-fg,#1e6b3a);
-  border-color:var(--pm-view-bd,#2e8b57)}
-.pm-journey span.current{background:var(--pm-view-bg,#e3f1e7);
-  color:var(--pm-view-fg,#1e6b3a);border-color:var(--pm-view-bd,#2e8b57);
-  font-weight:600}
-.pm-journey i{font-style:normal;color:var(--pm-muted,#999)}
+/* The journey: one chip per stage, clickable. Done = green outline and a
+   tick; the first stage not done = green fill; the open page = bold and
+   underlined. */
+[class*="st-key-guide_stage_"] button{min-height:0;padding:2px 12px;
+  border-radius:14px;font-size:13px}
+[class*="st-key-guide_stage_"] button p{font-size:13px}
+.st-key-guide_strip [class*="-done"] button{
+  color:var(--pm-view-fg,#1e6b3a);border-color:var(--pm-view-bd,#2e8b57)}
+.st-key-guide_strip [class*="-current"] button{
+  background:var(--pm-view-bg,#e3f1e7);color:var(--pm-view-fg,#1e6b3a);
+  border-color:var(--pm-view-bd,#2e8b57);font-weight:600}
+.st-key-guide_strip [class*="-open"] button p{font-weight:700;
+  text-decoration:underline;text-underline-offset:3px}
+.st-key-guide_stage_now button{background:var(--pm-guide-bg,#ffcf33);
+  color:var(--pm-guide-fg,#3d2a00);border-color:var(--pm-guide-bd,#d9a400)}
 </style>"""
+
+_GUIDE_STATUS = {"now": ":orange-badge[Suggested now]",
+                 "done": ":green-badge[:material/check: Done]",
+                 "later": ":gray-badge[Not needed yet]"}
+
+
+def _guide_card(rule, status: str, text: str, facts, primary: bool,
+                show_stage: bool = False) -> None:
+    """One card: title, stage or status, why, its evidence (or what was
+    done, or when it appears), and its button."""
+    with st.container(border=True, height="stretch"):
+        badge = (f":gray-badge[{dict(_guide.STAGES)[rule.stage]}]"
+                 if show_stage else _GUIDE_STATUS[status])
+        st.markdown(f"**{rule.title}** {badge}")
+        st.caption(rule.why)
+        icon = {"now": ":material/fact_check:", "done": ":material/check:",
+                "later": ":material/schedule:"}[status]
+        st.markdown(f"{icon} {text}")
+        if st.button(rule.action.label, key=f"guide_go_{rule.id}",
+                     type="primary" if primary else "secondary"):
+            _guide_do(rule.id, facts)
+            st.rerun()
+
+
+def _guide_grid(items) -> None:
+    for row in range(0, len(items), 2):
+        cols = st.columns(2)
+        for col, item in zip(cols, items[row:row + 2]):
+            with col:
+                item()
 
 
 @st.dialog("🧭 Next steps", width="large")
 def _guide_dialog(facts, view: str) -> None:
+    ss = st.session_state
+    st.html(_GUIDE_CSS)
+    page = ss.get("_guide_stage") or "now"
     steps = _guide.journey(facts)
-    chips = " <i>›</i> ".join(
-        f'<span class="{state}">{"✓ " if state == "done" else ""}{label}'
-        "</span>" for _sid, label, state in steps)
-    st.html(_GUIDE_CSS + f'<div class="pm-journey">{chips}</div>')
-    st.caption("Suggestions from this log and what you have done so far. "
-               "Nothing changes until you click a button.")
-    cards = _guide.suggest(facts, 4)
-    st.markdown("**Suggested now**")
-    if not cards:
-        st.caption("Nothing to suggest: every step that applies to this log "
-                   "has been taken.")
-    for row in range(0, len(cards), 2):
-        cols = st.columns(2)
-        for col, card in zip(cols, cards[row:row + 2]):
-            with col.container(border=True, height="stretch"):
-                stage = dict(_guide.STAGES)[card.rule.stage]
-                st.markdown(f"**{card.rule.title}** "
-                            f":gray-badge[{stage}]")
-                st.caption(card.rule.why)
-                st.markdown(":material/fact_check: " + card.evidence)
-                if st.button(card.rule.action.label,
-                             key=f"guide_go_{card.id}",
-                             type="primary" if card is cards[0]
-                             else "secondary"):
-                    _guide_do(card.id, facts)
-                    st.rerun()
+    # The strip: "Suggested now", then every stage — each one opens its
+    # page, so a stage already done (or never needed) can still be entered.
+    with st.container(key="guide_strip", horizontal=True, gap="small"):
+        st.button("Suggested now", icon="🧭", key="guide_stage_now",
+                  on_click=ss.__setitem__, args=("_guide_stage", "now"))
+        for sid, label, state in steps:
+            mark = "✓ " if state == "done" else ""
+            with st.container(key=f"guide_chip_{sid}-{state}"
+                              + ("-open" if page == sid else ""),
+                              width="content"):
+                st.button(mark + label, key=f"guide_stage_{sid}",
+                          on_click=ss.__setitem__, args=("_guide_stage", sid))
+    if page == "now":
+        st.caption("Suggestions from this log and what you have done so "
+                   "far. Click a stage above to see all of its steps. "
+                   "Nothing changes until you click a button.")
+        cards = _guide.suggest(facts, 4)
+        if not cards:
+            st.caption("Nothing to suggest: every step that applies to this "
+                       "log has been taken.")
+        _guide_grid([
+            (lambda c=c, i=i: _guide_card(c.rule, "now", c.evidence, facts,
+                                          primary=(i == 0), show_stage=True))
+            for i, c in enumerate(cards)])
+    else:
+        label = dict(_guide.STAGES)[page]
+        st.caption(f"Every step of **{label}**: what applies now, what is "
+                   "done, and when the others become useful. Each button "
+                   "opens the feature, needed or not.")
+        _guide_grid([
+            (lambda r=r, s=s, t=t: _guide_card(r, s, t, facts,
+                                               primary=False))
+            for r, s, t in _guide.stage_cards(facts, page)])
     lines = _guide.VIEW_FEATURES.get(view) or ()
     if lines:
         st.markdown(f"**In the {view} view you can also**")
@@ -6800,15 +6848,18 @@ _rail_card.markdown(
 # A view switch requested from elsewhere in the page (Pin to a dashboard,
 # an Export menu entry) arrives as `goto_view`, set on the previous run.
 _views.apply_request(st.session_state)
+def _guide_button(layout: str) -> None:
+    """🧭 Next steps, as the view bar's last group (#194)."""
+    st.button("Next steps", icon="🧭", key=f"guide_btn_{layout}",
+              width="stretch" if layout == "narrow" else "content",
+              on_click=lambda: st.session_state.update(
+                  _guide_requested=True, _guide_stage="now"),
+              help="What to try next, from this log and what you have done "
+                   "so far. Suggests only: nothing changes until you click.")
+
+
 with _viewbar_slot:
-    _vb, _vg = st.columns([1, 0.16], vertical_alignment="bottom",
-                          gap="small")
-    with _vb:
-        _view = _views.render_bar()
-    _vg.button("Next steps", icon="🧭", key="guide_btn", width="stretch",
-               on_click=lambda: st.session_state.update(_guide_requested=True),
-               help="What to try next, from this log and what you have done "
-                    "so far. Suggests only: nothing changes until you click.")
+    _view = _views.render_bar(guide=_guide_button)
 st.session_state.setdefault("_guide_views_seen", set()).add(_view)
 
 with st.sidebar:
