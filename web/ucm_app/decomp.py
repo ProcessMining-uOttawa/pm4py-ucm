@@ -150,15 +150,32 @@ def summary(outline: Optional[List[Dict[str, Any]]]) -> str:
             f"level{'s' if levels != 1 else ''}")
 
 
+def _ems(text: str) -> float:
+    """Rough width in average letters: capitals and digits are wider."""
+    return sum(1.3 if (c.isupper() or c.isdigit() or c in "MW_") else 1.0
+               for c in text)
+
+
 def _short(name: str, room: int) -> str:
-    return name if len(name) <= room else name[: max(1, room - 1)] + "…"
+    """``name`` cut to about ``room`` average letters, with an ellipsis."""
+    if _ems(name) <= room:
+        return name
+    cut = name
+    while cut and _ems(cut) > room - 1:
+        cut = cut[:-1]
+    return (cut or name[:1]) + "…"
 
 
 def outline_svg(outline: List[Dict[str, Any]], *,
-                max_columns: int = 14) -> Optional[str]:
+                max_columns: int = 14,
+                min_width: int = 640) -> Optional[str]:
     """The map tree as an SVG: one box per map (*name · activities*), the
     largest map(s) tinted. ``None`` when it is too wide to read (more than
-    ``max_columns`` maps side by side); show :func:`outline_lines` then."""
+    ``max_columns`` maps side by side); show :func:`outline_lines` then.
+
+    The canvas is at least ``min_width`` wide with the tree centred in it,
+    so a narrow tree (one map per level) shown at the window's width keeps
+    the box size of a wide one instead of being blown up."""
     if not outline:
         return None
     kids: Dict[int, List[int]] = {i: [] for i in range(len(outline))}
@@ -187,11 +204,13 @@ def outline_svg(outline: List[Dict[str, Any]], *,
     bw, bh, gx, gy, pad = 132, 30, 14, 34, 10
     depth = max(o["depth"] for o in outline)
     w = int(col * (bw + gx) - gx + 2 * pad)
+    shift = max(0.0, (min_width - w) / 2)
+    w = max(w, min_width)
     h = int((depth + 1) * (bh + gy) - gy + 2 * pad + 16)
     big = max(o["activities"] for o in outline)
 
     def cx(i: int) -> float:
-        return pad + x[i] * (bw + gx) + bw / 2
+        return shift + pad + x[i] * (bw + gx) + bw / 2
 
     def top(i: int) -> float:
         return pad + outline[i]["depth"] * (bh + gy)
@@ -227,23 +246,10 @@ def outline_svg(outline: List[Dict[str, Any]], *,
 
 
 def svg_width(svg: str) -> int:
-    """The natural width of an :func:`outline_svg` drawing, in pixels."""
+    """The width of an :func:`outline_svg` drawing, in pixels."""
     import re
     m = re.search(r'width="(\d+)"', svg or "")
     return int(m.group(1)) if m else 0
-
-
-#: Wider than this, the preview fills the window; narrower (a deep chain
-#: of one map per level), it keeps its own size instead of being blown up
-#: to the window's width and pages tall.
-PREVIEW_STRETCH_FROM = 640
-
-
-def preview_width(svg: str):
-    """``st.image``'s width for the preview: the drawing's own width, or
-    ``"stretch"`` when it is wide enough to need the room."""
-    w = svg_width(svg)
-    return "stretch" if (not w or w >= PREVIEW_STRETCH_FROM) else w
 
 
 def outline_lines(outline: List[Dict[str, Any]]) -> str:

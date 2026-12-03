@@ -4254,7 +4254,7 @@ def _decomp_window(tree, split_on: bool) -> None:
             outline = plan_outline(tree, dict(spec))
             svg = _decomp.outline_svg(outline)
             if svg is not None:
-                st.image(svg, width=_decomp.preview_width(svg))
+                st.image(svg, width="stretch")
             else:
                 with st.container(height=260):
                     st.markdown(_decomp.outline_lines(outline))

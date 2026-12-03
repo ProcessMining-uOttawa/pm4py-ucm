@@ -331,14 +331,18 @@ def test_the_dashboards_panel_starts_with_how_to_build_one():
     assert not any("LLM" in r.title for r in g.RULES)
 
 
-def test_a_one_map_per_level_preview_keeps_its_size():
+def test_a_one_map_per_level_preview_is_centred_on_a_full_canvas():
+    import re
     from ucm_app import decomp
     chain = [{"name": f"M{i}", "depth": i, "parent": i - 1 if i else None,
               "activities": 5, "stubs": 1} for i in range(8)]
     svg = decomp.outline_svg(chain)
-    assert decomp.preview_width(svg) == decomp.svg_width(svg) < 300
+    assert decomp.svg_width(svg) == 640          # the canvas, not the tree
+    xs = [float(x) for x in re.findall(r'<rect x="([\d.]+)" y="[\d.]+" '
+                                       r'width="132"', svg)]
+    assert all(abs(x + 66 - 320) < 1 for x in xs)  # every box centred
     wide = ([{"name": "R", "depth": 0, "parent": None, "activities": 3,
               "stubs": 6}]
             + [{"name": f"C{i}", "depth": 1, "parent": 0, "activities": 4,
                 "stubs": 0} for i in range(6)])
-    assert decomp.preview_width(decomp.outline_svg(wide)) == "stretch"
+    assert decomp.svg_width(decomp.outline_svg(wide)) > 640
