@@ -61,7 +61,9 @@ log before the miner is started. The full walkthrough is in
 
 - **Model** — upload an event log (XES, CSV, Excel or Parquet, zipped or
   not; a table with a start and a completion column loads as an interval
-  log), tune the inductive
+  log; a **wide table** with one row per case and a timestamp column per
+  milestone is converted into an event log when it is opened, and its
+  layout can be saved as `<log>.wide.json` and loaded again), tune the inductive
   miner / decomposition / performer settings interactively, optionally
   **split the model by a case attribute** (one model per value, for a log
   that mixes several processes), optionally

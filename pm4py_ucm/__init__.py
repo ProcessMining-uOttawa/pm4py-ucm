@@ -88,6 +88,11 @@ from .util.case_filters import (  # noqa: E402
 )
 from .util.repeats import collapse_repeats, repeat_summary  # noqa: E402
 from .util.privacy import pseudonymise  # noqa: E402
+from .util.wide import (  # noqa: E402
+    wide_layout,
+    wide_layout_from_dict,
+    wide_to_long,
+)
 from .algo.scenario_coverage import (  # noqa: E402
     Coverage,
     Comparison,
@@ -120,6 +125,9 @@ __all__ = [
     "collapse_repeats",
     "repeat_summary",
     "pseudonymise",
+    "wide_to_long",
+    "wide_layout",
+    "wide_layout_from_dict",
     "resolve_variant_names",
     "write_condition_mining_report",
     "discover_ucm_family",

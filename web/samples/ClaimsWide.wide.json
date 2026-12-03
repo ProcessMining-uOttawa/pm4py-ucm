@@ -1,0 +1,39 @@
+{
+  "format": "pm4py-ucm/wide-layout",
+  "version": 1,
+  "case": "claim_id",
+  "milestones": [
+    {
+      "column": "submitted_at",
+      "activity": "submitted",
+      "resource": null,
+      "start": null
+    },
+    {
+      "column": "assessed_at",
+      "activity": "assessed",
+      "resource": "assessed_by",
+      "start": "assessment_started"
+    },
+    {
+      "column": "approved_at",
+      "activity": "approved",
+      "resource": "approved_by",
+      "start": null
+    },
+    {
+      "column": "rejected_at",
+      "activity": "rejected",
+      "resource": null,
+      "start": null
+    },
+    {
+      "column": "paid_at",
+      "activity": "paid",
+      "resource": null,
+      "start": null
+    }
+  ],
+  "dayfirst": false,
+  "sheet": ""
+}

@@ -85,6 +85,11 @@ from ucm_app import windows as _win
 from ucm_app import decomp as _decomp
 from ucm_app import filterwin as _fw
 from ucm_app import guide as _guide
+from ucm_app import wide as _wide
+from pm4py_ucm.util.wide import (  # noqa: E402
+    layout_missing_columns as _wide_missing,
+    milestone_activity as _wide_activity,
+)
 from ucm_app.ui import (  # noqa: F401
     _embed_html,
 )
@@ -96,6 +101,7 @@ from ucm_app.constants import (  # noqa: F401
     _NONE_OPT,
     _SAMPLE_DESCRIPTIONS,
     _SAMPLE_FEATURES,
+    _SAMPLES_DIR,
     _WEB_DIR,
     _SIM_MODES,
     _STABLE_APP_URL,
@@ -2997,6 +3003,239 @@ def _column_mapper(payload: bytes, kind: str, fh: str, prefix: str,
             "sheet": sheet}
 
 
+@st.cache_data(show_spinner=False, max_entries=8)
+def _wide_convert(payload: bytes, kind: str, sheet: str, layout_text: str,
+                  _fh: str):
+    """A wide table converted with a layout (#183): the event log as CSV
+    bytes, the conversion report, the first cases' events (the preview) and
+    the number of activities. Cached per file and layout."""
+    lay = _json.loads(layout_text)
+    df = _read_table_bytes(payload, kind, sheet)
+    log, rep = pm4py_ucm.wide_to_long(
+        df, lay["case"], lay["milestones"], dayfirst=lay["dayfirst"],
+        return_report=True)
+    first = log["case:concept:name"].drop_duplicates().head(3)
+    return (_wide.to_csv_bytes(log), rep,
+            log[log["case:concept:name"].isin(first)],
+            int(log["concept:name"].nunique()))
+
+
+def _wide_mapper(payload: bytes, kind: str, fh: str, name: str):
+    """The column step for a wide table (#183): the case column, the
+    milestone columns (each an activity, with an optional resource and
+    start column), a saved layout to load or save, a preview and a check.
+    Returns ``{"ok", "csv", "name", "mapping", "costs"}`` (the converted
+    log), or ``None`` when the file cannot be read."""
+    ss = st.session_state
+
+    def k(n):
+        return f"wide::{fh}::{n}"
+
+    sheet = ""
+    if kind == "xlsx":
+        try:
+            sheets = _excel_sheets(payload, fh)
+        except Exception as exc:
+            st.error(f"Could not open the workbook: {exc}")
+            return None
+        if len(sheets) > 1:
+            if ss.get(k("sheet")) not in sheets:
+                ss[k("sheet")] = sheets[0]
+            sheet = st.selectbox("Worksheet", sheets, key=k("sheet"),
+                                 help="The cases are read from this sheet.")
+    try:
+        columns = [str(c) for c in _table_columns(payload, kind, sheet, fh)]
+        head = _read_table_bytes(payload, kind, sheet, nrows=200)
+    except Exception as exc:
+        st.error(f"Could not read the columns: {exc}")
+        return None
+    if len(columns) < 2:
+        st.error("A wide table needs a case column and at least one "
+                 "milestone column.")
+        return None
+    dates = _wide.timestamp_columns(head)
+
+    # A saved layout, applied before the widgets it sets are drawn.
+    lay_name = _wide.layout_file_name(name)
+
+    def apply_layout(raw: bytes, label: str) -> bool:
+        """Set the widgets below from a saved layout; False when it does
+        not fit this table (the message says why)."""
+        try:
+            lay = pm4py_ucm.wide_layout_from_dict(
+                _json.loads(raw.decode("utf-8-sig")))
+        except Exception as exc:
+            ss[k("layout_msg")] = ("error", f"`{label}` is not a saved "
+                                            f"layout: {exc}")
+            return False
+        missing = _wide_missing(lay, columns)
+        if lay["sheet"] and lay["sheet"] != sheet:
+            ss[k("layout_msg")] = (
+                "warn", f"`{label}` is for the worksheet "
+                f"**{_md_text(lay['sheet'])}**: choose it above.")
+            return False
+        if missing:
+            ss[k("layout_msg")] = (
+                "error", f"`{label}` names columns this table does not "
+                "have: " + ", ".join(f"`{c}`" for c in missing))
+            return False
+        ss[k("case")] = lay["case"]
+        ss[k("ms")] = [m["column"] for m in lay["milestones"]]
+        ss[k("saved")] = {m["column"]: m for m in lay["milestones"]}
+        ss[k("dayfirst")] = bool(lay["dayfirst"])
+        ss[k("ed_n")] = ss.get(k("ed_n"), 0) + 1
+        ss[k("layout_msg")] = ("ok", f"Layout `{label}` applied.")
+        return True
+
+    # A bundled sample may come with its layout beside it: one click.
+    sample_lay = _SAMPLES_DIR / lay_name
+    if (sample_lay.is_file() and name in {p.name for p in _list_samples()}
+            and not ss.get(k("sample_lay_done"))):
+        if st.button(f"Use the layout saved with this sample ({lay_name})",
+                     icon=":material/auto_fix_high:", key=k("sample_lay")):
+            ss[k("sample_lay_done")] = True
+            apply_layout(sample_lay.read_bytes(), lay_name)
+            st.rerun(scope="fragment")
+    up = st.file_uploader(
+        f"Load a saved layout ({lay_name})", type=["json"],
+        key=k("layout_up"),
+        help="A layout saved from this window for a file like this one: "
+             "its case column, milestones, activity names and date order.")
+    if up is not None and ss.get(k("layout_done")) != up.file_id:
+        if apply_layout(up.getvalue(), up.name):
+            ss[k("layout_done")] = up.file_id
+    msg = ss.get(k("layout_msg"))
+    if msg:
+        icon = {"ok": ":green[:material/check:]",
+                "warn": ":orange[:material/warning:]",
+                "error": ":red[:material/close:]"}[msg[0]]
+        st.markdown(f"{icon} {msg[1]}")
+
+    st.caption("One row per case: pick the case column, then tick the "
+               "milestones — each timestamp column becomes an activity, "
+               "and an empty cell is no event. Every other column stays as "
+               "a case attribute.")
+    if ss.get(k("case")) not in columns:
+        ss[k("case")] = _wide.case_guess(columns, head, dates)
+    case = st.selectbox("Case id", columns, key=k("case"))
+    options = ([c for c in dates if c != case]
+               + [c for c in columns if c not in dates and c != case])
+    ss[k("ms")] = [c for c in ss.get(k("ms"), []) if c in options]
+    ms = st.multiselect(
+        "Milestones (in order)", options, key=k("ms"),
+        help="The columns holding when each case reached a milestone. "
+             "Columns that read as dates are listed first. The order you "
+             "pick them in breaks ties between equal times.")
+    saved = ss.get(k("saved"), {})
+    if ms:
+        other = [_NONE_OPT] + [c for c in columns
+                               if c != case and c not in ms]
+        rows = _wide.milestone_rows(ms, saved)
+        for r in rows:
+            for f in ("resource", "start"):
+                r[f] = r[f] if r[f] in other else _NONE_OPT
+        ed_key = k("ed::{}::{}".format(
+            ss.get(k("ed_n"), 0),
+            hashlib.sha256("\x1f".join(ms).encode()).hexdigest()[:8]))
+        edited = st.data_editor(
+            pd.DataFrame(rows), key=ed_key, hide_index=True,
+            num_rows="fixed", width="stretch",
+            column_config={
+                "column": st.column_config.TextColumn(
+                    "Milestone column", disabled=True),
+                "activity": st.column_config.TextColumn(
+                    "Activity", required=True,
+                    help="The activity's name in the log"),
+                "resource": st.column_config.SelectboxColumn(
+                    "Who (resource column)", options=other,
+                    help="Optional: the column naming who reached this "
+                         "milestone (performers, hand-over)"),
+                "start": st.column_config.SelectboxColumn(
+                    "Start column", options=other,
+                    help="Optional: when this activity started, for a "
+                         "service time"),
+            })
+        saved = {r["column"]: {
+            "column": r["column"],
+            "activity": (str(r["activity"]).strip()
+                         if r["activity"] is not None else ""),
+            "resource": None if r["resource"] in (None, _NONE_OPT)
+            else r["resource"],
+            "start": None if r["start"] in (None, _NONE_OPT) else r["start"],
+        } for r in edited.to_dict("records")}
+        ss[k("saved")] = {**ss.get(k("saved"), {}), **saved}
+    ss.setdefault(k("dayfirst"), False)
+    dayfirst = st.checkbox(
+        "Day-first dates (dd/mm/yyyy)", key=k("dayfirst"),
+        help="Read 03/06/2024 as 3 June rather than 6 March.")
+
+    problems = []
+    if not ms:
+        problems.append("tick at least one **milestone** column")
+    milestones = [saved[c] for c in ms if c in saved]
+    for m in milestones:
+        if not m["activity"]:
+            m["activity"] = _wide_activity(m["column"])
+    layout = (pm4py_ucm.wide_layout(case, milestones, dayfirst=dayfirst,
+                                    sheet=sheet) if milestones else None)
+    out = {"ok": False, "csv": None, "name": _wide.converted_name(name),
+           "mapping": None, "costs": []}
+    with st.container(border=True):
+        st.markdown("**:material/fact_check: Check before opening**")
+        if problems:
+            for p in problems:
+                st.markdown(f":red[:material/close:] {p}")
+        else:
+            try:
+                csv, rep, first, n_act = _wide_convert(
+                    payload, kind, sheet, _wide.layout_json(layout), fh)
+            except Exception as exc:
+                st.markdown(f":red[:material/close:] could not convert the "
+                            f"table this way: {exc}")
+                csv = None
+            if csv is not None and not rep["events"]:
+                st.markdown(":red[:material/close:] no milestone cell reads "
+                            "as a date: no events.")
+            elif csv is not None:
+                st.markdown(
+                    f":green[:material/check:] **{rep['cases']:,}** cases · "
+                    f"**{rep['events']:,}** events · **{n_act:,}** "
+                    "activities")
+                if rep["skipped"]:
+                    st.markdown(f":grey[:material/remove:] {rep['skipped']:,} "
+                                "empty milestone cells: no event there "
+                                "(skipped milestones).")
+                for col, n in rep["unparsed"].items():
+                    st.markdown(f":orange[:material/warning:] `{col}`: "
+                                f"{n:,} cells that are not dates, left out.")
+                if rep["tied_cases"]:
+                    st.markdown(
+                        f":orange[:material/drag_handle:] "
+                        f"{rep['tied_cases']:,} cases have two milestones "
+                        "at the same time: their order follows the order "
+                        "of the milestones above.")
+                st.caption("The first cases, as events:")
+                st.dataframe(first, hide_index=True, width="stretch",
+                             height=min(250, 36 + 35 * len(first)))
+                out.update(ok=True, csv=csv,
+                           mapping=_wide.long_mapping(rep, milestones))
+    if layout is not None:
+        c_lay, c_csv = st.columns(2)
+        c_lay.download_button(
+            "Save this layout", _wide.layout_json(layout).encode("utf-8"),
+            file_name=lay_name, mime="application/json",
+            icon=":material/save:", width="stretch", key=k("lay_dl"),
+            help="To load it the next time you open a file like this one.")
+        if out["ok"]:
+            c_csv.download_button(
+                "Download the converted log", out["csv"],
+                file_name=out["name"], mime="text/csv",
+                icon=":material/download:", width="stretch", key=k("csv_dl"),
+                help="The event log the app opens: keep it with a project "
+                     "or an exported script, which refer to this file.")
+    return out
+
+
 def _open_columns_step():
     """Choose · **Columns** · Open: say what each column of a table means,
     check the result, then open it (#188)."""
@@ -3005,13 +3244,37 @@ def _open_columns_step():
     name, payload, kind, fh = _normalise_log(held["name"], held["data"])
     st.markdown(f"**:material/table: {name}** · {_TABLE_LABELS[kind]} · "
                 f"{_size_text(len(payload))}")
-    got = _column_mapper(payload, kind, fh, "open")
+    # Long (one row per event) or wide (one row per case, #183): a wide
+    # table is converted here, and the app opens the event log it gives.
+    lay_key = f"open_layout::{fh}"
+    if ss.get(lay_key) not in _wide.LAYOUTS:
+        # Wide is the first guess for a table with several date columns
+        # and nothing named like an activity.
+        ss[lay_key] = _wide.LONG
+        try:
+            head = _read_table_bytes(payload, kind, "", nrows=50)
+            if _wide.looks_wide(head, _CSV_AUTOPICK[1][1]):
+                ss[lay_key] = _wide.WIDE
+        except Exception:
+            pass
+    wide = st.radio(
+        "Layout", _wide.LAYOUTS, key=lay_key, horizontal=True,
+        help="One row per event: a case, an activity and a time on each "
+             "row. One row per case: a column per milestone, holding when "
+             "the case reached it; it is turned into an event log.") \
+        == _wide.WIDE
+    if wide:
+        got = _wide_mapper(payload, kind, fh, name)
+        currency = ""
+    else:
+        got = _column_mapper(payload, kind, fh, "open")
     if got is None:
         return
-    currency = st.text_input(
-        "Currency label", key=f"open_currency::{fh}", max_chars=12,
-        value=ss.get("cfg_currency", ""),
-        help="Shown after cost figures (e.g. CAD). Display only.")
+    if not wide:
+        currency = st.text_input(
+            "Currency label", key=f"open_currency::{fh}", max_chars=12,
+            value=ss.get("cfg_currency", ""),
+            help="Shown after cost figures (e.g. CAD). Display only.")
 
     st.divider()
     c_back, c_gap, c_cancel, c_go = st.columns([1, 2, 1, 1.3])
@@ -3023,7 +3286,13 @@ def _open_columns_step():
         st.rerun()
     if c_go.button("Open log", type="primary", width="stretch",
                    key="open_cols_go", disabled=not got["ok"]):
-        _accept_log_bytes(held["name"], held["data"])
+        if wide:
+            # The converted event log is the log of record from here on,
+            # as if that CSV had been uploaded.
+            _accept_log_bytes(got["name"], got["csv"])
+            fh = _normalise_log(got["name"], got["csv"])[3]
+        else:
+            _accept_log_bytes(held["name"], held["data"])
         _seed_csv_state(got["mapping"], fh)
         # The cost settings are set at the top of the next run, with the
         # log they belong to.
