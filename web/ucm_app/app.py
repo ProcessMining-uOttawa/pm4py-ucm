@@ -96,6 +96,7 @@ from ucm_app.constants import (  # noqa: F401
     _NONE_OPT,
     _SAMPLE_DESCRIPTIONS,
     _SAMPLE_FEATURES,
+    _WEB_DIR,
     _SIM_MODES,
     _STABLE_APP_URL,
     _TABLE_KINDS,
@@ -1963,6 +1964,12 @@ st.markdown(
     + """
       }
       .stApp { background: var(--pm-paper); }
+      [class*="st-key-guide_here_"] [data-testid="stExpander"] details {
+        border-left: 4px solid var(--pm-guide-bd, #d9a400);
+      }
+      [class*="st-key-guide_here_"] [data-testid="stExpander"] summary p {
+        font-weight: 600;
+      }
       section[data-testid="stSidebar"] {
         background: var(--pm-rail);
         border-right: 1px solid var(--pm-border);
@@ -3141,7 +3148,7 @@ def _guide_facts() -> Dict[str, Any]:
     try:
         f = dict(_guide_log_facts(log_bytes, log_kind, csv_columns,
                                   g.get("filter_spec") or (), file_hash,
-                                  attrs))
+                                  attrs, tuple(g.get("cost_columns") or ())))
     except Exception:
         f = {"has_log": True}
     m = g.get("mined") or {}
@@ -3179,11 +3186,67 @@ def _guide_facts() -> Dict[str, Any]:
                           or ()),
         "split_attr": g.get("split_attribute"),
         "split_verdict": verdict[:2] if verdict else None,
+        "time_filter": bool(spec.get("time_from") or spec.get("time_to")),
+        "cycle_filter": bool(spec.get("duration_pct")),
+        "attr_expr": spec.get("attr_expr"),
+        "performer_attr": str(g.get("resource_attribute") or "").strip(),
+        "cost_candidates": tuple(g.get("_cost_detected") or ()),
+        "notation": g.get("notation"),
+        "log_name": g.get("log_name"),
         "ever_saved": bool(ss.get("_guide_ever_saved")),
         "saved": bool(ss.get("_guide_ever_saved")) and (
             ss.get("_guide_saved_fp") == ss.get("_guide_cfg_fp")),
     })
     return f
+
+
+def _guide_inline(ctx: str, here: Optional[str] = None) -> None:
+    """🧭 Next steps here (#194): the cards of this view or window — those
+    that apply now with their evidence and button, then the others in one
+    line each — from the facts the last run computed (nothing new is
+    computed here). ``here`` is the window it is drawn in: a card that
+    opens another tab of the same window switches tab in place."""
+    ss = st.session_state
+    facts = ss.get("_guide_facts_last")
+    if not facts:
+        return
+    rows = _guide.context_cards(facts, ctx)
+    if not rows:
+        return
+    now = [x for x in rows if x[1] == "now"]
+    other = [x for x in rows if x[1] != "now"]
+    label = (f"🧭 Next steps here · {len(now)} suggested" if now
+             else "🧭 Next steps here")
+    with st.container(key=f"guide_here_{ctx}"):
+        with st.expander(label, expanded=False):
+            for r, status, text in now + other:
+                a = r.action
+                c1, c2 = st.columns([4, 1.3], vertical_alignment="center")
+                mark = {"now": "", "done": ":green[:material/check:] ",
+                        "later": ":gray[:material/schedule:] "}[status]
+                c1.markdown(f"{mark}**{r.title}** — {text}"
+                            if status == "now" else
+                            f"{mark}{r.title} — :gray[{text}]")
+                key = f"guide_here_{ctx}_{r.id}"
+                if here and a.window == here and a.tab:
+                    # Another tab of this window: switch in place.
+                    c2.button(a.label, key=key, width="stretch",
+                              type="tertiary" if status != "now"
+                              else "secondary",
+                              on_click=ss.__setitem__, args=(_fw.TAB, a.tab))
+                elif here and a.window == here:
+                    c2.caption("this window")
+                elif here and a.view == here and not a.window:
+                    c2.caption("this view")
+                elif c2.button(a.label, key=key, width="stretch",
+                               type="tertiary" if status != "now"
+                               else "secondary"):
+                    _guide_do(r.id, facts)
+                    st.rerun()
+            if here and here in _guide.WINDOWS:
+                st.caption("A button that opens another window or view "
+                           "leaves this one; changes not applied are "
+                           "dropped.")
 
 
 def _guide_do(rule_id: str, facts) -> None:
@@ -3193,6 +3256,8 @@ def _guide_do(rule_id: str, facts) -> None:
     act = _guide.rule_by_id(rule_id).action
     for k, v in (act.set(facts) if act.set else {}).items():
         ss[k] = v
+        if f"_keep::{k}" in ss:          # a sticky widget's mirror
+            ss[f"_keep::{k}"] = v
     if act.tab:
         ss[_fw.TAB] = act.tab
     if act.window == "decomp":
@@ -3299,6 +3364,142 @@ def _guide_dialog(facts, view: str) -> None:
         st.markdown("\n".join(f"- {t}" for t in lines))
     st.markdown("**Learn**")
     st.markdown(" · ".join(f"[{t}]({u})" for t, u in _guide.LEARN))
+
+
+# ---- The start page (#194 follow-up): what the tool can do, before a log ----
+
+#: The samples the start page offers, in order, with what each shows off.
+_START_SAMPLES = (
+    ("ClaimsPaymentLog", "Insurance claims",
+     "5,600 claims with roles, performers, costs and start times: every "
+     "view has something to show."),
+    ("RefundProcess", "Customer refunds",
+     "Three channels and back-to-back repeats: cleaning, then a family of "
+     "models per channel."),
+    ("Procure-to-Pay", "Procure to pay",
+     "Purchasing with start and complete times, roles and resources: "
+     "service times and hand-overs."),
+)
+
+#: The gallery: (screenshot in web/, crop box as fractions (left, top,
+#: right, bottom) — the screenshots show a whole earlier interface, the
+#: crop keeps what they are about —, title, what it shows, view).
+_START_GALLERY = (
+    ("PM4Py-UCM-Model.png", (0.19, 0.37, 0.96, 0.89),
+     "A Use Case Map, mined",
+     "Maps, stubs and responsibilities from the log; a heat-map of times or "
+     "costs; export to jUCMNav or BPMN.", "Model"),
+    ("PM4Py-UCM-Scenarios.png", (0.18, 0.02, 1.0, 0.68), "Scenarios",
+     "Executable scenarios, conditions mined on the forks, and the cases "
+     "that do not fit.", "Scenarios"),
+    ("PM4Py-UCM-Simulation.png", (0.17, 0.38, 0.96, 0.99), "Simulation",
+     "Cases replayed or simulated through the model.", "Scenarios"),
+    ("PM4Py-UCM-Family.png", (0.5, 0.0, 1.0, 1.0), "A family of models",
+     "One model per value of an attribute, side by side.", "Family"),
+    ("PM4Py-UCM-Compare.png", (0.17, 0.0, 1.0, 0.72), "Compare",
+     "What differs between two members: activities, paths, times.",
+     "Family"),
+    ("PM4Py-UCM-Handover.png", (0.0, 0.0, 0.95, 0.6), "Hand-over of work",
+     "Who hands work to whom, with what delay and cost.", "Organisation"),
+    ("PM4Py-UCM-Dashboard.png", (0.19, 0.08, 0.98, 0.95), "Dashboards",
+     "Suggested from the log, or your own charts and ƒ metrics.",
+     "Dashboards"),
+)
+
+
+@st.cache_data(show_spinner=False)
+def _thumbnail(path: str, crop=(0.0, 0.0, 1.0, 1.0),
+               width: int = 720) -> bytes:
+    """A screenshot cropped to its subject and scaled down for the gallery
+    (the originals are up to 2560 px wide)."""
+    from PIL import Image
+    im = Image.open(path)
+    l, t, r, b = crop
+    im = im.crop((round(l * im.width), round(t * im.height),
+                  round(r * im.width), round(b * im.height)))
+    # One shape for every card (16:9): keep the top of a tall crop, the
+    # middle of a wide one.
+    h = round(im.width * 9 / 16)
+    if im.height > h:
+        im = im.crop((0, 0, im.width, h))
+    else:
+        w = round(im.height * 16 / 9)
+        x = (im.width - w) // 2
+        im = im.crop((x, 0, x + w, im.height))
+    if im.width > width:
+        im = im.resize((width, round(im.height * width / im.width)),
+                       Image.LANCZOS)
+    buf = io.BytesIO()
+    im.convert("RGB").save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
+def _start_open_sample(label: str) -> None:
+    """A sample card's button: an event log opens at once; a table goes to
+    the Open window's column step."""
+    path = _sample_paths().get(label)
+    if path is None:
+        return
+    name, data = path.name, path.read_bytes()
+    ss = st.session_state
+    if _normalise_log(name, data)[2] in _TABLE_KINDS:
+        ss["_open_log"] = {"name": name, "data": data}
+        ss["_open_step"] = "columns"
+        ss["_open_requested"] = True
+    else:
+        _accept_log_bytes(name, data)
+        _close_open_window(name)
+
+
+def _start_page() -> None:
+    st.markdown("## See how your process really runs")
+    st.markdown(
+        "PM4Py-UCM mines a **Use Case Map** from an event log: who does "
+        "what, in which order, with which alternatives — then explains it "
+        "with times, costs, scenarios, families of models and dashboards, "
+        "and exports it to jUCMNav, BPMN or a Python pipeline.")
+    available = _sample_paths()
+    st.markdown("#### Try a sample")
+    cols = st.columns(len(_START_SAMPLES))
+    for i, (col, (label, title, blurb)) in enumerate(
+            zip(cols, _START_SAMPLES)):
+        with col.container(border=True, height="stretch"):
+            st.markdown(f"**{title}**")
+            st.caption(blurb)
+            tags = _SAMPLE_FEATURES.get(label) or ()
+            if tags:
+                st.markdown(" ".join(f":gray-badge[{t}]" for t in tags))
+            st.button("Open", key=f"start_open_{label}",
+                      icon=":material/play_arrow:",
+                      type="primary" if i == 0 else "secondary",
+                      disabled=label not in available,
+                      on_click=_start_open_sample, args=(label,))
+    c_own, _gap = st.columns([1, 3])
+    if c_own.button("Open your own log…", icon=":material/folder_open:",
+                    key="open_btn_main", width="stretch",
+                    help="XES, CSV, Excel or Parquet, or a saved project."):
+        _open_dialog()
+
+    st.markdown("#### What you can do")
+    shots = [g for g in _START_GALLERY if (_WEB_DIR / g[0]).exists()]
+    for row in range(0, len(shots), 3):
+        cols = st.columns(3)
+        for col, (fname, crop, title, blurb, view) in zip(
+                cols, shots[row:row + 3]):
+            with col.container(border=True, height="stretch"):
+                st.image(_thumbnail(str(_WEB_DIR / fname), crop),
+                         width="stretch")
+                st.markdown(f"**{title}** :gray-badge[{view}]")
+                st.caption(blurb)
+
+    st.markdown("#### The journey")
+    st.caption("The **🧭 Next steps** button suggests what to do next at "
+               "every stage, from your log's own numbers.")
+    cols = st.columns(len(_guide.STAGES))
+    for col, (sid, label) in zip(cols, _guide.STAGES):
+        with col.container(border=True, height="stretch"):
+            st.markdown(f"**{label}**")
+            st.caption(_guide.STAGE_BLURB.get(sid, ""))
 
 
 @st.dialog("Save or export", width="large")
@@ -3443,6 +3644,7 @@ def _save_window(doc, dash_snapshot):
             st.rerun()
     if f_close.button("Close", width="stretch", key="save_close"):
         st.rerun()
+    _guide_inline("save", here="save")
 
 
 def _save_log_export(stem: str) -> None:
@@ -3647,6 +3849,7 @@ def _columns_window(candidates):
             # New columns: the log is read again from them.
             _seed_csv_state(got["mapping"], fh)
         st.rerun()
+    _guide_inline("cols", here="cols")
 
 
 def _cost_options_for_window() -> List[str]:
@@ -3929,6 +4132,7 @@ def _overlay_window(h: str, has_costs: bool):
         ss[f"overlay_heat_scope::{h}"] = ss["ovl_scope"]
         ss[f"overlay_replay::{h}"] = bool(ss["ovl_replay"])
         st.rerun()
+    _guide_inline("overlay", here="overlay")
 
 
 # ---- Custom decomposition window (#193) -----------------------------------
@@ -4079,6 +4283,7 @@ def _decomp_window(tree, split_on: bool) -> None:
         ss.pop("_decomp_revert", None)
         ss["applied_decomp"] = _decomp.candidate(ss, "Custom")
         st.rerun()
+    _guide_inline("decomp", here="decomp")
 
 
 def _open_project_step():
@@ -4663,13 +4868,10 @@ if _opening_held is not None:
     st.stop()
 
 if "log_bytes" not in st.session_state:
-    # The rail may be collapsed (a phone), so the way in is here too.
-    st.subheader("Open a log to begin")
-    st.markdown("A bundled sample, your own event log (XES, CSV, Excel, "
-                "Parquet) or a saved project.")
-    if st.button("Open…", icon=":material/folder_open:", type="primary",
-                 key="open_btn_main"):
-        _open_dialog()
+    # The start page (#194 follow-up): samples, what the tool can do, the
+    # journey. The rail may be collapsed (a phone), so the way in is here
+    # too.
+    _start_page()
     st.stop()
 
 log_bytes = st.session_state["log_bytes"]
@@ -4969,6 +5171,7 @@ def _rename_dialog(orig_acts, applied_map, seed_suffix):
         help="The current map, in the same JSON format the loader accepts.")
     if st.button("Cancel", width="stretch"):
         st.rerun()
+    _guide_inline("rename", here="rename")
 
 
 # ---- Filter the log… (V7, #190) --------------------------------------------
@@ -6134,6 +6337,7 @@ def _filter_window(ctx) -> None:
         "{background:var(--pm-view-bg,#e3f1e7);color:var(--pm-view-fg,#1e6b3a);"
         "border-color:var(--pm-view-bd,#2e8b57);font-weight:600}"
         "</style>")
+    _guide_inline("filter", here="filter")
 
 
 with _transforms_slot:
@@ -6298,6 +6502,7 @@ def _split_dialog(choices: Dict[str, int], current: str, rows):
         help="(none) mines the whole log as one model. Opens on the "
              "advisor's top candidate while no split is set.")
     _win.buttons("split", _SPLIT_WINDOW, key_prefix="split_dlg")
+    _guide_inline("split", here="split")
 
 
 _split_label = (f"Split by: {_split_pick} ({_split_choices[_split_pick]} values)"
@@ -6942,6 +7147,14 @@ with st.sidebar:
 st.markdown(
     f'<div class="pm-viewhead">{_view}</div>', unsafe_allow_html=True,
 )
+# 🧭 Next steps (#194): this run's facts — read by the window, by the
+# panel under each view's title and by the panels in the windows (on the
+# next run, since those are drawn before this point).
+try:
+    st.session_state["_guide_facts_last"] = _guide_facts()
+except Exception:
+    pass
+_guide_inline(_view, here=_view)
 
 # ===== Model view ==========================================================
 if _view == "Model":
