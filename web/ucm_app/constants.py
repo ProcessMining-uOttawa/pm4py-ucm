@@ -89,3 +89,25 @@ def _prerelease_kind(version: str):
         return None
     return {"a": "alpha", "b": "beta", "rc": "release candidate",
             ".dev": "development"}[m.group(1)]
+
+
+def _performer_names(attribute: str):
+    """The attribute names a performer setting names: one, or a
+    comma-separated list for *Other...* (the first the log has is used)."""
+    return [p.strip() for p in str(attribute or "").split(",") if p.strip()]
+
+
+def _performer_in_log(attribute: str, log_columns) -> bool:
+    """Whether the log carries the performer attribute (any of its names)."""
+    return any(p in log_columns for p in _performer_names(attribute))
+
+
+def _performer_for_log(choice: str, log_columns, builtins):
+    """The built-in performer to start a new log with: ``choice`` unless it
+    is a built-in the log lacks while another built-in is present (org:role
+    on a log with only a resource column gave a map with no components);
+    ``None`` when ``choice`` stands."""
+    if choice not in builtins or choice in log_columns:
+        return None
+    present = [b for b in builtins if b in log_columns]
+    return present[0] if present else None

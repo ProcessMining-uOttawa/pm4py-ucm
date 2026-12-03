@@ -14,6 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   'ucm_app'`). Its refresh of the helper modules after a source change now
   ignores modules a run is still importing and waits until no other run is
   using them; its state is shared by every session.
+- Web app V7, from the audit before 0.10.0:
+  - A log with a resource column but no role (the *Customer refunds*
+    sample) now opens with `org:resource` as its performer. It opened with
+    `org:role`, which it lacks, so the map had no components and the
+    Organisation view was empty. A project's own choice is kept.
+  - The log card ticks the performer only when the log carries it; a
+    missing one shows with a ✗ and a hint.
+  - Dashboards: the *ƒ reference* button no longer wraps onto three lines
+    at 1024 px.
+  - The *Split by attribute…* window reads Cancel, then Apply, like every
+    other window.
+- Python export: on a split model the script now says the hand-over
+  network is not available there, instead of "not mined in the session".
 
 ### Changed
 

@@ -123,14 +123,15 @@ def buttons(window: str, defaults: Mapping[str, Any], *,
 
     ss = st.session_state
     pending = changes(ss, window, defaults)
-    b1, b2 = st.columns(2)
+    # Cancel, then Apply on the right: the order of every other window.
+    b_cancel, b_apply = st.columns(2)
     prefix = key_prefix or window
-    if b1.button(apply_label, type="primary", width="stretch",
-                 key=f"{prefix}_apply"):
-        apply(ss, window, defaults)
-        st.rerun()
-    if b2.button("Cancel", width="stretch", key=f"{prefix}_cancel"):
+    if b_cancel.button("Cancel", width="stretch", key=f"{prefix}_cancel"):
         close(ss, window, defaults)
+        st.rerun()
+    if b_apply.button(apply_label, type="primary", width="stretch",
+                      key=f"{prefix}_apply"):
+        apply(ss, window, defaults)
         st.rerun()
     if pending:
         st.caption(f"{len(pending)} change{'s' if len(pending) != 1 else ''} "
