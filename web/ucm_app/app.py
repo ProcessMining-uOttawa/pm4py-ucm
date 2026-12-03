@@ -100,6 +100,8 @@ from ucm_app.constants import (  # noqa: F401
     _SIM_MODES,
     _STABLE_APP_URL,
     _TABLE_KINDS,
+    _performer_for_log,
+    _performer_in_log,
     _prerelease_kind,
 )
 from ucm_app.logio import (  # noqa: F401
@@ -2387,6 +2389,8 @@ def _apply_project_config(cfg, fh, csv_columns=None):
         ss["cfg_decomp_preset"] = _decomp.restore(ss, cfg["decomposition"])
     if "resource_attribute" in cfg:
         _ra = cfg["resource_attribute"]
+        # The project's choice stands: no per-log performer seeding.
+        ss[f"performer_seeded::{fh}"] = True
         if _ra in ("org:role", "org:resource"):
             ss["cfg_resource_choice"] = _ra
         elif _ra == "":
@@ -4664,6 +4668,29 @@ with st.sidebar:
     _ss = st.session_state
     if _ss.get("cfg_resource_choice") not in _RES_OPTS:
         _ss["cfg_resource_choice"] = _RES_BUILTIN[0]
+    # The log's own columns: the performer is seeded from them once per log
+    # and the log card ticks the performer only when the log carries it.
+    _log_cols: Optional[frozenset] = None
+    if "log_bytes" in _ss and (_ss.get("log_kind") not in _TABLE_KINDS
+                               or _ss.get("applied_csv_columns") is not None):
+        try:
+            _log_cols = frozenset(str(c) for c in _load_log_df(
+                _ss["log_bytes"], _ss.get("log_kind", ""),
+                _ss.get("applied_csv_columns"), _ss.get("log_hash", "")
+            ).columns)
+        except Exception:
+            _log_cols = None
+    _perf_key = f"performer_seeded::{_ss.get('log_hash')}"
+    if _log_cols is not None and _perf_key not in _ss:
+        # Seed once per log, unless a project restore set the choice: a
+        # built-in performer the log lacks (org:role on a log with only a
+        # resource column) gave a map with no components and an empty
+        # Organisation view, so take the other built-in when the log has it.
+        _ss[_perf_key] = True
+        _alt = _performer_for_log(_ss["cfg_resource_choice"], _log_cols,
+                                  _RES_BUILTIN)
+        if _alt:
+            _ss["cfg_resource_choice"] = _alt
     resource_choice = _ss["cfg_resource_choice"]
     if resource_choice == _RES_OTHER:
         resource_attribute = str(_ss.get("cfg_resource_custom",
@@ -7049,8 +7076,14 @@ _n_filters = len([_p for _p in _filter_summary(
     if _p])
 _chips = f'<span class="pm-log__chip">{_html_escape_min(log_kind.upper())}</span>'
 if resource_attribute:
-    _chips += (f'<span class="pm-log__chip">{_html_escape_min(resource_attribute)}'
-               f' ✓</span>')
+    if _log_cols is None or _performer_in_log(resource_attribute, _log_cols):
+        _chips += (f'<span class="pm-log__chip">'
+                   f'{_html_escape_min(resource_attribute)} ✓</span>')
+    else:
+        _chips += ('<span class="pm-log__chip pm-log__chip--flt" title="No '
+                   'event carries this attribute, so the map has no '
+                   'performers: pick another in Log columns &amp; costs…">'
+                   f'{_html_escape_min(resource_attribute)} ✗</span>')
 _chips += (f'<span class="pm-log__chip pm-log__chip--n">{_n_attrs} case '
            f'attr{"s" if _n_attrs != 1 else ""}</span>')
 if dict(filter_spec).get("pseudonymise"):
@@ -9508,12 +9541,12 @@ if _view == "Dashboards":
         "exported HTML stays interactive offline: the export is this "
         "same view."
     )
-    # Custom metrics are written in ƒ: its reference, one click away.
-    _dref, _ = st.columns([1, 4])
-    with _dref.popover("ƒ reference", icon=":material/menu_book:",
-                       width="stretch",
-                       help="The ƒ language of custom metrics: every "
-                            "function and operator, with examples."):
+    # Custom metrics are written in ƒ: its reference, one click away. Sized
+    # to its label: in a narrow column it wrapped to three lines at 1024 px.
+    with st.popover("ƒ reference", icon=":material/menu_book:",
+                    width="content",
+                    help="The ƒ language of custom metrics: every "
+                         "function and operator, with examples."):
         _fw_formula_reference()
 
     # Behavioural variants come from the replay the Model view already

@@ -1045,3 +1045,17 @@ def test_generated_run_handover_writes_the_picture_and_the_pairs(tmp_path):
     ns2["OUT_DIR"].mkdir(parents=True, exist_ok=True)
     assert ns2["run_handover"](log) is None
     assert not (ns2["OUT_DIR"] / "handover.svg").exists()
+
+
+def test_handover_skip_names_the_split_not_the_session():
+    """A hand-over mined in the session is skipped on a split model, as in
+    the app, and the script says why (it used to blame the session)."""
+    src = generate_script(_doc({"handover_mined": True,
+                                "split_attribute": "Channel"}))
+    body = src[src.index("def run_handover"):]
+    body = body[:body.index("\ndef ", 1)]
+    assert "if not HANDOVER_MINED:" in body
+    assert "if SPLIT_ATTRIBUTE:" in body
+    assert "not available on a split model" in body
+    assert body.index("not mined in the session") < body.index("split model")
+    compile(src, "ho.py", "exec")

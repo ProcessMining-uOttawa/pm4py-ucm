@@ -94,3 +94,11 @@ def test_committed_falls_back_in_order():
     assert w.committed({"k": 1, "_keep::k": 2}, "k", 3) == 1
     assert w.committed({"_keep::k": 2}, "k", 3) == 2
     assert w.committed({}, "k", 3) == 3
+
+
+def test_buttons_put_cancel_before_apply():
+    """Every window reads Cancel, then Apply on the right (the audit found
+    the Split window, the only user of the helper, the other way round)."""
+    import inspect
+    src = inspect.getsource(w.buttons)
+    assert src.index('"Cancel"') < src.index("apply_label, type=\"primary\"")

@@ -1095,9 +1095,14 @@ def _handover_fn() -> str:
         "    performer handing work to itself folded into its node. Writes\n"
         "    handover.svg (the picture, with the session's heat-map and\n"
         "    threshold) and handover.csv (every pair). Returns the network, or\n"
-        '    None when the session never mined it or has no performers."""\n'
-        "    if not HANDOVER_MINED or SPLIT_ATTRIBUTE:\n"
+        '    None when the session never mined it, the model is split or there\n'
+        '    are no performers."""\n'
+        "    if not HANDOVER_MINED:\n"
         '        print("[handover] skipped: not mined in the session")\n'
+        "        return None\n"
+        "    if SPLIT_ATTRIBUTE:\n"
+        '        print("[handover] skipped: not available on a split model '
+        '(it is mined on the single whole-log model, as in the app)")\n'
         "        return None\n"
         '    res = resource_params().get("resource_attribute")\n'
         "    if not res:\n"
