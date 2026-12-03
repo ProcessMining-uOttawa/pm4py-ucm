@@ -227,14 +227,19 @@ CSS = """
       /* The guide's group: a label like the segmented controls' and one
          button in the --pm-guide-* amber, so it stands out from the
          navigation without looking like a view. */
+      /* Label and button measured against the segmented controls: a
+         24 px label, 4 px, then a 32 px control. */
       .st-key-viewbar_guide .pm-vb-label {
         font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
-        color: var(--pm-muted); margin: 0 0 0.25rem 0; line-height: 1.6;
+        color: var(--pm-muted); margin: 0 0 4px 0; line-height: 24px;
+        height: 24px;
       }
       .st-key-viewbar_guide [data-testid="stMarkdownContainer"] p {
         margin-bottom: 0;
       }
+      .st-key-guide_btn_wide { margin-top: 4px; }
       [class*="st-key-guide_btn"] button {
+        min-height: 32px; height: 32px; padding: 0 14px;
         background: var(--pm-guide-bg, #ffcf33);
         color: var(--pm-guide-fg, #3d2a00);
         border-color: var(--pm-guide-bd, #d9a400);
