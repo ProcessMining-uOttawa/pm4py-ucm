@@ -36,6 +36,7 @@ reading. Each says which it is under its title.
 | what a saved project contains, or how to add a setting to the app | [`sessions.md`](sessions.md) |
 | how the app turns a session into a Python script or notebook | [`code_export.md`](code_export.md) |
 | how to share a log or project without its case IDs and people's names | [`privacy.md`](privacy.md) |
+| what 🧭 Next steps suggests, and how to change its rules | [`next_steps.md`](next_steps.md) |
 | how the Python object model fits together | [the class diagram](#the-ucm-class-diagram) |
 | where the project is heading on AI and goal models | [`ai_insights.md`](ai_insights.md), [`goal_insights.md`](goal_insights.md) |
 
@@ -73,6 +74,7 @@ Notebooks: [`pm4py_ucm_tutorial.ipynb`](../demo/pm4py_ucm_tutorial.ipynb),
 |---|---|---|---|
 | [`sessions.md`](sessions.md) | Design note (built in 0.7.1) | Saving, sharing and resuming a project: the session parameter registry, the drift guard that stops a new setting being silently dropped, file formats, migration, and the dashboards bridge. §17 is the checklist for adding a setting. | [`test_sessions.py`](../tests/test_sessions.py), [`test_sessions_registry.py`](../tests/test_sessions_registry.py) |
 | [`privacy.md`](privacy.md) | Guide (V7, #186) | Pseudonymising case IDs, resources, roles and attributes, and shifting dates, before sharing: what is numbered how, the order it applies in, what a bundle ships, why it is not anonymisation. | [`test_privacy.py`](../tests/test_privacy.py), [`test_privacy_leaks.py`](../tests/test_privacy_leaks.py) |
+| [`next_steps.md`](next_steps.md) | Guide (V7, #194) | The 🧭 Next steps window: the journey, the rule table (stages, conditions, evidence, actions), how to change order, wording, thresholds and granularity, and the journey drawn as a Use Case Map from the same table. | [`test_guide.py`](../tests/test_guide.py) |
 | [`code_export.md`](code_export.md) | Design note (built in 0.7.3; the optional LLM comment pass is not) | Exporting a session as a runnable Python script or notebook: the registry → code mapping and the property that the script reproduces what the app showed. | [`test_sessions_codegen.py`](../tests/test_sessions_codegen.py) |
 
 Notebook: [`sessions_tutorial.ipynb`](../demo/sessions_tutorial.ipynb). The

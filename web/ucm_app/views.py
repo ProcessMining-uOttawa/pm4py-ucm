@@ -159,12 +159,14 @@ def _picked_view() -> None:
         ss["view"] = pick
 
 
-def render_bar() -> str:
+def render_bar(guide=None) -> str:
     """Draw the view bar in the current container; return the open view.
 
     Each widget's key is seeded from ``view`` before it is drawn, so the
     widgets pass no default and always show the open view, whichever
-    layout or request last changed it.
+    layout or request last changed it. ``guide(layout)``, when given, draws
+    the 🧭 Next steps button as the bar's last group ("wide") and under the
+    dropdowns on a narrow window ("narrow").
     """
     import streamlit as st
 
@@ -181,6 +183,11 @@ def render_bar() -> str:
                 group, options=in_group(group), format_func=label,
                 key=key, on_change=_picked_segment, args=(key,),
                 width="content")
+        if guide is not None:
+            with st.container(key="viewbar_guide"):
+                st.markdown('<p class="pm-vb-label">Guide</p>',
+                            unsafe_allow_html=True)
+                guide("wide")
     with st.container(key=_NARROW_KEY):
         g1, g2 = st.columns(2)
         ss[_GROUP_KEY] = group_of(cur)
@@ -190,6 +197,8 @@ def render_bar() -> str:
         # Plain names: a selectbox shows ":material/…:" literally.
         g2.selectbox("View", options=in_group(group_of(cur)), key=_PICK_KEY,
                      on_change=_picked_view)
+        if guide is not None:
+            guide("narrow")
     return cur
 
 
@@ -214,6 +223,32 @@ CSS = """
       .st-key-viewbar_wide [data-testid="stBaseButton-segmented_control"]:hover {
         color: var(--pm-view-fg, #1e6b3a);
         border-color: var(--pm-view-bd, #2e8b57);
+      }
+      /* The guide's group: a label like the segmented controls' and one
+         button in the --pm-guide-* amber, so it stands out from the
+         navigation without looking like a view. */
+      /* Label and button measured against the segmented controls: a
+         24 px label, 4 px, then a 32 px control. */
+      .st-key-viewbar_guide .pm-vb-label {
+        font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+        color: var(--pm-muted); margin: 0 0 4px 0; line-height: 24px;
+        height: 24px;
+      }
+      .st-key-viewbar_guide [data-testid="stMarkdownContainer"] p {
+        margin-bottom: 0;
+      }
+      .st-key-guide_btn_wide { margin-top: 4px; }
+      [class*="st-key-guide_btn"] button {
+        min-height: 32px; height: 32px; padding: 0 14px;
+        background: var(--pm-guide-bg, #ffcf33);
+        color: var(--pm-guide-fg, #3d2a00);
+        border-color: var(--pm-guide-bd, #d9a400);
+        font-weight: 600;
+      }
+      [class*="st-key-guide_btn"] button:hover {
+        background: var(--pm-guide-hover, #ffd95c);
+        color: var(--pm-guide-fg, #3d2a00);
+        border-color: var(--pm-guide-bd, #d9a400);
       }
       .st-key-viewbar_narrow { display: none; }
       @media (max-width: 640px) {
