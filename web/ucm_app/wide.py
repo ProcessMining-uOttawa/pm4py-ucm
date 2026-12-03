@@ -13,10 +13,6 @@ import json
 import re
 from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
-#: The Open window's two table layouts.
-LONG, WIDE = "One row per event", "One row per case (wide)"
-LAYOUTS = (LONG, WIDE)
-
 _TABLE_EXT = re.compile(r"(\.(csv|tsv|txt|xlsx|xls|parquet))?(\.(gz|zip))?$",
                         re.IGNORECASE)
 _ID_NAME = re.compile(r"(^|[\s_\-.])(id|case|key|no|nr|number|ref)"

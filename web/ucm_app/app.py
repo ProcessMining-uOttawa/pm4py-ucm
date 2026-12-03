@@ -2670,6 +2670,9 @@ def _open_dialog():
     if ss.get("_open_step") == "columns":
         _open_columns_step()
         return
+    if ss.get("_open_step") == "wide":
+        _open_wide_step()
+        return
 
     samples_by_label = _sample_paths()
     left, right = st.columns([1, 1.15], gap="large")
@@ -2686,6 +2689,13 @@ def _open_dialog():
                  "locally, 75 MB on the public Community Cloud deployment.")
         st.caption("Recognised automatically: a log opens (a table asks for "
                    "its columns next), a project restores everything.")
+        if st.button("Convert a wide table (one row per case)…",
+                     icon=":material/view_week:", type="tertiary",
+                     key="open_wide_entry",
+                     help="A table with one row per case and a date column "
+                          "per milestone, turned into an event log (#183)."):
+            _go_wide()
+            st.rerun(scope="fragment")
         if _RECENT_OK:
             _recent_list()
     with right:
@@ -2770,6 +2780,10 @@ def _open_dialog():
         else:
             path = samples_by_label[ss["open_sample"]]
             name, data = path.name, path.read_bytes()
+        if up is None and _sample_has_layout(name):
+            # A wide sample, with its layout beside it (#183).
+            _go_wide(name, data)
+            st.rerun(scope="fragment")
         if _normalise_log(name, data)[2] in _TABLE_KINDS:
             # A table says which column is which first (the column step).
             ss["_open_log"] = {"name": name, "data": data}
@@ -3089,8 +3103,7 @@ def _wide_mapper(payload: bytes, kind: str, fh: str, name: str):
 
     # A bundled sample may come with its layout beside it: one click.
     sample_lay = _SAMPLES_DIR / lay_name
-    if (sample_lay.is_file() and name in {p.name for p in _list_samples()}
-            and not ss.get(k("sample_lay_done"))):
+    if _sample_has_layout(name, payload) and not ss.get(k("sample_lay_done")):
         if st.button(f"Use the layout saved with this sample ({lay_name})",
                      icon=":material/auto_fix_high:", key=k("sample_lay")):
             ss[k("sample_lay_done")] = True
@@ -3236,6 +3249,27 @@ def _wide_mapper(payload: bytes, kind: str, fh: str, name: str):
     return out
 
 
+def _go_wide(name: Optional[str] = None, data: Optional[bytes] = None):
+    """Move the Open window to its wide-table step (#183), holding a table
+    when one is given (else the step asks for it)."""
+    ss = st.session_state
+    if data is not None:
+        ss["_open_log"] = {"name": name, "data": data}
+    else:
+        ss.pop("_open_log", None)
+    ss["_open_step"] = "wide"
+
+
+def _sample_has_layout(name: str, data: Optional[bytes] = None) -> bool:
+    """Whether this is a bundled sample with its wide layout beside it (a
+    wide table). With ``data``, the file must also BE that sample, not
+    another one of the same name."""
+    if not (_SAMPLES_DIR / _wide.layout_file_name(name)).is_file():
+        return False
+    path = next((p for p in _list_samples() if p.name == name), None)
+    return path is not None and (data is None or path.read_bytes() == data)
+
+
 def _open_columns_step():
     """Choose · **Columns** · Open: say what each column of a table means,
     check the result, then open it (#188)."""
@@ -3244,37 +3278,31 @@ def _open_columns_step():
     name, payload, kind, fh = _normalise_log(held["name"], held["data"])
     st.markdown(f"**:material/table: {name}** · {_TABLE_LABELS[kind]} · "
                 f"{_size_text(len(payload))}")
-    # Long (one row per event) or wide (one row per case, #183): a wide
-    # table is converted here, and the app opens the event log it gives.
-    lay_key = f"open_layout::{fh}"
-    if ss.get(lay_key) not in _wide.LAYOUTS:
-        # Wide is the first guess for a table with several date columns
-        # and nothing named like an activity.
-        ss[lay_key] = _wide.LONG
+    # A table that looks like one row per case (#183) gets a hint and a way
+    # over to the wide step; nothing changes unless it is used.
+    hint_key = f"open_wide_hint::{fh}"
+    if hint_key not in ss:
         try:
-            head = _read_table_bytes(payload, kind, "", nrows=50)
-            if _wide.looks_wide(head, _CSV_AUTOPICK[1][1]):
-                ss[lay_key] = _wide.WIDE
+            ss[hint_key] = _wide.looks_wide(
+                _read_table_bytes(payload, kind, "", nrows=50),
+                _CSV_AUTOPICK[1][1])
         except Exception:
-            pass
-    wide = st.radio(
-        "Layout", _wide.LAYOUTS, key=lay_key, horizontal=True,
-        help="One row per event: a case, an activity and a time on each "
-             "row. One row per case: a column per milestone, holding when "
-             "the case reached it; it is turned into an event log.") \
-        == _wide.WIDE
-    if wide:
-        got = _wide_mapper(payload, kind, fh, name)
-        currency = ""
-    else:
-        got = _column_mapper(payload, kind, fh, "open")
+            ss[hint_key] = False
+    if ss[hint_key]:
+        c_msg, c_btn = st.columns([3, 1.2], vertical_alignment="center")
+        c_msg.caption(":material/view_week: This table looks like **one row "
+                      "per case**, with a date column per milestone.")
+        if c_btn.button("Convert it as a wide table", key="open_to_wide",
+                        width="stretch"):
+            _go_wide(held["name"], held["data"])
+            st.rerun(scope="fragment")
+    got = _column_mapper(payload, kind, fh, "open")
     if got is None:
         return
-    if not wide:
-        currency = st.text_input(
-            "Currency label", key=f"open_currency::{fh}", max_chars=12,
-            value=ss.get("cfg_currency", ""),
-            help="Shown after cost figures (e.g. CAD). Display only.")
+    currency = st.text_input(
+        "Currency label", key=f"open_currency::{fh}", max_chars=12,
+        value=ss.get("cfg_currency", ""),
+        help="Shown after cost figures (e.g. CAD). Display only.")
 
     st.divider()
     c_back, c_gap, c_cancel, c_go = st.columns([1, 2, 1, 1.3])
@@ -3286,19 +3314,62 @@ def _open_columns_step():
         st.rerun()
     if c_go.button("Open log", type="primary", width="stretch",
                    key="open_cols_go", disabled=not got["ok"]):
-        if wide:
-            # The converted event log is the log of record from here on,
-            # as if that CSV had been uploaded.
-            _accept_log_bytes(got["name"], got["csv"])
-            fh = _normalise_log(got["name"], got["csv"])[3]
-        else:
-            _accept_log_bytes(held["name"], held["data"])
+        _accept_log_bytes(held["name"], held["data"])
         _seed_csv_state(got["mapping"], fh)
         # The cost settings are set at the top of the next run, with the
         # log they belong to.
         ss["_open_post"] = {"cfg_cost_cols": list(got["costs"]),
                             "cfg_currency": currency.strip(),
                             f"cost_cols_seeded::{fh}": True}
+        _close_open_window(ss.get("log_name"))
+        st.rerun()
+
+
+def _open_wide_step():
+    """The Open window's wide-table step (#183), reached from its own
+    button: drop a table with one row per case, say which columns are its
+    milestones (or load a saved layout), check, then open the event log it
+    converts to — as if that log had been uploaded."""
+    ss = st.session_state
+    held = ss.get("_open_log")
+    got = None
+    if not held:
+        st.markdown("**:material/view_week: A wide table** — one row per "
+                    "case, a date column per milestone. It is turned into "
+                    "an event log, one event per filled milestone.")
+        up = st.file_uploader(
+            "Drop the table (CSV, Excel or Parquet)",
+            type=["csv", "tsv", "txt", "gz", "zip", "xlsx", "xlsm", "xls",
+                  "parquet"], key="open_wide_upload")
+        if up is not None:
+            if _normalise_log(up.name, up.getvalue())[2] in _TABLE_KINDS:
+                _go_wide(up.name, up.getvalue())
+                st.rerun(scope="fragment")
+            st.error("Not a table: a wide log is a CSV, Excel or Parquet "
+                     "file.")
+    else:
+        name, payload, kind, fh = _normalise_log(held["name"], held["data"])
+        st.markdown(f"**:material/view_week: {name}** · "
+                    f"{_TABLE_LABELS[kind]} · {_size_text(len(payload))} · "
+                    "one row per case")
+        got = _wide_mapper(payload, kind, fh, name)
+
+    st.divider()
+    c_back, c_gap, c_cancel, c_go = st.columns([1, 2, 1, 1.3])
+    if c_back.button("‹ Back", width="stretch", key="open_wide_back"):
+        ss.pop("_open_step", None)
+        ss.pop("_open_log", None)
+        st.rerun(scope="fragment")
+    if c_cancel.button("Cancel", width="stretch", key="open_wide_cancel"):
+        _close_open_window()
+        st.rerun()
+    if c_go.button("Open log", type="primary", width="stretch",
+                   key="open_wide_go", disabled=not (got and got["ok"])):
+        # The converted event log is the log of record from here on, as if
+        # that CSV had been uploaded.
+        _accept_log_bytes(got["name"], got["csv"])
+        _seed_csv_state(got["mapping"],
+                        _normalise_log(got["name"], got["csv"])[3])
         _close_open_window(ss.get("log_name"))
         st.rerun()
 
@@ -3715,7 +3786,10 @@ def _start_open_sample(label: str) -> None:
         return
     name, data = path.name, path.read_bytes()
     ss = st.session_state
-    if _normalise_log(name, data)[2] in _TABLE_KINDS:
+    if _sample_has_layout(name):
+        _go_wide(name, data)
+        ss["_open_requested"] = True
+    elif _normalise_log(name, data)[2] in _TABLE_KINDS:
         ss["_open_log"] = {"name": name, "data": data}
         ss["_open_step"] = "columns"
         ss["_open_requested"] = True
