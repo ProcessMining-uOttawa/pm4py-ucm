@@ -30,6 +30,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Python / notebook export (#204): the script's CONFIG block is written from
+  the parameter registry. Each `Param` carries an `export` (`Export`:
+  section, literal, comment; or `NotExported` with the reason), so adding a
+  setting no longer needs a hand-written CONFIG line in
+  `web/sessions/codegen.py`, only the pipeline line that uses it. Generated
+  scripts and notebooks are unchanged byte for byte. The drift guard derives
+  from the registry: every parameter decides its export, and every exported
+  constant must be used by the pipeline. The hand-over and cost parameters
+  moved up the registry, next to the performer, which also changes the key
+  order inside a saved project's `config` (not its meaning).
 - Web app V7: the start page's journey is a strip of the six stage names
   (each one's description on hover) that wraps on a narrow window, instead
   of six columns of text.

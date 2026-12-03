@@ -32,6 +32,41 @@ NONE_OPT = "(none)"
 #: app.
 BINDS = ("key", "sticky", "slot", "custom")
 
+#: The CONFIG block's sections in the exported pipeline (docs/code_export.md):
+#: ``core`` is always written; ``scenarios`` and ``family`` only when the
+#: script includes that step (``include_scenarios`` / ``include_family``).
+EXPORT_SECTIONS = ("core", "scenarios", "family")
+
+
+@dataclass(frozen=True)
+class Export:
+    """How a parameter appears in the exported script's CONFIG block (#204):
+    one constant, ``NAME = <literal>``, the pipeline code below the block
+    then uses."""
+
+    #: One of :data:`EXPORT_SECTIONS`.
+    section: str = "core"
+    #: Project value -> Python source of the constant's value.
+    literal: Callable[[Any], str] = repr
+    #: Comment lines written above the constant (without the ``# ``).
+    comment: Tuple[str, ...] = ()
+    #: A blank line before it (the start of a group within its section).
+    gap: bool = False
+    #: The constant's name; default: the parameter id in upper case.
+    name: Optional[str] = None
+
+    def __post_init__(self):
+        if self.section not in EXPORT_SECTIONS:
+            raise ValueError(f"export section must be one of "
+                             f"{EXPORT_SECTIONS}")
+
+
+@dataclass(frozen=True)
+class NotExported:
+    """A parameter the exported script leaves out on purpose, and why."""
+
+    reason: str
+
 
 @dataclass(frozen=True)
 class Param:
@@ -54,12 +89,27 @@ class Param:
     #: Other controls that feed this parameter (custom ones), for the drift
     #: guard's widget map only.
     widgets: Tuple[str, ...] = ()
+    #: Its constant in the exported script's CONFIG block, or
+    #: :class:`NotExported` with the reason (None: not decided yet — the
+    #: drift guard fails).
+    export: Any = None
 
     def __post_init__(self):
         if self.bind not in BINDS:
             raise ValueError(f"{self.id}: bind must be one of {BINDS}")
         if self.bind != "custom" and not self.widget:
             raise ValueError(f"{self.id}: a bound parameter needs a widget")
+        if self.export is not None and not isinstance(
+                self.export, (Export, NotExported)):
+            raise ValueError(f"{self.id}: export must be an Export or "
+                             f"NotExported")
+
+    @property
+    def export_name(self) -> Optional[str]:
+        """The exported constant's name, or None when not exported."""
+        if not isinstance(self.export, Export):
+            return None
+        return self.export.name or self.id.upper()
 
 
 def _int(v):
@@ -96,112 +146,202 @@ def _sim_mode(v):
     return v if v in ("coverage", "compare") else None
 
 
-#: The persisted parameters. Order is for humans; ids are the contract.
+# ---- Literals for the exported CONFIG block (#204) ------------------------
+
+def as_dict(pairs: Any) -> Dict[str, Any]:
+    """Normalise a ``[[k, v], ...]`` (JSON round-tripped tuple list) or a
+    dict into a plain dict."""
+    if not pairs:
+        return {}
+    if isinstance(pairs, dict):
+        return dict(pairs)
+    return {k: v for k, v in pairs}
+
+
+def _py(coerce: Callable[[Any], Any]) -> Callable[[Any], str]:
+    """``repr`` of the value after ``coerce``."""
+    return lambda v: repr(coerce(v))
+
+
+_PY_FLOAT, _PY_INT, _PY_BOOL, _PY_LIST = _py(float), _py(int), _py(bool), \
+    _py(list)
+
+
+def _py_decomposition(v) -> str:
+    """``"off"`` or a dict literal for the decomposition argument."""
+    if v in (None, "off", "", [], {}):
+        return '"off"'
+    return repr(as_dict(v))
+
+
+def _py_dict(v) -> str:
+    return repr(as_dict(v))
+
+
+def _py_dict_or_none(v) -> str:
+    return repr(as_dict(v)) if v else "None"
+
+
+def _py_list_or_none(v) -> str:
+    return repr(list(v) if v else None)
+
+
+#: The persisted parameters. Ids are the contract; the order is the order of
+#: the constants in the exported script's CONFIG block (within each section).
 #: **To add a setting** edited by one widget: add a `Param` here naming the
 #: widget's key and its ``bind`` — the app's generic gather and restore then
-#: carry it (docs/sessions.md §17). The positional fields after the default
+#: carry it — and its ``export`` (an :class:`Export`, or
+#: :class:`NotExported` with the reason): the CONFIG block is written from
+#: it (docs/sessions.md §17, #204). The positional fields after the default
 #: are ``widget, bind, to_widget, from_widget``.
 REGISTRY: Tuple[Param, ...] = (
     # Inductive miner + rendering.
     Param("noise_threshold", "miner", 0.2, "cfg_noise", "key", _float,
-          _float),
+          _float, export=Export(literal=_PY_FLOAT)),
     Param("min_support", "miner", 0.0, "cfg_min_support", "key", _float,
-          _float),
+          _float, export=Export(literal=_PY_FLOAT)),
     # "ucm" | "bpmn" in a project; the toolbar's "UCM" | "BPMN" on screen.
     Param("notation", "miner", "bpmn", "cfg_notation", "key",
           lambda v: "BPMN" if v == "bpmn" else "UCM",
-          lambda v: str(v).lower()),
+          lambda v: str(v).lower(), export=Export()),
     Param("decomposition", "miner", "off",      # "off" | list of [k, v] pairs
-          widget="cfg_decomp_preset"),
+          widget="cfg_decomp_preset",
+          export=Export(literal=_py_decomposition)),
     # Split the Model view's model along a case attribute: one stub per
     # value, each bound to the model mined from that value's cases. None =
     # one model for the whole log.
     Param("split_attribute", "miner", None, "cfg_split_attr", "sticky",
-          _none_opt, _from_none_opt),
+          _none_opt, _from_none_opt, export=Export(comment=(
+              "Split the model along a case attribute (one stub per "
+              "value), or None.",))),
     # Infrequent paths removed from the mined tree (pm4py_ucm.
     # prune_infrequent_paths): a branch walked by fewer cases than the
     # first, or below the second as a share (a FRACTION, 0.05 = 5 %) of its
     # decision point. Both 0 = off. ``prune_drop_cases`` says what happens
     # to the cases that walked a removed path: False keeps them in the log
     # (they no longer fit the model), True drops them.
-    Param("prune_min_cases", "miner", 0, widget="cfg_prune_cases"),
-    Param("prune_min_share", "miner", 0.0, widget="cfg_prune_share"),
-    Param("prune_drop_cases", "miner", False, widget="cfg_prune_drop"),
+    Param("prune_min_cases", "miner", 0, widget="cfg_prune_cases",
+          export=Export(literal=_PY_INT, comment=(
+              "Infrequent paths removed from the mined tree: a branch "
+              "walked by fewer",
+              "cases than the first, or below the second as a share of its "
+              "decision",
+              "point (a fraction: 0.05 = 5 %). Both 0 = keep everything."))),
+    Param("prune_min_share", "miner", 0.0, widget="cfg_prune_share",
+          export=Export(literal=_PY_FLOAT)),
+    Param("prune_drop_cases", "miner", False, widget="cfg_prune_drop",
+          export=Export(literal=_PY_BOOL, comment=(
+              "True drops the cases that walked a removed path; False "
+              "keeps them.",))),
     # Performers.
     Param("resource_attribute", "performers", "org:role",
-          widget="cfg_resource_choice", widgets=("cfg_resource_custom",)),
-    # Performance overlay.
-    Param("overlay_nodes", "overlay", []),
-    Param("overlay_edges", "overlay", []),
-    # Whether the traversal metrics may replay the log on the model. Off, the
-    # traversal metrics fall back to their event-based counterparts at render
-    # time — but the picks above still record what the user ASKED for, so
-    # switching replay back on restores the conserving counts.
-    Param("overlay_replay", "overlay", True),
-    Param("overlay_heatmap", "overlay", False),
-    # Heat-map scale: "local" (per map) | "global" (whole model) | "family"
-    # (one shared scale across all Family/Compare cells). Superseded the earlier
-    # boolean overlay_heatmap_global; a project written by an older app is
-    # migrated on load (see _apply_project_config).
-    Param("overlay_heatmap_scope", "overlay", "local"),
-    # Pre-mining transforms (rename lives inside the filter spec).
-    Param("filter_spec", "transform", []),      # list of [key, value] pairs
-    # Column mapping of a CSV / Excel / Parquet log (case, activity,
-    # timestamp, role, resource; optional day-first, start, worksheet).
-    Param("csv_columns", "csv", None),
-    # Scenario synthesis.
-    Param("scenario_strategy", "scenarios", "variant", "cond_strategy",
-          "key"),
-    Param("scenario_group_name", "scenarios", "MinedScenarios",
-          "cfg_group_name", "slot"),
-    Param("scenario_max_loop_iterations", "scenarios", 2,
-          "cfg_scn_max_loop", "slot", _int, _int),
-    Param("scenario_decision_tree_max_depth", "scenarios", 3,
-          "cfg_scn_dt_depth", "slot", _int, _int),
-    # Scenario simulation (the Scenarios view's Simulation section). The mode
-    # is stored as an IDENTIFIER, never the radio's label — see docs/sessions.md
-    # and the ``active_view`` note below.
-    Param("simulation_mode", "simulation", "coverage",  # "coverage" | "compare"
-          "sim_mode", "sticky", _sim_mode),
-    # Scenario NAMES, not indices: a resumed project may re-mine to a different
-    # scenario count, and a name that no longer exists is dropped on restore
-    # rather than silently selecting somebody else's scenario.
-    Param("simulation_scenarios", "simulation", [],     # coverage highlight
-          "sim_cov_picks", "sticky", lambda v: list(v or []) or None,
-          lambda v: list(v or [])),
-    Param("simulation_a", "simulation", None,           # compare mode
-          "sim_a", "sticky", _or_none),
-    Param("simulation_b", "simulation", None, "sim_b", "sticky", _or_none),
-    # Model families.
-    Param("family_attrs", "family", []),
-    Param("family_min_cases", "family", 10, "cfg_family_min_cases",
-          "sticky", _int, _int),
-    Param("family_max_values", "family", 8, "cfg_family_max_values",
-          "sticky", _int, _int),
-    Param("family_bins", "family", 4, "cfg_family_bins", "sticky", _int,
-          _int),
-    Param("family_include_values", "family", None),
-    Param("family_dedup", "family", False),
+          widget="cfg_resource_choice", widgets=("cfg_resource_custom",),
+          export=Export()),
     # Hand-over of work (the Organisation view, #198): whether the network was
     # mined this session, and its picture's edge colouring ("count",
     # "delay" or "cost") and threshold. A resumed project with the first
     # set mines it again without a click. An older project's boolean
     # ``handover_heatmap`` (true = "delay") is still read on restore.
-    Param("handover_mined", "handover", False, widget="_handover_flag"),
+    Param("handover_mined", "handover", False, widget="_handover_flag",
+          export=Export(literal=_PY_BOOL, comment=(
+              "The hand-over of work between performers (the Organisation "
+              "view):",
+              "mined when True; edges coloured by 'count' (blue), 'delay' "
+              "(red) or",
+              "'cost' per hand-off (brown); pairs with fewer hand-offs than "
+              "the",
+              "threshold hidden."))),
     Param("handover_colour", "handover", "count", "ho_colour", "sticky",
-          lambda v: str(v or "count"), str),
+          lambda v: str(v or "count"), str,
+          export=Export(literal=lambda v: repr(str(v or "count")))),
     Param("handover_min_count", "handover", 1, "ho_min", "sticky",
-          _at_least_one, _at_least_one),
+          _at_least_one, _at_least_one, export=Export(literal=_PY_INT)),
     # Costs (stage 0, issue #175): the log's cost columns as chosen in the
     # sidebar (None = not chosen yet, detect; [] = none) and the currency
     # label shown after a cost.
-    Param("cost_columns", "cost", None, widget="cfg_cost_cols"),
-    Param("currency", "cost", "", "cfg_currency", "key", _str, _str),
+    Param("cost_columns", "cost", None, widget="cfg_cost_cols",
+          export=Export(literal=_py_list_or_none, comment=(
+              "The log's cost columns (their sum per event is the event's "
+              "cost) and the",
+              "currency label; None or [] = no cost metrics."))),
+    Param("currency", "cost", "", "cfg_currency", "key", _str, _str,
+          export=Export(literal=lambda v: repr(str(v or "")))),
+    # Performance overlay.
+    Param("overlay_nodes", "overlay", [], export=Export(literal=_PY_LIST)),
+    Param("overlay_edges", "overlay", [], export=Export(literal=_PY_LIST)),
+    # Whether the traversal metrics may replay the log on the model. Off, the
+    # traversal metrics fall back to their event-based counterparts at render
+    # time — but the picks above still record what the user ASKED for, so
+    # switching replay back on restores the conserving counts.
+    Param("overlay_replay", "overlay", True,
+          export=Export(literal=_PY_BOOL)),
+    Param("overlay_heatmap", "overlay", False,
+          export=Export(literal=_PY_BOOL)),
+    # Heat-map scale: "local" (per map) | "global" (whole model) | "family"
+    # (one shared scale across all Family/Compare cells). Superseded the earlier
+    # boolean overlay_heatmap_global; a project written by an older app is
+    # migrated on load (see _apply_project_config).
+    Param("overlay_heatmap_scope", "overlay", "local", export=Export()),
+    # Pre-mining transforms (rename lives inside the filter spec).
+    Param("filter_spec", "transform", [],       # list of [key, value] pairs
+          export=Export(literal=_py_dict)),
+    # Column mapping of a CSV / Excel / Parquet log (case, activity,
+    # timestamp, role, resource; optional day-first, start, worksheet).
+    Param("csv_columns", "csv", None, export=NotExported(
+        "carried on the project's LogRef; the script writes CSV_COLUMNS "
+        "from there, with the log's name and kind")),
+    # Scenario synthesis.
+    Param("scenario_strategy", "scenarios", "variant", "cond_strategy",
+          "key", export=Export("scenarios")),
+    Param("scenario_group_name", "scenarios", "MinedScenarios",
+          "cfg_group_name", "slot", export=Export("scenarios")),
+    Param("scenario_max_loop_iterations", "scenarios", 2,
+          "cfg_scn_max_loop", "slot", _int, _int,
+          export=Export("scenarios", _PY_INT)),
+    Param("scenario_decision_tree_max_depth", "scenarios", 3,
+          "cfg_scn_dt_depth", "slot", _int, _int,
+          export=Export("scenarios", _PY_INT)),
+    # Scenario simulation (the Scenarios view's Simulation section). The mode
+    # is stored as an IDENTIFIER, never the radio's label — see docs/sessions.md
+    # and the ``active_view`` note below.
+    Param("simulation_mode", "simulation", "coverage",  # "coverage" | "compare"
+          "sim_mode", "sticky", _sim_mode, export=Export(
+              "scenarios", gap=True, comment=(
+                  "The Simulation highlight, as the app had it. The mode "
+                  "is the stored identifier, never a UI label.",))),
+    # Scenario NAMES, not indices: a resumed project may re-mine to a different
+    # scenario count, and a name that no longer exists is dropped on restore
+    # rather than silently selecting somebody else's scenario.
+    Param("simulation_scenarios", "simulation", [],     # coverage highlight
+          "sim_cov_picks", "sticky", lambda v: list(v or []) or None,
+          lambda v: list(v or []), export=Export("scenarios", _PY_LIST)),
+    Param("simulation_a", "simulation", None,           # compare mode
+          "sim_a", "sticky", _or_none, export=Export("scenarios")),
+    Param("simulation_b", "simulation", None, "sim_b", "sticky", _or_none,
+          export=Export("scenarios")),
+    # Model families.
+    Param("family_attrs", "family", [], export=Export("family", _PY_LIST)),
+    Param("family_min_cases", "family", 10, "cfg_family_min_cases",
+          "sticky", _int, _int, export=Export("family", _PY_INT)),
+    Param("family_max_values", "family", 8, "cfg_family_max_values",
+          "sticky", _int, _int, export=Export("family", _PY_INT)),
+    Param("family_bins", "family", 4, "cfg_family_bins", "sticky", _int,
+          _int, export=Export("family", _PY_INT)),
+    Param("family_include_values", "family", None,
+          export=Export("family", _py_dict_or_none)),
+    Param("family_dedup", "family", False,
+          export=Export("family", _PY_BOOL)),
     # Compare.
-    Param("compare_a", "compare", None, "cmp_cell_a", "slot"),
-    Param("compare_b", "compare", None, "cmp_cell_b", "slot"),
+    Param("compare_a", "compare", None, "cmp_cell_a", "slot",
+          export=NotExported("the Compare tab's selection: it does not "
+                             "change what the pipeline computes")),
+    Param("compare_b", "compare", None, "cmp_cell_b", "slot",
+          export=NotExported("the Compare tab's selection: it does not "
+                             "change what the pipeline computes")),
     # Which view is open.
-    Param("active_view", "view", "Model", "view", "key"),
+    Param("active_view", "view", "Model", "view", "key",
+          export=NotExported("which view was open: a script has no "
+                             "views")),
 )
 
 _BY_ID: Dict[str, Param] = {p.id: p for p in REGISTRY}

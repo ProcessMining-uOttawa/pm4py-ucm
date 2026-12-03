@@ -51,7 +51,12 @@ the GUI produced — not an approximation (§8 says exactly what is tested).
 
 Nearly 1:1 with the public API (`pm4py_ucm.__all__`). Every value becomes an
 upper-case constant in the script's `CONFIG` block (`NOISE_THRESHOLD`,
-`FILTER_SPEC`, …), which is the part a user edits:
+`FILTER_SPEC`, …), which is the part a user edits. The block is written
+from the registry (#204): each `Param`'s `export` gives its section
+(`core`, or `scenarios` / `family`, written only with that step), the
+Python literal of its value and the comment above it, in registry order;
+`NotExported("why")` leaves a parameter out. The pipeline code that *uses*
+the constants is hand-written, below:
 
 | Session config | Emitted code |
 |---|---|
@@ -62,7 +67,7 @@ upper-case constant in the script's `CONFIG` block (`NOISE_THRESHOLD`,
 | `resource_attribute`, `min_support` | an inlined `resource_params()` that builds the `resource_attribute` / `resource_parameters` keys passed in `parameters` |
 | `overlay_nodes`, `overlay_edges`, `overlay_replay`, `overlay_heatmap*` | `annotate_performance(...)` (+ heat-map render args). When a `traversal_*` metric is selected the script first calls `compute_traversal_stats(tree, log)` and passes it — the emitted `wants_traversal()` helper gates that, so a session without those metrics pays nothing. |
 | `cost_columns`, `currency` | `COST_COLUMNS` / `CURRENCY` and an inlined `cost_params()`, passed as `parameters` to `annotate_performance`, `compute_family_stats` and the split miner, as `cost_columns=` to `discover_handover`, and as `cost_columns=` / `currency=` to `build_fact_table` |
-| `handover_*` | `run_handover(log)`: `discover_handover(log, RESOURCE_ATTRIBUTE, tree=…)` on the same noise-thresholded, pruned tree, then `handover_svg(net, heatmap=HANDOVER_HEATMAP, min_count=HANDOVER_MIN_COUNT)` into `handover.svg` and the pairs into `handover.csv`; skipped unless `HANDOVER_MINED` (the session mined it). A dashboard that pins the network or reads a `handover*` metric mines it again for the page inside `run_dashboards`, whole. |
+| `handover_*` | `run_handover(log)`: `discover_handover(log, RESOURCE_ATTRIBUTE, tree=…)` on the same noise-thresholded, pruned tree, then `handover_svg(net, colour_by=HANDOVER_COLOUR, min_count=HANDOVER_MIN_COUNT)` into `handover.svg` and the pairs into `handover.csv`; skipped unless `HANDOVER_MINED` (the session mined it), and on a split model (as in the app). A dashboard that pins the network or reads a `handover*` metric mines it again for the page inside `run_dashboards`, whole. |
 | `family_*` | `discover_ucm_family(...)`, `write_ucm_family`, `save_vis_ucm_family`, `assemble_ucm_family`, `compute_family_stats`, `write_family_report` |
 | `scenario_*` | `discover_scenarios(...)` on the same noise-thresholded tree + `write_variants_report` / `write_case_variant_map` / `write_condition_mining_report` |
 | `simulation_*` | `traverse_all(ucm_s)` + `coverage(...)` / `compare(...)`, rendered through `coverage_render` / `comparison_render` into `simulation.svg` plus a summary CSV — **and** `filter_log_by_variants(...)` into `simulation_log.csv` / `.xes`, the log cut down to the selected variants, because in the app the same picker chooses what to highlight and what to keep. Emitted only with the scenarios section, since it replays the scenarios that section synthesizes. |
@@ -192,10 +197,14 @@ Two layers (`tests/test_sessions_codegen.py`):
    exporter's wall-clock `created` / `modified` stamps are neutralised. A
    second golden test does the same for the simulation partition.
 
-Drift guards: every registry id must appear in the emitted script or be on
-the test's explicit ignore set (`active_view`, `compare_a`, `compare_b`,
-`csv_columns`), so the emitter can't silently fall behind a new setting; and
-the emitted transform must cover every filter key the app reads (§6a).
+Drift guards, derived from the registry (#204): every `Param` has an
+`export` — an `Export`, or `NotExported` with a reason (today `csv_columns`,
+emitted from the `LogRef`; `compare_a`, `compare_b`; `active_view`) — so
+the emitter can't silently fall behind a new setting; every exported
+constant is in the CONFIG block *and* used by the pipeline code below it (a
+constant nobody reads is a bug); scenario and family constants appear only
+with their step. And the emitted transform must cover every filter key the
+app reads (§6a).
 
 What the golden test does **not** do is drive the Streamlit app: it compares
 against the public-API calls the app makes, and the inlined-transform guard
