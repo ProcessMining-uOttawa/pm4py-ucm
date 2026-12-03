@@ -60,7 +60,18 @@ def _full_facts(**over):
              interval=True, n_resources=12,
              case_attributes=[("Channel", 3)], table_pending=True,
              mined=False, fit_ratio=0.7, n_unfit=300, n_maps=1, n_nodes=120,
-             cost_columns=("cost",), views_seen=("Model", "Scenarios"))
+             cost_columns=("cost",), views_seen=("Model", "Scenarios"),
+             span_days=900, first_day="2021-01-04", last_day="2023-06-30",
+             cycle_median=86400.0, cycle_p95=864000.0,
+             slowest_activity=("Assess", 7200.0), rework_share=0.2,
+             rework_top="Assess", cost_hotspot=("Assess", 0.4),
+             top_variant_share=0.3, variants_80=12,
+             handover_top=("Ann", "Bob", 0.41), busiest_performer=("Bob", 900),
+             top_activity="Assess",
+             attribute_effect=("Channel", "Email", "Web", 864000.0, 2.3,
+                               375000.0),
+             segment_example=("Channel", "Email"),
+             cost_candidates=("cost",))
     f.update(over)
     return f
 
@@ -74,7 +85,9 @@ def test_every_rule_can_fire():
               _full_facts(table_pending=False, mined=True,
                           split_verdict=("Channel", "split")),
               _full_facts(table_pending=False, mined=True, ever_saved=True,
-                          saved=False)):
+                          saved=False),
+              _full_facts(table_pending=False, mined=True, cost_columns=(),
+                          views_seen=("Model", "Family"))):
         fired |= {r.id for r in g.RULES if r.when(f)}
     assert fired == {r.id for r in g.RULES}
 
@@ -84,15 +97,51 @@ def test_every_rule_can_fire():
 def test_cards_follow_stage_then_table_order():
     f = _full_facts(table_pending=False, mined=True, views_seen=("Model",))
     cards = g.suggest(f, limit=50)
-    keys = [(c.stage_done, g.STAGE_IDS.index(c.rule.stage),
-             [r.id for r in g.RULES].index(c.id)) for c in cards]
-    assert keys == sorted(keys)
+    assert {c.id for c in cards} == {r.id for r in g.RULES if r.when(f)}
     # Prepare is not done (no filter): its cards come first.
     assert cards[0].rule.stage == "prepare"
-    assert len(g.suggest(f)) == 4
+    four = g.suggest(f)
+    assert len(four) == 4
+    # Variety: four different destinations.
+    dests = {(c.rule.action.view, c.rule.action.window, c.rule.action.tab)
+             for c in four}
+    assert len(dests) == 4
     # Once filtered, prepare is done: its cards fall behind the others.
     f2 = dict(f, filters_on=1)
     assert g.suggest(f2)[0].rule.stage != "prepare"
+
+
+def test_every_context_is_a_real_view_or_window():
+    view_names = {v.name for v in views.VIEWS}
+    for r in g.RULES:
+        for c in g.contexts(r):
+            assert c in view_names or c in g.WINDOWS, (r.id, c)
+    # Every view and every complex window has cards of its own.
+    for ctx in sorted(view_names) + ["filter", "overlay", "split", "decomp",
+                                      "cols", "save"]:
+        assert any(ctx in g.contexts(r) for r in g.RULES), ctx
+
+
+def test_context_cards_put_the_suggested_first():
+    f = _full_facts(table_pending=False, mined=True, views_seen=("Model",),
+                    renamed=True)
+    rows = g.context_cards(f, "Model")
+    ranks = [{"now": 0, "later": 1, "done": 2}[s] for _r, s, _t in rows]
+    assert ranks == sorted(ranks)
+    assert {r.id for r, _s, _t in rows} == {
+        r.id for r in g.RULES if "Model" in g.contexts(r)}
+
+
+def test_contextual_evidence_quotes_the_numbers():
+    f = _full_facts(table_pending=False, mined=True)
+    ev = {r.id: r.when(f) for r in g.RULES}
+    assert ev["heat_map"] == ("*Assess* takes the longest: median 2.0 h of "
+                              "service.")
+    assert "41%" in ev["handover_pair"] and "*Ann*" in ev["handover_pair"]
+    assert "2.3× longer" in ev["effect"] and "*Email*" in ev["effect"]
+    assert "10×" in ev["cycle_outliers"] and "2.5 years" in ev["time_window"]
+    assert '`attr("Channel") == "Email"`' in ev["segment"]
+    assert "40%" in ev["cost_hotspot"]
 
 
 def test_journey_states():
@@ -107,7 +156,8 @@ def test_journey_states():
 def test_a_stage_with_nothing_to_do_is_not_next():
     f = _full_facts(table_pending=False, mined=True, rare_endpoint_cases=0,
                     repeat_events=0, near_duplicates=[], n_activities=10,
-                    n_variants=40)
+                    n_variants=40, span_days=100, cycle_p95=None,
+                    segment_example=None)
     assert g.stage_done(f, "prepare")
 
 
@@ -171,15 +221,20 @@ def _mined(f, fit=0.9, **over):
 @pytest.mark.skipif(not (SAMPLES / "ClaimsPaymentLog.zip").exists(),
                     reason="sample not present")
 def test_claims():
-    f = g.log_facts(_xes("ClaimsPaymentLog.zip"), [("Channel", 3)])
+    f = g.log_facts(_xes("ClaimsPaymentLog.zip"), [("Channel", 3)],
+                    ["FixedCost", "ResourceCost"])
     assert f["n_cases"] == 5600 and f["interval"] and f["n_resources"] == 58
     assert f["repeat_events"] == 0 and f["rare_endpoint_cases"] == 0
     s = _mined(f, fit=0.89, cost_columns=("FixedCost", "ResourceCost"))
     ids = [c.id for c in g.suggest(s, 50)]
     # Nothing to clean: the guide goes straight to explaining the model.
     assert not {"complete_cases", "collapse_repeats", "simplify",
-                "rename"} & set(ids)
-    assert ids[:4] == ["non_fitting", "heat_map", "costs", "handover"]
+                "rename", "segment"} & set(ids)
+    assert [c.id for c in g.suggest(s)] == ["non_fitting", "heat_map",
+                                            "costs", "dashboard"]
+    assert f["slowest_activity"][0] == "Inform Customer"
+    assert f["handover_top"][:2] == ("Claims Manager-000011", "System-000001")
+    assert 11 <= f["variants_80"] <= 13
     assert "split_advisor" in ids and "family" in ids
     assert g.journey(s)[3] == ("explain", "Explain", "current")
 
@@ -244,3 +299,11 @@ def test_every_stage_page_lists_all_its_steps():
     later = dict(((r.id, t) for r, s, t in g.stage_cards(f, "prepare")
                   if s == "later"))
     assert later["collapse_repeats"].startswith("Suggested when:")
+
+
+def test_the_docs_table_is_the_generated_one():
+    sys.path.insert(0, str(ROOT / "tools"))
+    from guide_journey_ucm import docs_table
+    text = (ROOT / "docs" / "next_steps.md").read_text(encoding="utf-8")
+    assert docs_table() in text.replace("\r\n", "\n"), (
+        "regenerate with: python tools/guide_journey_ucm.py --docs")

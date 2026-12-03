@@ -160,6 +160,14 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   Explain is "done" only by visiting Scenarios/Organisation/Dashboards (the
   heat-map is on by default). `tools/guide_journey_ucm.py` generates the
   journey UCM from the table. Docs: docs/next_steps.md.
+  Follow-up: `Rule.where` + `guide.contexts`/`context_cards` drive the
+  `_guide_inline(ctx, here=)` panel (end of each window body; under every
+  view's title, where this run's facts are stored in `_guide_facts_last`
+  for the windows of the next run). `suggest` picks distinct destinations
+  first. `_context_facts` = the contextual numbers. Start page =
+  `_start_page` (samples via `_start_open_sample`, gallery crops of
+  web/PM4Py-UCM-*.png at 16:9). docs table = `guide_journey_ucm.py --docs`
+  (test-held).
 - **Privacy** (#186): `pm4py_ucm.util.privacy` (public `pseudonymise`),
   spec key `pseudonymise` = sorted pairs (attributes, case_jitter, cases,
   resources, roles, seed, time_shift; seed kept only with case_jitter > 0,

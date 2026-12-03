@@ -744,14 +744,14 @@ def _privacy_columns(log_bytes: bytes, log_kind: str, csv_columns,
 @st.cache_data(show_spinner=False)
 def _guide_log_facts(log_bytes: bytes, log_kind: str, csv_columns,
                      filter_spec: Tuple, _file_hash: str,
-                     case_attributes: Tuple = ()):
+                     case_attributes: Tuple = (), cost_columns: Tuple = ()):
     """The facts 🧭 Next steps reads from the log as ``filter_spec`` leaves
     it (#194): ``ucm_app.guide.log_facts``, linear in the log, cached per
     filter so opening the window costs nothing after the first time."""
     from ucm_app.guide import log_facts
     df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
                           _file_hash)
-    return log_facts(df, case_attributes)
+    return log_facts(df, case_attributes, cost_columns)
 
 
 @st.cache_data(show_spinner=False)

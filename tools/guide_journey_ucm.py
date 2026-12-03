@@ -121,7 +121,37 @@ def build(out_dir: str) -> list:
     return files
 
 
+#: Window ids as the docs name them.
+WINDOW_NAMES = {"open": "Open…", "cols": "Log columns & costs…",
+                "filter": "Filter the log…", "rename": "Rename activities…",
+                "overlay": "Performance overlay…",
+                "split": "Split by attribute…",
+                "decomp": "Custom decomposition", "save": "Save…"}
+
+
+def docs_table() -> str:
+    """The rules as the Markdown table of docs/next_steps.md."""
+    from ucm_app import filterwin, guide
+    tabs = {t[0]: t[2] for t in filterwin.TABS}
+    stage = dict(guide.STAGES)
+    rows = ["| Stage | Card | Suggested when | Opens | Also shown in |",
+            "|---|---|---|---|---|"]
+    for r in guide.RULES:
+        a = r.action
+        opens = a.view or WINDOW_NAMES[a.window]
+        if a.tab:
+            opens += f" › {tabs[a.tab]}"
+        also = ", ".join(WINDOW_NAMES.get(c, c) for c in guide.contexts(r)
+                         if c not in (a.view, a.window))
+        rows.append(f"| {stage[r.stage]} | {r.title} | {r.condition} | "
+                    f"{opens} | {also} |")
+    return "\n".join(rows) + "\n"
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--docs"]:
+        print(docs_table(), end="")
+        sys.exit(0)
     for f in build(sys.argv[1] if len(sys.argv) > 1 else
                    os.path.join(str(ROOT), "design", "194-next-steps")):
         print(f)

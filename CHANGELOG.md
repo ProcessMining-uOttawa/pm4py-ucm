@@ -132,6 +132,15 @@ is an alpha, beta, release candidate or development version.
   (`web/ucm_app/guide.py`): order, wording, thresholds and granularity
   change by editing it. `tools/guide_journey_ucm.py` draws the journey as a
   Use Case Map from the same table. See `docs/next_steps.md`.
+- Web app V7 (#194 follow-up): a **start page** before a log is open
+  (three samples in one click, a gallery of what the tool does, the
+  journey); a **🧭 Next steps here** panel in every view and window with
+  that place's cards; 42 rules (was 22) whose evidence quotes this log's
+  numbers — slowest activity, rework, the costly step, main paths, the
+  strongest hand-off, the attribute value that slows cases most, outliers,
+  the log's span; the suggested cards go to different places first. The
+  rules table in `docs/next_steps.md` is generated from the code
+  (`tools/guide_journey_ucm.py --docs`).
 - Web app V7 (#186): a **Privacy** tab, first in *Filter the log…*:
   pseudonymise case IDs, resources, roles and chosen attributes, shift
   dates by whole weeks and, optionally, each case by its own random ±N

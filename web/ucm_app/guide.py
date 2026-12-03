@@ -33,7 +33,7 @@ from typing import (Any, Callable, Dict, Iterable, List, Mapping, Optional,
                     Tuple)
 
 __all__ = ["STAGES", "STAGE_DONE", "RULES", "Rule", "Action", "Card",
-           "suggest", "stage_cards", "journey", "stage_done", "log_facts", "VIEW_FEATURES", "LEARN",
+           "suggest", "stage_cards", "contexts", "context_cards", "WINDOWS", "journey", "stage_done", "log_facts", "VIEW_FEATURES", "LEARN",
            "rule_by_id"]
 
 Facts = Mapping[str, Any]
@@ -48,6 +48,17 @@ STAGES: Tuple[Tuple[str, str], ...] = (
     ("share", "Share"),
 )
 STAGE_IDS = tuple(s for s, _ in STAGES)
+
+#: One line per stage, for the start page.
+STAGE_BLURB: Dict[str, str] = {
+    "open": "A sample, your own log, or a saved project.",
+    "prepare": "Clean and focus the log: complete cases, repeats, "
+               "activities, variants, privacy.",
+    "mine": "A Use Case Map, decomposed into readable maps.",
+    "explain": "Times, costs, non-fitting cases, hand-overs, dashboards.",
+    "compare": "One model per attribute value, and what differs.",
+    "share": "Save a project or a bundle; export to jUCMNav, BPMN, Python.",
+}
 
 #: When a stage counts as done (it lights up in the strip, and its cards
 #: drop behind those of the first stage not done).
@@ -96,6 +107,10 @@ class Rule:
     condition: str = ""
     #: What was done, when it was (a stage's page shows it ticked).
     done: Optional[Callable[[Facts], Optional[str]]] = None
+    #: Where else the card belongs, besides the view or window its button
+    #: opens: view names and window ids (see :func:`contexts`). Each view
+    #: and window shows the cards of its own context.
+    where: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -119,6 +134,17 @@ def _pct(x: float) -> str:
     return f"{100.0 * x:.0f}%" if x >= 0.01 or x == 0 else f"{100.0 * x:.1f}%"
 
 
+def _dur(seconds: float) -> str:
+    """A duration in the unit that reads best: ``3.2 d``, ``5.1 h``."""
+    x = float(seconds or 0)
+    for unit, size in (("y", 365 * 86400), ("d", 86400), ("h", 3600),
+                       ("min", 60)):
+        if x >= size:
+            v = x / size
+            return f"{v:.1f} {unit}" if v < 10 else f"{v:.0f} {unit}"
+    return f"{x:.0f} s"
+
+
 def _seen(f: Facts, view: str) -> bool:
     return view in set(f.get("views_seen") or ())
 
@@ -137,6 +163,12 @@ BUSY_NODES = 80               # a map this big: drop infrequent paths
 BIG_SINGLE_MAP = 60           # one map this big: decompose
 LOW_FIT = 0.8                 # below this: refine the filters
 ATTR_VALUES = (2, 12)         # a case attribute worth comparing
+LONG_SPAN_DAYS = 540          # a log longer than this: suggest a window
+OUTLIER_RATIO = 5             # p95 cycle time over this × the median
+REWORK_SHARE = 0.05           # cases repeating an activity (not in a row)
+COST_HOTSPOT = 0.25           # one activity's share of the cost
+EFFECT_RATIO = 1.5            # slowest / fastest value of an attribute
+MIN_GROUP = 20                # cases a value needs to be compared
 
 
 def _open_log(f):
@@ -225,7 +257,13 @@ def _non_fitting(f):
 
 
 def _heat_map(f):
-    if f.get("mined") and not f.get("overlay_heat"):
+    if not f.get("mined"):
+        return None
+    a = f.get("slowest_activity")
+    if a:
+        what = "of service" if f.get("interval") else "of waiting before it"
+        return f"*{a[0]}* takes the longest: median {_dur(a[1])} {what}."
+    if not f.get("overlay_heat"):
         return ("Start times are recorded: service times per activity."
                 if f.get("interval") else
                 "Timestamps give the waiting time before each activity.")
@@ -331,10 +369,157 @@ def _export(f):
     return None
 
 
+def _time_window(f):
+    d = float(f.get("span_days") or 0)
+    if d > LONG_SPAN_DAYS and not f.get("time_filter"):
+        return (f"The log spans {d / 365:.1f} years ({f.get('first_day')} to "
+                f"{f.get('last_day')}): the process may have changed in "
+                "between.")
+    return None
+
+
+def _cycle_outliers(f):
+    med, p95 = f.get("cycle_median"), f.get("cycle_p95")
+    if med and p95 and p95 > OUTLIER_RATIO * med and not f.get(
+            "cycle_filter"):
+        return (f"The slowest 5% of cases take over {_dur(p95)}, "
+                f"{p95 / med:.0f}× the median ({_dur(med)}).")
+    return None
+
+
+def _segment(f):
+    ex = f.get("segment_example")
+    if ex and not f.get("attr_expr"):
+        return f"Focus on one segment, e.g. `attr(\"{ex[0]}\") == \"{ex[1]}\"`."
+    return None
+
+
+def _performers(f):
+    if int(f.get("n_resources") or 0) > 1 and not f.get("performer_attr"):
+        return (f"The log names {_n(f.get('n_resources'))} performers, but "
+                "the map has no components.")
+    return None
+
+
+def _map_costs(f):
+    cand = list(f.get("cost_candidates") or ())
+    if cand and not f.get("cost_columns"):
+        return ("Columns that look like costs are not used: "
+                + ", ".join(f"`{c}`" for c in cand[:3]) + ".")
+    return None
+
+
+def _bpmn(f):
+    if f.get("mined"):
+        return "The same model in BPMN: one switch in the Model toolbar."
+    return None
+
+
+def _rework(f):
+    share = float(f.get("rework_share") or 0)
+    if f.get("mined") and share >= REWORK_SHARE:
+        return (f"{_pct(share)} of cases redo an activity, most often "
+                f"*{f.get('rework_top')}*.")
+    return None
+
+
+def _cost_hotspot(f):
+    h = f.get("cost_hotspot")
+    if f.get("mined") and h and h[1] >= COST_HOTSPOT:
+        return f"*{h[0]}* accounts for {_pct(h[1])} of the cost."
+    return None
+
+
+def _top_variant(f):
+    share, k = f.get("top_variant_share"), f.get("variants_80")
+    if f.get("mined") and share:
+        return (f"The most common path covers {_pct(share)} of cases; "
+                f"{_n(k)} paths cover 80%.")
+    return None
+
+
+def _conditions(f):
+    names = [a for a, _n2 in (f.get("case_attributes") or ())][:3]
+    if f.get("mined") and names:
+        return ("Case attributes (" + ", ".join(f"*{a}*" for a in names)
+                + ") can explain which way a case goes at each fork.")
+    return None
+
+
+def _simulate(f):
+    if f.get("mined"):
+        return "Replay the log, or simulate new cases, through the model."
+    return None
+
+
+def _handover_pair(f):
+    hp = f.get("handover_top")
+    if f.get("mined") and hp:
+        return (f"*{hp[0]}* hands {_pct(hp[2])} of its work to *{hp[1]}*.")
+    return None
+
+
+def _profile(f):
+    top = f.get("busiest_performer")
+    if f.get("mined") and top:
+        return (f"Each performer's cases, activities, cost and times: "
+                f"*{top[0]}* is the busiest ({_n(top[1])} events).")
+    return None
+
+
+def _custom_metric(f):
+    if f.get("mined") and f.get("top_activity"):
+        return (f"Your own measures with ƒ, e.g. the share of cases with "
+                f"`contains(\"{f['top_activity']}\")`.")
+    return None
+
+
+def _llm_brief(f):
+    if f.get("mined"):
+        return ("A brief of this log for an external LLM: you choose what "
+                "leaves the app.")
+    return None
+
+
+def _effect(f):
+    e = f.get("attribute_effect")
+    if f.get("mined") and e and e[4] >= EFFECT_RATIO:
+        a, slow, fast, med_slow, ratio, med_fast = e
+        return (f"*{a}* = *{slow}* cases take {ratio:.1f}× longer than "
+                f"*{fast}* (median {_dur(med_slow)} vs {_dur(med_fast)}).")
+    return None
+
+
+def _family_report(f):
+    if f.get("mined") and _seen(f, "Family"):
+        return "An interactive report of the family, to share."
+    return None
+
+
+def _compare_pair(f):
+    if f.get("mined") and _seen(f, "Family"):
+        return "Pick two members: what differs in activities, paths, times."
+    return None
+
+
+def _pipeline(f):
+    if f.get("mined"):
+        return ("A .py and a notebook that redo this analysis from the log, "
+                "step by step.")
+    return None
+
+
+def _bundle(f):
+    if f.get("mined") and not f.get("ever_saved"):
+        return "Send the project with its log: anyone opens it with Open…."
+    return None
+
+
 def _first_attr(f):
     attrs = _attrs(f)
     v = f.get("split_verdict")
-    return v[0] if v else (attrs[0][0] if attrs else None)
+    e = f.get("attribute_effect")
+    return v[0] if v else (e[0] if e else (attrs[0][0] if attrs else None))
 
 
 #: One row per card. Within a stage, the order of the rows is the order of
@@ -359,32 +544,57 @@ RULES: Tuple[Rule, ...] = (
          _complete_cases, Action("Cleaning…", window="filter",
                                  tab="cleaning"),
          condition='1-30% of cases start or end rarely',
-         done=lambda f: "Only complete cases are kept." if f.get("endpoints_on") else None),
+         done=lambda f: "Only complete cases are kept." if f.get("endpoints_on") else None,
+         where=('filter',)),
     Rule("collapse_repeats", "prepare", "Collapse repeated events",
          "The same activity several times in a row shows as a self-loop "
          "and inflates frequencies and rework.",
          _collapse_repeats, Action("Cleaning…", window="filter",
                                    tab="cleaning"),
          condition='an activity repeats in a row',
-         done=lambda f: "Repeated events are collapsed." if f.get("repeats_on") else None),
+         done=lambda f: "Repeated events are collapsed." if f.get("repeats_on") else None,
+         where=('filter',)),
     Rule("rename", "prepare", "Merge near-duplicate activities",
          "Two names for one step split its counts and its paths.",
          _rename, Action("Rename…", window="rename"),
          condition='near-duplicate activity names',
-         done=lambda f: "Activities are renamed." if f.get("renamed") else None),
+         done=lambda f: "Activities are renamed." if f.get("renamed") else None,
+         where=('filter',)),
     Rule("simplify", "prepare", "Focus on the main activities",
          "Keep the most frequent activities; the process flows around the "
          "others.",
          _simplify, Action("Activities…", window="filter", tab="activities"),
          condition='more than 30 activities',
-         done=lambda f: "An activity filter is on." if f.get("activity_filter") else None),
+         done=lambda f: "An activity filter is on." if f.get("activity_filter") else None,
+         where=('filter', 'Model')),
     Rule("main_variants", "prepare", "Keep the main variants",
          "The few frequent paths usually tell the story; the rare ones are "
          "noise or exceptions.",
          _main_variants, Action("Variants…", window="filter",
                                 tab="variants"),
          condition='variants > 20% of cases',
-         done=lambda f: "A variant filter is on." if f.get("variant_filter") else None),
+         done=lambda f: "A variant filter is on." if f.get("variant_filter") else None,
+         where=('filter', 'Scenarios')),
+    Rule("time_window", "prepare", "Look at one period",
+         "A time window keeps the cases of a period, so a change of process "
+         "shows instead of blending in.",
+         _time_window, Action("Time window…", window="filter", tab="time"),
+         condition="the log spans more than 18 months",
+         done=lambda f: "A time window is on." if f.get("time_filter") else None,
+         where=("Dashboards",)),
+    Rule("cycle_outliers", "prepare", "Set the extreme cases aside",
+         "A few very long cases stretch every time scale; a cycle-time band "
+         "keeps the typical ones.",
+         _cycle_outliers, Action("Cycle time…", window="filter", tab="cycle"),
+         condition="slowest 5% > 5× the median",
+         done=lambda f: "A cycle-time band is on." if f.get("cycle_filter") else None,
+         where=("Dashboards", "Model")),
+    Rule("segment", "prepare", "Focus on one segment",
+         "Keep the cases whose attributes match a condition, written in ƒ.",
+         _segment, Action("Cases (ƒ)…", window="filter", tab="cases"),
+         condition="case attributes, no ƒ condition",
+         done=lambda f: "An ƒ condition is on." if f.get("attr_expr") else None,
+         where=("Dashboards",)),
     # ---- Mine
     Rule("mine", "mine", "Mine the map",
          "The Model view mines a Use Case Map from the log.",
@@ -396,71 +606,156 @@ RULES: Tuple[Rule, ...] = (
          _drop_infrequent, Action("Turn on", view="Model",
                                   set=lambda f: {"cfg_prune_on": True}),
          condition='map > 80 elements',
-         done=lambda f: "Infrequent paths are dropped." if f.get("prune_on") else None),
+         done=lambda f: "Infrequent paths are dropped." if f.get("prune_on") else None,
+         where=('Model', 'decomp')),
     Rule("decompose", "mine", "Split the map into sub-maps",
          "A custom decomposition gives each phase its own map behind a stub.",
          _decompose, Action("Decomposition…", window="decomp"),
          condition='one map > 60 elements',
-         done=lambda f: f"The model has {f.get('n_maps')} maps." if int(f.get("n_maps") or 0) > 1 else None),
+         done=lambda f: f"The model has {f.get('n_maps')} maps." if int(f.get("n_maps") or 0) > 1 else None,
+         where=('Model',)),
+    Rule("performers", "mine", "Show who does what",
+         "Performers become the map's components: each responsibility in "
+         "the lane of whoever does it.",
+         _performers, Action("Log columns & costs…", window="cols"),
+         condition="performers in the log, none on the map",
+         done=lambda f: "Performers are on the map." if f.get("performer_attr") else None,
+         where=("Model", "Organisation")),
+    Rule("map_costs", "mine", "Use the cost columns",
+         "Costs summed per activity, per performer and per case.",
+         _map_costs, Action("Log columns & costs…", window="cols"),
+         condition="cost-like columns, none used",
+         done=lambda f: "Cost columns are used." if f.get("cost_columns") else None,
+         where=("Model", "Organisation", "Dashboards")),
+    Rule("bpmn", "mine", "See it in BPMN",
+         "The same model, in the notation most modellers read.",
+         _bpmn, Action("Show BPMN", view="Model",
+                       set=lambda f: {"cfg_notation": "BPMN"}),
+         condition="a model is mined",
+         done=lambda f: "Shown in BPMN." if f.get("notation") == "BPMN" else None),
     # ---- Explain
     Rule("non_fitting", "explain", "Look at the cases that do not fit",
          "They are exceptions, errors or a part of the process the map "
          "leaves out.",
          _non_fitting, Action("Scenarios view", view="Scenarios"),
          condition='fitness < 100%',
-         done=lambda f: "Scenarios view visited." if _seen(f, "Scenarios") else None),
-    Rule("heat_map", "explain", "See where time goes",
+         done=lambda f: "Scenarios view visited." if _seen(f, "Scenarios") else None,
+         where=('Model',)),
+    Rule("heat_map", "explain", "See where the time goes",
          "A heat-map colours each activity by its time.",
          _heat_map, Action("Performance overlay…", window="overlay"),
          condition='heat-map off',
-         done=lambda f: "The heat-map is on." if f.get("overlay_heat") else None),
+         done=lambda f: "The heat-map is on." if f.get("overlay_heat") else None,
+         where=('Model',)),
     Rule("costs", "explain", "Price the process",
          "Costs per activity on the map, and per performer.",
          _costs, Action("Organisation view", view="Organisation"),
          condition='cost columns mapped',
-         done=lambda f: "Organisation view visited." if f.get("cost_columns") and _seen(f, "Organisation") else None),
+         done=lambda f: "Organisation view visited." if f.get("cost_columns") and _seen(f, "Organisation") else None,
+         where=('Model', 'overlay', 'cols')),
     Rule("handover", "explain", "Who hands work to whom",
          "The hand-over network and each performer's profile.",
          _handover, Action("Organisation view", view="Organisation"),
          condition='several performers',
-         done=lambda f: "Organisation view visited." if _seen(f, "Organisation") else None),
+         done=lambda f: "Organisation view visited." if _seen(f, "Organisation") else None,
+         where=('Model',)),
+    Rule("rework", "explain", "Find the rework",
+         "Activities done again in the same case: count them on the map.",
+         _rework, Action("Performance overlay…", window="overlay"),
+         condition="5% of cases redo an activity",
+         where=("Model", "Dashboards")),
+    Rule("top_variant", "explain", "Read the main paths",
+         "The variants, most common first, as executable scenarios.",
+         _top_variant, Action("Scenarios view", view="Scenarios"),
+         condition="a model is mined"),
     Rule("dashboard", "explain", "Build a dashboard",
          "Charts of cases, activities and times, suggested from this log.",
          _dashboard, Action("Dashboards view", view="Dashboards"),
          condition='no dashboard yet',
-         done=lambda f: "A dashboard exists." if int(f.get("dashboards") or 0) else ("Dashboards view visited." if _seen(f, "Dashboards") else None)),
+         done=lambda f: "A dashboard exists." if int(f.get("dashboards") or 0) else ("Dashboards view visited." if _seen(f, "Dashboards") else None),
+         where=('Model',)),
+    Rule("conditions", "explain", "Explain the choices",
+         "Mine the conditions on each fork from the case attributes.",
+         _conditions, Action("Scenarios view", view="Scenarios"),
+         condition="case attributes"),
+    Rule("cost_hotspot", "explain", "Find the costly step",
+         "Colour the map by cost per activity.",
+         _cost_hotspot, Action("Performance overlay…", window="overlay"),
+         condition="one activity > 25% of the cost",
+         where=("Model", "Organisation")),
+    Rule("handover_pair", "explain", "The strongest hand-off",
+         "Click a performer in the network to see its in- and out-flow.",
+         _handover_pair, Action("Organisation view", view="Organisation"),
+         condition="hand-offs between performers"),
+    Rule("profile", "explain", "Each performer's profile",
+         "Cases, activities, cost, service time, and whom they hand work to.",
+         _profile, Action("Organisation view", view="Organisation"),
+         condition="several performers"),
+    Rule("simulate", "explain", "Replay or simulate",
+         "Walk cases through the model, and compare two variants.",
+         _simulate, Action("Scenarios view", view="Scenarios"),
+         condition="a model is mined"),
+    Rule("custom_metric", "explain", "Measure what matters to you",
+         "Custom metrics in the ƒ language, on any chart.",
+         _custom_metric, Action("Dashboards view", view="Dashboards"),
+         condition="a model is mined"),
+    Rule("llm_brief", "explain", "Ask an LLM about it",
+         "Export a brief of the dashboards for an external LLM.",
+         _llm_brief, Action("Dashboards view", view="Dashboards"),
+         condition="a model is mined"),
     Rule("refine", "explain", "Refine the filters",
          "What the map leaves out often points back to the data.",
          _refine, Action("Filter the log…", window="filter",
                          tab="variants"),
          condition='fitness < 80%, no filter',
-         done=lambda f: "Filters are on." if f.get("filters_on") else None),
+         done=lambda f: "Filters are on." if f.get("filters_on") else None,
+         where=('Scenarios',)),
     # ---- Compare
+    Rule("effect", "compare", "A value that changes everything",
+         "One model per value shows where the slow group loses its time.",
+         _effect, Action("Family view", view="Family",
+                         set=lambda f: ({"cfg_family_attrs": [_first_attr(f)]}
+                                        if _first_attr(f) else {})),
+         condition="one value 1.5× slower than another",
+         done=lambda f: "Family view visited." if _seen(f, "Family") else None,
+         where=("Dashboards", "Model", "split")),
     Rule("split_advisor", "compare", "Ask the split advisor",
          "It tells whether an attribute separates processes or only varies "
          "one.",
          _split_advisor, Action("Split by attribute…", window="split"),
          condition='a case attribute with 2-12 values',
-         done=lambda f: f"The advisor ran: *{f['split_verdict'][0]}*, {f['split_verdict'][1]}." if f.get("split_verdict") else None),
+         done=lambda f: f"The advisor ran: *{f['split_verdict'][0]}*, {f['split_verdict'][1]}." if f.get("split_verdict") else None,
+         where=('Model', 'Family')),
     Rule("split_by", "compare", "Split by attribute",
          "One model per value, for a log that mixes processes.",
          _split_by, Action("Split by attribute…", window="split"),
          condition='advisor: split',
-         done=lambda f: f"Split by *{f.get('split_attr')}*." if f.get("split_attr") else None),
+         done=lambda f: f"Split by *{f.get('split_attr')}*." if f.get("split_attr") else None,
+         where=('Model', 'Family')),
     Rule("family", "compare", "Compare a family of models",
          "One model per value, side by side, with what differs.",
          _family, Action("Family view", view="Family",
                          set=lambda f: ({"cfg_family_attrs": [_first_attr(f)]}
                                         if _first_attr(f) else {})),
          condition='advisor: one process, variations',
-         done=lambda f: "Family view visited." if _seen(f, "Family") else None),
+         done=lambda f: "Family view visited." if _seen(f, "Family") else None,
+         where=('split', 'Model')),
+    Rule("family_report", "compare", "Share the family as a report",
+         "An interactive HTML report with every member and the differences.",
+         _family_report, Action("Family view", view="Family"),
+         condition="Family view visited"),
+    Rule("compare_pair", "compare", "Compare two members",
+         "What differs between two values: activities, paths, times.",
+         _compare_pair, Action("Family view", view="Family"),
+         condition="Family view visited"),
     # ---- Share
     Rule("pseudonymise", "share", "Pseudonymise before sharing",
          "Numbered names instead of case IDs and people; the mapping stays "
          "with you.",
          _pseudonymise, Action("Privacy…", window="filter", tab="privacy"),
          condition='people named, privacy off',
-         done=lambda f: "The log is pseudonymised." if f.get("privacy_on") else None),
+         done=lambda f: "The log is pseudonymised." if f.get("privacy_on") else None,
+         where=('save',)),
     Rule("save", "share", "Save your work",
          "A project reopens with every setting; a bundle carries the log.",
          _save, Action("Save…", window="save"),
@@ -469,7 +764,16 @@ RULES: Tuple[Rule, ...] = (
     Rule("export", "share", "Export the model",
          "A .jucm for jUCMNav, BPMN, or a Python pipeline that redoes it all.",
          _export, Action("Save or export…", window="save"),
-         condition='saved'),
+         condition='saved',
+         where=('Model',)),
+    Rule("pipeline", "share", "Redo it in Python",
+         "A script and a notebook that rebuild this analysis from the log.",
+         _pipeline, Action("Save or export…", window="save"),
+         condition="a model is mined"),
+    Rule("bundle", "share", "Send it with its log",
+         "A bundle opens anywhere with Open…, the log inside.",
+         _bundle, Action("Save…", window="save"),
+         condition="a model is mined, never saved"),
 )
 
 
@@ -532,6 +836,36 @@ def stage_cards(f: Facts, sid: str) -> List[Tuple[Rule, str, str]]:
     return out
 
 
+#: Every context a card can belong to: the views, then the windows.
+WINDOWS = ("open", "cols", "filter", "rename", "overlay", "split", "decomp",
+           "save")
+
+
+def contexts(r: Rule) -> Tuple[str, ...]:
+    """Where a card is shown: the view or window its button opens, and its
+    ``where`` list."""
+    out = []
+    for c in ((r.action.view, r.action.window) + tuple(r.where)):
+        if c and c not in out:
+            out.append(c)
+    return tuple(out)
+
+
+def context_cards(f: Facts, where: str) -> List[Tuple[Rule, str, str]]:
+    """The cards of one view or window (``stage_cards`` statuses): those
+    suggested now first, then the others in table order, done last."""
+    rank = {"now": 0, "later": 1, "done": 2}
+    rows = []
+    for pos, r in enumerate(RULES):
+        if where not in contexts(r):
+            continue
+        status, text = next(((st, t) for rr, st, t in stage_cards(
+            f, r.stage) if rr.id == r.id))
+        rows.append((rank[status], pos, (r, status, text)))
+    rows.sort(key=lambda t: t[:2])
+    return [x for *_k, x in rows]
+
+
 def suggest(f: Facts, limit: int = 4) -> List[Card]:
     """The cards to show: every rule whose condition holds, the stages not
     done first (in stage order), then table order; at most ``limit``."""
@@ -543,7 +877,21 @@ def suggest(f: Facts, limit: int = 4) -> List[Card]:
             cards.append((done, STAGE_IDS.index(r.stage), pos,
                           Card(r, ev, done)))
     cards.sort(key=lambda t: t[:3])
-    return [c for *_k, c in cards[:limit]]
+    ordered = [c for *_k, c in cards]
+    # Variety first: one card per destination (view, window or filter
+    # tab), then the rest in order — four cards all opening the same view
+    # say less than four that open different ones.
+    picked, seen = [], set()
+    for c in ordered:
+        a = c.rule.action
+        dest = (a.view, a.window, a.tab)
+        if dest not in seen:
+            picked.append(c)
+            seen.add(dest)
+        if len(picked) == limit:
+            return picked
+    rest = [c for c in ordered if c not in picked]
+    return (picked + rest)[:limit]
 
 
 # ---- facts that come from the log -------------------------------------------
@@ -566,7 +914,8 @@ def near_duplicates(activities: Iterable[str]) -> List[Tuple[str, str]]:
     return pairs
 
 
-def log_facts(df, case_attributes: Iterable[Tuple[str, int]] = ()) -> Dict[str, Any]:
+def log_facts(df, case_attributes: Iterable[Tuple[str, int]] = (),
+              cost_columns: Iterable[str] = ()) -> Dict[str, Any]:
     """The facts a log gives the rules — its size, variants, endpoints,
     repeats, near-duplicate names, interval timestamps and performers.
     Linear in the log (one sort and a few group-bys); the app caches it
@@ -607,7 +956,136 @@ def log_facts(df, case_attributes: Iterable[Tuple[str, int]] = ()) -> Dict[str, 
     f["n_resources"] = (int(d["org:resource"].nunique())
                         if "org:resource" in d.columns else 0)
     f["case_attributes"] = [(str(a), int(n)) for a, n in case_attributes]
+    f.update(_context_facts(d, f, list(cost_columns)))
     return f
+
+
+def _context_facts(d, f, cost_columns) -> Dict[str, Any]:
+    """The numbers the contextual cards quote: span, cycle times, the
+    slowest activity, rework, the cost hot spot, the main variants, the
+    strongest hand-off, the busiest performer, and the attribute value that
+    changes the cycle time most. Each is optional: a failure leaves it out."""
+    import numpy as np
+    import pandas as pd
+
+    case, act, ts = "case:concept:name", "concept:name", "time:timestamp"
+    out: Dict[str, Any] = {}
+    t = pd.to_datetime(d[ts], utc=True, errors="coerce")
+    try:
+        lo, hi = t.min(), t.max()
+        out["span_days"] = float((hi - lo).total_seconds() / 86400)
+        out["first_day"], out["last_day"] = (lo.date().isoformat(),
+                                             hi.date().isoformat())
+    except Exception:
+        pass
+    dur = None
+    try:
+        from pm4py_ucm.util.timing import case_durations
+        dur = case_durations(d).dropna()
+        if len(dur):
+            out["cycle_median"] = float(dur.median())
+            out["cycle_p95"] = float(dur.quantile(0.95))
+    except Exception:
+        pass
+    try:                                  # the slowest activity
+        if f.get("interval"):
+            st_ = pd.to_datetime(d["start_timestamp"], utc=True,
+                                 errors="coerce")
+            per = (t - st_).dt.total_seconds()
+        else:
+            prev = t.groupby(d[case].to_numpy()).shift(1)
+            per = (t - prev).dt.total_seconds()
+        med = per.groupby(d[act].to_numpy()).median().dropna()
+        med = med[med > 0]
+        if len(med):
+            out["slowest_activity"] = (str(med.idxmax()), float(med.max()))
+    except Exception:
+        pass
+    try:                                  # rework: an activity done again
+        cnt = d.groupby([case, act], sort=False).size()
+        again = cnt[cnt > 1]
+        n_cases = f.get("n_cases") or 1
+        out["rework_share"] = float(
+            again.index.get_level_values(0).nunique() / n_cases)
+        if len(again):
+            out["rework_top"] = str(again.groupby(level=1).size().idxmax())
+    except Exception:
+        pass
+    try:                                  # the costly step
+        cols = [c for c in cost_columns if c in d.columns]
+        if cols:
+            cost = sum(pd.to_numeric(d[c], errors="coerce").fillna(0)
+                       for c in cols)
+            by = cost.groupby(d[act].to_numpy()).sum()
+            if by.sum() > 0:
+                out["cost_hotspot"] = (str(by.idxmax()),
+                                       float(by.max() / by.sum()))
+    except Exception:
+        pass
+    try:                                  # the main paths
+        seqs = d.groupby(case, sort=False)[act].agg(tuple)
+        vc = seqs.value_counts()
+        out["top_variant_share"] = float(vc.iloc[0] / vc.sum())
+        out["variants_80"] = int(np.searchsorted(
+            np.cumsum(vc.to_numpy()) / vc.sum(), 0.8) + 1)
+        out["top_activity"] = str(d[act].value_counts().index[0])
+    except Exception:
+        pass
+    try:                                  # hand-offs and the busiest
+        if "org:resource" in d.columns:
+            r = d["org:resource"].astype(object)
+            busiest = r.value_counts()
+            if len(busiest):
+                out["busiest_performer"] = (str(busiest.index[0]),
+                                            int(busiest.iloc[0]))
+            same_case = d[case].to_numpy()[1:] == d[case].to_numpy()[:-1]
+            a_, b_ = r.to_numpy()[:-1], r.to_numpy()[1:]
+            hand = pd.DataFrame({"a": a_, "b": b_})[
+                same_case & (a_ != b_) & pd.notna(a_) & pd.notna(b_)]
+            if len(hand):
+                pairs = hand.value_counts()
+                total = hand["a"].value_counts()
+                share = pairs / total.reindex(
+                    pairs.index.get_level_values(0)).to_numpy()
+                big = share[pairs >= 20]
+                if len(big):
+                    (src, dst), sh = big.idxmax(), float(big.max())
+                    out["handover_top"] = (str(src), str(dst), sh)
+    except Exception:
+        pass
+    try:                                  # the value that changes most
+        lo_v, hi_v = ATTR_VALUES
+        best = None
+        if dur is not None and len(dur):
+            for a, n in f.get("case_attributes") or ():
+                if not lo_v <= int(n) <= hi_v:
+                    continue
+                col = a if a in d.columns else (
+                    f"case:{a}" if f"case:{a}" in d.columns else None)
+                if col is None:
+                    continue
+                val = d.groupby(case, sort=False)[col].first()
+                grp = pd.DataFrame({"v": val.reindex(dur.index),
+                                    "d": dur}).dropna()
+                stats = grp.groupby("v")["d"].agg(["median", "size"])
+                stats = stats[(stats["size"] >= MIN_GROUP)
+                              & (stats["median"] > 0)]
+                if len(stats) < 2:
+                    continue
+                slow, fast = stats["median"].idxmax(), stats["median"].idxmin()
+                ratio = float(stats.loc[slow, "median"]
+                              / stats.loc[fast, "median"])
+                if best is None or ratio > best[4]:
+                    best = (str(a), str(slow), str(fast),
+                            float(stats.loc[slow, "median"]), ratio,
+                            float(stats.loc[fast, "median"]))
+        if best:
+            out["attribute_effect"] = best
+            if best[4] >= EFFECT_RATIO:   # a segment worth a look
+                out["segment_example"] = (best[0], best[1])
+    except Exception:
+        pass
+    return out
 
 
 #: "In this view you can also": the open view's other features.

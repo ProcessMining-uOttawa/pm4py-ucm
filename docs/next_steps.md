@@ -16,6 +16,27 @@ to try next:
 - **in this view you can also** — the open view's other features;
 - **learn** — the walkthrough, the metrics, privacy.
 
+**In every view and window** a collapsed amber panel, *🧭 Next steps
+here*, lists that place's cards: those that apply now with their evidence
+and button, then the others in one line each (done, or when they become
+useful). In a window, a card for another tab of the same window switches
+tab in place; one that opens another window or view leaves this one.
+
+**Before a log is open**, the start page shows three samples to open in
+one click (Insurance claims, Customer refunds, Procure to pay), a gallery
+of what the tool does (real screenshots, cropped to their subject), and the
+journey.
+
+**Evidence from this log.** Cards quote what the run has already computed
+or what one cached pass over the filtered log gives: the slowest activity
+and its median service (or waiting) time, the share of cases that redo an
+activity, the activity that costs most, the share of the most common path
+and how many paths cover 80%, the strongest hand-off between two
+performers, the busiest performer, the attribute value that changes the
+cycle time most (e.g. *Email* cases 2.3× slower than *Online*), the span of
+the log and its cycle-time outliers. The four suggested cards go to four
+different places when they can (variety first, then order).
+
 Plain rules, no AI: deterministic, and every card says why it is there.
 The guide never acts by itself: nothing changes until a button is
 clicked. Opening the window computes nothing new; it reads what the app
@@ -31,7 +52,8 @@ Everything is in one table, `web/ucm_app/guide.py`:
 |---|---|
 | the order of the journey | `STAGES` |
 | when a stage counts as done | `STAGE_DONE` (a stage with no card to offer also counts as done) |
-| a card's text, condition or button | its row in `RULES`: `title`, `why`, `when` (returns the evidence, or `None`), `action` (`view`, `window`, filter `tab`, settings to `set`), `condition` (a few words, for the model and for "Suggested when"), `done` (what was done, for the stage page) |
+| a card's text, condition or button | its row in `RULES`: `title`, `why`, `when` (returns the evidence, or `None`), `action` (`view`, `window`, filter `tab`, settings to `set`), `condition` (a few words, for the model and for "Suggested when"), `done` (what was done, for the stage page), `where` (the other views and windows whose panel shows it) |
+| the numbers the cards quote | `log_facts` / `_context_facts` (one pass over the filtered log, cached per filter) |
 | the order of the cards | the order of the rows: cards of the stages not done come first, in stage order, then in table order |
 | the granularity | add, split or merge rows |
 | a threshold | the named constants above the rules (`MANY_ACTIVITIES = 30`, `VARIANT_RATIO = 0.2`, …) |
@@ -54,29 +76,51 @@ branch per card, labelled with the rule's condition. It writes a `.jucm`
 for jUCMNav and one SVG per map, so the model always shows what the app
 does.
 
-## The rules (as of #194)
+## The rules
 
-| Stage | Card | Shown when |
-|---|---|---|
-| Open | Open a log | no log open |
-| Open | Map the table's columns | table log, columns not mapped |
-| Prepare | Keep complete cases | 1–30% of cases start or end with a rare activity |
-| Prepare | Collapse repeated events | an activity repeats in a row |
-| Prepare | Merge near-duplicate activities | names differing only in case, spaces or punctuation |
-| Prepare | Focus on the main activities | more than 30 activities |
-| Prepare | Keep the main variants | at least 20 variants, more than 20% of cases |
-| Mine | Mine the map | not mined yet |
-| Mine | Drop infrequent paths | the map has more than 80 elements |
-| Mine | Split the map into sub-maps | one map with more than 60 elements |
-| Explain | Look at the cases that do not fit | fitness below 100%, Scenarios not visited |
-| Explain | See where time goes | heat-map off |
-| Explain | Price the process | cost columns mapped |
-| Explain | Who hands work to whom | several performers |
-| Explain | Build a dashboard | no dashboard yet |
-| Explain | Refine the filters | fitness below 80%, no filter, Scenarios visited |
-| Compare | Ask the split advisor | a case attribute with 2–12 values |
-| Compare | Split by attribute | the advisor says *split* |
-| Compare | Compare a family of models | an attribute with 2–12 values, the advisor does not say *split* |
-| Share | Pseudonymise before sharing | several performers, privacy off |
-| Share | Save your work | unsaved changes |
-| Share | Export the model | saved |
+Generated from `RULES` (`python tools/guide_journey_ucm.py --docs` prints this table); a test checks every card is listed.
+
+| Stage | Card | Suggested when | Opens | Also shown in |
+|---|---|---|---|---|
+| Open | Open a log | no log open | Open… |  |
+| Open | Map the table's columns | table log, columns not mapped | Open… |  |
+| Prepare | Keep complete cases | 1-30% of cases start or end rarely | Filter the log… › Cleaning |  |
+| Prepare | Collapse repeated events | an activity repeats in a row | Filter the log… › Cleaning |  |
+| Prepare | Merge near-duplicate activities | near-duplicate activity names | Rename activities… | Filter the log… |
+| Prepare | Focus on the main activities | more than 30 activities | Filter the log… › Activities | Model |
+| Prepare | Keep the main variants | variants > 20% of cases | Filter the log… › Variants | Scenarios |
+| Prepare | Look at one period | the log spans more than 18 months | Filter the log… › Time window | Dashboards |
+| Prepare | Set the extreme cases aside | slowest 5% > 5× the median | Filter the log… › Cycle time | Dashboards, Model |
+| Prepare | Focus on one segment | case attributes, no ƒ condition | Filter the log… › Cases (ƒ) | Dashboards |
+| Mine | Mine the map | not mined yet | Model |  |
+| Mine | Drop infrequent paths | map > 80 elements | Model | Custom decomposition |
+| Mine | Split the map into sub-maps | one map > 60 elements | Custom decomposition | Model |
+| Mine | Show who does what | performers in the log, none on the map | Log columns & costs… | Model, Organisation |
+| Mine | Use the cost columns | cost-like columns, none used | Log columns & costs… | Model, Organisation, Dashboards |
+| Mine | See it in BPMN | a model is mined | Model |  |
+| Explain | Look at the cases that do not fit | fitness < 100% | Scenarios | Model |
+| Explain | See where the time goes | heat-map off | Performance overlay… | Model |
+| Explain | Price the process | cost columns mapped | Organisation | Model, Performance overlay…, Log columns & costs… |
+| Explain | Who hands work to whom | several performers | Organisation | Model |
+| Explain | Find the rework | 5% of cases redo an activity | Performance overlay… | Model, Dashboards |
+| Explain | Read the main paths | a model is mined | Scenarios |  |
+| Explain | Build a dashboard | no dashboard yet | Dashboards | Model |
+| Explain | Explain the choices | case attributes | Scenarios |  |
+| Explain | Find the costly step | one activity > 25% of the cost | Performance overlay… | Model, Organisation |
+| Explain | The strongest hand-off | hand-offs between performers | Organisation |  |
+| Explain | Each performer's profile | several performers | Organisation |  |
+| Explain | Replay or simulate | a model is mined | Scenarios |  |
+| Explain | Measure what matters to you | a model is mined | Dashboards |  |
+| Explain | Ask an LLM about it | a model is mined | Dashboards |  |
+| Explain | Refine the filters | fitness < 80%, no filter | Filter the log… › Variants | Scenarios |
+| Compare | A value that changes everything | one value 1.5× slower than another | Family | Dashboards, Model, Split by attribute… |
+| Compare | Ask the split advisor | a case attribute with 2-12 values | Split by attribute… | Model, Family |
+| Compare | Split by attribute | advisor: split | Split by attribute… | Model, Family |
+| Compare | Compare a family of models | advisor: one process, variations | Family | Split by attribute…, Model |
+| Compare | Share the family as a report | Family view visited | Family |  |
+| Compare | Compare two members | Family view visited | Family |  |
+| Share | Pseudonymise before sharing | people named, privacy off | Filter the log… › Privacy | Save… |
+| Share | Save your work | unsaved changes | Save… |  |
+| Share | Export the model | saved | Save… | Model |
+| Share | Redo it in Python | a model is mined | Save… |  |
+| Share | Send it with its log | a model is mined, never saved | Save… |  |
