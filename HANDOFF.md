@@ -227,6 +227,16 @@ move what merged after the last tag into the new section. Creating the
 GitHub release can start `publish.yml`, whose upload waits at the `pypi`
 gate: for these pre-releases, do not approve it (cancel the run).
 
+**V7 launcher and concurrent sessions** (after 0.10.0a2): every browser
+session runs `web/streamlit_app_v7.py` in its own thread over one
+`sys.modules`. The #222 refresh dropped the `ucm_app` modules whenever one
+was unstamped — i.e. while another session was still importing them —
+giving `KeyError: 'ucm_app'` when two sessions started together. Now: only
+a *stamped* module can be stale, a purge waits (20 s at most) until no
+other run is active, and the shared state is a module in `sys.modules`
+(`_ucm_launcher_state`), since the launcher's globals are rebuilt on every
+run. `tests/test_v7_launcher.py` drives it with a fake package.
+
 ---
 
 **0.9.7 is released.** Two features and one sidebar change: the

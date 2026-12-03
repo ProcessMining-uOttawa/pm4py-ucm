@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Web app V7: the launcher (`web/streamlit_app_v7.py`) no longer breaks a
+  session when another one starts at the same time (`KeyError:
+  'ucm_app'`). Its refresh of the helper modules after a source change now
+  ignores modules a run is still importing and waits until no other run is
+  using them; its state is shared by every session.
+
+### Changed
+
+- Web app V7: the start page's journey is a strip of the six stage names
+  (each one's description on hover) that wraps on a narrow window, instead
+  of six columns of text.
+
 ## [0.10.0a2] — 2026-12-03 (pre-release)
 
 The second pre-release of web app **V7**: privacy before sharing, and a

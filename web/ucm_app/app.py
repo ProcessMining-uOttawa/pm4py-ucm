@@ -3495,11 +3495,19 @@ def _start_page() -> None:
     st.markdown("#### The journey")
     st.caption("The **🧭 Next steps** button suggests what to do next at "
                "every stage, from your log's own numbers.")
-    cols = st.columns(len(_guide.STAGES))
-    for col, (sid, label) in zip(cols, _guide.STAGES):
-        with col.container(border=True, height="stretch"):
-            st.markdown(f"**{label}**")
-            st.caption(_guide.STAGE_BLURB.get(sid, ""))
+    # The stage names only, as a strip that wraps on a narrow window (six
+    # columns of text did not fit a phone); each one's line on hover.
+    chips = " <i>›</i> ".join(
+        f'<span title="{_html_escape_min(_guide.STAGE_BLURB.get(sid, ""))}">'
+        f"{_html_escape_min(label)}</span>" for sid, label in _guide.STAGES)
+    st.html(
+        "<style>.pm-start-journey{display:flex;flex-wrap:wrap;gap:8px;"
+        "align-items:center}.pm-start-journey span{padding:4px 14px;"
+        "border-radius:14px;border:1px solid var(--pm-view-bd,#2e8b57);"
+        "color:var(--pm-view-fg,#1e6b3a);font-weight:600;cursor:help}"
+        ".pm-start-journey i{font-style:normal;"
+        "color:var(--pm-muted,#999)}</style>"
+        f'<div class="pm-start-journey">{chips}</div>')
 
 
 @st.dialog("Save or export", width="large")
