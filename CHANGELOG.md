@@ -132,6 +132,12 @@ is an alpha, beta, release candidate or development version.
   (`web/ucm_app/guide.py`): order, wording, thresholds and granularity
   change by editing it. `tools/guide_journey_ucm.py` draws the journey as a
   Use Case Map from the same table. See `docs/next_steps.md`.
+- Web app V7 (#194 fixes): the Custom decomposition preview keeps a tree of
+  one map per level at its own size instead of stretching it to the
+  window's width; 🧭 Next steps offers the notation *not* shown (UCM when
+  the model is in BPMN), and the Dashboards view's cards start with how to
+  build a dashboard (✦ Suggest, + Add widget, ✎, targets, Pin ▦); the card
+  for an LLM brief, a feature the app does not have yet (#163), is gone.
 - Web app V7 (#194 follow-up): a **start page** before a log is open
   (three samples in one click, a gallery of what the tool does, the
   journey); a **🧭 Next steps here** panel in every view and window with

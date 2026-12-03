@@ -226,6 +226,26 @@ def outline_svg(outline: List[Dict[str, Any]], *,
     return "".join(parts)
 
 
+def svg_width(svg: str) -> int:
+    """The natural width of an :func:`outline_svg` drawing, in pixels."""
+    import re
+    m = re.search(r'width="(\d+)"', svg or "")
+    return int(m.group(1)) if m else 0
+
+
+#: Wider than this, the preview fills the window; narrower (a deep chain
+#: of one map per level), it keeps its own size instead of being blown up
+#: to the window's width and pages tall.
+PREVIEW_STRETCH_FROM = 640
+
+
+def preview_width(svg: str):
+    """``st.image``'s width for the preview: the drawing's own width, or
+    ``"stretch"`` when it is wide enough to need the room."""
+    w = svg_width(svg)
+    return "stretch" if (not w or w >= PREVIEW_STRETCH_FROM) else w
+
+
 def outline_lines(outline: List[Dict[str, Any]]) -> str:
     """The map tree as an indented Markdown list (for wide trees)."""
     return "\n".join(
