@@ -217,6 +217,16 @@ the view bar linking to the stable app. Bump to `0.10.0a2` / `b1` / `rc1`
 in the same three places (pyproject, `__version__`,
 `codegen.GENERATOR_VERSION`); the label disappears at `0.10.0`.
 
+**0.10.0a2** (2026-12-03): the second GitHub pre-release on `next`, again
+**not on PyPI**: Privacy (#186), 🧭 Next steps with the start page and
+the per-view/per-window panels (#194, PRs #223–#225). Trap seen while
+cutting it: PRs that branch before a pre-release and merge after it add
+their CHANGELOG lines under the *dated* pre-release section (their anchor
+lines moved there); before cutting, check `[Unreleased]` is not empty and
+move what merged after the last tag into the new section. Creating the
+GitHub release can start `publish.yml`, whose upload waits at the `pypi`
+gate: for these pre-releases, do not approve it (cancel the run).
+
 ---
 
 **0.9.7 is released.** Two features and one sidebar change: the

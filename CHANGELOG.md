@@ -7,6 +7,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0a2] — 2026-12-03 (pre-release)
+
+The second pre-release of web app **V7**: privacy before sharing, and a
+guide on every page. Not published on PyPI (`pip install pm4py-ucm` still
+installs 0.9.7); a GitHub pre-release marks the tag.
+
+### Added
+
+- `pseudonymise(log, cases=True, resources=True, roles=False,
+  attributes={...}, time_shift=False, case_jitter=0, seed=None)` (#186,
+  `util.privacy`): numbered pseudonyms (`Case 1…` by case start,
+  `Resource 1…` busiest first, `Role 1…`, `<attribute> 1…`), attributes
+  kept, dropped, pseudonymised or binned, dates moved by whole weeks
+  (durations and weekdays unchanged), optionally each case by its own
+  random ±N weeks on top (cases then numbered by their shifted start);
+  returns the log and the mapping. Deterministic, never hash-based.
+  `translate_formula` / `shift_time_text` restate ƒ conditions and dates.
+  See `docs/privacy.md`. Idea credited to the logprep4pm authors.
+
+### Changed
+
+- Web app V7 (#186): a **Privacy** tab, first in *Filter the log…*:
+  pseudonymise case IDs, resources, roles and chosen attributes, shift
+  dates by whole weeks and, optionally, each case by its own random ±N
+  weeks (with a note on what that blurs), applied first on the whole log,
+  with the mapping as a download (never saved anywhere). Filters naming
+  pseudonymised values (ƒ, time window) are restated. *Save… › Bundle*
+  gets a working *Pseudonymise first* box, and a bundle saved with the
+  step on ships the pseudonymised log, never the original or the mapping.
+  A *pseudonymised* chip on the log card. A test searches every export
+  for an original case ID or resource name.
+- Web app V7 (#194): **🧭 Next steps.**
+  - An amber *Next steps* button forms the view bar's **Guide** group on
+    every view (full width under the view dropdowns on a narrow window).
+    Its window shows the journey (Open › Prepare › Mine › Explain ›
+    Compare › Share; click a stage for all of its steps — suggested now,
+    done, or when they become useful), up to four suggested cards going to
+    different places, each with its evidence and a button that opens the
+    right view, window or filter tab, the open view's other features, and
+    links to learn more.
+  - A collapsed **🧭 Next steps here** panel under every view's title and
+    in every window lists that place's cards, its own features first (the
+    Dashboards view starts with ✦ Suggest and + Add widget).
+  - 45 plain rules in one table (`web/ucm_app/guide.py`), their evidence
+    quoting this log: the slowest activity, rework, the costly step, the
+    main paths, the strongest hand-off, the attribute value that slows
+    cases most, cycle-time outliers, the log's span. The notation card
+    offers the one not shown. Order, wording, thresholds and granularity
+    change by editing the table; `tools/guide_journey_ucm.py` draws the
+    journey as a Use Case Map from it and prints the rule table of
+    `docs/next_steps.md` (held by a test).
+- Web app V7 (#194): a **start page** before a log is open: three samples
+  in one click, a gallery of what the tool does (real screenshots), and
+  the journey.
+- Web app V7: the **Custom decomposition** preview draws a narrow tree
+  (one map per level) centred on a full-width canvas at the box size of a
+  wide tree, and long labels in capitals fit their boxes; the ✎ next to
+  *Decomposition* is always enabled and opens the Custom window from the
+  current choice (Cancel keeps that choice).
+
 ## [0.10.0a1] — 2026-12-02 (pre-release)
 
 The first pre-release of the 0.10 line: web app **V7**, from the `next`
@@ -49,16 +109,6 @@ is an alpha, beta, release candidate or development version.
   activities, how="any"|"all")` and `filter_cases_without(log,
   activities)` — whole cases, on the case as recorded, ties included.
   Ideas credited to the logprep4pm authors.
-- `pseudonymise(log, cases=True, resources=True, roles=False,
-  attributes={...}, time_shift=False)` (#186, `util.privacy`): numbered
-  pseudonyms (`Case 1…` by case start, `Resource 1…` busiest first,
-  `Role 1…`, `<attribute> 1…`), attributes kept, dropped, pseudonymised or
-  binned, dates moved by whole weeks (durations and weekdays unchanged),
-  optionally each case by its own random ±N weeks on top (`case_jitter`,
-  `seed`; cases then numbered by their shifted start); returns the log and
-  the mapping. Deterministic, never hash-based.
-  `translate_formula` / `shift_time_text` restate ƒ conditions and dates.
-  See `docs/privacy.md`. Idea credited to the logprep4pm authors.
 - `collapse_repeats(log, activities=None, within=None, keep="first"|"last"|
   "merge", agg=None)` (#184, `util.repeats`): runs of the same activity in
   a case collapse to their first or last event, or merge into one (first
@@ -123,43 +173,6 @@ is an alpha, beta, release candidate or development version.
   complete cases (start / end activities with case counts), trace length,
   and cases with / without activities, each saying how many cases it keeps;
   carried by projects and the Python export.
-- Web app V7 (#194): **🧭 Next steps**, an amber button forming the view
-  bar's *Guide* group on every view: the journey (Open › Prepare › Mine ›
-  Explain › Compare › Share; click a stage for all of its steps — suggested,
-  done, or when they become useful), up to four suggested cards with their evidence from the
-  log and a button that opens the right view or window, the open view's
-  other features, and links to learn more. 22 plain rules in one table
-  (`web/ucm_app/guide.py`): order, wording, thresholds and granularity
-  change by editing it. `tools/guide_journey_ucm.py` draws the journey as a
-  Use Case Map from the same table. See `docs/next_steps.md`.
-- Web app V7 (#194 fixes): the Custom decomposition preview draws a narrow
-  tree (one map per level) centred on a full-width canvas, at the box size
-  of a wide tree, instead of blowing it up to the window's width; long
-  labels in capitals no longer overflow their box;
-  the ✎ next to *Decomposition* is always enabled and opens the Custom
-  window from the current choice (Cancel keeps that choice); 🧭 Next steps offers the notation *not* shown (UCM when
-  the model is in BPMN), and the Dashboards view's cards start with how to
-  build a dashboard (✦ Suggest, + Add widget, ✎, targets, Pin ▦); the card
-  for an LLM brief, a feature the app does not have yet (#163), is gone.
-- Web app V7 (#194 follow-up): a **start page** before a log is open
-  (three samples in one click, a gallery of what the tool does, the
-  journey); a **🧭 Next steps here** panel in every view and window with
-  that place's cards; 42 rules (was 22) whose evidence quotes this log's
-  numbers — slowest activity, rework, the costly step, main paths, the
-  strongest hand-off, the attribute value that slows cases most, outliers,
-  the log's span; the suggested cards go to different places first. The
-  rules table in `docs/next_steps.md` is generated from the code
-  (`tools/guide_journey_ucm.py --docs`).
-- Web app V7 (#186): a **Privacy** tab, first in *Filter the log…*:
-  pseudonymise case IDs, resources, roles and chosen attributes, shift
-  dates by whole weeks and, optionally, each case by its own random ±N
-  weeks (with a note on what that blurs), applied first on the whole log, with the mapping as a download
-  (never saved anywhere). Filters naming pseudonymised values (ƒ, time
-  window) are restated. *Save… › Bundle* gets a working *Pseudonymise
-  first* box, and a bundle saved with the step on ships the pseudonymised
-  log, never the original or the mapping. A *pseudonymised* chip on the
-  log card. A test searches every export for an original case ID or
-  resource name.
 - Web app V7 (#184): **Repeated events** at the top of the Cleaning tab:
   collapse runs of one activity (first, last or merged, the cost columns
   summed), optionally only within *n* seconds and only for chosen
