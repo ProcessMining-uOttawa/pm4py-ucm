@@ -27,7 +27,7 @@ import json
 from typing import Any, Dict, List, Optional, Tuple
 
 from .dashboards import unwrap_registry
-from .registry import defaults
+from .registry import REGISTRY, Export, defaults
 from .schema import ProjectDoc
 
 # The generator's own version marker, surfaced in the script header. Kept in
@@ -543,16 +543,6 @@ def _save_image(fn, *args, **kwargs):
 # Value helpers.
 # ---------------------------------------------------------------------------
 
-def _as_dict(pairs: Any) -> Dict[str, Any]:
-    """Normalise a ``[[k, v], ...]`` (JSON round-tripped tuple list) or a dict
-    into a plain dict."""
-    if not pairs:
-        return {}
-    if isinstance(pairs, dict):
-        return dict(pairs)
-    return {k: v for k, v in pairs}
-
-
 def _resolved_config(doc: ProjectDoc) -> Dict[str, Any]:
     """Registry defaults overlaid with the project's stored config (known ids
     only; unknown/extra keys are ignored for codegen)."""
@@ -563,11 +553,20 @@ def _resolved_config(doc: ProjectDoc) -> Dict[str, Any]:
     return cfg
 
 
-def _decomposition_literal(value: Any) -> str:
-    """Emit ``"off"`` or a dict literal for the decomposition argument."""
-    if value in (None, "off", "", [], {}):
-        return '"off"'
-    return repr(_as_dict(value))
+def _section_lines(cfg: Dict[str, Any], section: str) -> List[str]:
+    """The CONFIG constants of one section, from the registry (#204): each
+    exported parameter in registry order, its comment above it and a blank
+    line before it when it starts a group."""
+    lines: List[str] = []
+    for p in REGISTRY:
+        ex = p.export
+        if not isinstance(ex, Export) or ex.section != section:
+            continue
+        if ex.gap:
+            lines.append("")
+        lines += [f"# {c}" for c in ex.comment]
+        lines.append(f"{p.export_name} = {ex.literal(cfg[p.id])}")
+    return lines
 
 
 # ---------------------------------------------------------------------------
@@ -634,74 +633,12 @@ def _config(
         if log.csv_columns else "CSV_COLUMNS = None",
         f"OUT_DIR = Path({out_dir!r})",
         "",
-        f"NOISE_THRESHOLD = {float(cfg['noise_threshold'])!r}",
-        f"MIN_SUPPORT = {float(cfg['min_support'])!r}",
-        f"NOTATION = {cfg['notation']!r}",
-        f"DECOMPOSITION = {_decomposition_literal(cfg['decomposition'])}",
-        "# Split the model along a case attribute (one stub per value), or "
-        "None.",
-        f"SPLIT_ATTRIBUTE = {cfg['split_attribute']!r}",
-        "# Infrequent paths removed from the mined tree: a branch walked by "
-        "fewer",
-        "# cases than the first, or below the second as a share of its "
-        "decision",
-        "# point (a fraction: 0.05 = 5 %). Both 0 = keep everything.",
-        f"PRUNE_MIN_CASES = {int(cfg['prune_min_cases'])!r}",
-        f"PRUNE_MIN_SHARE = {float(cfg['prune_min_share'])!r}",
-        "# True drops the cases that walked a removed path; False keeps "
-        "them.",
-        f"PRUNE_DROP_CASES = {bool(cfg['prune_drop_cases'])!r}",
-        f"RESOURCE_ATTRIBUTE = {cfg['resource_attribute']!r}",
-        "# The hand-over of work between performers (the Organisation "
-        "view):",
-        "# mined when True; edges coloured by 'count' (blue), 'delay' (red) "
-        "or",
-        "# 'cost' per hand-off (brown); pairs with fewer hand-offs than the",
-        "# threshold hidden.",
-        f"HANDOVER_MINED = {bool(cfg['handover_mined'])!r}",
-        f"HANDOVER_COLOUR = {str(cfg['handover_colour'] or 'count')!r}",
-        f"HANDOVER_MIN_COUNT = {int(cfg['handover_min_count'])!r}",
-        "# The log's cost columns (their sum per event is the event's cost) "
-        "and the",
-        "# currency label; None or [] = no cost metrics.",
-        f"COST_COLUMNS = {list(cfg['cost_columns']) if cfg['cost_columns'] else None!r}",
-        f"CURRENCY = {str(cfg['currency'] or '')!r}",
-        f"OVERLAY_NODES = {list(cfg['overlay_nodes'])!r}",
-        f"OVERLAY_EDGES = {list(cfg['overlay_edges'])!r}",
-        f"OVERLAY_REPLAY = {bool(cfg['overlay_replay'])!r}",
-        f"OVERLAY_HEATMAP = {bool(cfg['overlay_heatmap'])!r}",
-        f"OVERLAY_HEATMAP_SCOPE = {cfg['overlay_heatmap_scope']!r}",
-        f"FILTER_SPEC = {_as_dict(cfg['filter_spec'])!r}",
     ]
+    lines += _section_lines(cfg, "core")
     if include_scenarios:
-        lines += [
-            "",
-            f"SCENARIO_STRATEGY = {cfg['scenario_strategy']!r}",
-            f"SCENARIO_GROUP_NAME = {cfg['scenario_group_name']!r}",
-            "SCENARIO_MAX_LOOP_ITERATIONS = "
-            f"{int(cfg['scenario_max_loop_iterations'])!r}",
-            "SCENARIO_DECISION_TREE_MAX_DEPTH = "
-            f"{int(cfg['scenario_decision_tree_max_depth'])!r}",
-            "",
-            "# The Simulation highlight, as the app had it. The mode is "
-            "the stored identifier, never a UI label.",
-            f"SIMULATION_MODE = {cfg['simulation_mode']!r}",
-            f"SIMULATION_SCENARIOS = {list(cfg['simulation_scenarios'])!r}",
-            f"SIMULATION_A = {cfg['simulation_a']!r}",
-            f"SIMULATION_B = {cfg['simulation_b']!r}",
-        ]
+        lines += [""] + _section_lines(cfg, "scenarios")
     if include_family:
-        inc = cfg["family_include_values"]
-        inc_literal = repr(_as_dict(inc)) if inc else "None"
-        lines += [
-            "",
-            f"FAMILY_ATTRS = {list(cfg['family_attrs'])!r}",
-            f"FAMILY_MIN_CASES = {int(cfg['family_min_cases'])!r}",
-            f"FAMILY_MAX_VALUES = {int(cfg['family_max_values'])!r}",
-            f"FAMILY_BINS = {int(cfg['family_bins'])!r}",
-            f"FAMILY_INCLUDE_VALUES = {inc_literal}",
-            f"FAMILY_DEDUP = {bool(cfg['family_dedup'])!r}",
-        ]
+        lines += [""] + _section_lines(cfg, "family")
     if include_dashboards:
         # The saved dashboards (widget specs + dashboard-level filters), as
         # data. Each is rendered to a self-contained interactive HTML file.

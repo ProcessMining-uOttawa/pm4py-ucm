@@ -372,26 +372,58 @@ def test_generator_version_matches_package():
         "codegen.GENERATOR_VERSION is out of sync with the package version")
 
 
-def test_every_registry_id_is_handled_or_intentionally_ignored():
-    """Drift guard: a new registry param must be wired into codegen (or added
-    to the ignore set with a reason), so the exporter can't silently omit it."""
-    # UI-state params that do not shape the emitted pipeline. (The heat-map
-    # settings — overlay_heatmap / overlay_heatmap_scope — ARE emitted now, so
-    # the exported render calls reproduce the heat-map; they are not ignored.)
-    ignored = {
-        "compare_a", "compare_b",  # Compare-view selection, no pipeline effect
-        "active_view",             # which tab was open
-        "csv_columns",             # carried on the LogRef, emitted from there
-    }
+def test_every_registry_param_decides_its_export():
+    """Drift guard (#204): a new registry param says how the exported script
+    carries it — an ``Export`` (its CONFIG constant) or ``NotExported`` with
+    the reason — so the exporter can't silently omit it."""
+    from sessions.registry import REGISTRY, Export, NotExported
+    for p in REGISTRY:
+        assert isinstance(p.export, (Export, NotExported)), (
+            f"registry param {p.id!r} has no export: give it an Export "
+            f"(its CONFIG constant) or NotExported('why')")
+        if isinstance(p.export, NotExported):
+            assert p.export.reason.strip(), f"{p.id}: say why it is not exported"
+
+
+def test_every_exported_constant_is_written_and_used():
+    """Each exported parameter's constant is in the CONFIG block, and the
+    pipeline code below it uses it (a constant nobody reads is a bug)."""
+    from sessions.registry import REGISTRY, Export
     src = generate_script(
         _doc({"family_attrs": ["country"]}), include_scenarios=True)
-    for pid in param_ids():
-        if pid in ignored:
+    # The CONFIG block runs from its banner to the first blank-line pair;
+    # the pipeline code is everything after it.
+    rest = src[src.index("# --- CONFIG"):]
+    block, code = rest[:rest.index("\n\n\n")], rest[rest.index("\n\n\n"):]
+    for p in REGISTRY:
+        if not isinstance(p.export, Export):
             continue
-        token = pid.upper()
-        assert token in src, (
-            f"registry param {pid!r} is not handled by codegen; wire it in "
-            f"or add it to the ignore set with a reason")
+        name = p.export_name
+        assert re.search(rf"^{name} = ", block, re.M), (
+            f"{name} ({p.id}) is not in the CONFIG block")
+        assert re.search(rf"\b{name}\b", code), (
+            f"{name} ({p.id}) is written in CONFIG but no pipeline code "
+            f"uses it")
+
+
+def test_config_sections_follow_the_include_flags():
+    """Scenario and family constants are written only when the script
+    includes that step; the core ones always."""
+    from sessions.registry import REGISTRY, Export
+    by_section = {}
+    for p in REGISTRY:
+        if isinstance(p.export, Export):
+            by_section.setdefault(p.export.section, []).append(p.export_name)
+    bare = generate_script(_doc({}), include_scenarios=False,
+                           include_family=False)
+    full = generate_script(_doc({}), include_scenarios=True,
+                           include_family=True)
+    for name in by_section["core"]:
+        assert re.search(rf"^{name} = ", bare, re.M)
+    for sec in ("scenarios", "family"):
+        for name in by_section[sec]:
+            assert not re.search(rf"^{name} = ", bare, re.M), name
+            assert re.search(rf"^{name} = ", full, re.M), name
 
 
 def test_defaults_covers_all_ids():

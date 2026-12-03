@@ -547,13 +547,16 @@ For a setting edited by one widget — the usual case:
    main-area widget of a view that is not always rendered — §7).
 2. Add one `Param` to `web/sessions/registry.py` naming that key and its
    `bind` (`"key"`, `"sticky"` or `"slot"`, §5), with `to_widget` /
-   `from_widget` if the widget shows something other than the stored value.
-   The generic gather and restore now carry it; there is no app code to
-   write.
+   `from_widget` if the widget shows something other than the stored value,
+   and its `export`: `Export(...)` (section, literal, comment) writes its
+   constant into the exported script's CONFIG block, `NotExported("why")`
+   leaves it out (#204). The generic gather, restore and CONFIG block now
+   carry it; there is no app code to write. The only line left is the one
+   in the exported pipeline that *uses* the constant
+   (`web/sessions/codegen.py`, [`code_export.md`](code_export.md)): the
+   export guard fails until something does.
 3. Add a value for it to `FULL_VALUES` in `tests/test_sessions_registry.py`,
    and run the tests — the drift guards tell you if you missed a step.
-4. If an exported script should honour it, emit it in
-   `web/sessions/codegen.py` ([`code_export.md`](code_export.md)).
 
 A setting that needs more than one key is `bind="custom"` (keep its
 `widget` for the guard): gather it in the app's `_proj_values` dict and
