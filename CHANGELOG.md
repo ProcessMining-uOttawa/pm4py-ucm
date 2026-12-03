@@ -135,7 +135,9 @@ is an alpha, beta, release candidate or development version.
 - Web app V7 (#194 fixes): the Custom decomposition preview draws a narrow
   tree (one map per level) centred on a full-width canvas, at the box size
   of a wide tree, instead of blowing it up to the window's width; long
-  labels in capitals no longer overflow their box; 🧭 Next steps offers the notation *not* shown (UCM when
+  labels in capitals no longer overflow their box;
+  the ✎ next to *Decomposition* is always enabled and opens the Custom
+  window from the current choice (Cancel keeps that choice); 🧭 Next steps offers the notation *not* shown (UCM when
   the model is in BPMN), and the Dashboards view's cards start with how to
   build a dashboard (✦ Suggest, + Add widget, ✎, targets, Pin ▦); the card
   for an LLM brief, a feature the app does not have yet (#163), is gone.

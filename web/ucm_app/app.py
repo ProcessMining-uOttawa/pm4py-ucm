@@ -4176,6 +4176,18 @@ def _decomp_start_from(mx: int, mn: int) -> None:
     ss[_win.draft_key("decomp", _decomp.BR)] = _decomp.BALANCE
 
 
+def _decomp_edit() -> None:
+    """✎, whatever the box shows: the Custom window, starting from the
+    current choice (a pre-set's sizes; Custom's own; otherwise the last
+    Custom values). Cancel puts the current choice back."""
+    ss = st.session_state
+    cur = ss.get("cfg_decomp_preset", "auto")
+    _decomp_open(cur if cur in _decomp.OPTIONS else "auto")
+    if cur in _decomp.PRESETS:
+        _decomp_start_from(*_decomp.PRESETS[cur])
+    ss["cfg_decomp_preset"] = "Custom"
+
+
 def _decomp_draft_ops_on() -> None:
     for k in _decomp.OPS:
         st.session_state[_win.draft_key("decomp", f"decomp_{k}")] = True
@@ -4577,8 +4589,8 @@ with st.sidebar:
 
     st.subheader(":material/call_split: Decomposition")
     _ss = st.session_state
-    # Custom opens the *Custom decomposition* window (#193); ✎ reopens it
-    # while Custom is on. off, auto and the pre-sets need no window. The
+    # Custom opens the *Custom decomposition* window (#193); ✎ opens it
+    # from any choice, starting from that choice's sizes. off, auto and the pre-sets need no window. The
     # selectbox's value is remembered under _decomp_choice_last, so choosing
     # Custom and then cancelling the window puts the old choice back.
     _seed_choice("cfg_decomp_preset", _decomp.OPTIONS, "auto")
@@ -4601,9 +4613,10 @@ with st.sidebar:
     )
     _dc_edit.button(
         ":material/edit:", key="decomp_edit_btn",
-        disabled=decomposition_preset != "Custom" or "log_bytes" not in _ss,
-        on_click=_decomp_open, args=("Custom",),
-        help="Edit the Custom decomposition.")
+        disabled="log_bytes" not in _ss,
+        on_click=_decomp_edit,
+        help="Set the map sizes by hand (Custom), starting from the "
+             "current choice. Cancel keeps the current choice.")
     _ss["_decomp_choice_last"] = decomposition_preset
     # The four operator rules left the app (always on); a loaded project
     # that turns one off is honoured, and says so here.
