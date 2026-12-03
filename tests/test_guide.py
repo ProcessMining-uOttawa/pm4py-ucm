@@ -87,7 +87,9 @@ def test_every_rule_can_fire():
               _full_facts(table_pending=False, mined=True, ever_saved=True,
                           saved=False),
               _full_facts(table_pending=False, mined=True, cost_columns=(),
-                          views_seen=("Model", "Family"))):
+                          views_seen=("Model", "Family")),
+              _full_facts(table_pending=False, mined=True, notation="BPMN",
+                          dashboards=1, views_seen=("Dashboards",))):
         fired |= {r.id for r in g.RULES if r.when(f)}
     assert fired == {r.id for r in g.RULES}
 
@@ -307,3 +309,40 @@ def test_the_docs_table_is_the_generated_one():
     text = (ROOT / "docs" / "next_steps.md").read_text(encoding="utf-8")
     assert docs_table() in text.replace("\r\n", "\n"), (
         "regenerate with: python tools/guide_journey_ucm.py --docs")
+
+
+
+def test_the_other_notation_is_offered_never_the_one_shown():
+    for shown, offered, quiet in (("UCM", "bpmn", "ucm_notation"),
+                                  ("BPMN", "ucm_notation", "bpmn")):
+        f = _full_facts(table_pending=False, mined=True, notation=shown)
+        assert g.rule_by_id(offered).when(f)
+        assert g.rule_by_id(quiet).when(f) is None
+
+
+def test_the_dashboards_panel_starts_with_how_to_build_one():
+    f = _full_facts(table_pending=False, mined=True, dashboards=0,
+                    views_seen=("Model", "Dashboards"))
+    rows = g.context_cards(f, "Dashboards")
+    first = [r.id for r, s, _t in rows[:2]]
+    assert first == ["dashboard", "add_widget"]
+    assert "Suggest" in rows[0][2] and "Add widget" in rows[1][2]
+    # No card for a feature the app does not have (the LLM brief, #163).
+    assert not any("LLM" in r.title for r in g.RULES)
+
+
+def test_a_one_map_per_level_preview_is_centred_on_a_full_canvas():
+    import re
+    from ucm_app import decomp
+    chain = [{"name": f"M{i}", "depth": i, "parent": i - 1 if i else None,
+              "activities": 5, "stubs": 1} for i in range(8)]
+    svg = decomp.outline_svg(chain)
+    assert decomp.svg_width(svg) == 640          # the canvas, not the tree
+    xs = [float(x) for x in re.findall(r'<rect x="([\d.]+)" y="[\d.]+" '
+                                       r'width="132"', svg)]
+    assert all(abs(x + 66 - 320) < 1 for x in xs)  # every box centred
+    wide = ([{"name": "R", "depth": 0, "parent": None, "activities": 3,
+              "stubs": 6}]
+            + [{"name": f"C{i}", "depth": 1, "parent": 0, "activities": 4,
+                "stubs": 0} for i in range(6)])
+    assert decomp.svg_width(decomp.outline_svg(wide)) > 640

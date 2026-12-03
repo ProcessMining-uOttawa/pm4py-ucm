@@ -98,20 +98,23 @@ Generated from `RULES` (`python tools/guide_journey_ucm.py --docs` prints this t
 | Mine | Show who does what | performers in the log, none on the map | Log columns & costs… | Model, Organisation |
 | Mine | Use the cost columns | cost-like columns, none used | Log columns & costs… | Model, Organisation, Dashboards |
 | Mine | See it in BPMN | a model is mined | Model |  |
+| Mine | See it as a Use Case Map | the model is shown in BPMN | Model |  |
 | Explain | Look at the cases that do not fit | fitness < 100% | Scenarios | Model |
 | Explain | See where the time goes | heat-map off | Performance overlay… | Model |
 | Explain | Price the process | cost columns mapped | Organisation | Model, Performance overlay…, Log columns & costs… |
 | Explain | Who hands work to whom | several performers | Organisation | Model |
 | Explain | Find the rework | 5% of cases redo an activity | Performance overlay… | Model, Dashboards |
 | Explain | Read the main paths | a model is mined | Scenarios |  |
-| Explain | Build a dashboard | no dashboard yet | Dashboards | Model |
+| Explain | Start from a suggested dashboard | no dashboard yet | Dashboards | Model |
+| Explain | Add and arrange widgets | a model is mined, Dashboards visited | Dashboards |  |
+| Explain | Set targets | a dashboard exists | Dashboards |  |
+| Explain | Pin a view to a dashboard | a model is mined | Model | Dashboards, Organisation |
 | Explain | Explain the choices | case attributes | Scenarios |  |
 | Explain | Find the costly step | one activity > 25% of the cost | Performance overlay… | Model, Organisation |
 | Explain | The strongest hand-off | hand-offs between performers | Organisation |  |
 | Explain | Each performer's profile | several performers | Organisation |  |
 | Explain | Replay or simulate | a model is mined | Scenarios |  |
 | Explain | Measure what matters to you | a model is mined | Dashboards |  |
-| Explain | Ask an LLM about it | a model is mined | Dashboards |  |
 | Explain | Refine the filters | fitness < 80%, no filter | Filter the log… › Variants | Scenarios |
 | Compare | A value that changes everything | one value 1.5× slower than another | Family | Dashboards, Model, Split by attribute… |
 | Compare | Ask the split advisor | a case attribute with 2-12 values | Split by attribute… | Model, Family |

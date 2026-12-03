@@ -287,9 +287,34 @@ def _handover(f):
 
 
 def _dashboard(f):
-    if f.get("mined") and not int(f.get("dashboards") or 0) and not _seen(
-            f, "Dashboards"):
-        return "No dashboard yet: suggested ones are built from this log."
+    if f.get("mined") and not int(f.get("dashboards") or 0):
+        return ("No dashboard yet: **✦ Suggest** proposes some from this "
+                "log — its bottlenecks, rework, decision points and the "
+                "attributes that split its cases — each widget with its "
+                "reason.")
+    return None
+
+
+def _add_widget(f):
+    if f.get("mined") and (_seen(f, "Dashboards")
+                           or int(f.get("dashboards") or 0)):
+        return ("**+ Add widget** picks a chart and a metric; on a widget, "
+                "**✎** edits it, its grip reorders it, its corner resizes "
+                "it. **New dashboard** starts another.")
+    return None
+
+
+def _targets(f):
+    if f.get("mined") and int(f.get("dashboards") or 0):
+        return ("In a widget's editor, set a target: the dashboard then "
+                "shows which numbers are on track.")
+    return None
+
+
+def _pin(f):
+    if f.get("mined"):
+        return ("**Pin ▦** in the Model or Organisation toolbar puts the "
+                "map or the hand-over network on a dashboard.")
     return None
 
 
@@ -389,8 +414,11 @@ def _cycle_outliers(f):
 
 def _segment(f):
     ex = f.get("segment_example")
+    e = f.get("attribute_effect")
     if ex and not f.get("attr_expr"):
-        return f"Focus on one segment, e.g. `attr(\"{ex[0]}\") == \"{ex[1]}\"`."
+        tail = (f" — the slowest group, {e[4]:.1f}× slower than *{e[2]}*."
+                if e and e[1] == ex[1] else ".")
+        return f"Keep `attr(\"{ex[0]}\") == \"{ex[1]}\"`" + tail
     return None
 
 
@@ -410,8 +438,16 @@ def _map_costs(f):
 
 
 def _bpmn(f):
-    if f.get("mined"):
-        return "The same model in BPMN: one switch in the Model toolbar."
+    if f.get("mined") and f.get("notation") != "BPMN":
+        return ("The same model in BPMN: the UCM / BPMN switch in the Model "
+                "toolbar.")
+    return None
+
+
+def _ucm_notation(f):
+    if f.get("mined") and f.get("notation") == "BPMN":
+        return ("The same model as a Use Case Map: responsibilities in the "
+                "lanes of their performers, stubs for the sub-maps.")
     return None
 
 
@@ -471,13 +507,6 @@ def _custom_metric(f):
     if f.get("mined") and f.get("top_activity"):
         return (f"Your own measures with ƒ, e.g. the share of cases with "
                 f"`contains(\"{f['top_activity']}\")`.")
-    return None
-
-
-def _llm_brief(f):
-    if f.get("mined"):
-        return ("A brief of this log for an external LLM: you choose what "
-                "leaves the app.")
     return None
 
 
@@ -633,6 +662,12 @@ RULES: Tuple[Rule, ...] = (
                        set=lambda f: {"cfg_notation": "BPMN"}),
          condition="a model is mined",
          done=lambda f: "Shown in BPMN." if f.get("notation") == "BPMN" else None),
+    Rule("ucm_notation", "mine", "See it as a Use Case Map",
+         "Back to the UCM: the notation the tool mines into.",
+         _ucm_notation, Action("Show the UCM", view="Model",
+                               set=lambda f: {"cfg_notation": "UCM"}),
+         condition="the model is shown in BPMN",
+         done=lambda f: "Shown as a UCM." if f.get("mined") and f.get("notation") != "BPMN" else None),
     # ---- Explain
     Rule("non_fitting", "explain", "Look at the cases that do not fit",
          "They are exceptions, errors or a part of the process the map "
@@ -668,12 +703,25 @@ RULES: Tuple[Rule, ...] = (
          "The variants, most common first, as executable scenarios.",
          _top_variant, Action("Scenarios view", view="Scenarios"),
          condition="a model is mined"),
-    Rule("dashboard", "explain", "Build a dashboard",
+    Rule("dashboard", "explain", "Start from a suggested dashboard",
          "Charts of cases, activities and times, suggested from this log.",
          _dashboard, Action("Dashboards view", view="Dashboards"),
          condition='no dashboard yet',
-         done=lambda f: "A dashboard exists." if int(f.get("dashboards") or 0) else ("Dashboards view visited." if _seen(f, "Dashboards") else None),
+         done=lambda f: "A dashboard exists." if int(f.get("dashboards") or 0) else None,
          where=('Model',)),
+    Rule("add_widget", "explain", "Add and arrange widgets",
+         "A dashboard is yours to edit: charts, metrics, layout.",
+         _add_widget, Action("Dashboards view", view="Dashboards"),
+         condition="a model is mined, Dashboards visited"),
+    Rule("targets", "explain", "Set targets",
+         "A goal per widget turns a chart into a check.",
+         _targets, Action("Dashboards view", view="Dashboards"),
+         condition="a dashboard exists"),
+    Rule("pin", "explain", "Pin a view to a dashboard",
+         "The map or the hand-over network, next to the charts.",
+         _pin, Action("Model view", view="Model"),
+         condition="a model is mined",
+         where=("Dashboards", "Organisation")),
     Rule("conditions", "explain", "Explain the choices",
          "Mine the conditions on each fork from the case attributes.",
          _conditions, Action("Scenarios view", view="Scenarios"),
@@ -698,10 +746,6 @@ RULES: Tuple[Rule, ...] = (
     Rule("custom_metric", "explain", "Measure what matters to you",
          "Custom metrics in the ƒ language, on any chart.",
          _custom_metric, Action("Dashboards view", view="Dashboards"),
-         condition="a model is mined"),
-    Rule("llm_brief", "explain", "Ask an LLM about it",
-         "Export a brief of the dashboards for an external LLM.",
-         _llm_brief, Action("Dashboards view", view="Dashboards"),
          condition="a model is mined"),
     Rule("refine", "explain", "Refine the filters",
          "What the map leaves out often points back to the data.",
@@ -861,8 +905,11 @@ def context_cards(f: Facts, where: str) -> List[Tuple[Rule, str, str]]:
             continue
         status, text = next(((st, t) for rr, st, t in stage_cards(
             f, r.stage) if rr.id == r.id))
-        rows.append((rank[status], pos, (r, status, text)))
-    rows.sort(key=lambda t: t[:2])
+        # The place's own features (the card opens it) before the cards it
+        # only shows: in Dashboards, how to build a dashboard comes first.
+        own = 0 if where in (r.action.view, r.action.window) else 1
+        rows.append((rank[status], own, pos, (r, status, text)))
+    rows.sort(key=lambda t: t[:3])
     return [x for *_k, x in rows]
 
 
@@ -1115,9 +1162,12 @@ VIEW_FEATURES: Dict[str, Tuple[str, ...]] = {
         "Each performer's profile: cases, activities, cost, service time.",
     ),
     "Dashboards": (
-        "Suggested dashboards from this log, or your own charts.",
-        "Custom metrics with the ƒ language.",
-        "Export a brief for an external LLM.",
+        "✦ Suggest: dashboards proposed from this log, each widget with its "
+        "reason.",
+        "+ Add widget; ✎ edits a widget, its grip reorders it, its corner "
+        "resizes it.",
+        "Targets per widget, and custom metrics in the ƒ language.",
+        "New dashboard, Load and Save: dashboards travel with the project.",
     ),
 }
 
