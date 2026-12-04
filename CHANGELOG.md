@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   several directly-follows pairs weights its mean by the pairs' waiting
   samples (`PerformanceStats.pair_time_samples`). `docs/metrics.md` §2,
   §3, §7.
+- Scenario simulation: a dynamic stub that enters several plug-ins (every
+  one whose precondition holds) now continues the parent path **once**,
+  when all of them have returned, as Z.151 and the BPMN export's inclusive
+  join specify. Before, each returning plug-in resumed the path on its
+  own, so everything after the stub ran once per plug-in, with no problem
+  reported. Generated families were not affected (their preconditions are
+  exclusive). `docs/scenario_simulation.md`, The simulator.
 
 ## [0.10.0a3] — 2026-12-04 (pre-release)
 

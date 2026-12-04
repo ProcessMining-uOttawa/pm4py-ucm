@@ -74,9 +74,15 @@ be simulated, as jUCMNav does:
   (`multiple_plugins_enabled`) rather than silently picked.
 * **Dynamic** stub: every binding whose precondition holds is entered, a
   binding without a precondition counting as true; none holding is reported
-  (`no_plugin_selected`). This is an assumption, not a validated match —
-  the generators emit only static stubs, so there was nothing to check it
-  against.
+  (`no_plugin_selected`). Plug-ins entered together **rejoin**: the path
+  resumes once on each exit arc, when every plug-in leaving on it has
+  returned (Z.151; the inclusive join of the BPMN export,
+  [`bpmn_export.md`](bpmn_export.md) §3.3). Before 0.10.0 each returning
+  plug-in resumed the parent path on its own, so the rest of the run
+  executed once per plug-in. Family assembly emits dynamic stubs whose
+  preconditions are exclusive, so exactly one plug-in runs there; several
+  at once arise only in hand-built or imported models, and that reading is
+  an assumption, not a match validated against jUCMNav.
 * Two ambiguities are reported rather than guessed, both impossible in a
   generated model: `ambiguous_plugin_return` (one end point bound by several
   stubs — the scheduler carries nodes rather than tokens, so which caller to
