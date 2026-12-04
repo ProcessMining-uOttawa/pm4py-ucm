@@ -563,7 +563,7 @@ conditions — the canonical idiom in jUCMNav.
 | `× (xor)` choice                        | `OrFork` → branches → `OrJoin`                                                |
 | `+ (parallel)`                          | `AndFork` → branches → `AndJoin`                                              |
 | `o (interleaving)`                      | Treated as `+ (parallel)`                                                     |
-| `∨ (or)`                                | Treated as `× (xor)`: an unmarked `OrFork` / `OrJoin`, exported to BPMN as exclusive gateways. Tag both with `node.add_metadata("_op", "OR")` to export inclusive gateways instead ([`docs/bpmn_export.md`](docs/bpmn_export.md) §3.2) |
+| `∨ (or)`                                | Treated as `× (xor)`: an unmarked `OrFork` / `OrJoin`, exported to BPMN as exclusive gateways. Tag both with `node.add_metadata("_op", "OR")` to export inclusive gateways instead ([`docs/bpmn_export.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/bpmn_export.md) §3.2) |
 | `↻ (loop, do, redo)`                    | `OrJoin` → *do* → `OrFork` with `[redo]` back-edge and `[exit]` forward edge   |
 
 After conversion, an `EmptyPoint` simplification pass collapses chains of
