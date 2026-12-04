@@ -81,6 +81,9 @@ def test_bundled_csv_sample_autodetects_and_mines(name):
 
 
 def test_every_bundled_csv_is_covered():
-    """A new CSV sample must come with its expected mapping here."""
-    bundled = {p.name for p in _SAMPLES.glob("*.csv")} - {"devlog.csv"}
+    """A new CSV sample must come with its expected mapping here. The wide
+    sample (one row per case, #183) is not a long log: it is opened through
+    the wide layout and tested in ``tests/test_wide_open.py``."""
+    bundled = {p.name for p in _SAMPLES.glob("*.csv")} - {
+        "devlog.csv", "ClaimsWide.csv"}
     assert bundled == set(_EXPECTED)

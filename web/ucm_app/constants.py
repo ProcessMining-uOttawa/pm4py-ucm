@@ -21,6 +21,9 @@ _SAMPLE_DESCRIPTIONS = {
     "RefundProcess": "customer refund process across three channels (CSV)",
     "CitizenJourneys": "2000 citizens using 55 Greek government services "
                        "(synthetic)",
+    "ClaimsWide": "400 insurance claims, one row per claim with a "
+                  "timestamp column per milestone: a wide table to convert "
+                  "(CSV)",
 }
 
 #: What each bundled sample shows, as tags in the Open window (#188). Checked
@@ -29,6 +32,8 @@ _SAMPLE_FEATURES = {
     "ClaimsPaymentLog": ("roles", "resources", "costs", "start+complete",
                          "case attributes"),
     "CitizenJourneys": ("roles", "start+complete", "case attributes"),
+    "ClaimsWide": ("wide table", "resources", "start+complete",
+                   "case attributes"),
     "devlog": ("resources", "case attributes"),
     "IssueTrackerSyntheticLog": ("roles", "resources"),
     "Procure-to-Pay": ("roles", "resources", "start+complete"),
