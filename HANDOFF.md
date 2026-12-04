@@ -242,8 +242,24 @@ run. `tests/test_v7_launcher.py` drives it with a fake package.
 audit (#228), the registry-driven Python export (#204, PR #229), wide logs
 converted on open with a saved layout (#183, PR #230) and the start page's
 "Did you know?" tips, read from the guide's catalogue (`web/ucm_app/tips.py`,
-PR #231). Next: the 0.10.0 cut-over (merge `next` into `main`, point the
-main app at V7, deprecate V6).
+PR #231).
+
+**0.10.0a4** (2026-12-04): the fourth GitHub pre-release on `next`, again
+**not on PyPI**, fixes only: the QA pass (#233: audit, mutation testing,
+a black-box review), six input-boundary bugs from an external review of
+0.10.0a3 (#234: CSV case ids read as text, wide-table name clashes, mixed
+time zones and sub-second stamps, repeated index labels in performer
+statistics, a fact table with a missing case id), and the launcher. The
+second deployment had shown "Running pm4py-ucm 0.10.0a2" under the a3
+app: `web/streamlit_app_v7.py` refreshed only `ucm_app` after a pull, so
+the server kept the library it had first imported. It now watches
+`ucm_app`, `pm4py_ucm` and `sessions` (`_PKGS`) and drops them together;
+a state left by a launcher with other roots (`state.roots`) is purged
+once, so no reboot is needed for the change itself. Left open from that
+review: the V6-project refusal in `web/sessions/schema.py` names the main
+hosted URL (wrong once that URL serves V7), `publish.yml` has no test
+gate, and CI never starts V7. Next: the 0.10.0 cut-over (merge `next`
+into `main`, point the main app at V7, deprecate V6).
 
 ---
 

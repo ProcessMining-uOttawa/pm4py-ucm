@@ -14,6 +14,17 @@ import name ...``) until the app is rebooted. So before a run the launcher
 drops every cached ``ucm_app`` module when one of their source files changed
 since it was imported, and they import afresh.
 
+The same holds for the library itself (``pm4py_ucm``, which the deployment
+installs from the checkout with ``-e .``) and for ``sessions``: left cached,
+a pull gave a new app over the *previous* library, with the previous version
+number in the rail ("Running pm4py-ucm 0.10.0a2" after 0.10.0a3 was
+deployed) and none of the library's fixes. All three are watched, and
+dropped together, since they hold each other's classes.
+
+A server that was started by a launcher watching fewer packages has those
+packages cached from before the pull, with nothing recorded about them: the
+first run of this launcher drops everything once (``state.roots``).
+
 Every browser session runs this script in its own thread, sharing
 ``sys.modules``. Dropping modules while another session is importing or
 using them broke that session (``KeyError: 'ucm_app'`` when two sessions
@@ -40,7 +51,8 @@ _WEB = Path(__file__).resolve().parent
 if str(_WEB) not in sys.path:
     sys.path.insert(0, str(_WEB))
 
-_PKG = "ucm_app"
+#: The packages whose cached modules follow their source files.
+_PKGS = ("ucm_app", "pm4py_ucm", "sessions")
 _STATE_NAME = "_ucm_launcher_state"
 #: How long a run waits for the other runs to finish before a purge.
 _PURGE_WAIT_S = 20.0
@@ -54,6 +66,7 @@ def _state():
         fresh.cond = threading.Condition()
         fresh.active = 0            # runs in progress
         fresh.stamps = {}           # module name -> mtime when stamped
+        fresh.roots = _PKGS         # the packages this state has watched
         # setdefault: two sessions racing here get the same object.
         st = sys.modules.setdefault(_STATE_NAME, fresh)
     return st
@@ -62,7 +75,8 @@ def _state():
 def _pkg_modules():
     return [(name, mod) for name, mod in list(sys.modules.items())
             if mod is not None
-            and (name == _PKG or name.startswith(_PKG + "."))]
+            and any(name == pkg or name.startswith(pkg + ".")
+                    for pkg in _PKGS)]
 
 
 def _mtime(mod):
@@ -75,7 +89,13 @@ def _mtime(mod):
 
 def _stale(st) -> bool:
     """A stamped module whose source changed since it was stamped. A module
-    without a stamp is being imported by a run right now: not stale."""
+    without a stamp is being imported by a run right now: not stale.
+
+    Also stale: a state left by a launcher that watched other packages
+    (the server has been running since before a pull changed this file).
+    What it cached of the packages it did not watch may be any age."""
+    if getattr(st, "roots", None) != _PKGS:
+        return True
     for name, mod in _pkg_modules():
         if name in st.stamps and st.stamps[name] != _mtime(mod):
             return True
@@ -86,6 +106,7 @@ def _purge(st) -> None:
     for name, _ in _pkg_modules():
         sys.modules.pop(name, None)
     st.stamps.clear()
+    st.roots = _PKGS
 
 
 def _stamp(st) -> None:

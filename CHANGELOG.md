@@ -7,8 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0a4] — 2026-12-04 (pre-release)
+
+The fourth pre-release of web app **V7**, fixes only: the bugs found by
+the QA pass (audit, mutation testing) and by an external review of
+0.10.0a3, and a deployment that kept running the previous library after
+an update. Not published on PyPI (`pip install pm4py-ucm` still installs
+0.9.7); a GitHub pre-release marks the tag.
+
 ### Fixed
 
+- Web app V7 deployment: after an update the app kept running the
+  **previous library**. The launcher refreshed the app's own modules
+  (`ucm_app`) when their files changed, but `pm4py_ucm` and `sessions`
+  stayed as first imported until the server was rebooted. The rail then
+  read "Running pm4py-ucm 0.10.0a2" under the 0.10.0a3 app, truthfully:
+  none of the library's 0.10.0a3 changes were running. The launcher now
+  watches all three packages and drops them together, and a server
+  started by the earlier launcher refreshes once on its first run.
 - CSV import: the case column is read as text. Left to pandas, the ids
   `001` and `1` were both read as the integer 1, so two cases were mined
   as **one**, with a trace neither had. The web app's mining, family and
