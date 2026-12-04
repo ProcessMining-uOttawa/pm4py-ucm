@@ -116,9 +116,9 @@ XES exports). Per attribute type:
 
 | Type          | Partitioning                                                                    |
 |---------------|---------------------------------------------------------------------------------|
-| enumeration   | one cell per value, **case-insensitively** — `F` and `f` are the same value, displayed as the log's most frequent spelling (every merged spelling stays on `PartitionValue.raw_values`); past `max_values_per_attribute` the least frequent values merge into an **Other** bucket |
+| enumeration   | one cell per value, **case-insensitively** — `F` and `f` are the same value, displayed as the log's most frequent spelling, a tie going to the spelling that sorts first (`Web` before `web`); every merged spelling stays on `PartitionValue.raw_values`, and `family.cell(label)` looks a cell up by that displayed label, exactly; past `max_values_per_attribute` the least frequent values merge into an **Other** bucket |
 | boolean       | `true` / `false` (any letter case)                                               |
-| numeric       | **binned** into ranges — `bins` quantiles, or explicit `bin_edges={attr: [edges]}`. At most `bins` distinct whole numbers are kept as one bin per value instead, so levels `1..4` stay `1`, `2`, `3`, `4` |
+| numeric       | **binned** into ranges — `bins` quantiles, or explicit `bin_edges={attr: [edges]}`, where edges `[0, 10, 20]` give `0-10` = `[0, 10)` and `10-20` = `[10, 20]` (the last bin closed) and a value outside `[0, 20]` goes to **Unknown**. At most `bins` distinct whole numbers are kept as one bin per value instead, so levels `1..4` stay `1`, `2`, `3`, `4` |
 | missing value | an **Unknown** bucket (`unknown_bucket=False` drops those cases)                 |
 
 A column is numeric when its **values** are, not when its dtype says so:

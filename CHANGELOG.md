@@ -25,6 +25,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own, so everything after the stub ran once per plug-in, with no problem
   reported. Generated families were not affected (their preconditions are
   exclusive). `docs/scenario_simulation.md`, The simulator.
+- Documentation gaps found by an external black-box review (Codex) of
+  0.10.0a3: `PruneResult.affected_cases` is an `(at_least, at_most)` pair,
+  not a count; exported `<ucm:metric>` values are the overlay's rounded
+  display text (`bpmn_export.md` §7); jUCMNav's hit-count ceiling must
+  exceed the peak (`required_max_hit_count` returns peak + 1); how the loop
+  cap applies per variant; `_op="OR"` metadata for inclusive gateways;
+  variant numbering ties and the `ValueError` for an unknown name; the
+  `validate=` bypass per exporter (`write_ucm` takes it in `parameters`);
+  tied timestamps on interval logs; family spelling ties, explicit
+  bin-edge closedness and exact-label lookup; the KPI `state` strings and
+  unrounded scoring; a README section for `wide_to_long` and wide
+  layouts; the V7 pre-release in `web/README.md`; the Save window's
+  pseudonymise box (`sessions.md`).
 
 ## [0.10.0a3] — 2026-12-04 (pre-release)
 

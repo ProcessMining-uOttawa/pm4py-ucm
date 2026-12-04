@@ -219,7 +219,13 @@ each independently switchable:
 **Machine layer** (`metrics="extension"`, always safe). Every `perf_*`
 metadata entry that `pm4py_ucm/algo/performance.py` attached becomes a child
 of the node's or flow's `extensionElements`, with the value as the metadata
-holds it:
+holds it, which is the overlay's **display text**, not a raw
+number: counts as integers (`258`), shares as percentages (`66.7%`,
+branch `percentage` as `67%`), durations rounded to the unit shown
+(`4s`, `2.5h`, `3.1d`; under a minute, whole seconds, so a standard
+deviation of 1.63 s reads `2s`). For exact values, read
+`compute_performance_stats` in Python. The `.jucm` metadata is the same
+text:
 
 ```xml
 <bpmn:extensionElements>

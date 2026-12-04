@@ -616,7 +616,10 @@ and warn 18 reads "meet 14, tolerate 18, miss beyond". It defaults to
 `value`, which leaves no *at risk* band. `value` and `warn` are in the
 metric's unit — **days** for a time metric, percentage points for a
 `percent` one. A target with `on: false` scores nothing; a group with no
-value has no state.
+value has no state. In the computed widget, `state` is `"met"`,
+`"risk"` (at risk) or `"missed"`, or `None` for no target or no value.
+Scoring uses the unrounded value: 14.04 days against `<= 14` is at
+risk although it displays as `14.0 d`.
 
 Two modes:
 
