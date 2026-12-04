@@ -28,6 +28,13 @@ filled milestone cell::
   the mined order then comes from that order, not from the data.
 * A non-empty cell that does not read as a date is reported, not silently
   dropped.
+* A timestamp with an **offset or time zone** is converted to UTC; one
+  without is kept as written. The log's timestamps carry no zone.
+* A case attribute cannot be named like a column the event log writes
+  (``case:concept:name``, ``concept:name``, ``time:timestamp``, and
+  ``start_timestamp`` / ``org:resource`` when a milestone names a start /
+  a resource): the conversion refuses the table rather than let it
+  replace the chosen case id or activity.
 
 A **layout** is the choice of case column and milestones as plain JSON
 (:func:`wide_layout`, :func:`wide_layout_from_dict`), so it can be saved
@@ -92,12 +99,15 @@ def _milestones(milestones: Iterable[Milestone]) -> List[Dict[str, Any]]:
 
 
 def _stamps(raw, dayfirst: bool):
-    """A column as datetimes (NaT where empty or unreadable)."""
+    """A column as datetimes without a time zone (NaT where empty or
+    unreadable). A stamp that carries an offset or a zone is converted to
+    UTC, whether it came as text or as a datetime; one that carries none
+    is kept as written."""
     import pandas as pd
 
     if pd.api.types.is_datetime64_any_dtype(raw):
         out = pd.to_datetime(raw)
-        return out.dt.tz_localize(None) if getattr(out.dt, "tz", None) \
+        return out.dt.tz_convert(None) if getattr(out.dt, "tz", None) \
             else out
     if pd.api.types.is_numeric_dtype(raw) and not pd.api.types.is_bool_dtype(
             raw):
@@ -107,11 +117,12 @@ def _stamps(raw, dayfirst: bool):
                                   errors="coerce")
         return pd.to_datetime(num, unit="s", errors="coerce")
     text = raw.astype("string").str.strip().replace("", pd.NA)
+    # utc=True is the one basis for every cell: a stamp with an offset is
+    # converted to UTC, one without is taken as written. Without it a
+    # column mixing offsets (or mixing both kinds) does not parse at all.
     out = pd.to_datetime(text, errors="coerce", dayfirst=dayfirst,
-                         format="mixed")
-    if getattr(out.dt, "tz", None) is not None:
-        out = out.dt.tz_convert(None)
-    return out
+                         format="mixed", utc=True)
+    return out.dt.tz_convert(None)
 
 
 def _filled(raw):
@@ -157,6 +168,20 @@ def wide_to_long(df, case_col: str, milestones: Sequence[Milestone], *,
     attrs = [c for c in cols if c not in used]
     has_start = any(m["start"] for m in ms)
     has_res = any(m["resource"] for m in ms)
+    # A case attribute is copied under its own name. One named like a
+    # column this function writes would replace it: the chosen case id or
+    # activity, silently.
+    written = {_CASE, _ACT, _TS, "@@row", "@@order"}
+    if has_start:
+        written.add(_START)
+    if has_res:
+        written.add(_RES)
+    clash = sorted(c for c in attrs if c in written)
+    if clash:
+        raise ValueError(
+            f"the table has a column named {', '.join(map(repr, clash))}, "
+            f"a name the event log needs for itself: rename that column, or "
+            f"remove it, before converting")
 
     base = df[df[case_col].notna()].reset_index(drop=True)
     case = base[case_col].astype("string")

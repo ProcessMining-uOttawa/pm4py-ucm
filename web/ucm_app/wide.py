@@ -108,9 +108,15 @@ def long_mapping(report: Mapping[str, Any], milestones) -> Tuple:
 
 def to_csv_bytes(log) -> bytes:
     """The converted log as UTF-8 CSV, dates in ISO form (so the reading
-    back needs no day-first setting)."""
-    return log.to_csv(index=False,
-                      date_format="%Y-%m-%d %H:%M:%S").encode("utf-8")
+    back needs no day-first setting). Whole seconds, unless a timestamp
+    has a fraction of a second: then every one is written to the
+    microsecond, so two milestones 0.8 s apart do not become a tie."""
+    stamps = log.select_dtypes(include=["datetime", "datetimetz"])
+    fraction = any(bool((stamps[c].dt.microsecond != 0).any()
+                        or (stamps[c].dt.nanosecond != 0).any())
+                   for c in stamps.columns)
+    fmt = "%Y-%m-%d %H:%M:%S.%f" if fraction else "%Y-%m-%d %H:%M:%S"
+    return log.to_csv(index=False, date_format=fmt).encode("utf-8")
 
 
 def layout_json(layout: Mapping[str, Any]) -> str:

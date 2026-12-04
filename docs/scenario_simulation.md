@@ -64,6 +64,14 @@ as jUCMNav does; `.visited` is the subset that actually executed, and
 `problems`, `responsibilities`, `reached_end_points`, `steps`,
 `peak_hit_count` / `peak_hit_element`, and `.ok`.
 
+`responsibilities` is every responsibility the run executed, in order, and
+that includes the synthesizer's loop bookkeeping: each loop has a
+`decrement_<counter>` responsibility on the arc into its `LoopFork`, run
+once per iteration. A scenario of the trace A, B, B, C therefore reports
+`['A', 'B', 'decrement_Loop_B', 'B', 'decrement_Loop_B', 'C']`, and the
+same element is in `visits`. Leave out the names starting with
+`decrement_` to compare a run with a trace of the log.
+
 **Stubs are traversed**, so a decomposed model — root map plus plug-ins — can
 be simulated, as jUCMNav does:
 

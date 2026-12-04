@@ -282,7 +282,8 @@ def _read_log_for_scenarios(log_bytes: bytes, log_kind: str, csv_columns):
     if log_kind in _TABLE_KINDS:
         case_col, activity_col, ts_col, role_col, resource_col = csv_columns[:5]
         dayfirst = bool(csv_columns[5]) if len(csv_columns) > 5 else False
-        df = _read_table_bytes(log_bytes, log_kind, _csv_sheet(csv_columns))
+        df = _read_table_bytes(log_bytes, log_kind, _csv_sheet(csv_columns),
+                               text_cols=(case_col,))
         return _format_csv_df(
             df, case_col, activity_col, ts_col, role_col, resource_col,
             dayfirst, _csv_start_col(csv_columns))

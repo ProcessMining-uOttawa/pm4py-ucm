@@ -198,6 +198,12 @@ def compute_performance_stats(
     """
     import pandas as pd
 
+    # Events are matched by index label below (performers to their cases
+    # and costs). Labels that repeat, as after ``pd.concat`` of two logs,
+    # would match each event with every other event of the same label.
+    if not log_df.index.is_unique:
+        log_df = log_df.reset_index(drop=True)
+
     n_events = int(len(log_df))
     stats = PerformanceStats(
         total_cases=int(log_df[case_id_col].nunique()),
