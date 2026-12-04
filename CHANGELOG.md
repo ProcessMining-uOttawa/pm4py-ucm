@@ -30,6 +30,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   least `<1%`. Found by mutation testing, with new tests for the overlay's
   edge and node labels, the `x% of N` share and the performer lines
   (`tests/test_overlay_labels.py`).
+- Overlay durations change unit on the value as printed: 59.6 s read
+  "60s", 3599 s "60.0m", 86399 s "24.0h" and 499.99 days "500.0d"; they
+  now read "1.0m", "1.0h", "1.0d" and "1.4y".
+- A component's hover lines (share of cases, events and cost) read a
+  small non-zero share as "0%" / "0.0%"; it now reads "<1%" / "<0.1%", as
+  the performer lines do.
+- AND-fork branches: when a sibling branch spans several directly-follows
+  pairs (and so has no case count, `metrics.md` §3.2), the fork's inflow
+  case count was summed over the other branches only and understated
+  (5 for a branch all 10 cases ran). It is now left out.
+- Tests from mutation testing (mutmut) on `algo/cost.py`,
+  `algo/traversal.py`, `algo/handover.py` and `algo/performance.py`: every
+  surviving mutant that an input can tell apart from the original is now
+  killed (`tests/test_cost_details.py`, `test_traversal_details.py`,
+  `test_handover_tables.py`, `test_handover_replay_details.py`,
+  `test_overlay_text_details.py`, `test_performance_details.py`).
 - Documentation gaps found by an external black-box review (Codex) of
   0.10.0a3: `PruneResult.affected_cases` is an `(at_least, at_most)` pair,
   not a count; exported `<ucm:metric>` values are the overlay's rounded

@@ -414,14 +414,17 @@ def _format_duration(seconds: Optional[float]) -> Optional[str]:
         return None
     s = abs(float(seconds))
     sign = "-" if seconds < 0 else ""
-    if s < 60:
+    # Each unit is chosen on the value as it will print, so a value just
+    # under a boundary does not read as the boundary in the smaller unit
+    # (59.6 s is "1.0m", not "60s"; 3599 s is "1.0h", not "60.0m").
+    if round(s) < 60:
         return f"{sign}{s:.0f}s"
-    if s < 3600:
+    if round(s / 60, 1) < 60:
         return f"{sign}{s / 60:.1f}m"
-    if s < 86400:
+    if round(s / 3600, 1) < 24:
         return f"{sign}{s / 3600:.1f}h"
     days = s / 86400
-    if days >= 500:
+    if round(days, 1) >= 500:
         return f"{sign}{days / 365.25:.1f}y"
     return f"{sign}{days:.1f}d"
 
@@ -686,6 +689,18 @@ def _strip_perf(maps) -> None:
                             if not _is_perf_metadata(md.name)]
 
 
+def _share_text(part: float, whole: float, decimals: int = 0) -> str:
+    """``part / whole`` as a percentage with ``decimals`` places, where a
+    non-zero share that would print as zero reads ``<1%`` / ``<0.1%``:
+    something that happened never reads as 0%. (Python rounds half to
+    even, so exactly 0.5% would print as "0%" without this.)"""
+    share = part / whole * 100 if whole else 0.0
+    text = f"{share:.{decimals}f}%"
+    if share > 0 and float(text[:-1]) == 0:
+        return f"<{10 ** -decimals:g}%"
+    return text
+
+
 def _performer_lines(dist: Dict[str, int]) -> Tuple[Optional[str], Optional[str]]:
     """``("Claims Manager 51% (1,975 of 3,867)", "3 others: Funding Officer
     30%, System 12%, Ann 7%")`` from an activity's performer distribution
@@ -697,10 +712,7 @@ def _performer_lines(dist: Dict[str, int]) -> Tuple[Optional[str], Optional[str]
     items = list(dist.items())
 
     def pct(c: int) -> str:
-        share = c / total * 100 if total else 0.0
-        text = f"{share:.0f}%"
-        # Not ``share < 0.5``: exactly 0.5 rounds half to even, to "0%".
-        return "<1%" if share > 0 and text == "0%" else text
+        return _share_text(c, total)
 
     top, n = items[0]
     first = f"{top} {pct(n)} ({n:,} of {total:,})" if total else top
@@ -742,10 +754,10 @@ def _annotate_performers(target_maps, stats: "PerformanceStats") -> None:
             p = stats.performers.get(name)
             if not p:
                 continue
-            share = (f" ({p['events'] / total_events * 100:.1f}% of the "
+            share = (f" ({_share_text(p['events'], total_events, 1)} of the "
                      f"log's events)" if total_events else "")
             cr.add_metadata("perf_events", f"{p['events']:,}{share}")
-            cases_share = (f" ({p['cases'] / stats.total_cases * 100:.0f}%)"
+            cases_share = (f" ({_share_text(p['cases'], stats.total_cases)})"
                            if stats.total_cases else "")
             cr.add_metadata("perf_cases", f"{p['cases']:,} cases{cases_share}")
             own = owned.get(name, set())
@@ -758,7 +770,7 @@ def _annotate_performers(target_maps, stats: "PerformanceStats") -> None:
                          f"{', …' if len(elsewhere) > 3 else ''})")
             cr.add_metadata("perf_activities", text)
             if p["cost"] is not None:
-                cost_share = (f" ({p['cost'] / total_cost * 100:.1f}% of the "
+                cost_share = (f" ({_share_text(p['cost'], total_cost, 1)} of the "
                               f"log's cost)" if total_cost else "")
                 cr.add_metadata("perf_cost", f"{_format_cost(p['cost'])}{cost_share}")
 
@@ -973,18 +985,27 @@ def annotate_performance(
                 # — whichever it ran first). Overriding only the counts leaves
                 # the branch's own waiting-time stats intact.
                 inflow_f = inflow_c = 0
+                cases_known = True
                 for sibling in c.source.succ_connections:
                     s_entry = _aggregate_pair_stats(
                         stats, prevs, resolver.next_activities(sibling),
                     )
                     if s_entry:
                         inflow_f += s_entry["frequency"]
-                        inflow_c += s_entry.get("case_frequency", 0)
+                        if "case_frequency" in s_entry:
+                            inflow_c += s_entry["case_frequency"]
+                        else:
+                            # A multi-pair sibling has no case count
+                            # (§3.2), so the inflow's cannot be summed.
+                            cases_known = False
                 if inflow_f:
                     entry = dict(entry)
                     entry["frequency"] = inflow_f
                     if "case_frequency" in entry:
-                        entry["case_frequency"] = inflow_c
+                        if cases_known:
+                            entry["case_frequency"] = inflow_c
+                        else:
+                            del entry["case_frequency"]
             # A branch's share is taken of its fork's own traversals, so
             # the branches of one choice always sum to 100 %.
             entry = traversals.augment(
