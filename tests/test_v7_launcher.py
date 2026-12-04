@@ -13,6 +13,7 @@ import pytest
 LAUNCHER = (Path(__file__).resolve().parent.parent / "web"
             / "streamlit_app_v7.py")
 PKG = "fake_ucm_pkg_for_launcher_tests"
+LIB = "fake_library_for_launcher_tests"
 STATE = "_fake_launcher_state_for_tests"
 
 
@@ -24,10 +25,10 @@ def launcher(tmp_path):
     assert src.rstrip().endswith("main()")
     ns = {"__file__": str(LAUNCHER), "__name__": "launcher_under_test"}
     exec(compile(src.rstrip()[: -len("main()")], str(LAUNCHER), "exec"), ns)
-    ns["_PKG"], ns["_STATE_NAME"] = PKG, STATE
+    ns["_PKGS"], ns["_STATE_NAME"] = (PKG, LIB), STATE
     ns["_PURGE_WAIT_S"] = 2.0
     files = {}
-    for name in (PKG, f"{PKG}.helpers"):
+    for name in (PKG, f"{PKG}.helpers", LIB, f"{LIB}.algo"):
         f = tmp_path / f"{name}.py"
         f.write_text("x = 1\n", encoding="utf-8")
         mod = types.ModuleType(name)
@@ -36,7 +37,7 @@ def launcher(tmp_path):
         files[name] = f
     yield types.SimpleNamespace(ns=ns, files=files)
     for name in list(sys.modules):
-        if name == PKG or name.startswith(PKG + ".") or name == STATE:
+        if name.split(".")[0] in (PKG, LIB) or name == STATE:
             sys.modules.pop(name, None)
 
 
@@ -114,3 +115,44 @@ def test_the_state_survives_reruns(launcher):
     a = ns["_state"]()
     b = ns["_state"]()
     assert a is b and sys.modules[STATE] is a
+
+
+def test_a_changed_library_source_is_purged_with_the_app(launcher):
+    """The deployment imports the library from the checkout: after a pull
+    it must not keep the previous one (the rail said 0.10.0a2 after 0.10.0a3
+    was deployed). Everything goes together, since the app's modules hold
+    the library's classes."""
+    ns = launcher.ns
+    st = ns["_state"]()
+    ns["_enter"](st)
+    ns["_leave"](st)
+    assert set(st.stamps) == {PKG, f"{PKG}.helpers", LIB, f"{LIB}.algo"}
+    _touch(launcher.files[f"{LIB}.algo"])
+    assert ns["_stale"](st)
+    ns["_enter"](st)
+    assert not any(n.split(".")[0] in (PKG, LIB) for n in sys.modules)
+    ns["_leave"](st)
+
+
+def test_a_server_started_by_an_older_launcher_is_purged_once(launcher):
+    """Its state has stamps for the app's modules only; the library was
+    imported before the pull and nothing says how old it is."""
+    ns = launcher.ns
+    old = types.ModuleType(STATE)
+    old.cond, old.active = threading.Condition(), 0
+    old.stamps = {n: os.stat(launcher.files[n]).st_mtime
+                  for n in (PKG, f"{PKG}.helpers")}
+    sys.modules[STATE] = old                   # no ``roots``: the old shape
+    st = ns["_state"]()
+    assert st is old and ns["_stale"](st)
+    ns["_enter"](st)
+    assert LIB not in sys.modules and PKG not in sys.modules
+    ns["_leave"](st)
+    # Once: with the modules back and stamped, nothing is stale.
+    for name, f in launcher.files.items():
+        mod = types.ModuleType(name)
+        mod.__file__ = str(f)
+        sys.modules[name] = mod
+    ns["_enter"](st)
+    ns["_leave"](st)
+    assert not ns["_stale"](st) and LIB in sys.modules
