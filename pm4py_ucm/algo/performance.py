@@ -698,7 +698,9 @@ def _performer_lines(dist: Dict[str, int]) -> Tuple[Optional[str], Optional[str]
 
     def pct(c: int) -> str:
         share = c / total * 100 if total else 0.0
-        return "<1%" if 0 < share < 0.5 else f"{share:.0f}%"
+        text = f"{share:.0f}%"
+        # Not ``share < 0.5``: exactly 0.5 rounds half to even, to "0%".
+        return "<1%" if share > 0 and text == "0%" else text
 
     top, n = items[0]
     first = f"{top} {pct(n)} ({n:,} of {total:,})" if total else top

@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   own, so everything after the stub ran once per plug-in, with no problem
   reported. Generated families were not affected (their preconditions are
   exclusive). `docs/scenario_simulation.md`, The simulator.
+- Hover text: a performer with exactly 0.5% of an activity's events read
+  **0%** (Python rounds half to even); any non-zero share now reads at
+  least `<1%`. Found by mutation testing, with new tests for the overlay's
+  edge and node labels, the `x% of N` share and the performer lines
+  (`tests/test_overlay_labels.py`).
 - Documentation gaps found by an external black-box review (Codex) of
   0.10.0a3: `PruneResult.affected_cases` is an `(at_least, at_most)` pair,
   not a count; exported `<ucm:metric>` values are the overlay's rounded
