@@ -3025,7 +3025,7 @@ def _wide_convert(payload: bytes, kind: str, sheet: str, layout_text: str,
     bytes, the conversion report, the first cases' events (the preview) and
     the number of activities. Cached per file and layout."""
     lay = _json.loads(layout_text)
-    df = _read_table_bytes(payload, kind, sheet)
+    df = _read_table_bytes(payload, kind, sheet, text_cols=(lay["case"],))
     log, rep = pm4py_ucm.wide_to_long(
         df, lay["case"], lay["milestones"], dayfirst=lay["dayfirst"],
         return_report=True)

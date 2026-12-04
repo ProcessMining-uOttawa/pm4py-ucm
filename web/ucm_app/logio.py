@@ -251,7 +251,8 @@ def _engine_missing(log_kind: str, exc: Exception) -> ImportError:
 
 
 def _read_table_bytes(log_bytes: bytes, log_kind: str, sheet: str = "",
-                      nrows: "Optional[int]" = None, usecols=None):
+                      nrows: "Optional[int]" = None, usecols=None,
+                      text_cols=()):
     """The uploaded table as a raw DataFrame, whatever its format.
 
     One reader for the three table kinds, so the mapping panel, the mapping
@@ -262,9 +263,17 @@ def _read_table_bytes(log_bytes: bytes, log_kind: str, sheet: str = "",
     optional extras of the package: when one is missing the error names it
     and the extra that installs it. Column names are strings: a workbook
     without a header row would otherwise hand the mapping integers.
+
+    ``text_cols`` names the columns a CSV must give back as written: the
+    case id. Left to pandas, a column of ``001`` and ``1`` is read as the
+    integers 1 and 1, and two cases become one. The other kinds carry
+    their own types and are read as they are.
     """
     if log_kind == "csv":
         kwargs = {}
+        text = [c for c in text_cols if c]
+        if text:
+            kwargs["dtype"] = {c: str for c in text}
         if nrows is not None:
             kwargs["nrows"] = nrows
         if usecols is not None:
@@ -368,7 +377,7 @@ def _csv_mapping_problem(csv_bytes: bytes, log_kind: str, csv_columns,
     """
     try:
         head = _read_table_bytes(csv_bytes, log_kind, _csv_sheet(csv_columns),
-                                 nrows=5000)
+                                 nrows=5000, text_cols=csv_columns[:1])
         _format_csv_df(head, *csv_columns[:7])
     except Exception as exc:
         return str(exc)
@@ -407,7 +416,7 @@ def _csv_late_starts(csv_bytes: bytes, log_kind: str, csv_columns,
     try:
         head = _format_csv_df(
             _read_table_bytes(csv_bytes, log_kind, _csv_sheet(csv_columns),
-                              nrows=5000),
+                              nrows=5000, text_cols=csv_columns[:1]),
             *csv_columns[:7])
         start = head["start_timestamp"]
         late = start.notna() & (start > head["time:timestamp"])

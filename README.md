@@ -733,6 +733,13 @@ The long-running entry points — `discover_scenarios`, `discover_ucm_family`,
   "counter = number of body executions" — including zero. When a
   loop's post-loop continuation is a `Stub`, an `OrJoin` is spliced
   before the stub so its plug-in binding stays complete.
+- **A `decrement_<counter>` responsibility** per loop (`decrement_Loop_B`),
+  on the arc into the loop's `LoopFork`: it lowers the counter once per
+  iteration. It is bookkeeping, not an activity of the log, but it is a
+  responsibility of the model: a simulated run lists it in
+  `ScenarioTraversalResult.responsibilities` and `visits` beside the real
+  ones (`['A', 'B', 'decrement_Loop_B', 'C']`). Leave out the names that
+  start with `decrement_` to compare a run with a trace.
 
 ### Before running scenarios in jUCMNav: check the hit-count ceiling
 

@@ -61,8 +61,9 @@ _TABLE_SUFFIXES = {".csv": "csv", ".tsv": "csv", ".txt": "csv",
                    ".parquet": "parquet", ".pq": "parquet"}
 
 
-def _read_table(log_path, kind, sheet=""):
-    """The raw table of a CSV, Excel or Parquet log, as the web app reads it."""
+def _read_table(log_path, kind, sheet="", case_col=""):
+    """The raw table of a CSV, Excel or Parquet log, as the web app reads it.
+    A CSV's case column is read as text, so ids 001 and 1 stay two cases."""
     if kind == "xlsx":
         # openpyxl (pm4py-ucm[excel]); a workbook with several sheets names
         # the one the app read as the eighth csv_columns element.
@@ -92,7 +93,8 @@ def _read_table(log_path, kind, sheet=""):
                 delimiters="," + ";" + chr(9) + "|").delimiter
         except _csv.Error:
             sep = ","
-        df = pd.read_csv(log_path, low_memory=False, encoding=encoding, sep=sep)
+        df = pd.read_csv(log_path, low_memory=False, encoding=encoding, sep=sep,
+                         dtype={case_col: str} if case_col else None)
     df.columns = [str(c) for c in df.columns]
     return df
 
@@ -132,9 +134,9 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
                 with tempfile.TemporaryDirectory() as td:
                     target = Path(td) / Path(names[0]).name
                     target.write_bytes(zf.read(names[0]))
-                    df = _read_table(str(target), kind, sheet)
+                    df = _read_table(str(target), kind, sheet, case_col)
         else:
-            df = _read_table(log_path, kind, sheet)
+            df = _read_table(log_path, kind, sheet, case_col)
         def _stamps(raw):
             if pd.api.types.is_datetime64_any_dtype(raw):
                 return pd.to_datetime(raw, utc=True, errors="coerce")

@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- CSV import: the case column is read as text. Left to pandas, the ids
+  `001` and `1` were both read as the integer 1, so two cases were mined
+  as **one**, with a trace neither had. The web app's mining, family and
+  mapping-check paths, the wide-table reader and the exported Python
+  script (`read_log`) all read it this way now. Excel and Parquet files
+  carry their own types and are read as before.
+- `wide_to_long`: a table with a column named `case:concept:name`,
+  `concept:name` or `time:timestamp` (or `start_timestamp` /
+  `org:resource` when a milestone names a start / a resource) **replaced**
+  the chosen case id, activity or timestamp with that column's values.
+  The conversion now refuses the table with a `ValueError` naming the
+  column.
+- `wide_to_long`: a milestone column mixing UTC offsets (`+01:00` and
+  `+02:00`), or mixing stamps with and without an offset, raised pandas'
+  "Mixed timezones detected". Every stamp with an offset or zone is now
+  converted to UTC and one without is kept as written. **Changed:** a
+  typed timezone-aware column (Excel, Parquet, a DataFrame) used to keep
+  its local wall time while the same value as text was converted to UTC;
+  both are converted now.
+- Wide logs in the web app: the converted log was written with whole
+  seconds, so two milestones less than a second apart became a tie and
+  lost their elapsed time before mining. Fractions of a second are kept
+  when the log has any.
+- `compute_performance_stats`: on a log whose index labels repeat (two
+  logs put together with `pd.concat`), each performer's `cases` and `cost`
+  included every other event with the same label (two events costing 5
+  and 10 gave 30 to each performer). The index no longer matters.
+- `build_fact_table`: an event with no case id raised numpy's "'list'
+  argument must have no negative elements". Such events are dropped and
+  counted in `FactTable.dropped_events`, like events without a timestamp.
+  The web app was not affected: its import leaves them out.
 - Model overlays on interval logs: an event whose start is after its own
   completion no longer gives a **negative service time**, and an edge
   whose successor has no valid start no longer reads its waiting time as

@@ -74,7 +74,8 @@ Events whose timestamp cannot be parsed are **dropped**, and the count is
 kept in :attr:`FactTable.dropped_events` for the UI to surface. They
 cannot be kept: an unparseable timestamp has no position in a case's
 event order, and letting its sentinel value reach the delta arithmetic
-would silently corrupt that case's start rather than fail.
+would silently corrupt that case's start rather than fail. Events with
+no case id are dropped and counted the same way: they belong to no case.
 """
 
 from __future__ import annotations
@@ -218,7 +219,8 @@ class FactTable:
     #: only by the byte-budget fallback; the UI must surface it, since
     #: every number computed from a sampled table is an estimate.
     sampled_from: Optional[int] = None
-    #: Events discarded for an unparseable timestamp. Normally 0; when
+    #: Events discarded for an unparseable timestamp or a missing case
+    #: id. Normally 0; when
     #: not, the UI should say so rather than let the reader assume the
     #: dashboard covers the whole log.
     dropped_events: int = 0
@@ -694,6 +696,13 @@ def build_fact_table(
                 f"Available columns: {sorted(log_df.columns)}"
             )
 
+    # An event without a case id belongs to no case: it is dropped and
+    # counted, like one without a timestamp (see the module docstring).
+    has_case = log_df[case_id_col].notna()
+    no_case_events = int((~has_case).sum())
+    if no_case_events:
+        log_df = log_df[has_case]
+
     full_cases = int(log_df[case_id_col].nunique())
     sampled_from: Optional[int] = None
 
@@ -712,9 +721,10 @@ def build_fact_table(
     # Drop unparseable timestamps before anything positional depends on
     # them; see the module docstring.
     _, ts_valid = _epoch_seconds(log_df[timestamp_col])
-    dropped_events = int((~ts_valid).sum())
-    if dropped_events:
+    bad_ts_events = int((~ts_valid).sum())
+    if bad_ts_events:
         log_df = log_df[ts_valid]
+    dropped_events = bad_ts_events + no_case_events
 
     df = log_df.sort_values([case_id_col, timestamp_col], kind="stable")
     ts, _ = _epoch_seconds(df[timestamp_col])

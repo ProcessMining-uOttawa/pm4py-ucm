@@ -161,7 +161,9 @@ Events whose timestamp cannot be parsed are **dropped**, and the count is
 kept in `dropped_events`. They cannot be kept: an unparseable timestamp
 has no position in a case's event order, and its `NaT` sentinel would
 reach the delta arithmetic and silently corrupt that case's start rather
-than fail.
+than fail. Events with no case id are dropped and counted in the same
+field: they belong to no case. (The web app's table import has already
+left them out.)
 
 On an interval log, a *start* timestamp that does not parse, or that lies
 after its own event's completion, is marked missing rather than clamped
