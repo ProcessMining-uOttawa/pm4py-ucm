@@ -165,6 +165,12 @@ class PerformanceStats:
     #: activity names it performed; ``cost`` the cost of its events, or
     #: ``None`` without cost columns). Feeds a component's hover text.
     performers: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    #: ``{(a, b): n}`` — how many of a pair's occurrences have a waiting
+    #: time (on an interval log, those whose successor has a valid start;
+    #: ≤ the pair's ``frequency``). Weights the mean of a segment that
+    #: spans several pairs. A pair missing here counts all its occurrences.
+    pair_time_samples: Dict[Tuple[str, str], int] = field(
+        default_factory=dict)
 
 
 def compute_performance_stats(
@@ -232,11 +238,15 @@ def compute_performance_stats(
         and timestamp_col in log_df.columns
     )
     if has_intervals:
-        duration = (
-            pd.to_datetime(log_df[timestamp_col])
-            - pd.to_datetime(log_df[start_timestamp_col])
-        ).dt.total_seconds()
+        _end = pd.to_datetime(log_df[timestamp_col])
+        _start = pd.to_datetime(log_df[start_timestamp_col])
+        # A start that is missing or after its own completion is not a
+        # start (pm4py_ucm.util.timing; the dashboards' service time):
+        # that event gives no service sample rather than a negative one.
+        duration = (_end - _start).dt.total_seconds().where(_start <= _end)
         grouped = duration.groupby(activities)
+        timed = grouped.count()
+        timed = set(str(a) for a, n in timed.items() if n > 0)
         for name, entry in (
                 ("mean", grouped.mean()),
                 ("median", grouped.median()),
@@ -247,7 +257,9 @@ def compute_performance_stats(
                 ("p90", grouped.quantile(0.9)),  # linear interpolation
                 ("p95", grouped.quantile(0.95))):
             for act, value in entry.items():
-                if str(act) in stats.activity and value == value:
+                # ``timed``: the sum of no samples is 0, not a total.
+                if (str(act) in stats.activity and str(act) in timed
+                        and value == value):
                     stats.activity[str(act)][f"{name}_time"] = float(value)
 
     # Cost of an execution, from the log's own cost columns.
@@ -310,10 +322,13 @@ def compute_performance_stats(
     case = ordered[case_id_col]
     act = ordered[activity_col].astype(str)
     end_ts = pd.to_datetime(ordered[timestamp_col])
-    next_start = pd.to_datetime(
-        ordered[start_timestamp_col] if has_intervals
-        else ordered[timestamp_col]
-    ).shift(-1)
+    if has_intervals:
+        # The successor's start, when it is one (see the service time
+        # above); otherwise the pair has no waiting sample.
+        _st = pd.to_datetime(ordered[start_timestamp_col])
+        next_start = _st.where(_st <= end_ts).shift(-1)
+    else:
+        next_start = end_ts.shift(-1)
     same_case = case.eq(case.shift(-1))
     pdf = pd.DataFrame({
         "a": act,
@@ -323,24 +338,28 @@ def compute_performance_stats(
     })[same_case.values]
     total_pairs = int(len(pdf))
     for (a, b), g in pdf.groupby(["a", "b"], sort=True):
-        d = g["delta"]
+        d = g["delta"].dropna()
         entry = {
             "frequency": int(len(g)),
             # Distinct cases traversing this handover (≤ frequency); the
             # gap between the two quantifies rework on the edge.
             "case_frequency": int(g["case"].nunique()),
             "relative_frequency": len(g) / total_pairs if total_pairs else 0.0,
-            "mean_time": float(d.mean()),
-            "median_time": float(d.median()),
-            "min_time": float(d.min()),
-            "max_time": float(d.max()),
-            "total_time": float(d.sum()),
-            "p90_time": float(d.quantile(0.9)),
-            "p95_time": float(d.quantile(0.95)),
         }
-        if len(g) > 1:
+        if len(d):
+            entry.update({
+                "mean_time": float(d.mean()),
+                "median_time": float(d.median()),
+                "min_time": float(d.min()),
+                "max_time": float(d.max()),
+                "total_time": float(d.sum()),
+                "p90_time": float(d.quantile(0.9)),
+                "p95_time": float(d.quantile(0.95)),
+            })
+        if len(d) > 1:
             entry["std_time"] = float(d.std())  # sample std (ddof=1)
         stats.pairs[(str(a), str(b))] = entry
+        stats.pair_time_samples[(str(a), str(b))] = int(len(d))
 
     # Per-activity SOJOURN time: completion minus the case's previous
     # completion (≈ waiting + service attributed to the activity).
@@ -395,14 +414,17 @@ def _format_duration(seconds: Optional[float]) -> Optional[str]:
         return None
     s = abs(float(seconds))
     sign = "-" if seconds < 0 else ""
-    if s < 60:
+    # Each unit is chosen on the value as it will print, so a value just
+    # under a boundary does not read as the boundary in the smaller unit
+    # (59.6 s is "1.0m", not "60s"; 3599 s is "1.0h", not "60.0m").
+    if round(s) < 60:
         return f"{sign}{s:.0f}s"
-    if s < 3600:
+    if round(s / 60, 1) < 60:
         return f"{sign}{s / 60:.1f}m"
-    if s < 86400:
+    if round(s / 3600, 1) < 24:
         return f"{sign}{s / 3600:.1f}h"
     days = s / 86400
-    if days >= 500:
+    if round(days, 1) >= 500:
         return f"{sign}{days / 365.25:.1f}y"
     return f"{sign}{days:.1f}d"
 
@@ -612,25 +634,29 @@ def _aggregate_pair_stats(
     ``(prev, next)`` pair. Frequencies and totals add; the mean is
     frequency-weighted; the median is only kept when the segment is a
     single unambiguous pair (medians do not combine)."""
-    entries = [
-        stats.pairs[(a, b)]
-        for a in sorted(prevs) for b in sorted(nexts)
-        if (a, b) in stats.pairs
-    ]
+    keys = [(a, b) for a in sorted(prevs) for b in sorted(nexts)
+            if (a, b) in stats.pairs]
+    entries = [stats.pairs[k] for k in keys]
     if not entries:
         return None
     frequency = sum(e["frequency"] for e in entries)
-    out: Dict[str, float] = {
-        "frequency": frequency,
-        "mean_time": sum(
-            e["mean_time"] * e["frequency"] for e in entries
-        ) / frequency,
-        "total_time": sum(e["total_time"] for e in entries),
-        # min and max combine across pairs; the distribution-shape
-        # metrics (median, std, percentiles) do not.
-        "min_time": min(e["min_time"] for e in entries),
-        "max_time": max(e["max_time"] for e in entries),
-    }
+    out: Dict[str, float] = {"frequency": frequency}
+    # Times come from the occurrences that have one: a pair whose
+    # successor had no valid start carries none (and its frequency
+    # must not dilute the mean).
+    timed = [(e, stats.pair_time_samples.get(k, e["frequency"]))
+             for k, e in zip(keys, entries) if "mean_time" in e]
+    timed = [(e, n) for e, n in timed if n > 0]
+    if timed:
+        samples = sum(n for _, n in timed)
+        out.update({
+            "mean_time": sum(e["mean_time"] * n for e, n in timed) / samples,
+            "total_time": sum(e["total_time"] for e, _ in timed),
+            # min and max combine across pairs; the distribution-shape
+            # metrics (median, std, percentiles) do not.
+            "min_time": min(e["min_time"] for e, _ in timed),
+            "max_time": max(e["max_time"] for e, _ in timed),
+        })
     if len(entries) == 1:
         # A single unambiguous pair — carry its exact statistics.
         e = entries[0]
@@ -663,6 +689,18 @@ def _strip_perf(maps) -> None:
                             if not _is_perf_metadata(md.name)]
 
 
+def _share_text(part: float, whole: float, decimals: int = 0) -> str:
+    """``part / whole`` as a percentage with ``decimals`` places, where a
+    non-zero share that would print as zero reads ``<1%`` / ``<0.1%``:
+    something that happened never reads as 0%. (Python rounds half to
+    even, so exactly 0.5% would print as "0%" without this.)"""
+    share = part / whole * 100 if whole else 0.0
+    text = f"{share:.{decimals}f}%"
+    if share > 0 and float(text[:-1]) == 0:
+        return f"<{10 ** -decimals:g}%"
+    return text
+
+
 def _performer_lines(dist: Dict[str, int]) -> Tuple[Optional[str], Optional[str]]:
     """``("Claims Manager 51% (1,975 of 3,867)", "3 others: Funding Officer
     30%, System 12%, Ann 7%")`` from an activity's performer distribution
@@ -674,8 +712,7 @@ def _performer_lines(dist: Dict[str, int]) -> Tuple[Optional[str], Optional[str]
     items = list(dist.items())
 
     def pct(c: int) -> str:
-        share = c / total * 100 if total else 0.0
-        return "<1%" if 0 < share < 0.5 else f"{share:.0f}%"
+        return _share_text(c, total)
 
     top, n = items[0]
     first = f"{top} {pct(n)} ({n:,} of {total:,})" if total else top
@@ -717,10 +754,10 @@ def _annotate_performers(target_maps, stats: "PerformanceStats") -> None:
             p = stats.performers.get(name)
             if not p:
                 continue
-            share = (f" ({p['events'] / total_events * 100:.1f}% of the "
+            share = (f" ({_share_text(p['events'], total_events, 1)} of the "
                      f"log's events)" if total_events else "")
             cr.add_metadata("perf_events", f"{p['events']:,}{share}")
-            cases_share = (f" ({p['cases'] / stats.total_cases * 100:.0f}%)"
+            cases_share = (f" ({_share_text(p['cases'], stats.total_cases)})"
                            if stats.total_cases else "")
             cr.add_metadata("perf_cases", f"{p['cases']:,} cases{cases_share}")
             own = owned.get(name, set())
@@ -733,7 +770,7 @@ def _annotate_performers(target_maps, stats: "PerformanceStats") -> None:
                          f"{', …' if len(elsewhere) > 3 else ''})")
             cr.add_metadata("perf_activities", text)
             if p["cost"] is not None:
-                cost_share = (f" ({p['cost'] / total_cost * 100:.1f}% of the "
+                cost_share = (f" ({_share_text(p['cost'], total_cost, 1)} of the "
                               f"log's cost)" if total_cost else "")
                 cr.add_metadata("perf_cost", f"{_format_cost(p['cost'])}{cost_share}")
 
@@ -948,18 +985,27 @@ def annotate_performance(
                 # — whichever it ran first). Overriding only the counts leaves
                 # the branch's own waiting-time stats intact.
                 inflow_f = inflow_c = 0
+                cases_known = True
                 for sibling in c.source.succ_connections:
                     s_entry = _aggregate_pair_stats(
                         stats, prevs, resolver.next_activities(sibling),
                     )
                     if s_entry:
                         inflow_f += s_entry["frequency"]
-                        inflow_c += s_entry.get("case_frequency", 0)
+                        if "case_frequency" in s_entry:
+                            inflow_c += s_entry["case_frequency"]
+                        else:
+                            # A multi-pair sibling has no case count
+                            # (§3.2), so the inflow's cannot be summed.
+                            cases_known = False
                 if inflow_f:
                     entry = dict(entry)
                     entry["frequency"] = inflow_f
                     if "case_frequency" in entry:
-                        entry["case_frequency"] = inflow_c
+                        if cases_known:
+                            entry["case_frequency"] = inflow_c
+                        else:
+                            del entry["case_frequency"]
             # A branch's share is taken of its fork's own traversals, so
             # the branches of one choice always sum to 100 %.
             entry = traversals.augment(

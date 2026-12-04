@@ -485,7 +485,8 @@ One name (the log's until changed) names every file:
 
 - **Settings only** → `<name>.ucmproj.json`.
 - **Bundle (log inside)** → `<name>.ucmproj.zip`, the one to share; it ships
-  the data. A *Pseudonymise first* box waits for #186.
+  the data. *Pseudonymise cases, people and chosen attributes first*
+  ships the pseudonymised log instead (#186, [`privacy.md`](privacy.md)).
 - **Python pipeline** — see [`code_export.md`](code_export.md).
 - **Data**: the filtered event log (the log the model was mined from) as XES
   or CSV, built on request. Model files stay in the Model view's Export menu.

@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Model overlays on interval logs: an event whose start is after its own
+  completion no longer gives a **negative service time**, and an edge
+  whose successor has no valid start no longer reads its waiting time as
+  0 (`total_time` 0 with every other statistic missing). Such an event
+  now gives no service or waiting sample, as in the dashboards and
+  `util.timing`; it still counts in every frequency. A segment spanning
+  several directly-follows pairs weights its mean by the pairs' waiting
+  samples (`PerformanceStats.pair_time_samples`). `docs/metrics.md` §2,
+  §3, §7.
+- Scenario simulation: a dynamic stub that enters several plug-ins (every
+  one whose precondition holds) now continues the parent path **once**,
+  when all of them have returned, as Z.151 and the BPMN export's inclusive
+  join specify. Before, each returning plug-in resumed the path on its
+  own, so everything after the stub ran once per plug-in, with no problem
+  reported. Generated families were not affected (their preconditions are
+  exclusive). `docs/scenario_simulation.md`, The simulator.
+- Hover text: a performer with exactly 0.5% of an activity's events read
+  **0%** (Python rounds half to even); any non-zero share now reads at
+  least `<1%`. Found by mutation testing, with new tests for the overlay's
+  edge and node labels, the `x% of N` share and the performer lines
+  (`tests/test_overlay_labels.py`).
+- Overlay durations change unit on the value as printed: 59.6 s read
+  "60s", 3599 s "60.0m", 86399 s "24.0h" and 499.99 days "500.0d"; they
+  now read "1.0m", "1.0h", "1.0d" and "1.4y".
+- A component's hover lines (share of cases, events and cost) read a
+  small non-zero share as "0%" / "0.0%"; it now reads "<1%" / "<0.1%", as
+  the performer lines do.
+- AND-fork branches: when a sibling branch spans several directly-follows
+  pairs (and so has no case count, `metrics.md` §3.2), the fork's inflow
+  case count was summed over the other branches only and understated
+  (5 for a branch all 10 cases ran). It is now left out.
+- Tests from mutation testing (mutmut) on `algo/cost.py`,
+  `algo/traversal.py`, `algo/handover.py` and `algo/performance.py`: every
+  surviving mutant that an input can tell apart from the original is now
+  killed (`tests/test_cost_details.py`, `test_traversal_details.py`,
+  `test_handover_tables.py`, `test_handover_replay_details.py`,
+  `test_overlay_text_details.py`, `test_performance_details.py`).
+- Documentation gaps found by an external black-box review (Codex) of
+  0.10.0a3: `PruneResult.affected_cases` is an `(at_least, at_most)` pair,
+  not a count; exported `<ucm:metric>` values are the overlay's rounded
+  display text (`bpmn_export.md` §7); jUCMNav's hit-count ceiling must
+  exceed the peak (`required_max_hit_count` returns peak + 1); how the loop
+  cap applies per variant; `_op="OR"` metadata for inclusive gateways;
+  variant numbering ties and the `ValueError` for an unknown name; the
+  `validate=` bypass per exporter (`write_ucm` takes it in `parameters`);
+  tied timestamps on interval logs; family spelling ties, explicit
+  bin-edge closedness and exact-label lookup; the KPI `state` strings and
+  unrounded scoring; a README section for `wide_to_long` and wide
+  layouts; the V7 pre-release in `web/README.md`; the Save window's
+  pseudonymise box (`sessions.md`).
+
 ## [0.10.0a3] — 2026-12-04 (pre-release)
 
 The third pre-release of web app **V7**: wide logs, the fixes from the

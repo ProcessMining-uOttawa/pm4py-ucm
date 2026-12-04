@@ -482,7 +482,9 @@ pm4py_ucm.save_vis_handover(net, "handover.svg", heatmap=True)
 ```
 
 `mode="trace"` counts consecutive events instead (PM4Py's definition).
-The web app shows the same network under the Model view. Definitions in
+The web app shows the same network under the Model view (V6), and in
+its own **Organisation** view in V7, the pre-release on `next`.
+Definitions in
 [`docs/metrics.md` §10](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md#10-hand-over-of-work-performer-network).
 
 ### Read an existing jUCMNav file
@@ -561,7 +563,7 @@ conditions — the canonical idiom in jUCMNav.
 | `× (xor)` choice                        | `OrFork` → branches → `OrJoin`                                                |
 | `+ (parallel)`                          | `AndFork` → branches → `AndJoin`                                              |
 | `o (interleaving)`                      | Treated as `+ (parallel)`                                                     |
-| `∨ (or)`                                | Treated as `× (xor)`                                                          |
+| `∨ (or)`                                | Treated as `× (xor)`: an unmarked `OrFork` / `OrJoin`, exported to BPMN as exclusive gateways. Tag both with `node.add_metadata("_op", "OR")` to export inclusive gateways instead ([`docs/bpmn_export.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/bpmn_export.md) §3.2) |
 | `↻ (loop, do, redo)`                    | `OrJoin` → *do* → `OrFork` with `[redo]` back-edge and `[exit]` forward edge   |
 
 After conversion, an `EmptyPoint` simplification pass collapses chains of
@@ -711,10 +713,13 @@ The long-running entry points — `discover_scenarios`, `discover_ucm_family`,
 - **One `ScenarioDef` per variant**, each with an `Init` per variable
   (variant-driven initialises `variant_id`; data-driven initialises
   each attribute to a representative value for its variant — mode for
-  enum/bool, scaled median for integer), plus a per-loop counter init
-  capped at `max_loop_iterations` (default 2; `suggest_loop_iterations(tree)`
-  tells how many iterations each loop needs for a scenario to reach every
-  branch inside it), plus `ScenarioStartPoint`
+  enum/bool, scaled median for integer), plus a per-loop counter init:
+  the most iterations any of the variant's cases ran (counted before the
+  `{0, 1, ≥2}` grouping), capped at `max_loop_iterations` (default 2;
+  `suggest_loop_iterations(tree)` tells how many iterations each loop
+  needs for a scenario to reach every branch inside it) but never below
+  what covering the variant's own branches inside the loop requires,
+  plus `ScenarioStartPoint`
   / `ScenarioEndPoint` refs. Names carry a short discriminator
   (`v3_TwoCloseAssessmen`, `v8_QuickAssessment`); descriptions start
   with a plain-English `Intent:` line.
@@ -743,13 +748,17 @@ that is perfectly correct.
 A model whose discovered tree nests loops around parallel branches
 enters some elements once per iteration of *every* enclosing loop, so it
 can need a far higher ceiling than a flat one. Across the 28 models of
-our evaluation most need 2–6; one, a depth-3 loop nest, needs 10 — and
-against a preference set to exactly 10 it reported eight errors that
-were entirely artefacts of the setting.
+our evaluation the busiest element is entered 2–6 times in most; in
+one, a depth-3 loop nest, it is entered 10 times — and against a
+preference set to exactly 10 it reported eight errors that were
+entirely artefacts of the setting. The ceiling must **exceed** that
+peak: jUCMNav stops at the visit that reaches it, so a peak of 10
+needs a setting of at least 11.
 
 jUCMNav's own default is 1000, which is ample. If yours has been
 lowered, raise it before concluding that a generated model is broken.
-To find what a specific model needs:
+To find what a specific model needs (the peak plus one, the smallest
+setting at which every scenario traverses cleanly):
 
 ```python
 from pm4py_ucm.algo.scenario_traversal import required_max_hit_count
@@ -1270,6 +1279,42 @@ emit XMI files that load directly in jUCMNav.
 
 [jucmnav-meta]: https://github.com/JUCMNAV/projetseg-update/tree/master/seg.jUCMNav/src/seg/jUCMNav/emf
 
+## Wide tables (one row per case)
+
+A table with one row per case and a timestamp column per milestone
+(`received_at`, `approved_at`, ...) becomes an event log with
+`wide_to_long`:
+
+```python
+from pm4py_ucm import wide_to_long, wide_layout, wide_layout_from_dict
+
+log, report = wide_to_long(
+    df, "Ticket",
+    ["Received",                                   # activity from the header
+     {"column": "Approved", "activity": "Approve",
+      "resource": "Handler", "start": None}],     # optional resource / start
+    dayfirst=False, return_report=True)
+```
+
+`milestones` lists the milestone columns in order, each a column name or
+a mapping `{"column", "activity"?, "resource"?, "start"?}`; a column
+name's activity drops a date-ish suffix (`approved_at` → `approved`).
+The log has `case:concept:name`, `concept:name`, `time:timestamp`,
+`start_timestamp` and `org:resource` when a milestone names them, then
+every other column as a case attribute; events are ordered by time, ties
+in milestone order. An empty cell is no event. The report counts
+`cases`, `events`, `skipped` (empty cells), `unparsed` (`{column: n}`
+non-empty cells that are not dates), `tied_cases` and lists
+`attributes`.
+
+`wide_layout(case_col, milestones, dayfirst=False, sheet="")` returns
+the same choices as JSON-ready data
+(`{"format": "pm4py-ucm/wide-layout", "version": 1, "case",
+"milestones", "dayfirst", "sheet"}`) to save next to the file, and
+`wide_layout_from_dict` checks a saved one (`ValueError` when it is not
+a layout or is newer than the package). The web app's CSV mapping panel
+offers the same conversion.
+
 ## Cleaning a log by variant
 
 Clustering already records which case fell into which behavioural variant, so
@@ -1289,7 +1334,11 @@ kept = pm4py_ucm.filter_log_by_variants(
 ```
 
 A `DataFrame` comes back with the original columns and row order, so it
-re-mines exactly like the log it came from.
+re-mines exactly like the log it came from. Variants are numbered by
+case count, most frequent first; equal counts are ordered
+deterministically by their choice signature, not by the log's row order.
+A name that is not a variant of this clustering raises `ValueError`,
+naming every unknown one.
 
 **This is how a noisy log gets cleaned.** A case that did not replay on the
 tree is *noise* and belongs to no variant, so selecting every variant already
@@ -1346,7 +1395,10 @@ reach you in the first place:
 | `write_ucm` | before writing; nothing is written if it fails |
 | `write_bpmn` | likewise |
 
-Each takes `validate=True` by default and raises `ValueError` otherwise.
+Each validates by default and raises `ValueError` on a malformed model.
+To skip the check, pass `validate=False`, except to `write_ucm`, which
+takes its options as `parameters={"validate": False}`. Only the check of
+the model's structure is skipped; an invalid export option still raises.
 
 Generation and export fail for **different reasons**, and say so. A generator
 failure is a bug in this library — it built the model from your process tree,

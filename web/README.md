@@ -9,8 +9,21 @@ members, and build interactive **dashboards** — downloading `.jucm`,
 standard **BPMN 2.0**, CSV, SVG/PNG and self-contained HTML along the way.
 
 The app is **V6**, `streamlit_app_v6.py`; `streamlit_app.py` is a shim that
-runs it. Everything before V6 is deprecated — see
-[Deprecated app versions](#deprecated-app-versions).
+runs it, and this page describes it. Everything before V6 is deprecated —
+see [Deprecated app versions](#deprecated-app-versions).
+
+**V7**, the next app, is in pre-release on the `next` branch
+(`streamlit run web/streamlit_app_v7.py`; code in `web/ucm_app/`, issue
+#195). Its view bar groups **Model**, **Scenarios** (tabs Scenarios,
+Conditions, Simulation), **Family** (tabs Cells, Compare, Report: Compare
+is no longer a view of its own) and **Organisation** (Hand-over network,
+Performers, Rates & calendar) under *Process (UCM)*, and **Dashboards**
+under *Analytics*. Settings move into windows (*Filter the log…*, whose
+first tab is **Privacy**, then Cleaning, Cases (ƒ), Activities, Time
+window, Cycle time and Variants;
+*Save…*, *Open…*), and a Next-steps guide suggests what to do on every
+view. See the 0.10.0a1–a3 entries of the
+[changelog](../CHANGELOG.md); this page moves to V7 when it replaces V6.
 
 - [Run locally](#run-locally)
 - [The views](#the-views)

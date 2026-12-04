@@ -374,6 +374,9 @@ class _Traversal:
         #: several in-bindings needs it to know which plug-in start point
         #: the arriving token maps to.
         self.entry_conn: Dict[int, Any] = {}
+        #: ``id(stub exit connection) -> plug-ins still to return on it``,
+        #: set when a dynamic stub enters several plug-ins at once.
+        self.pending_returns: Dict[int, int] = {}
         self._build_stub_index()
         self.to_visit: List[Any] = []        # stack of PathNode
         self.wait_list: List[Any] = []       # queue of PathNode
@@ -413,10 +416,16 @@ class _Traversal:
         so every binding whose precondition holds is entered, and a
         binding with no precondition counts as always true.
 
-        Neither kind is produced by the generators today (decomposition
-        emits static stubs with a single binding), so the dynamic reading
-        here is a documented assumption rather than something validated
-        against jUCMNav.
+        Plug-ins entered together rejoin: the parent path resumes once,
+        on each exit arc, when every plug-in leaving on it has returned
+        (Z.151's semantics, and the inclusive join of the BPMN export).
+
+        Decomposition emits static stubs with a single binding; family
+        assembly emits dynamic stubs whose preconditions are exclusive
+        (one partition value each), so exactly one plug-in runs. Several
+        at once arise only in hand-built or imported models, and that
+        reading is a documented assumption rather than something
+        validated against jUCMNav.
         """
         bindings = list(getattr(stub, "bindings", []))
         if not bindings:
@@ -551,12 +560,22 @@ class _Traversal:
                              "cannot tell which one to return to")
                 return
             if returns:
-                self.visit_connection(returns[0][1])
+                exit_conn = returns[0][1]
+                waiting = self.pending_returns.get(id(exit_conn), 0)
+                if waiting > 1:
+                    # A dynamic stub entered several plug-ins that leave
+                    # on this arc: continue once, when the last returns.
+                    self.pending_returns[id(exit_conn)] = waiting - 1
+                    return
+                self.pending_returns.pop(id(exit_conn), None)
+                self.visit_connection(exit_conn)
             return
 
         if isinstance(node, UCM.Stub):
             entered = self.entry_conn.get(id(node))
-            for binding in self._select_bindings(node):
+            chosen = self._select_bindings(node)
+            entered_plugins = []
+            for binding in chosen:
                 ins = list(binding.in_bindings)
                 if len(ins) > 1 and entered is not None:
                     ins = [ib for ib in ins
@@ -578,6 +597,21 @@ class _Traversal:
                 # Hand the token to the plug-in's start point directly:
                 # there is no connection between the two maps to walk.
                 self.to_visit.append(start)
+                entered_plugins.append(binding)
+            # The plug-ins entered together rejoin per exit arc (Z.151's
+            # dynamic stub; the BPMN export's inclusive join): count how
+            # many will return on each, so the parent path resumes once.
+            # Only those actually entered count, or the join would wait for
+            # a plug-in that never started.
+            exits: Dict[int, int] = {}
+            for binding in entered_plugins:
+                for conn_id in {id(ob.stub_exit) for ob in binding.out_bindings
+                                if getattr(ob, "stub_exit", None) is not None}:
+                    exits[conn_id] = exits.get(conn_id, 0) + 1
+            for conn_id, n in exits.items():
+                if n > 1:
+                    self.pending_returns[conn_id] = (
+                        self.pending_returns.get(conn_id, 0) + n)
             return
 
         if isinstance(node, UCM.RespRef):

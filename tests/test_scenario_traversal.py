@@ -558,6 +558,35 @@ class TestStubs:
         result = st.traverse_scenario(u, sc)
         assert result.responsibilities == ["P1"]
 
+    def test_a_dynamic_stub_rejoins_once_every_selected_plugin_returns(self):
+        """Z.151 (and the inclusive gateways of the BPMN export): a dynamic
+        stub enters every plug-in whose precondition holds and continues
+        once, when all of them have returned. Before the join, each
+        returning plug-in resumed the parent path on its own, so the rest
+        of the run executed once per plug-in."""
+        u, _root, _sp, stub, ep = _stub_model(
+            dynamic=True, preconditions=("x >= 0", "x <= 1"))
+        var = u.get_or_add_variable("x", type="integer")
+        sc = u.scenario_groups[0].scenarios[0]
+        sc.add_initialization(var, "0")
+        result = st.traverse_scenario(u, sc)
+        assert sorted(result.responsibilities) == ["P0", "P1"]
+        exit_conn = next(c for c in stub.succ_connections)
+        assert result.visits[("NodeConnection", exit_conn.id)] == 1
+        assert result.visits[("EndPoint", ep.id)] == 1
+        assert result.ok, result.problems
+
+    def test_a_dynamic_stub_with_one_true_precondition_does_not_wait(self):
+        u, _root, _sp, _stub, ep = _stub_model(
+            dynamic=True, preconditions=("x >= 0", "x < 0"))
+        var = u.get_or_add_variable("x", type="integer")
+        sc = u.scenario_groups[0].scenarios[0]
+        sc.add_initialization(var, "0")
+        result = st.traverse_scenario(u, sc)
+        assert result.responsibilities == ["P0"]
+        assert result.visits[("EndPoint", ep.id)] == 1
+        assert result.ok, result.problems
+
     def test_a_dynamic_stub_with_no_true_precondition_is_reported(self):
         u, *_ = _stub_model(dynamic=True,
                             preconditions=("x == 8", "x == 9"))

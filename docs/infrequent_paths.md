@@ -126,8 +126,11 @@ choice makes 15 read as 16, and so on) and makes a slider unpredictable.
 **Keeping or dropping the affected cases is the user's choice.** The
 cases concerned are those whose path through the *original* tree walks a
 removed branch (for a case that did not fit, its repaired path).
-`PruneResult.affected_cases` counts them exactly, because the traversal
-counts record which tree nodes each distinct activity sequence walks.
+`PruneResult.affected_cases` gives them as `(at_least, at_most)`; the two
+are equal — the exact count — because the traversal counts record which
+tree nodes each distinct activity sequence walks. (Only statistics built
+without per-sequence paths leave a range: between the largest single
+removed branch and the sum.)
 
 - **Keep** (the default). The log is not filtered. Those cases no longer
   fit the pruned model; with the default repair, the traversal counts
