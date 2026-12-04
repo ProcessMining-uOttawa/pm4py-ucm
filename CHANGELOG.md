@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Model overlays on interval logs: an event whose start is after its own
+  completion no longer gives a **negative service time**, and an edge
+  whose successor has no valid start no longer reads its waiting time as
+  0 (`total_time` 0 with every other statistic missing). Such an event
+  now gives no service or waiting sample, as in the dashboards and
+  `util.timing`; it still counts in every frequency. A segment spanning
+  several directly-follows pairs weights its mean by the pairs' waiting
+  samples (`PerformanceStats.pair_time_samples`). `docs/metrics.md` §2,
+  §3, §7.
+
 ## [0.10.0a3] — 2026-12-04 (pre-release)
 
 The third pre-release of web app **V7**: wide logs, the fixes from the

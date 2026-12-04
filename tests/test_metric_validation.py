@@ -553,6 +553,66 @@ class TestSemanticsDecisions:
         # c0's lone A has no successor -> no (A, ?) pair from it.
         assert stats.total_cases == 2
 
+    @staticmethod
+    def _interval(rows):
+        """``(case, activity, start_s, end_s)`` rows; a ``None`` start is
+        missing. Seconds from 2026-01-01."""
+        base = pd.Timestamp("2026-01-01")
+        return pd.DataFrame([
+            {"case:concept:name": c, "concept:name": a,
+             "start_timestamp": (pd.NaT if s is None
+                                 else base + pd.Timedelta(seconds=s)),
+             "time:timestamp": base + pd.Timedelta(seconds=e)}
+            for c, a, s, e in rows
+        ])
+
+    def test_start_after_completion_gives_no_service_sample(self):
+        # DECISION (as util.timing and the dashboards): a start after its
+        # own completion is invalid, so the event has no service time —
+        # it is not reported as a negative duration.
+        stats = compute_performance_stats(self._interval([
+            ("c0", "A", 0, 10),
+            ("c1", "A", 12, 8),
+        ]))
+        a = stats.activity["A"]
+        assert a["frequency"] == 2
+        assert a["mean_time"] == 10.0 and a["min_time"] == 10.0
+        assert a["total_time"] == 10.0
+        assert "std_time" not in a  # one valid sample
+
+    def test_activity_without_a_valid_start_has_no_service_times(self):
+        # No valid sample: no service metric at all, not a total of 0.
+        stats = compute_performance_stats(self._interval([
+            ("c0", "A", None, 10),
+            ("c0", "B", 12, 20),
+        ]))
+        assert not any(k.endswith("_time") and not k.startswith("sojourn")
+                       for k in stats.activity["A"])
+        assert stats.activity["B"]["mean_time"] == 8.0
+
+    def test_successor_without_a_valid_start_gives_no_waiting_sample(self):
+        # DECISION: waiting is completion(a) -> start(b) on an interval
+        # log; when b's start is missing or after b's completion there is
+        # no waiting sample. The pair still counts in frequency.
+        stats = compute_performance_stats(self._interval([
+            ("c0", "A", 0, 8), ("c0", "B", 25, 20),   # start after end
+            ("c1", "A", 0, 8), ("c1", "B", 10, 20),   # wait 2
+            ("c2", "A", 0, 8), ("c2", "B", None, 20),  # start missing
+        ]))
+        ab = stats.pairs[("A", "B")]
+        assert ab["frequency"] == 3 and ab["case_frequency"] == 3
+        assert ab["mean_time"] == 2.0 and ab["total_time"] == 2.0
+        assert ab["min_time"] == ab["max_time"] == 2.0
+        assert "std_time" not in ab  # one valid sample
+
+    def test_pair_without_any_waiting_sample_has_no_time_metrics(self):
+        stats = compute_performance_stats(self._interval([
+            ("c0", "A", 0, 8), ("c0", "B", None, 20),
+        ]))
+        ab = stats.pairs[("A", "B")]
+        assert ab["frequency"] == 1
+        assert not any(k.endswith("_time") for k in ab), ab
+
     def test_timezone_aware_timestamps_supported(self):
         base = pd.Timestamp("2026-01-01 00:00:00", tz="UTC")
         df = pd.DataFrame([
@@ -601,6 +661,22 @@ class TestEdgeAttribution:
         assert agg["max_time"] == 200.0
         # Two pairs contribute -> median is not defined and is dropped.
         assert "median_time" not in agg
+
+    def test_multi_pair_segment_weights_the_mean_by_waiting_samples(self):
+        # A pair whose successor never had a valid start carries no time
+        # metrics; the segment's times come from the other pair only, and
+        # the frequency still adds both.
+        from pm4py_ucm.algo.performance import _aggregate_pair_stats
+        stats = compute_performance_stats(TestSemanticsDecisions._interval([
+            ("c0", "B", 0, 8), ("c0", "E", None, 20),
+            ("c1", "C", 0, 8), ("c1", "E", 10, 20),
+            ("c2", "C", 0, 8), ("c2", "E", None, 20),
+        ]))
+        agg = _aggregate_pair_stats(stats, {"B", "C"}, {"E"})
+        assert agg["frequency"] == 3
+        assert agg["mean_time"] == 2.0  # one valid sample, not 2/3
+        assert agg["total_time"] == 2.0
+        assert agg["min_time"] == agg["max_time"] == 2.0
 
     def test_single_pair_segment_keeps_median(self):
         from pm4py_ucm.algo.performance import _aggregate_pair_stats

@@ -65,7 +65,7 @@ Computed per distinct activity name.
 | `relative_frequency`  | `frequency / n_events` — share of all events (0..1). Sums to 1 across activities. |
 | `case_coverage`       | number of *distinct cases* containing at least one such event. |
 | `repeat_frequency`    | `frequency − case_coverage` = repeat executions (events beyond the first per case) — a **rework** indicator. |
-| `mean/median/min/max/total/std/p90/p95_time` | **service time** = `completion − start`, aggregated over the activity's events. **Interval logs only**; omitted entirely on single-timestamp logs. |
+| `mean/median/min/max/total/std/p90/p95_time` | **service time** = `completion − start`, aggregated over the activity's events that have a valid start (present and not after the event's own completion, as in [`util.timing`](../pm4py_ucm/util/timing.py)). **Interval logs only**; omitted entirely on single-timestamp logs, and for an activity none of whose events has a valid start. |
 | `sojourn_mean/median/min/max/total/std/p90/p95_time` | **sojourn time** = `completion − previous event's completion` in the same case, aggregated over the activity's events. Defined on **any** timestamped log. |
 | `traversal_frequency` | replay-based: how many times the *model* walks this activity — see [§9](#9-traversal-metrics-replay-on-the-model). Differs from `frequency` wherever the model over- or under-generalises. |
 
@@ -148,6 +148,10 @@ Computed per directly-follows pair `(a, b)` observed in the log.
 * Interval log: `waiting = start(b) − completion(a)` — the idle gap
   between finishing `a` and starting `b`. **Excludes** `b`'s service
   time.
+  When `b` has no valid start (missing, or after `b`'s own completion)
+  that occurrence has no waiting sample: it still counts in `frequency`,
+  and the time metrics are aggregated over the occurrences that have
+  one (all absent if none has).
 * Single-timestamp log: `waiting = completion(b) − completion(a)` —
   which necessarily **includes** `b`'s (unmeasurable) service time. This
   equals `b`'s sojourn value for that occurrence.
@@ -346,6 +350,7 @@ the metric to behave, change it here first and let the test follow.
 |-----------|----------|-----------|
 | **Working calendars are not applied** (weekends, public holidays, shift/business hours) | All service, sojourn, waiting and case-duration times are **raw wall-clock** elapsed seconds — no non-working periods are subtracted. A gap spanning a weekend counts the full 48h+. | Calendars are organisation- and locale-specific; applying one would bake an assumption into every number. Consumers needing business-time can post-process with their own calendar. Documented so the wall-clock nature is explicit, not implied precision. |
 | **Overlapping activities on an interval log** (successor starts before predecessor completes) | Waiting time is reported **negative**, not clamped to 0. | The negative value is real information (resources worked in parallel / out of order); clamping hides it. Consumers that want non-negative waiting can clamp downstream. |
+| **Invalid start on an interval log** (missing, unparseable, or after the event's own completion) | The event gives no service sample, and no waiting sample on the edge into it; it still counts in every frequency. An activity or edge without any valid sample shows no time metric (not a total of 0). | The same rule as the case start of [`util.timing`](../pm4py_ucm/util/timing.py) and the dashboards' service and waiting times. Up to 0.10.0a3 the overlay reported a start after completion as a **negative** service time, and an edge whose successors all lacked a start as `total_time` 0. |
 | **Simultaneous (tied) timestamps** | Zero-duration edge; the pair is still counted, in input row order. | A real adjacency with no measurable gap; the log's own order is the only evidence of which came first. |
 | **Single-event case** | Contributes to activity `frequency` and `case_coverage` but to no directly-follows pair. | It has no adjacency. |
 | **Timezone-aware timestamps** | Supported; differences are computed in true elapsed seconds. | — |
