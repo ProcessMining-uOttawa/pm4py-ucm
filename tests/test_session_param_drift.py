@@ -208,6 +208,25 @@ def test_restore_reads_the_values_it_was_given():
     assert ss["_keep::cfg_family_bins"] == 5
 
 
+def test_family_dedup_restores_its_value_and_the_checkbox_consumes_it():
+    """Regression for 117e6ed. Before that fix the restore *mentioned*
+    ``family_dedup`` (it added a note) but never restored it, so the
+    static "is the name referenced?" guard in test_sessions_registry.py
+    passed on the buggy code, and the trace guard above only proves the
+    key exists. Check the value both ways, then that the fingerprint-keyed
+    checkbox seeds itself from the stash.
+    Checked by putting the old note-only restore back: this fails."""
+    for value in (True, False):
+        ss, _ = _restore({**FULL_VALUES, "family_dedup": value})
+        assert ss.get("_pending_family_dedup") is value, (
+            f"family_dedup={value} was not restored as {value}")
+    consumer = re.search(
+        r'_dedup_key = f"family_dedup::\{_fam_fp\}"(.{0,600})', _SRC, flags=re.S)
+    assert consumer, "the Family de-dup checkbox key changed"
+    assert 'pop("_pending_family_dedup")' in consumer.group(1), (
+        "the de-dup checkbox no longer seeds itself from the restored value")
+
+
 def test_custom_traces_name_only_custom_parameters():
     """A parameter is either bound (generic restore) or listed here."""
     both = sorted(set(_CUSTOM_TRACES) & {p.id for p in bound()})
