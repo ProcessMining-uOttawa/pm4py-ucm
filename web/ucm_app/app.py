@@ -3805,7 +3805,9 @@ def _did_you_know() -> None:
     ss = st.session_state
     if ss.get("_tip") not in _tips.all_tips():
         ss["_tip"] = _tips.pick()
-    st.markdown(f":material/lightbulb: **Did you know?** {ss['_tip']}")
+    # Inline colour, not a callout box: highlighted, no taller than a line.
+    st.markdown(f":orange-background[:orange[:material/lightbulb: "
+                f"**Did you know?**] {ss['_tip']}]")
 
 
 def _start_page() -> None:

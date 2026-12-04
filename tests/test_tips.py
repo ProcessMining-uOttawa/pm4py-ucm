@@ -35,6 +35,8 @@ def test_each_tip_is_one_short_line():
         assert len(text) <= T.MAX_CHARS, (len(text), text)
         assert text.endswith((".", "…", ")")), text
         assert t.count("**") % 2 == 0, t
+        # The start page wraps the tip in :orange-background[...].
+        assert "[" not in t and "]" not in t, t
 
 
 def test_no_duplicates_and_pick_is_one_of_them():
