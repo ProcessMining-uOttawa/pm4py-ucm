@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0a3] — 2026-12-04 (pre-release)
+
+The third pre-release of web app **V7**: wide logs, the fixes from the
+audit before 0.10.0, a Python export written from the parameter registry,
+and a "Did you know?" line on the start page. Not published on PyPI
+(`pip install pm4py-ucm` still installs 0.9.7); a GitHub pre-release marks
+the tag.
+
 ### Added
 
 - Start page: a **"Did you know?"** line under the introduction names one
@@ -15,7 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   short list in `web/ucm_app/tips.py` for features the guide does not name),
   so a new feature registered in the guide becomes a tip with no extra list
   to keep.
-
 - Wide logs (#183): `wide_to_long(df, case_col, milestones, dayfirst=False,
   return_report=False)` turns a table with one row per case and a timestamp
   column per milestone into an event log. Each milestone is an activity

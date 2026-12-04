@@ -237,6 +237,14 @@ other run is active, and the shared state is a module in `sys.modules`
 (`_ucm_launcher_state`), since the launcher's globals are rebuilt on every
 run. `tests/test_v7_launcher.py` drives it with a fake package.
 
+**0.10.0a3** (2026-12-04): the third GitHub pre-release on `next`, again
+**not on PyPI**: the launcher fix (#227), the fixes from the V6→V7 parity
+audit (#228), the registry-driven Python export (#204, PR #229), wide logs
+converted on open with a saved layout (#183, PR #230) and the start page's
+"Did you know?" tips, read from the guide's catalogue (`web/ucm_app/tips.py`,
+PR #231). Next: the 0.10.0 cut-over (merge `next` into `main`, point the
+main app at V7, deprecate V6).
+
 ---
 
 **0.9.7 is released.** Two features and one sidebar change: the
