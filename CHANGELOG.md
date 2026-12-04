@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Start page: a **"Did you know?"** line under the introduction names one
+  feature at random (drawn once per session). The tips are read from the
+  Next-steps guide's own catalogue (every card and every view line, plus a
+  short list in `web/ucm_app/tips.py` for features the guide does not name),
+  so a new feature registered in the guide becomes a tip with no extra list
+  to keep.
+
 - Wide logs (#183): `wide_to_long(df, case_col, milestones, dayfirst=False,
   return_report=False)` turns a table with one row per case and a timestamp
   column per milestone into an event log. Each milestone is an activity

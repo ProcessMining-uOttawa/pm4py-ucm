@@ -86,6 +86,7 @@ from ucm_app import decomp as _decomp
 from ucm_app import filterwin as _fw
 from ucm_app import guide as _guide
 from ucm_app import wide as _wide
+from ucm_app import tips as _tips
 from pm4py_ucm.util.wide import (  # noqa: E402
     layout_missing_columns as _wide_missing,
     milestone_activity as _wide_activity,
@@ -3798,6 +3799,15 @@ def _start_open_sample(label: str) -> None:
         _close_open_window(name)
 
 
+def _did_you_know() -> None:
+    """One feature, at random: drawn once per session (not at every rerun),
+    from the guide's own catalogue (ucm_app.tips)."""
+    ss = st.session_state
+    if ss.get("_tip") not in _tips.all_tips():
+        ss["_tip"] = _tips.pick()
+    st.markdown(f":material/lightbulb: **Did you know?** {ss['_tip']}")
+
+
 def _start_page() -> None:
     st.markdown("## See how your process really runs")
     st.markdown(
@@ -3805,6 +3815,7 @@ def _start_page() -> None:
         "what, in which order, with which alternatives — then explains it "
         "with times, costs, scenarios, families of models and dashboards, "
         "and exports it to jUCMNav, BPMN or a Python pipeline.")
+    _did_you_know()
     available = _sample_paths()
     st.markdown("#### Try a sample")
     cols = st.columns(len(_START_SAMPLES))
