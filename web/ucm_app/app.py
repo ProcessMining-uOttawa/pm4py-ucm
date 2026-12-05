@@ -1735,6 +1735,7 @@ _SVG_VIEWER_TEMPLATE = r"""
       // A link keeps a name once its <title> is gone (the first line).
       const link = host.closest("a") || host.querySelector("a");
       if (link && !link.getAttribute("aria-label")) {
+        link.setAttribute("role", "link");      // an SVG <a> needs it said
         link.setAttribute("aria-label", t.textContent.trim().split("\n")[0]);
       }
     }

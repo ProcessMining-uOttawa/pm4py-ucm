@@ -1,10 +1,10 @@
 # Accessibility of the web app: audit and statement (V7)
 
 An audit of the V7 web app against **WCAG 2.1 level AA** (with the 2.2 AA
-additions), done on 2026-12-05. It lists what was measured, what is ours
-to fix and what is Streamlit's, how this compares with commercial process
-mining tools, and the changes that would pay off first. Nothing was fixed
-as part of the audit.
+additions), done on 2026-12-05, and what was changed because of it. It
+lists what was measured, what is ours and what is Streamlit's, how this
+compares with commercial process mining tools, what is still open, and
+the statement that follows from it.
 
 This is an engineering audit, not a certification and not legal advice.
 
@@ -26,47 +26,75 @@ report. Section 6 is a first, honest version of one.
 
 ## 2. Method
 
-- **App**: `web/streamlit_app_v7.py` at commit `fac823c` (0.10.0a3), run
-  locally on Streamlit 1.57, sample *ClaimsPaymentLog*. The views have not
-  changed in ways that matter here since, but it is not 0.10.0rc1, and
-  Streamlit Community Cloud runs a newer Streamlit.
+Two passes, the same day:
+
+1. **Audit**, on commit `fac823c` (0.10.0a3): nine views (start page,
+   *Open…*, Model, *Filter the log…*, *Save…*, Scenarios, Family,
+   Organisation, Dashboards).
+2. **Rescan after the fixes**, on the branch that carries them: start
+   page, Model, Family, Dashboards, and the dashboard page alone in each
+   of its three palettes and two themes.
+
+Both on Streamlit 1.57, run locally, sample *ClaimsPaymentLog*.
+
 - **Scanner**: axe-core 4.10.3, rules tagged WCAG 2.0, 2.1 and 2.2 A/AA,
   injected into the page and into every frame, in Edge 158 at 1366 × 850.
-- **Views**: start page, *Open…*, Model, *Filter the log…*, *Save…*,
-  Scenarios, Family, Organisation, Dashboards.
 - **Keyboard**: 25 to 90 presses of Tab per view, recording what takes
   focus, whether it has a name, whether a focus ring is drawn (outline or
   box shadow) and whether focus enters the embedded frames.
-- **Reflow**: the Model view at 320 CSS px wide (1280 px at 400 % zoom).
+- **Reflow** (first pass): the Model view at 320 CSS px wide (1280 px at
+  400 % zoom).
 
-**Not tested**: a screen reader; Shift+Tab, arrow keys and operating each
-control; drag and drop by keyboard; the dark theme; contrast of the model
-picture and of chart marks (axe could not decide for about 130 text
-items over SVG); colour-vision simulation; `prefers-reduced-motion` in
-the app; the family report and the exported dashboards page; Streamlit
-1.68. A scanner finds a minority of real problems, so a clean row below
-means "nothing found", not "conforms".
+**Not tested**: a screen reader; Shift+Tab and operating each control;
+drag and drop by keyboard; the app's dark theme; contrast inside the
+model picture and of chart marks (axe could not decide for about 130
+text items over SVG); colour-vision simulation; `prefers-reduced-motion`
+in the app; the family report; Streamlit 1.68, which Streamlit Community
+Cloud runs. A scanner finds a minority of real problems, so a clean row
+below means "nothing found", not "conforms".
 
 ## 3. Findings
 
-### Ours to fix
+### Ours: fixed
 
-| # | Finding | Where | WCAG | Measured | Fix | Size |
-|---|---|---|---|---|---|---|
-| A1 | Small grey text is too faint | Rail byline and log summary, dashboard counts and KPI sub-lines, the viewer's *Fit* label | 1.4.3 | `#8a857c` on white 3.66 : 1, on the rail 3.19 : 1; `#a09b91` 2.6 to 2.8 : 1; *Fit* 2.84 : 1 (4.5 : 1 needed) | Darken the two tokens `--muted` and `--faint` (app CSS and `dash-styles.css`) and the *Fit* label | Small |
-| A2 | The model picture has no name and no text alternative | Model, Organisation (hand-over network) | 1.1.1 | 7 SVGs in the model viewer, none with `role="img"` and a label; no table or list says what the picture says | Label the SVG with a one-line summary; offer the model as a table (activities, order, counts, times) | Small, then medium |
-| A3 | The model viewer cannot be driven from the keyboard | Model, Organisation | 2.1.1, 1.4.13 | The pan and zoom area is scrollable but not focusable; the explanations appear on mouse hover only; 13 Tab stops land on links with no name | Make the stage focusable, with arrow keys and + / − to pan and zoom; show an element's explanation on focus; name the links | Medium |
-| A4 | Widget tools are small targets | Dashboards | 2.5.8 (2.2) | Drag grip 14 × 17 px, edit 17 × 17, remove 15 × 17 (24 × 24 needed); 27 of them on the sample dashboard | Padding on `.pm-w__tool` and `.pm-w__grip` | Small |
-| A5 | The dashboard picker has no label | Dashboards | 4.1.2 | `.pm-head > select` has no name | `aria-label` | Trivial |
-| A6 | Embedded frames have no language or title | Model viewer, the two bridge components | 3.1.1, 2.4.2 | `lang` and `<title>` missing in three frames | Add both to the three HTML templates | Trivial |
-| A7 | Primary buttons use Streamlit's default red | Everywhere | 1.4.3 | White on `#ff4b4b` 3.3 : 1; `#ff4b4b` text on the rail 2.87 : 1 | Set `primaryColor` in `.streamlit/config.toml` to a darker colour (the dashboards' garnet `#8f001a` gives over 9 : 1) | Trivial, but it changes the look |
+| # | Finding | WCAG | Measured before | What changed | After |
+|---|---|---|---|---|---|
+| A1 | Small grey text too faint (rail, log summary, dashboard counts and sub-lines, captions, the *Did you know?* label, the viewer's buttons) | 1.4.3 | 3.66, 3.19 and 2.6 to 2.8 : 1; captions 3.63; viewer buttons 2.84 | The two grey tokens darkened in the app and the dashboards; captions use the app's grey; the tip's label is in the page's ink; the viewer's buttons are no longer at 55 % opacity | No contrast finding left in our markup; every text pair of every dashboard palette and theme is at least 4.5 : 1 |
+| A4 | Widget tools were small targets | 2.5.8 (2.2) | 14 to 17 px, 27 of them | Minimum 24 × 24 px | None found |
+| A5 | Selects without a name | 4.1.2 | The dashboard switcher | The switcher, the notation select and the new palette select are named | None found |
+| A6 | Frames without language or title | 3.1.1, 2.4.2 | Three frames | Language and title on the model viewer and both bridge frames | None found |
+| A7 | Primary colour: white text on Streamlit's red | 1.4.3 | 3.3 : 1; as text on the rail 2.87 : 1 | Light theme: `primaryColor = "#8f001a"` (over 9 : 1) | None found in the light theme. The dark theme keeps Streamlit's default: no single colour carries white text and also reads as text on a dark page |
+| — | *At risk* label in dashboards | 1.4.3 | 4.44 : 1 | Darkened | Over 4.5 : 1 |
 
-### What already holds
+### Ours: improved, not closed
 
-- **Dashboards are reachable by keyboard**: 39 of 89 Tab stops were
-  inside the dashboard, all named, including add, edit, remove and the
-  filter controls. Its charts carry `role="img"` and a described label
-  (4 of 4 large charts).
+| # | Finding | WCAG | What changed | What is left |
+|---|---|---|---|---|
+| A2 | The model picture had no name and no text alternative | 1.1.1 | The frame, each picture and the scrollable area are labelled with what the picture shows ("BPMN process model of ClaimsPaymentLog.zip: 25 activities, 6 maps") | **No text alternative yet**: nothing says in words or in a table what the picture says (which activity follows which, with what numbers) |
+| A3 | The model viewer could not be driven from the keyboard | 2.1.1, 1.4.13 | The scrollable area takes the focus: arrow keys scroll, + and − zoom, 0 fits. Stub links are named and show their explanation on focus | The explanation of an activity or an edge still needs the mouse: only links take the focus. The same holds for the dynamic-stub picker |
+
+### New: colour as a choice
+
+Beyond AA, and what readers with low or atypical colour vision ask for
+first.
+
+- **Dashboards**: *Default colours*, *Colour-blind safe* (met blue, at
+  risk amber, missed vermilion; a blue accent and ramp) and *High
+  contrast* (black and white, strong borders), in the header of the
+  dashboard and of every exported page, in both themes, saved with the
+  project. See [`dashboards.md`](dashboards.md) §9.
+- **The model's heat-map**: *Standard* (red, blue, brown), *Colour-blind
+  safe* (one yellow-to-navy ramp for every kind of metric) and
+  *Greyscale*, in *Performance overlay…*. Thickness carries the value in
+  all three. The BPMN file and the hand-over network keep the standard
+  colours.
+
+### What already held
+
+- **Dashboards are reachable by keyboard**: in the first pass 39 of 89
+  Tab stops were inside the dashboard, all named, including add, edit,
+  remove and the filter controls. Its charts carry `role="img"` and a
+  described label.
 - **Target states are not colour alone**: MET, AT RISK and MISSED are
   written out.
 - **The family report** uses the Okabe-Ito colour-blind-safe palette.
@@ -81,12 +109,16 @@ means "nothing found", not "conforms".
 
 ### Streamlit's, not fixable here
 
+Still reported after the fixes:
+
 | Finding | WCAG | Seen |
 |---|---|---|
 | `aria-expanded` on elements that may not carry it (sidebar, popovers) | 4.1.2 | every view |
 | The steppers of a number input have no name | 4.1.2 | Family |
 | The file uploader's input has no label | 1.3.1, 4.1.2 | *Open…* |
+| A multiselect's inner input: contrast and a target under 24 px | 1.4.3, 2.5.8 | Family |
 | No focus ring found on some stops (*Fullscreen*, select boxes, the sidebar) | 2.4.7 | every view; our detection is rough, to be confirmed by eye |
+| Labels of **disabled** controls are faint (2.2 : 1) | — | exempt: WCAG excludes inactive controls |
 
 Streamlit publishes no conformance report that we could find. Its issue
 tracker has an accessibility label with 26 issues, 5 open at the time of
@@ -116,47 +148,50 @@ itself was read.
 The pattern: two of eleven commercial products publish a report one can
 read, and neither claims full AA. Where the process graph is mentioned,
 it is the weak point, for the same reason as here: a picture with no
-table behind it and no keyboard path through it. No vendor was found
-advertising keyboard navigation of the graph, a colour-blind palette for
-it, or a table alternative.
+table behind it and no complete keyboard path through it. No vendor was
+found advertising keyboard navigation of the graph, a colour-blind
+palette for it, or a table alternative.
 
-So PM4Py-UCM is **not worse on the hard part**, and is behind the best of
-them on the easy parts (contrast, labels, a published statement), which
-are the cheap ones. A table alternative to the model and a keyboard-driven
-viewer would put it ahead of what the two readable reports describe.
+PM4Py-UCM is **not worse on the hard part**. After the fixes it is level
+with the two readable reports on contrast and names, and offers a
+colour-blind-safe palette for the graph, which none of them advertises. A
+table alternative to the model would put it ahead of what those reports
+describe.
 
-## 5. What to do first
+## 5. What is left
 
 | # | Change | Closes | Size |
 |---|---|---|---|
-| 1 | Darken `--muted` and `--faint`; label the dashboard picker; `lang` and `<title>` on the frames; larger widget tools | A1, A4, A5, A6 | Small: CSS and a few attributes, one PR |
-| 2 | A line at the foot of the rail: provided as is (GPL-3.0), with links to the privacy and accessibility pages | the missing statement | **Done with this page** |
-| 3 | Name the model picture: `role="img"` and a generated one-line summary | part of A2 | Small |
-| 4 | **Selectable colour palettes for dashboards**: the dashboards take every colour from CSS variables and already switch between light and dark, so a palette is one more set of variables (*Default*, *Colour-blind safe*, *High contrast*) chosen in the dashboard header and saved with the project | beyond AA; what users with low vision ask for first | Medium |
-| 5 | The same choice for the model's heat-map ramp (a ramp that survives colour-vision loss and greyscale printing) | 1.4.1 margin | Medium |
-| 6 | The model as a table, beside the picture | A2 | Medium |
-| 7 | Keyboard pan, zoom and explanations in the model viewer | A3 | Medium |
-| 8 | `primaryColor` | A7 | Trivial; a design decision |
+| 1 | The model as a table or an outline, beside the picture (activities, order, counts, times) | A2 | Medium |
+| 2 | Activities and edges focusable in the viewer, with their explanation on focus; the stub picker from the keyboard | A3 | Medium |
+| 3 | The heat-map palette in the BPMN file and the hand-over network; the dashboard palette in the session report | consistency | Small |
+| 4 | A screen-reader pass, the dark theme, Streamlit 1.68, and reordering widgets without dragging | the untested list | A day of testing |
 
-Items 1 to 3 are an afternoon. Items 4 to 7 are features.
+Done from the first list: contrast, labels, frame titles and larger
+tools; the line at the foot of the rail; the picture's name; the two
+palette choices; the primary colour.
 
-## 6. Draft accessibility statement
+## 6. Accessibility statement
 
-> PM4Py-UCM aims to meet WCAG 2.1 level AA and **does not yet**. It was
-> audited on 2026-12-05 with an automated scanner and a keyboard pass,
-> not with a screen reader.
+> PM4Py-UCM aims to meet WCAG 2.1 level AA and **does not yet fully**.
+> It was audited on 2026-12-05 with an automated scanner and a keyboard
+> pass, not with a screen reader.
 >
-> **Works**: the controls of the app and of the dashboards that the
-> keyboard pass reached have names, and the dashboard can be edited
-> from the keyboard; charts in dashboards have
-> text descriptions; target states are written out, not only coloured;
-> the page reflows at 400 % zoom; dialogs close with Escape.
+> **Works**: the controls reached in the keyboard pass have names, and a
+> dashboard can be edited from the keyboard; the app's own text meets
+> the contrast minimum in the light theme; dashboards offer a colour-blind-safe and a
+> high-contrast palette, and the model's heat-map a colour-blind-safe and
+> a greyscale one; charts in dashboards have text descriptions; target
+> states are written out, not only coloured; the model picture is named,
+> and its view scrolls and zooms from the keyboard; the page reflows at
+> 400 % zoom; dialogs close with Escape.
 >
 > **Known limits**: the process model is a picture with no text
-> alternative, and its pan, zoom and hover explanations need a mouse;
-> some small grey text is below the contrast minimum; some dashboard
-> tools are smaller than 24 px; a few controls drawn by the Streamlit
-> framework lack names or use ARIA incorrectly.
+> alternative; the explanation of an activity or an edge in it appears on
+> mouse hover only; a few controls drawn by the Streamlit framework lack
+> names, use ARIA incorrectly or show no clear focus ring; in the dark
+> theme, primary buttons keep the framework's colours, which are below
+> the contrast minimum.
 >
 > **Alternatives**: the same analysis can be run from Python, and the
 > model, the hand-over network and the filtered log can be exported
