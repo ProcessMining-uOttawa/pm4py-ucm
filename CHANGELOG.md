@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Target checks for scheduled monitoring** (#165). A script exported
+  from a project with dashboards takes `--check-targets`: it checks every
+  switched-on target against the log, prints one row per target and exits
+  **0** when all are met, **1** when one is missed, **2** when it could
+  not check (including when no target is switched on). `--fail-on warn`
+  also fails on a target at risk, `--json PATH` writes the result for
+  other tools, and `--since DATE` keeps the cases that start on or after
+  a date. The model is not mined; `dashboards.html` is still written. In
+  Python: `check_targets(dashboards, table)`, `targets_exit_code` and
+  `targets_report` in `pm4py_ucm.algo.dashboards`. `docs/code_export.md`
+  §11, with cron and GitHub Actions examples.
+
 ## [0.10.0a4] — 2026-12-04 (pre-release)
 
 The fourth pre-release of web app **V7**, fixes only: the bugs found by

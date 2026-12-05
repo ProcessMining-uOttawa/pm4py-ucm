@@ -648,6 +648,11 @@ actual, state and case count — computed under the same dashboard filters
 as the widgets. In `per_case` mode its goal is the share goal ("≥ 90% of
 cases"), not the per-case threshold.
 
+`check_targets(dashboards, table)` runs the scorecard of every saved
+dashboard and returns `(rows, worst_state)`; the exported script's
+`--check-targets` turns that into an exit code for a scheduler
+([`code_export.md`](code_export.md) §11).
+
 ---
 
 ## 8. Widget specs
@@ -996,6 +1001,7 @@ write_dashboard("claims.html", table, specs=[spec], read_only=True)
 | `CATALOG`, `BY_ID`, `catalog_json(interval_log=…)` | the metric catalog of [§4](#4-metric-catalog). |
 | `per_case_values`, `series_values`, `aggregate`, `apply_filters`, `segment_axes`, `segment_keys`, `target_state`, `worst_state`, `fmt` | the engine's building blocks. |
 | `compute_widget(spec, table, *, dashboard_filters=None)`, `scorecard(specs, table, *, dashboard_filters=None)` | one widget, and the targets table. |
+| `check_targets(dashboards, table)`, `targets_exit_code(worst, fail_on="breach")`, `targets_report(rows)` | the targets of saved dashboards as `(rows, worst_state)`, the 0 / 1 exit code for a scheduler, and the rows as a text table ([`code_export.md`](code_export.md) §11). |
 | `compile_formula(text)`, `parse_formula`, `result_type`, `FUNCTIONS`, `FormulaError` | the ƒ grammar. |
 | `predicate_case_ids(log_df, formula)` | the case ids for which a ƒ predicate is true, over the whole (never sampled) log — a log filter. Raises `FormulaError` on a bad formula. |
 | `dashboard_html(table, *, specs, filters, name, read_only, renders, storage_key, title, theme, …)`, `write_dashboard(path, table, **kwargs)` | the self-contained page of [§9](#9-the-view). |
