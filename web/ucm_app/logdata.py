@@ -17,12 +17,13 @@ import pm4py
 import pm4py_ucm
 from pm4py_ucm.algo import complexity as _complexity
 
+from ucm_app.hosting import _CACHE_TTL
 from ucm_app.constants import (
     _TABLE_KINDS,
 )
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _load_log_df(log_bytes: bytes, log_kind: str, csv_columns,
                  _file_hash: str) -> pd.DataFrame:
     """The event log as a DataFrame — the form the family partitioner
@@ -34,7 +35,7 @@ def _load_log_df(log_bytes: bytes, log_kind: str, csv_columns,
     return pm4py.convert_to_dataframe(log)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _filtered_log_df(log_bytes: bytes, log_kind: str, csv_columns,
                      filter_spec: Tuple, _file_hash: str) -> pd.DataFrame:
     """The event log as a DataFrame with the sidebar log filters applied.
@@ -66,7 +67,7 @@ def _filtered_log_df(log_bytes: bytes, log_kind: str, csv_columns,
     return df
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _screen_log(log_bytes: bytes, log_kind: str, csv_columns,
                 filter_spec: Tuple, _file_hash: str):
     """Profile the (filtered) log and decide whether mining needs a warning.
@@ -85,7 +86,7 @@ def _screen_log(log_bytes: bytes, log_kind: str, csv_columns,
     return profile, _complexity.screen_mining(profile)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _screen_split(log_bytes: bytes, log_kind: str, csv_columns,
                   filter_spec: Tuple, split_attribute: str, _file_hash: str):
     """The screen of a split model (#167): each value's cases profiled and
@@ -100,7 +101,7 @@ def _screen_split(log_bytes: bytes, log_kind: str, csv_columns,
     return _complexity.screen_split(df, split_attribute)
 
 
-@st.cache_data(show_spinner="Estimating replay cost...")
+@st.cache_data(show_spinner="Estimating replay cost...", ttl=_CACHE_TTL)
 def _replay_estimate_split(log_bytes: bytes, log_kind: str, csv_columns,
                            noise_threshold: float, filter_spec: Tuple,
                            split_attribute: str,
@@ -122,7 +123,7 @@ def _replay_estimate_split(log_bytes: bytes, log_kind: str, csv_columns,
     }
 
 
-@st.cache_data(show_spinner="Estimating replay cost...")
+@st.cache_data(show_spinner="Estimating replay cost...", ttl=_CACHE_TTL)
 def _replay_estimate(log_bytes: bytes, log_kind: str, csv_columns,
                      noise_threshold: float, filter_spec: Tuple,
                      _file_hash: str) -> Dict[str, Any]:
@@ -157,7 +158,7 @@ def _replay_estimate(log_bytes: bytes, log_kind: str, csv_columns,
     }
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _log_is_interval(log_bytes: bytes, log_kind: str, csv_columns,
                      _file_hash: str) -> bool:
     """Whether the log carries two timestamps per event (a start_timestamp).
@@ -462,7 +463,7 @@ def _filter_summary(filter_spec) -> str:
     return ", ".join(parts)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _activity_names(log_bytes: bytes, log_kind: str, csv_columns,
                     _file_hash: str) -> List[str]:
     """The log's original activity names by descending frequency — the rows
@@ -500,7 +501,7 @@ def _parse_rename_upload(uploaded) -> Dict[str, str]:
     return out
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _log_filter_options(log_bytes: bytes, log_kind: str, csv_columns,
                         rename_spec: Tuple, _file_hash: str,
                         privacy: Tuple = ()):
@@ -528,7 +529,7 @@ def _log_filter_options(log_bytes: bytes, log_kind: str, csv_columns,
             int(df["case:concept:name"].nunique()), int(len(df)))
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _ranked_activities(log_bytes: bytes, log_kind: str, csv_columns,
                        filter_spec: Tuple, _file_hash: str):
     """Activity names by descending frequency on the log **as ``filter_spec``
@@ -548,7 +549,7 @@ def _ranked_activities(log_bytes: bytes, log_kind: str, csv_columns,
     return tuple(df["concept:name"].value_counts().index)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _variant_filter_options(log_bytes: bytes, log_kind: str, csv_columns,
                             partial_spec: Tuple, _file_hash: str):
     """The variant count and per-rank cumulative case coverage, computed on
@@ -579,7 +580,7 @@ def _variant_filter_options(log_bytes: bytes, log_kind: str, csv_columns,
     return int(vsizes.size), variant_cum
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _filter_counts(log_bytes: bytes, log_kind: str, csv_columns,
                    filter_spec: Tuple, _file_hash: str):
     """``(cases, events, activities, variants)`` of the log as
@@ -597,7 +598,7 @@ def _filter_counts(log_bytes: bytes, log_kind: str, csv_columns,
             int(df["concept:name"].nunique()), n_var)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _activity_counts(log_bytes: bytes, log_kind: str, csv_columns,
                      filter_spec: Tuple, _file_hash: str):
     """``((activity, events), …)`` by descending frequency on the log as
@@ -609,7 +610,7 @@ def _activity_counts(log_bytes: bytes, log_kind: str, csv_columns,
     return tuple((str(a), int(n)) for a, n in counts.items())
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _case_start_histogram(log_bytes: bytes, log_kind: str, csv_columns,
                           filter_spec: Tuple, _file_hash: str):
     """Cases starting per day, week or month (whichever gives a readable
@@ -636,7 +637,7 @@ def _case_start_histogram(log_bytes: bytes, log_kind: str, csv_columns,
             unit)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _duration_percentiles(log_bytes: bytes, log_kind: str, csv_columns,
                           filter_spec: Tuple, _file_hash: str):
     """Case duration (seconds) at each percentile 0…100 of the log as
@@ -653,7 +654,7 @@ def _duration_percentiles(log_bytes: bytes, log_kind: str, csv_columns,
     return tuple(float(x) for x in dur.quantile([i / 100 for i in range(101)]))
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _case_attribute_info(log_bytes: bytes, log_kind: str, csv_columns,
                          filter_spec: Tuple, _file_hash: str):
     """The case attributes of the log as ``filter_spec`` leaves it, as the
@@ -698,7 +699,7 @@ def _case_attribute_info(log_bytes: bytes, log_kind: str, csv_columns,
     return tuple(out)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _endpoint_counts(log_bytes: bytes, log_kind: str, csv_columns,
                      filter_spec: Tuple, _file_hash: str):
     """``(starts, ends)``: ``((activity, cases), …)`` most frequent first —
@@ -714,7 +715,7 @@ def _endpoint_counts(log_bytes: bytes, log_kind: str, csv_columns,
                  for last in (False, True))
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _trace_length_stats(log_bytes: bytes, log_kind: str, csv_columns,
                         filter_spec: Tuple, _file_hash: str):
     """``(min, median, max)`` events per case of the log as ``filter_spec``
@@ -728,7 +729,7 @@ def _trace_length_stats(log_bytes: bytes, log_kind: str, csv_columns,
     return int(n.min()), float(n.median()), int(n.max())
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _privacy_mapping(log_bytes: bytes, log_kind: str, csv_columns,
                      privacy: Tuple, _file_hash: str):
     """The mapping (original → pseudonym) the Privacy step makes with these
@@ -742,7 +743,7 @@ def _privacy_mapping(log_bytes: bytes, log_kind: str, csv_columns,
     return pseudonymise(df, **privacy_kwargs(privacy))[1]
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _privacy_columns(log_bytes: bytes, log_kind: str, csv_columns,
                      _file_hash: str):
     """What the Privacy tab lists (#186): ``(rows, counts)`` with ``rows`` =
@@ -778,7 +779,7 @@ def _privacy_columns(log_bytes: bytes, log_kind: str, csv_columns,
     return tuple(rows), counts
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _guide_log_facts(log_bytes: bytes, log_kind: str, csv_columns,
                      filter_spec: Tuple, _file_hash: str,
                      case_attributes: Tuple = (), cost_columns: Tuple = ()):
@@ -791,7 +792,7 @@ def _guide_log_facts(log_bytes: bytes, log_kind: str, csv_columns,
     return log_facts(df, case_attributes, cost_columns)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _repeat_stats(log_bytes: bytes, log_kind: str, csv_columns,
                   filter_spec: Tuple, _file_hash: str,
                   activities: Optional[Tuple[str, ...]] = None,
@@ -815,7 +816,7 @@ def _repeat_stats(log_bytes: bytes, log_kind: str, csv_columns,
             and bool(df["start_timestamp"].notna().any()))
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _filtered_log_export(log_bytes: bytes, log_kind: str, csv_columns,
                          filter_spec: Tuple, _file_hash: str,
                          dropped_case_ids: Tuple[str, ...] = ()):
@@ -843,7 +844,7 @@ def _filtered_log_export(log_bytes: bytes, log_kind: str, csv_columns,
     return xes_bytes, csv_bytes, n_cases, int(len(df))
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _variant_log_export(synth_fingerprint: str, picks: Tuple[str, ...],
                         log_bytes: bytes, log_kind: str, csv_columns,
                         filter_spec: Tuple, _file_hash: str, _clustering):
@@ -872,7 +873,7 @@ _NOT_PERFORMERS = {"case:concept:name", "concept:name", "time:timestamp",
                    "start_timestamp", "lifecycle:transition"}
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _performer_candidates(log_bytes: bytes, log_kind: str, csv_columns,
                           _file_hash: str) -> List[Dict]:
     """The log's attributes that could say *who executes* each activity

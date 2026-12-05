@@ -102,3 +102,43 @@ and Python script.
 
 Idea credited to the authors of logprep4pm (`anonymizeCaseIDs`, inspired in
 their words by Disco).
+
+## Where an uploaded log goes
+
+Pseudonymising in the app happens **after** the upload: the server has
+already received the original log. So where the app runs matters.
+
+| Where the app runs | What happens to the log |
+|---|---|
+| **Your own machine** (`streamlit run web/streamlit_app_v7.py`) | It never leaves the machine. Results stay cached until the app stops. |
+| **The public app** (Streamlit Community Cloud) | It is sent to a server in the United States, run by Streamlit (Snowflake), not by the authors. It is held in memory, and in temporary files deleted as soon as they are read. It is not stored, logged or sent anywhere else, and the app has no usage tracking. What is computed from it **expires after 2 hours**. |
+| **A server of your own** | As the public app, on your server; you set the expiry (below). |
+
+The window that takes a log says which of the three applies.
+
+What the expiry does and does not do:
+
+- Every cached result (the parsed log, the models, the statistics)
+  carries the same expiry, counted from when it was computed. After it,
+  the result is no longer served, and its memory is freed the next time
+  the app computes something of the same kind. A deployment nobody uses
+  is put to sleep by the host, which frees everything.
+- The log of an **open** session stays with that session until its
+  browser tab is closed. A session left open longer than the expiry keeps
+  working; the app recomputes what expired.
+- Results are shared between visitors only by content: another visitor
+  gets yours only by uploading the very same file.
+- Recent projects and dashboards are kept in **your browser**
+  (`localStorage`), as settings without the log.
+
+Set `PM4PY_UCM_CACHE_TTL_MINUTES` to choose the expiry on any deployment
+(`0` = never). Without it: 120 minutes on Streamlit Community Cloud,
+never elsewhere.
+
+**For personal or confidential data, do not use the public app.** Run the
+app locally, or pseudonymise with `pm4py_ucm.pseudonymise` (below, under
+*In Python*) and upload the result. If you analyse data about people,
+the duties of the law you are under (a legal basis, a notice to the people
+concerned, limits on monitoring employees, agreements for transfers
+abroad) are yours: the tool cannot meet them for you, and this page is
+not legal advice.
