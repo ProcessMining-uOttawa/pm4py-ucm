@@ -477,6 +477,11 @@ def _family_span(family):
     return _classic.heat_span([c.ucm for c in family.cells], nm, em)
 
 
+def _heat_flag(metric, palette):
+    from pm4py_ucm.visualization.ucm.variants.classic import heat_flag
+    return heat_flag(metric, palette)
+
+
 def model_heat_params(family=None):
     """classic.apply heat parameters (colour/thickness) for the rendered images,
     matching the web app's overlay + scale. Empty when the heat-map is off."""
@@ -485,8 +490,8 @@ def model_heat_params(family=None):
     nm, em = _heat_metrics()
     ns, es = _family_span(family) if family is not None else (None, None)
     return {
-        "heatmap_node": (nm, nm.endswith("_time")) if nm else None,
-        "heatmap_edge": (em, em.endswith("_time")) if em else None,
+        "heatmap_node": (nm, _heat_flag(nm, OVERLAY_HEAT_PALETTE)) if nm else None,
+        "heatmap_edge": (em, _heat_flag(em, OVERLAY_HEAT_PALETTE)) if em else None,
         "heatmap_global": OVERLAY_HEATMAP_SCOPE in ("global", "family"),
         "node_span": ns, "edge_span": es,
     }
@@ -510,7 +515,8 @@ def model_svg_heat():
         return {}
     nm, em = _heat_metrics()
     return {"heatmap": True, "node_metric": nm, "edge_metric": em,
-            "heatmap_global": OVERLAY_HEATMAP_SCOPE in ("global", "family")}
+            "heatmap_global": OVERLAY_HEATMAP_SCOPE in ("global", "family"),
+            "heat_palette": OVERLAY_HEAT_PALETTE}
 
 
 def model_to_svg(ucm, style):

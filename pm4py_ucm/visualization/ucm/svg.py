@@ -643,7 +643,8 @@ def model_to_svg(ucm: "UCM", style: str = "ucm", *,
                  node_span: Optional[Tuple[float, float]] = None,
                  edge_span: Optional[Tuple[float, float]] = None,
                  coverage: Optional[dict] = None,
-                 currency: str = "") -> str:
+                 currency: str = "",
+                 heat_palette: str = "standard") -> str:
     """One model as a single inline SVG string.
 
     A single-map model renders directly. A decomposed (multi-map) model
@@ -657,14 +658,19 @@ def model_to_svg(ucm: "UCM", style: str = "ucm", *,
     ``id_prefix`` namespaces every panel / menu id, so a member rendered
     inside a family grid only ever links within itself. ``style`` is the
     classic renderer's ``"ucm"`` / ``"bpmn"`` notation.
+
+    ``heat_palette`` picks the heat-map's colours: ``"standard"`` (red for
+    times, blue for counts, brown for costs), ``"cvd"`` (one olive-to-navy
+    ramp, safe for colour-vision deficiencies and greyscale printing) or
+    ``"grey"`` (grey to black). See ``classic.HEAT_PALETTES``.
     """
     style = (style or "ucm").lower()
     # Performance heat-map (optional): pass the driving metric + its time-ness
     # to the classic renderer, which colours/thickens per diagram. ``None``
     # when off or no metric, so every existing caller renders unchanged.
-    heat_node = ((node_metric, node_metric.endswith("_time"))
+    heat_node = ((node_metric, _classic.heat_flag(node_metric, heat_palette))
                  if heatmap and node_metric else None)
-    heat_edge = ((edge_metric, edge_metric.endswith("_time"))
+    heat_edge = ((edge_metric, _classic.heat_flag(edge_metric, heat_palette))
                  if heatmap and edge_metric else None)
     # ``node_span`` / ``edge_span`` are an optional explicit scale (a
     # family-wide range); ``None`` lets ``heatmap_global`` (or the per-map

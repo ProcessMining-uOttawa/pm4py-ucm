@@ -33,7 +33,7 @@ export const AGGS = ["avg", "median", "p90", "sum", "min", "max", "share"];
 
 export const STATE_UI = {
   met: { label: "MET", bg: "#e6f4ec", fg: "#166b42" },
-  risk: { label: "AT RISK", bg: "#fdf3d7", fg: "#8a6d00" },
+  risk: { label: "AT RISK", bg: "#fdf3d7", fg: "#7a6000" },
   missed: { label: "MISSED", bg: "#fbeaec", fg: "#8f001a" },
 };
 
@@ -949,8 +949,39 @@ export function fmt(value, unit) {
  * the true garnet, and light text reads on both ends, so there is no
  * flip.
  */
-export function heat(u, dark) {
+export const PALETTES = [
+  ["default", "Default colours"],
+  ["cvd", "Colour-blind safe"],
+  ["contrast", "High contrast"],
+];
+
+/**
+ * The ramps of the two alternative palettes, as [cold rgb, hot rgb, the
+ * share past which the text flips, text below, text above]. "cvd" stays
+ * on the blue-yellow axis, which the common colour-vision deficiencies
+ * keep; "contrast" runs between the page's two extremes.
+ */
+const HEAT_RAMPS = {
+  cvd: {
+    light: [[253, 246, 205], [0, 45, 110], 0.5, "#1c1b1a", "#fff"],
+    dark: [[34, 38, 46], [86, 180, 233], 0.6, "#f0eee9", "#0b0d10"],
+  },
+  contrast: {
+    light: [[255, 255, 255], [0, 0, 0], 0.45, "#000", "#fff"],
+    dark: [[0, 0, 0], [255, 255, 255], 0.5, "#fff", "#000"],
+  },
+};
+
+export function heat(u, dark, palette) {
   const mix = (a, b) => Math.round(a + (b - a) * u);
+  const ramp = HEAT_RAMPS[palette];
+  if (ramp) {
+    const [lo, hi, flip, below, above] = ramp[dark ? "dark" : "light"];
+    return {
+      bg: `rgb(${mix(lo[0], hi[0])},${mix(lo[1], hi[1])},${mix(lo[2], hi[2])})`,
+      fg: u > flip ? above : below,
+    };
+  }
   if (dark) {
     return {
       bg: `rgb(${mix(34, 143)},${mix(38, 0)},${mix(46, 26)})`,

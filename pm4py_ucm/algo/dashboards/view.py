@@ -194,6 +194,7 @@ def dashboard_html(
     storage_key: Optional[str] = None,
     title: Optional[str] = None,
     theme: Optional[str] = None,
+    palette: Optional[str] = None,
     pending_pin: Optional[Dict[str, Any]] = None,
     model_svg: Optional[Dict[str, str]] = None,
     family_report: Optional[str] = None,
@@ -230,6 +231,12 @@ def dashboard_html(
     storage_key
         Namespaces the browser-side saved widgets. Defaults to the log
         name, so two logs do not share one dashboard.
+    palette
+        The colour palette the page opens with: ``"default"``, ``"cvd"``
+        (colour-blind safe: blue, amber and vermilion in place of green
+        and red) or ``"contrast"`` (black and white, strong borders). The
+        reader can change it in the header; an editable dashboard's saved
+        choice wins.
     theme
         ``"light"`` / ``"dark"`` to pin the palette, or ``None`` (the
         default) to follow the viewer's ``prefers-color-scheme``.
@@ -286,6 +293,7 @@ def dashboard_html(
         "renders": renders or {},
         "storageKey": storage_key or table.log_name,
         "theme": theme,
+        "palette": palette,
         "pendingPin": pending_pin,
         "suggestions": [] if read_only else list(suggestions or []),
         # Both notations as inline SVG for the session report's model

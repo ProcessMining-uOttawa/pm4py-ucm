@@ -915,10 +915,12 @@ def _render_cached(jucm_bytes: bytes, style: str,
                    heatmap: bool = False,
                    node_metric: Optional[str] = None,
                    edge_metric: Optional[str] = None,
-                   heatmap_global: bool = False) -> bytes:
-    heat_node = ((node_metric, node_metric.endswith("_time"))
+                   heatmap_global: bool = False,
+                   heat_palette: str = "standard") -> bytes:
+    from pm4py_ucm.visualization.ucm.variants.classic import heat_flag
+    heat_node = ((node_metric, heat_flag(node_metric, heat_palette))
                  if heatmap and node_metric else None)
-    heat_edge = ((edge_metric, edge_metric.endswith("_time"))
+    heat_edge = ((edge_metric, heat_flag(edge_metric, heat_palette))
                  if heatmap and edge_metric else None)
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
@@ -1013,7 +1015,8 @@ def _render_svg_cached(jucm_bytes: bytes, style: str,
                        node_metric: Optional[str] = None,
                        edge_metric: Optional[str] = None,
                        heatmap_global: bool = False,
-                       currency: str = "") -> str:
+                       currency: str = "",
+                       heat_palette: str = "standard") -> str:
     """The model as one inline SVG string (cached per ``jucm`` + notation
     + heat-map settings + currency label).
 
@@ -1032,7 +1035,8 @@ def _render_svg_cached(jucm_bytes: bytes, style: str,
         return _svgmod.model_to_svg(
             ucm, style, heatmap=heatmap,
             node_metric=node_metric, edge_metric=edge_metric,
-            heatmap_global=heatmap_global, currency=currency)
+            heatmap_global=heatmap_global, currency=currency,
+            heat_palette=heat_palette)
 
 
 def _render_png(ucm, style: str, out_path: str,

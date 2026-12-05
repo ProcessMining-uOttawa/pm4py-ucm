@@ -162,6 +162,7 @@ _CUSTOM_TRACES = {
     "overlay_replay": ["overlay_replay::fh"],
     "overlay_heatmap": ["overlay_heatmap::fh"],
     "overlay_heatmap_scope": ["overlay_heat_scope::fh"],
+    "overlay_heat_palette": ["cfg_heat_palette"],
     "filter_spec": ["rename_map_applied", "flt_committed"],
     "csv_columns": ["applied_csv_columns"],
     "family_attrs": ["cfg_family_attrs", "family_attr1"],

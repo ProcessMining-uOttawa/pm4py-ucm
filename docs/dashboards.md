@@ -852,7 +852,7 @@ Two things needed care:
   fill carries its own contrast regardless of the page. Hence
   `--garnet` and `--garnet-fill`.
 * **The heat ramp is a function, not a swatch**, so CSS tokens cannot
-  reach it and both themes are spelled out in `heat(u, dark)`. The dark
+  reach it and both themes are spelled out in `heat(u, dark, palette)`. The dark
   ramp starts just above the card rather than at near-white: a grid of
   pale cells on a dark page is a glare panel, and it would invert the
   meaning by making cold values shout.
@@ -877,6 +877,28 @@ and 2.63:1 on paper, below the 4.5:1 AA floor for the 9.5–10.5px mono it
 carries. It is the designer's specified token, so it has been left alone
 pending a decision. The dark palette's `--faint` was set to `#9a948c`
 (5.24:1) rather than inheriting that problem.
+
+### Colour palettes
+
+The header has a palette select beside the export buttons, in the
+editable dashboard and in every exported page:
+
+| Palette | What changes |
+|---|---|
+| **Default colours** | The garnet accent and ramp; met green, at risk amber, missed garnet. |
+| **Colour-blind safe** (`cvd`) | Nothing rests on telling green from red: met is blue, at risk amber, missed vermilion (the Okabe-Ito set), the accent and the ramp are blue. |
+| **High contrast** (`contrast`) | Black on white (white on black in the dark theme), strong borders, no tinted surface behind text; target pills get an outline. |
+
+A palette is one more set of token values (`data-palette` on the root and
+on `<html>`, declared for both themes next to the theme blocks), plus the
+ramp, which is a function: `heat(u, dark, palette)`. Every text pair of
+every palette and theme is at least 4.5 : 1
+(`tests/test_accessibility.py`).
+
+The choice is saved in the dashboards' registry (`palette`), so it travels
+with a project, and an export carries it (`cfg.palette`); a reader can
+still change it. From Python: `dashboard_html(table, palette="cvd")`. The
+session report and the scheduled `--check-targets` page use the default.
 
 ### Embedding JS in HTML
 

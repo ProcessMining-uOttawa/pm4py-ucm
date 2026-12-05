@@ -27,6 +27,14 @@ maxUploadSize = 1024
 # graphviz render.
 maxMessageSize = 100
 
+[theme.light]
+# Streamlit's default primary (#ff4b4b) puts white text on it at 3.3:1 and
+# its own text on the rail at 2.9:1, below the 4.5:1 that WCAG 1.4.3 asks
+# for. The garnet of the dashboards gives over 9:1 both ways on a light
+# page. The dark theme keeps Streamlit's default: one colour cannot carry
+# white text and also read as text on a dark page.
+primaryColor = "#8f001a"
+
 [browser]
 # Don't phone home with usage stats.
 gatherUsageStats = false

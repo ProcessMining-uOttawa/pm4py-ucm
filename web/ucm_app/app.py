@@ -601,11 +601,32 @@ def _dashboard_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
         return "[]"
 
 
-def _heat_colour_words(node_metric, edge_metric) -> str:
+#: The heat-map palettes (``classic.HEAT_PALETTES``), as the Performance
+#: overlay window names them, and how a caption describes the two that use
+#: one ramp for every kind of metric.
+_HEAT_PALETTE_LABELS = {
+    "standard": "Standard (red, blue, brown)",
+    "cvd": "Colour-blind safe (yellow to navy)",
+    "grey": "Greyscale (grey to black)",
+}
+_HEAT_PALETTE_WORDS = {"cvd": "yellow to navy", "grey": "grey to black"}
+
+
+def _heat_palette_now() -> str:
+    """The heat-map palette in force: a preference of the person, kept
+    for the session and saved with the project (not per log)."""
+    pal = st.session_state.get("cfg_heat_palette", "standard")
+    return pal if pal in _HEAT_PALETTE_LABELS else "standard"
+
+
+def _heat_colour_words(node_metric, edge_metric, palette=None) -> str:
     """"red = time", "brown = cost", "blue = counts" — the ramps the
     heat-map's metrics colour with (``classic.heat_kind``), each named
-    once, in the order shown."""
+    once, in the order shown. Under an alternative palette, its one ramp."""
     from pm4py_ucm.visualization.ucm.variants.classic import heat_kind
+    palette = _heat_palette_now() if palette is None else palette
+    if palette in _HEAT_PALETTE_WORDS:
+        return _HEAT_PALETTE_WORDS[palette]
     words = {"time": "red = time", "cost": "brown = cost",
              "count": "blue = counts"}
     seen = []
@@ -1221,6 +1242,7 @@ def _model_heat_kwargs():
         node_metric=nodes[0] if nodes else None,
         edge_metric=edges[0] if edges else None,
         heatmap_global=bool(g.get("overlay_heatmap_global")),
+        heat_palette=_heat_palette_now(),
     )
 
 
@@ -1252,6 +1274,7 @@ def _render_family_cell_svg(
     edge_metric: Optional[str] = None,
     heat_scope: str = "local",
     currency: str = "",
+    heat_palette: str = "standard",
 ) -> Optional[str]:
     """One cell's model as a navigable inline SVG for the Compare tab.
 
@@ -1269,7 +1292,7 @@ def _render_family_cell_svg(
             _family.cells[cell_index].ucm, style,
             heatmap=heatmap, node_metric=node_metric, edge_metric=edge_metric,
             heatmap_global=hglobal, node_span=node_span, edge_span=edge_span,
-            currency=currency)
+            currency=currency, heat_palette=heat_palette)
     except Exception:  # pragma: no cover - depends on env
         return None
 
@@ -1284,6 +1307,7 @@ def _render_family_grid_svg(
     edge_metric: Optional[str] = None,
     heat_scope: str = "local",
     _progress=None,
+    heat_palette: str = "standard",
 ) -> Tuple[Optional[str], Optional[str]]:
     """The whole family as one navigable 2-D vector SVG — the same matrix
     the PNG grid composites (rows × columns, headers, captions), but as
@@ -1305,7 +1329,7 @@ def _render_family_grid_svg(
             _family, style, heatmap=heatmap, node_metric=node_metric,
             edge_metric=edge_metric, heatmap_global=hglobal,
             node_span=node_span, edge_span=edge_span,
-            progress_callback=_progress), None
+            progress_callback=_progress, heat_palette=heat_palette), None
     except Exception as exc:  # pragma: no cover - depends on env
         return None, f"{type(exc).__name__}: {exc}"
 
@@ -1459,8 +1483,10 @@ _SVG_VIEWER_TEMPLATE = r"""
   /* Zoom controls: outside #stage so they do not scroll with the diagram;
      inset from the right so they clear the vertical scrollbar. */
   #tools { position: absolute; top: 8px; right: 26px; z-index: 30;
-    display: flex; gap: 4px; opacity: .55; transition: opacity .15s; }
-  #wrap:hover #tools { opacity: 1; }
+    display: flex; gap: 4px; opacity: .85; transition: opacity .15s; }
+  #wrap:hover #tools, #tools:focus-within { opacity: 1; }
+  #stage:focus-visible { outline: 2px solid #1e6b3a; outline-offset: -3px; }
+  #canvas svg a:focus-visible { outline: 2px solid #1e6b3a; }
   #tools button { font: 600 13px/1 Arial, sans-serif; color: #4a453d;
     min-width: 28px; height: 26px; padding: 0 7px; cursor: pointer;
     background: #fff; border: 1px solid #cfc9bf; border-radius: 6px; }
@@ -1519,6 +1545,22 @@ _SVG_VIEWER_TEMPLATE = r"""
   canvas.innerHTML = new TextDecoder("utf-8").decode(bytes);
   const svg = canvas.querySelector("svg");
   if (!svg) return;
+  // The picture's name, for a reader who cannot see it (docs/accessibility.md
+  // A2, A6): the frame gets a language and a title, each top-level SVG a
+  // role and a label, and the stage becomes a focusable, named region, so
+  // the arrow keys scroll it as they scroll any region.
+  const label = __LABEL_JSON__;
+  document.documentElement.lang = "en";
+  document.title = label;
+  canvas.querySelectorAll("svg").forEach((s) => {
+    if (s.parentElement.closest("svg")) return;
+    s.setAttribute("role", "graphics-document");
+    s.setAttribute("aria-label", label);
+  });
+  stage.tabIndex = 0;
+  stage.setAttribute("role", "region");
+  stage.setAttribute("aria-label", label
+    + ". Arrow keys scroll, plus and minus zoom, zero fits the width.");
   // Natural size from the viewBox; drop the fixed pt width/height so the px
   // sizes set below drive the render and the scroll area.
   const vb = svg.viewBox && svg.viewBox.baseVal;
@@ -1667,6 +1709,15 @@ _SVG_VIEWER_TEMPLATE = r"""
     closeMenu(); zoom = 1; applyZoom();
     stage.scrollLeft = 0; stage.scrollTop = 0;
   });
+  // The same three from the keyboard, while the stage has the focus.
+  stage.addEventListener("keydown", (e) => {
+    if (e.target !== stage || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "+" || e.key === "=") zoomCentre(1.25);
+    else if (e.key === "-") zoomCentre(1 / 1.25);
+    else if (e.key === "0") document.getElementById("zfit").click();
+    else return;
+    e.preventDefault();
+  });
   // Hover text, styled: every <title> graphviz left in the SVG becomes a
   // data attribute on its element and a box the viewer draws itself —
   // first line (the name) bold, a line's "category:" bold italic — so a
@@ -1679,7 +1730,14 @@ _SVG_VIEWER_TEMPLATE = r"""
     .replace(/>/g, "&gt;");
   svg.querySelectorAll("title").forEach((t) => {
     const host = t.parentElement;
-    if (host && t.textContent.trim()) host.dataset.pmTip = t.textContent;
+    if (host && t.textContent.trim()) {
+      host.dataset.pmTip = t.textContent;
+      // A link keeps a name once its <title> is gone (the first line).
+      const link = host.closest("a") || host.querySelector("a");
+      if (link && !link.getAttribute("aria-label")) {
+        link.setAttribute("aria-label", t.textContent.trim().split("\n")[0]);
+      }
+    }
     t.remove();
   });
   const tipHtml = (text) => {
@@ -1705,6 +1763,22 @@ _SVG_VIEWER_TEMPLATE = r"""
     tip.style.left = x + "px"; tip.style.top = y + "px";
   });
   stage.addEventListener("mouseleave", () => { tip.style.display = "none"; tipHost = null; });
+  // The same box for the keyboard: an element that takes the focus (a
+  // stub link) shows its explanation beside it.
+  stage.addEventListener("focusin", (e) => {
+    const el = e.target.closest ? e.target : null;
+    const host = el && (el.closest("[data-pm-tip]")
+                        || el.querySelector("[data-pm-tip]"));
+    if (!host) { tip.style.display = "none"; tipHost = null; return; }
+    tip.innerHTML = tipHtml(host.dataset.pmTip); tipHost = host;
+    const r = wrap.getBoundingClientRect(), b = el.getBoundingClientRect();
+    tip.style.display = "block";
+    tip.style.left = Math.max(4, Math.min(b.left - r.left,
+      r.width - tip.offsetWidth - 8)) + "px";
+    tip.style.top = Math.max(4, Math.min(b.bottom - r.top + 6,
+      r.height - tip.offsetHeight - 8)) + "px";
+  });
+  stage.addEventListener("focusout", () => { tip.style.display = "none"; tipHost = null; });
   // Drag pans by scrolling — so the native scrollbars and the drag agree.
   // Mouse / pen only: a finger pans natively (touch-action: pan-x pan-y),
   // which also lets it scroll the page past the viewer.
@@ -1794,7 +1868,8 @@ _SVG_VIEWER_TEMPLATE = r"""
 
 
 def _svg_viewer(svg: str, *, height: int = 620, key: str = "svgview",
-                resizable: bool = True) -> None:
+                resizable: bool = True,
+                label: str = "Process model diagram") -> None:
     """Show an SVG model inline with scrollbars, zoom and drag-to-pan.
 
     SVG is the on-screen default: it stays crisp at any zoom and its text
@@ -1806,6 +1881,9 @@ def _svg_viewer(svg: str, *, height: int = 620, key: str = "svgview",
     and the stage scrolls, so the scrollbars track the zoomed diagram's real
     size. A plain wheel scrolls the stage and then the page (see
     :data:`_SVG_VIEWER_TEMPLATE` for why it must).
+
+    ``label`` names the picture for assistive technology (the frame's
+    title, the SVG's and the scrollable region's label): say what it shows.
 
     ``resizable`` adds a slim height control so the viewer window can be made
     taller or shorter. The chosen height persists (keyed on ``key``) so it
@@ -1822,6 +1900,7 @@ def _svg_viewer(svg: str, *, height: int = 620, key: str = "svgview",
     _embed_html(
         _SVG_VIEWER_TEMPLATE
         .replace("__HEIGHT__", str(height))
+        .replace("__LABEL_JSON__", _json.dumps(str(label)).replace("</", "<\\/"))
         .replace("__SVG_B64__", b64),
         height=height + 6,
     )
@@ -1947,7 +2026,7 @@ _dark = _theme == "dark"
 # the theme that owns the text on top of it.
 _TOKENS_LIGHT = """
         --pm-paper:#faf9f7; --pm-rail:#f1efeb; --pm-border:#e2dfd8;
-        --pm-ink:#1c1b1a; --pm-muted:#8a857c; --pm-faint:#a09b91;
+        --pm-ink:#1c1b1a; --pm-muted:#6b665e; --pm-faint:#6e6960;
         --pm-garnet:#8f001a; --pm-garnet-hover:#6e0014;
         --pm-card:#ffffff; --pm-chip-bg:#f3e6e8; --pm-chip-fg:#8f001a;
         --pm-chip-n-bg:#efece7; --pm-chip-n-fg:#57534b;
@@ -2016,6 +2095,13 @@ st.markdown(
         font-size: 10px; color: var(--pm-muted); margin-left: 6px;
       }
       .pm-brand span a { color: var(--pm-muted); }
+      /* Streamlit draws a caption at 60 % of the text colour, 3.6 : 1 on
+         the page. The app's own muted grey is the lightest that passes. */
+      [data-testid="stCaptionContainer"],
+      [data-testid="stCaptionContainer"] p,
+      [data-testid="stCaptionContainer"] li {
+        color: var(--pm-muted) !important; opacity: 1 !important;
+      }
       .pm-byline {
         font-size: 10.5px; color: var(--pm-muted); margin: 3px 0 2px;
         text-align: center;
@@ -2442,6 +2528,8 @@ def _apply_project_config(cfg, fh, csv_columns=None):
         ss[f"overlay_heatmap::{fh}"] = bool(cfg["overlay_heatmap"])
     # Scale radio. Prefer the current scope key; migrate the old boolean
     # overlay_heatmap_global from projects written before the 3-way scale.
+    if cfg.get("overlay_heat_palette") in ("standard", "cvd", "grey"):
+        ss["cfg_heat_palette"] = cfg["overlay_heat_palette"]
     _scope = cfg.get("overlay_heatmap_scope")
     if _scope is None and "overlay_heatmap_global" in cfg:
         _scope = "global" if cfg["overlay_heatmap_global"] else "local"
@@ -3821,8 +3909,10 @@ def _did_you_know() -> None:
     if ss.get("_tip") not in _tips.all_tips():
         ss["_tip"] = _tips.pick()
     # Inline colour, not a callout box: highlighted, no taller than a line.
-    st.markdown(f":orange-background[:orange[:material/lightbulb: "
-                f"**Did you know?**] {ss['_tip']}]")
+    # The label is in the page's ink: Streamlit's orange text on its orange
+    # background reads 3 : 1.
+    st.markdown(f":orange-background[:material/lightbulb: "
+                f"**Did you know?** {ss['_tip']}]")
 
 
 def _start_page() -> None:
@@ -4300,6 +4390,7 @@ def _open_overlay_window(h: str, has_costs: bool) -> None:
         for m in ss.get(f"overlay_{side}_applied::{h}") or [])
     ss["ovl_heatmap"] = bool(ss.get(f"overlay_heatmap::{h}", False))
     ss["ovl_scope"] = ss.get(f"overlay_heat_scope::{h}", _HEAT_SCOPES[0])
+    ss["ovl_palette"] = _heat_palette_now()
     ss["ovl_replay"] = bool(ss.get(f"overlay_replay::{h}", True))
     _overlay_window(h, has_costs)
 
@@ -4483,7 +4574,21 @@ def _overlay_window(h: str, has_costs: bool):
             st.caption(" · ".join(x for x in (
                 f"activities: ① {n1}" if n1 else "",
                 f"edges: ① {e1}, thicker = higher" if e1 else "") if x)
-                + f" ({_heat_colour_words(n1, e1)}).")
+                + f" ({_heat_colour_words(n1, e1, ss.get('ovl_palette'))}).")
+        st.selectbox(
+            "Heat-map colours", list(_HEAT_PALETTE_LABELS),
+            format_func=_HEAT_PALETTE_LABELS.get, key="ovl_palette",
+            disabled=not heat,
+            help="Standard uses one colour per kind of metric: red for "
+                 "times, blue for counts, brown for costs. The other two "
+                 "use a single ramp for every kind, which does not depend "
+                 "on telling those colours apart: yellow to navy reads "
+                 "with the common colour-vision deficiencies and in a "
+                 "greyscale print, greyscale is the plainest. Thickness "
+                 "carries the value in all three. The sketch above shows "
+                 "the standard colours. Kept for the session and saved "
+                 "with the project; the BPMN file keeps the standard "
+                 "colours.")
         family = bool(ss.get("family_result"))
         st.radio(
             "Heat-map scale", _HEAT_SCOPES, key="ovl_scope",
@@ -4513,6 +4618,7 @@ def _overlay_window(h: str, has_costs: bool):
             ss[f"overlay_{side}_applied::{h}"] = list(chosen[side])
         ss[f"overlay_heatmap::{h}"] = bool(ss["ovl_heatmap"])
         ss[f"overlay_heat_scope::{h}"] = ss["ovl_scope"]
+        ss["cfg_heat_palette"] = ss.get("ovl_palette", "standard")
         ss[f"overlay_replay::{h}"] = bool(ss["ovl_replay"])
         st.rerun()
     _guide_inline("overlay", here="overlay")
@@ -7600,6 +7706,7 @@ with st.sidebar:
             "overlay_replay": bool(replay_enabled),
             "overlay_heatmap": bool(overlay_heatmap),
             "overlay_heatmap_scope": overlay_heat_scope,
+            "overlay_heat_palette": _heat_palette_now(),
             "filter_spec": filter_spec,
             "csv_columns": list(csv_columns) if csv_columns else None,
             "family_attrs": list(st.session_state.get("cfg_family_attrs", [])),
@@ -7826,7 +7933,11 @@ if _view == "Model":
 
     if _svg is not None:
         _svg_viewer(_svg, height=int(st.session_state["model_svg_height"]),
-                    resizable=False)
+                    resizable=False,
+                    label=(f"{notation} process model of {log_name}: "
+                           f"{mined['n_activities']} activities, "
+                           f"{mined['n_maps']} map"
+                           f"{'s' if mined['n_maps'] != 1 else ''}"))
         _heat_caption = ""
         if overlay_heatmap and (overlay_nodes or overlay_edges):
             _heat_bits = []
@@ -7979,7 +8090,8 @@ if _view == "Model":
             with st.spinner("Exporting BPMN 2.0..."):
                 try:
                     st.session_state[_bpmn_key] = _bpmn_cached(
-                        mined["jucm"], **_heat_kwargs)
+                        mined["jucm"], **{k: v for k, v in _heat_kwargs.items()
+                                          if k != "heat_palette"})
                 except Exception as exc:
                     st.warning(f"BPMN export failed: {exc}")
             st.rerun()
@@ -8467,7 +8579,9 @@ if _view == "Scenarios":
                                 icon=":material/palette:")
 
                         if _svg_cov:
-                            _svg_viewer(_svg_cov, height=620, key="sim_svg")
+                            _svg_viewer(_svg_cov, height=620, key="sim_svg",
+                                        label="Process model with scenario "
+                                              "coverage highlighted")
                         else:
                             st.warning(
                                 "Could not render the highlighted model. "
@@ -8984,12 +9098,15 @@ if _view == "Family":
                         grid_svg, grid_svg_err = _render_family_grid_svg(
                             st.session_state["family_fp"], style, fam["family"],
                             _progress=_grid_progress, **_view_heat_args(),
+                            heat_palette=_heat_palette_now(),
                         )
                         _grid_status.update(
                             label=f"Family grid rendered ({notation}).",
                             state="complete")
                         if grid_svg is not None:
-                            _svg_viewer(grid_svg, height=640, key="familysvg")
+                            _svg_viewer(grid_svg, height=640, key="familysvg",
+                                        label="Family of process models, one "
+                                              "per attribute value")
                             _fam_heat = (
                                 _heat_note(
                                     overlay_nodes[0] if overlay_nodes else None,
@@ -9222,6 +9339,7 @@ if _view == "Family":
                             _csvg = _render_family_cell_svg(
                                 _cmp_fp, style, _idx, _cmp_fam["family"],
                                 currency=currency, **_view_heat_args(),
+                                heat_palette=_heat_palette_now(),
                             )
                             if _csvg is not None:
                                 _svg_viewer(_csvg, height=460, key=f"cmpsvg{_tag}")
@@ -9514,7 +9632,8 @@ if _view == "Family":
                     st.divider()
                     grid_svg, grid_svg_err = _render_family_grid_svg(
                         st.session_state["family_fp"], style, fam["family"],
-                        **_view_heat_args())
+                        **_view_heat_args(),
+                        heat_palette=_heat_palette_now())
                     st.markdown("**Model files**")
                     stem = Path(log_name).stem
                     _fam_fp = st.session_state["family_fp"]

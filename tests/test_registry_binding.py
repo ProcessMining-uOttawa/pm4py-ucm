@@ -51,7 +51,8 @@ def test_most_parameters_are_bound():
         "decomposition", "prune_min_cases", "prune_min_share",
         "prune_drop_cases", "resource_attribute", "handover_mined",
         "cost_columns", "overlay_nodes", "overlay_edges", "overlay_replay",
-        "overlay_heatmap", "overlay_heatmap_scope", "filter_spec",
+        "overlay_heatmap", "overlay_heatmap_scope", "overlay_heat_palette",
+        "filter_spec",
         "csv_columns", "family_attrs", "family_include_values",
         "family_dedup"])
 
