@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Accessibility audit and statement** (`docs/accessibility.md`): the V7
+  app scanned with axe-core and walked with the keyboard against WCAG 2.1
+  AA, the findings split between the app and Streamlit, a comparison with
+  commercial process mining tools, the first fixes, and a draft statement.
+- **A line at the foot of the rail**: research software, provided as is,
+  without warranty, with links to the licence, the privacy page and the
+  accessibility page.
+
 ## [0.10.0rc1] — 2026-12-05 (release candidate)
 
 The release candidate of **0.10.0**, web app **V7**. Since 0.10.0a4: the

@@ -2015,6 +2015,14 @@ st.markdown(
         text-align: center;
       }
       .pm-byline a { color: var(--pm-muted); text-decoration: none; }
+      /* The foot of the rail: small, but in the secondary ink and with
+         underlined links, so it passes the contrast minimum (the muted
+         grey of the byline does not, docs/accessibility.md A1). */
+      .pm-foot {
+        font-size: 11px; line-height: 1.5; color: var(--pm-chip-n-fg);
+        text-align: center; margin: 14px 0 4px;
+      }
+      .pm-foot a { color: var(--pm-chip-n-fg); text-decoration: underline; }
       /* Pre-release label (rail badge and top-of-page strip): amber, in
          both themes, so it never reads as an error or as the green of
          navigation. */
@@ -4805,6 +4813,20 @@ if ("log_bytes" in st.session_state
         # Reading errors are reported where the log is used, with context.
         pass
 
+#: The foot of the rail. The docs are on `next` until 0.10 is released.
+_DOCS_NEXT_URL = ("https://github.com/ProcessMining-uOttawa/pm4py-ucm/"
+                  "blob/next/docs")
+_LICENSE_URL = ("https://github.com/ProcessMining-uOttawa/pm4py-ucm/"
+                "blob/main/LICENSE")
+_RAIL_FOOTER_HTML = (
+    '<div class="pm-foot">Research software, provided as is, without '
+    f'warranty (<a href="{_LICENSE_URL}" target="_blank" rel="noopener">'
+    'GPL-3.0</a>).<br>'
+    f'<a href="{_DOCS_NEXT_URL}/privacy.md" target="_blank" rel="noopener">'
+    'Privacy</a> · '
+    f'<a href="{_DOCS_NEXT_URL}/accessibility.md" target="_blank" '
+    'rel="noopener">Accessibility</a></div>')
+
 with st.sidebar:
     # Brand at the top of the rail — the app's name (→ repo), the version
     # actually running (→ that release's notes), and the attribution. The
@@ -5227,6 +5249,11 @@ with st.sidebar:
     _sticky("cfg_notation", lambda: "BPMN", options=["UCM", "BPMN"])
     _sticky_save("cfg_notation")
     notation = st.session_state["cfg_notation"]
+
+    # The foot of the rail, with or without a log: what the tool is offered
+    # as (the licence's own terms), and where the privacy and accessibility
+    # pages are.
+    st.markdown(_RAIL_FOOTER_HTML, unsafe_allow_html=True)
 
 
 # ---- View bar (V7, #187) ----------------------------------------------------

@@ -57,6 +57,17 @@ def test_the_rail_names_the_version_that_is_running(app):
     assert f"pm4py-ucm {pm4py_ucm.__version__}" in _texts(app)
 
 
+def test_the_rail_ends_with_the_as_is_line_and_its_links(app):
+    """Before a log is open too: what the tool is offered as, with the
+    licence, the privacy page and the accessibility page one click away."""
+    foot = [m.value for m in app.sidebar.markdown if "pm-foot" in m.value]
+    assert len(foot) == 1
+    assert "provided as is, without warranty" in foot[0]
+    assert 'blob/main/LICENSE" target="_blank" rel="noopener">GPL-3.0</a>'         in foot[0]
+    assert "docs/privacy.md" in foot[0]
+    assert "docs/accessibility.md" in foot[0]
+
+
 def test_a_second_run_reuses_the_modules(app):
     """Streamlit runs the launcher again on every interaction."""
     app.run()
