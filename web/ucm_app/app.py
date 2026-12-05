@@ -94,6 +94,12 @@ from pm4py_ucm.util.wide import (  # noqa: E402
 from ucm_app.ui import (  # noqa: F401
     _embed_html,
 )
+from ucm_app.hosting import (  # noqa: F401
+    _CACHE_TTL,
+    _CACHE_TTL_MINUTES,
+    _running_on_streamlit_cloud,
+    _upload_privacy_note,
+)
 from ucm_app.constants import (  # noqa: F401
     _CSV_AUTOPICK,
     _DISPLAY_WIDTH_PX,
@@ -221,7 +227,7 @@ from ucm_app.logdata import (  # noqa: F401
 # (tables — moved to ucm_app/tables.py)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _synthesize(
     log_bytes: bytes,
     log_kind: str,
@@ -374,7 +380,7 @@ def _synthesize(
     }
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _simulate_scenarios(synth_fingerprint: str, _ucm):
     """Run every scenario on the synthesized model, jUCMNav-style.
 
@@ -416,7 +422,7 @@ def _render_failure(exc: Exception) -> str:
     return f"{name}: {str(exc)[:300]}"
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _simulation_svg(synth_fingerprint: str, style: str, mode: str,
                     picks: Tuple[str, ...], _ucm, _results,
                     currency: str = ""):
@@ -492,7 +498,7 @@ _DEFAULT_DASHBOARD_SPECS: List[Dict[str, Any]] = [
 ]
 
 
-@st.cache_data(show_spinner="Grouping cases into behavioural variants...")
+@st.cache_data(show_spinner="Grouping cases into behavioural variants...", ttl=_CACHE_TTL)
 def _behaviour_clustering(log_bytes: bytes, log_kind: str, csv_columns,
                           noise_threshold: float, filter_spec: Tuple,
                           _file_hash: str, prune_spec: Tuple = ()):
@@ -513,7 +519,7 @@ def _behaviour_clustering(log_bytes: bytes, log_kind: str, csv_columns,
     return _clustering_mod.cluster(log, tree, parses=parses)
 
 
-@st.cache_data(show_spinner="Preparing dashboard data...")
+@st.cache_data(show_spinner="Preparing dashboard data...", ttl=_CACHE_TTL)
 def _fact_table(log_bytes: bytes, log_kind: str, csv_columns,
                 log_name: str, filter_spec: Tuple, _file_hash: str,
                 behaviour_noise: Optional[float] = None,
@@ -565,7 +571,7 @@ def _fact_table(log_bytes: bytes, log_kind: str, csv_columns,
                             currency=currency)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _dashboard_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
                            log_name: str, filter_spec: Tuple,
                            _file_hash: str,
@@ -611,7 +617,7 @@ def _heat_colour_words(node_metric, edge_metric) -> str:
     return ", ".join(words[k] for k in seen) or "blue = counts"
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _dashboard_html_cached(_table, specs_json: str, name: str,
                            renders: Tuple[Tuple[str, str], ...],
                            storage_key: str, read_only: bool,
@@ -667,7 +673,7 @@ def _dashboard_html_cached(_table, specs_json: str, name: str,
     )
 
 
-@st.cache_data(show_spinner="Detecting case attributes...")
+@st.cache_data(show_spinner="Detecting case attributes...", ttl=_CACHE_TTL)
 def _detect_family_attributes(
     log_bytes: bytes, log_kind: str, csv_columns, filter_spec: Tuple,
     _file_hash: str,
@@ -693,7 +699,7 @@ def _detect_family_attributes(
     return rows
 
 
-@st.cache_data(show_spinner="Ranking attributes by discriminative power...")
+@st.cache_data(show_spinner="Ranking attributes by discriminative power...", ttl=_CACHE_TTL)
 def _partition_advisor(
     log_bytes: bytes, log_kind: str, csv_columns, filter_spec: Tuple,
     _file_hash: str,
@@ -708,7 +714,7 @@ def _partition_advisor(
     return [s.to_row() for s in rank_partition_attributes(df)]
 
 
-@st.cache_data(show_spinner="Computing partition coverage...")
+@st.cache_data(show_spinner="Computing partition coverage...", ttl=_CACHE_TTL)
 def _family_preview(
     log_bytes: bytes, log_kind: str, csv_columns,
     attrs: Tuple[str, ...], min_cases: int, max_values: int, bins: int,
@@ -768,7 +774,7 @@ def _family_preview(
     }
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _mine_family(
     log_bytes: bytes,
     log_kind: str,
@@ -934,7 +940,7 @@ def _attach_family_log(family, log_df) -> None:
     family.log_df = _without_cases(log_df, family.pruned_case_ids)
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _family_zip_bytes(mine_fingerprint: str, _family) -> bytes:
     """Per-cell models as a ``.zip`` — download-only, built on request.
 
@@ -947,7 +953,7 @@ def _family_zip_bytes(mine_fingerprint: str, _family) -> bytes:
         return zip_path.read_bytes()
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _family_combined_jucm(
     mine_fingerprint: str, _family, _log_df,
     _overlay_nodes, _overlay_edges,
@@ -973,7 +979,7 @@ def _family_combined_jucm(
     return serialize_to_string(combined).encode("utf-8")
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _family_umbrella(
     mine_fingerprint: str, _family, _log_df, dedup: bool,
     _overlay_nodes, _overlay_edges,
@@ -1016,7 +1022,7 @@ def _family_umbrella(
 _GRID_PREVIEW_MAX_W = 2200
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _render_family_grid(
     mine_fingerprint: str,
     style: str,
@@ -1063,7 +1069,7 @@ def _render_family_grid(
         return None, None, f"{type(exc).__name__}: {exc}"
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _build_family_report(
     mine_fingerprint: str,
     style: str,
@@ -1107,7 +1113,7 @@ def _build_family_report(
         return None, f"{type(exc).__name__}: {exc}"
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _render_family_cell(
     mine_fingerprint: str,
     style: str,
@@ -1235,7 +1241,7 @@ def _heat_note(node_metric, edge_metric, scope):
             + ", darker/thicker = higher).")
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _render_family_cell_svg(
     mine_fingerprint: str,
     style: str,
@@ -1268,7 +1274,7 @@ def _render_family_cell_svg(
         return None
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _render_family_grid_svg(
     mine_fingerprint: str,
     style: str,
@@ -2581,17 +2587,13 @@ if "pending_project" in st.session_state:
 _CLOUD_MAX_UPLOAD_BYTES = 75 * 1024 * 1024
 
 
-def _running_on_streamlit_cloud() -> bool:
-    """Best-effort detection of Streamlit Community Cloud.
-
-    Community Cloud sets ``HOSTNAME`` to something like
-    ``streamlit-abc123`` and runs apps from ``/mount/src/…``. Either
-    fingerprint alone is enough to trigger the tighter cap; both being
-    absent means we're on someone's laptop / private VM and the 1 GB
-    server-side cap applies unchanged."""
-    if os.environ.get("HOSTNAME", "").startswith("streamlit"):
-        return True
-    return os.path.isdir("/mount/src")
+def _privacy_note() -> None:
+    """Where an uploaded log goes and how long it stays, under each
+    uploader that takes a log."""
+    hosted = _running_on_streamlit_cloud()
+    st.caption(
+        (":material/public: " if hosted else ":material/lock: ")
+        + _upload_privacy_note(hosted, _CACHE_TTL_MINUTES))
 
 
 #: What the drop zone takes: every log format, and the two project files.
@@ -2691,6 +2693,7 @@ def _open_dialog():
                  "zipped or not. Projects: .ucmproj.json (settings) or "
                  ".ucmproj.zip (bundle with its log). Upload cap: 1 GB "
                  "locally, 75 MB on the public Community Cloud deployment.")
+        _privacy_note()
         st.caption("Recognised automatically: a log opens (a table asks for "
                    "its columns next), a project restores everything.")
         if st.button("Convert a wide table (one row per case)…",
@@ -3021,7 +3024,7 @@ def _column_mapper(payload: bytes, kind: str, fh: str, prefix: str,
             "sheet": sheet}
 
 
-@st.cache_data(show_spinner=False, max_entries=8)
+@st.cache_data(show_spinner=False, max_entries=8, ttl=_CACHE_TTL)
 def _wide_convert(payload: bytes, kind: str, sheet: str, layout_text: str,
                   _fh: str):
     """A wide table converted with a layout (#183): the event log as CSV
@@ -3345,6 +3348,7 @@ def _open_wide_step():
             "Drop the table (CSV, Excel or Parquet)",
             type=["csv", "tsv", "txt", "gz", "zip", "xlsx", "xlsm", "xls",
                   "parquet"], key="open_wide_upload")
+        _privacy_note()
         if up is not None:
             if _normalise_log(up.name, up.getvalue())[2] in _TABLE_KINDS:
                 _go_wide(up.name, up.getvalue())
@@ -3755,7 +3759,7 @@ _START_GALLERY = (
 )
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _thumbnail(path: str, crop=(0.0, 0.0, 1.0, 1.0),
                width: int = 720) -> bytes:
     """A screenshot cropped to its subject and scaled down for the gallery
@@ -4710,6 +4714,7 @@ def _open_project_step():
         log_up = st.file_uploader(
             "Drop the log", type=_OPEN_TYPES[:-1],
             key=f"open_proj_log::{ss.get('project_uploader_nonce', 0)}")
+        _privacy_note()
         if log_up is not None and want_sha and _log_fingerprint(
                 log_up.name, log_up.getvalue()) != want_sha:
             st.warning("This is not the file the project was saved on; its "

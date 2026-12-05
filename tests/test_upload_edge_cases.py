@@ -70,6 +70,7 @@ def _ns():
           "Path": Path, "hashlib": hashlib, "warnings": warnings,
           "Dict": Dict, "List": List, "Optional": Optional,
           "_NONE_OPT": "(none)"}
+    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
     exec(compile(code, "<streamlit_app_v6 slice>", "exec"), ns)
     return ns
 
@@ -218,6 +219,7 @@ def test_six_element_mapping_flows_through_the_loader():
     ns2 = dict(ns)
     import tempfile
     ns2["tempfile"] = tempfile
+    ns2.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
     exec(compile(code, "<slice>", "exec"), ns2)
     out = ns2["_read_log_for_scenarios"](
         _AMBIG, "csv", ("case", "activity", "timestamp", "", "", True))
@@ -370,6 +372,7 @@ def test_csv_is_an_interval_log_exactly_when_a_start_is_mapped():
     src = _APP.read_text(encoding="utf-8")
     code = src[src.index("def _log_is_interval("):]
     code = code[:code.index("\n# -----")]
+    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
     exec(compile(code, "<slice>", "exec"), ns)
     is_interval = ns["_log_is_interval"]
     assert is_interval(_INTERVAL, "csv", ("case", "activity", "end", "", "",
@@ -391,6 +394,7 @@ def test_seven_element_mapping_flows_through_the_loader():
     code = code[:code.rindex("@st.cache_data")]
     import tempfile
     ns["tempfile"] = tempfile
+    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
     exec(compile(code, "<slice>", "exec"), ns)
     out = ns["_read_log_for_scenarios"](
         _INTERVAL, "csv", ("case", "activity", "end", "", "", False, "start"))

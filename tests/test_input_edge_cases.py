@@ -69,6 +69,7 @@ def _app_reader():
     ns.setdefault("_TABLE_KINDS", ("csv", "xlsx", "parquet"))
     body = src[start:src.index("def _load_log_df(")]
     body = body[:body.rindex("@st.cache_data")]     # that function's decorator
+    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
     exec(compile(body, "<app slice>", "exec"), ns)
     return ns
 
