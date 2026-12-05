@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0rc1] — 2026-12-05 (release candidate)
+
+The release candidate of **0.10.0**, web app **V7**. Since 0.10.0a4: the
+exported script as a monitor of dashboard targets, split models screened
+and timed per value, and the last fixes before V7 replaces V6. Not
+published on PyPI (`pip install pm4py-ucm` still installs 0.9.7); a
+GitHub pre-release marks the tag.
+
 ### Added
 
 - **Target checks for scheduled monitoring** (#165). A script exported
