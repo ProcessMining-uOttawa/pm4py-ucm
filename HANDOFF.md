@@ -281,6 +281,41 @@ and the V6 app is not maintained. Next: the 0.10.0 cut-over (merge `next`
 into `main`, point the main app at V7, update both READMEs, deprecate
 V6, release on PyPI; closes #195).
 
+**0.10.0rc2** (2026-12-06): the second release candidate, a GitHub
+pre-release on `next`, again **not on PyPI**. **The cut-over waits until
+after 2026-12-13**: 0.9.7 and the main app stay live and unchanged while
+the ICPM demo paper is under review, and more 0.10 features may land on
+`next` before it. Since rc1:
+
+- **Privacy** (PR #240): every `st.cache_data` of the V7 app shares one
+  expiry, `_CACHE_TTL` from `web/ucm_app/hosting.py` (2 h on Streamlit
+  Community Cloud, none locally, `PM4PY_UCM_CACHE_TTL_MINUTES` on any
+  deployment), and each log uploader says where the log goes. A test that
+  executes a slice of the app's source must put `_CACHE_TTL` in its
+  namespace; a new cache without `ttl=_CACHE_TTL` fails
+  `tests/test_hosted_privacy.py`.
+- **Accessibility** (PR #241): `docs/accessibility.md` holds the audit
+  (axe-core and a keyboard pass), a comparison with commercial tools, what
+  is left and the statement, which is to be revised whenever a fix lands.
+  Dashboards have palettes (`data-palette`, `heat(u, dark, palette)`,
+  saved as the registry's `palette`); the model's heat-map has palettes
+  (`classic.HEAT_PALETTES`, carried as `"kind@palette"` in the heat
+  tuple's flag, app key `cfg_heat_palette`, registry parameter
+  `overlay_heat_palette`). The term is "colour-deficiency safe". Light
+  theme `primaryColor` is the garnet (`.streamlit/config.toml`,
+  `[theme.light]`); the app must be started from the repository root for
+  it to apply. The rail ends with the as-is line and links to the privacy
+  and accessibility pages.
+
+Left open by choice: the model as a table (a text alternative) and
+activities and edges that explain themselves from the keyboard. Not
+tested: a screen reader, the dark theme, Streamlit 1.68, a project saved
+with a palette and reopened in a browser. The BPMN file, the hand-over
+network and the session report keep the standard colours. To look at on
+the second deployment: the garnet buttons, the upload notice, the palette
+selects (dashboard header; *Performance overlay…*), and the foot of the
+rail.
+
 ---
 
 **0.9.7 is released.** Two features and one sidebar change: the
