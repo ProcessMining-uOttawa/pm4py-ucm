@@ -1586,3 +1586,76 @@ def target_goal_value(spec: Dict[str, Any]) -> Optional[float]:
     if target.get("mode") == "per_case":
         return target.get("shareGoal")
     return target.get("value")
+
+
+# ---------------------------------------------------------------------------
+# Checking targets (monitoring)
+# ---------------------------------------------------------------------------
+
+#: ``fail_on`` values of :func:`targets_exit_code`, with the states that
+#: fail a check. "breach" is a missed target; "warn" also fails a target
+#: that is at risk.
+FAIL_ON: Dict[str, Tuple[str, ...]] = {
+    "breach": ("missed",),
+    "warn": ("missed", "risk"),
+}
+
+
+def check_targets(dashboards, table: FactTable
+                  ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """The targets of saved dashboards against ``table``:
+    ``(rows, worst_state)``.
+
+    ``dashboards`` is a list of dashboards as a project saves them, each a
+    dict with ``specs`` (the widgets) and optionally ``id``, ``name`` and
+    ``filters`` (the dashboard's own filters, applied to every widget of
+    it). A plain list of widget specs is taken as one unnamed dashboard.
+
+    ``rows`` is :func:`scorecard` for each dashboard, one row per widget
+    whose target is switched on, with ``dashboard`` (its name, or its id)
+    and ``dashboard_id`` added. A segmented widget counts as its worst
+    segment. ``worst_state`` is the worst state among the rows
+    (:func:`worst_state`: ``"missed"``, ``"risk"`` or ``"met"``), or
+    ``None`` when no row has one: there is no target, or no case left to
+    measure.
+    """
+    dashboards = list(dashboards or [])
+    if dashboards and all(isinstance(d, dict) and "specs" not in d
+                          and "metric" in d for d in dashboards):
+        dashboards = [{"specs": dashboards}]
+    rows: List[Dict[str, Any]] = []
+    for d in dashboards:
+        name = str(d.get("name") or d.get("id") or "")
+        for row in scorecard(d.get("specs") or [], table,
+                             dashboard_filters=d.get("filters")):
+            rows.append({"dashboard": name, "dashboard_id": d.get("id"),
+                         **row})
+    return rows, worst_state([r["state"] for r in rows])
+
+
+def targets_exit_code(worst: Optional[str], fail_on: str = "breach") -> int:
+    """``0`` or ``1`` for a scheduler, from :func:`check_targets`' worst
+    state. ``fail_on="breach"`` fails on a missed target; ``"warn"`` also
+    on one at risk. No target, or no value, does not fail."""
+    if fail_on not in FAIL_ON:
+        raise ValueError(f"fail_on must be one of {sorted(FAIL_ON)}, "
+                         f"not {fail_on!r}")
+    return 1 if worst in FAIL_ON[fail_on] else 0
+
+
+def targets_report(rows: Sequence[Dict[str, Any]]) -> str:
+    """:func:`check_targets`' rows as a plain-text table: dashboard,
+    widget, goal, actual, state (``MET`` / ``AT RISK`` / ``MISSED``, or
+    ``NO VALUE``)."""
+    head = ("Dashboard", "Widget", "Goal", "Actual", "State")
+    body = [(str(r.get("dashboard") or ""), str(r.get("title") or ""),
+             str(r.get("goal") or ""), str(r.get("actual") or ""),
+             STATE_UI[r["state"]]["label"] if r.get("state") else "NO VALUE")
+            for r in rows]
+    if not body:
+        return "No target is switched on."
+    widths = [max(len(line[i]) for line in [head] + body)
+              for i in range(len(head))]
+    return "\n".join(
+        "  ".join(cell.ljust(w) for cell, w in zip(line, widths)).rstrip()
+        for line in [head, tuple("-" * w for w in widths)] + body)

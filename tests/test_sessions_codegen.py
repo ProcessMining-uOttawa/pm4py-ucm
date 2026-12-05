@@ -1091,3 +1091,123 @@ def test_handover_skip_names_the_split_not_the_session():
     assert "not available on a split model" in body
     assert body.index("not mined in the session") < body.index("split model")
     compile(src, "ho.py", "exec")
+
+
+# ---------------------------------------------------------------------------
+# --check-targets: the exported script as a monitor (#165)
+# ---------------------------------------------------------------------------
+
+def _target_widget(wid, value, warn=None):
+    target = {"on": True, "dir": "<=", "value": value}
+    if warn is not None:
+        target["warn"] = warn
+    return {"id": wid, "title": wid, "metric": "duration", "agg": "avg",
+            "viz": "kpi", "target": target}
+
+
+def _monitor(tmp_path, specs, **doc_kw):
+    """A generated script with one dashboard of ``specs`` and its log: four
+    cases lasting 3 and 4 days (January) and 6 and 8 days (February), mean
+    5.25. Returns ``run(*args) -> CompletedProcess``."""
+    import os
+
+    import pandas as pd
+    from sessions.dashboards import wrap_registry
+    rows = ["case,act,ts"]
+    for cid, start, days in (("c0", "2026-01-05", 3), ("c1", "2026-02-02", 6),
+                             ("c2", "2026-01-05", 4), ("c3", "2026-02-02", 8)):
+        t0 = pd.Timestamp(start)
+        rows += [f"{cid},A,{t0}", f"{cid},B,{t0 + pd.Timedelta(days=days)}"]
+    log = tmp_path / "log.csv"
+    log.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    reg = {"active": "d1", "dashboards": [
+        {"id": "d1", "name": "Service", "filters": [], "specs": specs}]}
+    doc = ProjectDoc(
+        log=LogRef("upload", "log.csv", "csv", "",
+                   csv_columns=["case", "act", "ts", "", ""]),
+        config={}, dashboards=wrap_registry(reg), **doc_kw)
+    out = tmp_path / "out"
+    script = tmp_path / "monitor.py"
+    script.write_text(generate_script(doc, out_dir=str(out)), encoding="utf-8")
+    env = dict(os.environ, PYTHONPATH=str(_ROOT), PYTHONIOENCODING="utf-8")
+
+    def run(*args):
+        return subprocess.run(
+            [sys.executable, str(script), str(log), *args],
+            capture_output=True, text=True, encoding="utf-8", env=env,
+            cwd=str(tmp_path))
+    run.out = out
+    return run
+
+
+def test_check_targets_exits_1_on_a_missed_target_and_writes_the_json(tmp_path):
+    pytest.importorskip("pm4py")
+    run = _monitor(tmp_path, [_target_widget("easy", 6, warn=8),
+                              _target_widget("strict", 2)])
+    result = tmp_path / "targets.json"
+    proc = run("--check-targets", "--json", str(result))
+    assert proc.returncode == 1, proc.stderr
+    lines = proc.stdout.splitlines()
+    assert "Service    easy    ≤ 6 d  5.3 d   MET" in lines
+    assert "Service    strict  ≤ 2 d  5.3 d   MISSED" in lines
+    assert ("[targets] 2 target(s) over 4 case(s): FAILED (fail on breach)"
+            in lines)
+    data = json.loads(result.read_text(encoding="utf-8"))
+    assert (data["exit_code"], data["worst_state"], data["fail_on"]) \
+        == (1, "missed", "breach")
+    assert (data["cases"], data["events"], data["since"]) == (4, 8, None)
+    assert [(t["dashboard"], t["id"], t["goal"], t["actual"], t["state"])
+            for t in data["targets"]] == [
+        ("Service", "easy", "≤ 6 d", "5.3 d", "met"),
+        ("Service", "strict", "≤ 2 d", "5.3 d", "missed")]
+    assert data["targets"][0]["value"] == pytest.approx(5.25)
+    # The page that shows why is left beside it; the model is not mined.
+    assert (run.out / "dashboards.html").is_file()
+    assert not (run.out / "model.jucm").exists()
+
+
+def test_check_targets_since_and_fail_on(tmp_path):
+    """All four cases: mean 5.25, met. February's two: mean 7, at risk,
+    which fails only with --fail-on warn."""
+    pytest.importorskip("pm4py")
+    run = _monitor(tmp_path, [_target_widget("easy", 6, warn=8)])
+    assert run("--check-targets").returncode == 0
+    assert run("--check-targets", "--fail-on", "warn").returncode == 0
+    feb = run("--check-targets", "--since", "2026-02-01")
+    assert feb.returncode == 0, feb.stderr
+    assert "Service    easy    ≤ 6 d  7.0 d   AT RISK" in feb.stdout
+    assert "over 2 case(s): passed" in feb.stdout
+    warn = run("--check-targets", "--since", "2026-02-01", "--fail-on", "warn")
+    assert warn.returncode == 1
+    assert "FAILED (fail on warn)" in warn.stdout
+
+
+def test_check_targets_exits_2_when_it_cannot_check(tmp_path):
+    pytest.importorskip("pm4py")
+    run = _monitor(tmp_path, [_target_widget("easy", 6)])
+    late = run("--check-targets", "--since", "2027-01-01")
+    assert late.returncode == 2
+    assert "[targets] error: no case starts on or after 2027-01-01" \
+        in late.stderr
+    # The other options belong to the check: alone they are a usage error,
+    # not a full run that silently ignores them.
+    alone = run("--since", "2026-02-01")
+    assert alone.returncode == 2 and "need --check-targets" in alone.stderr
+    assert not (run.out / "dashboards.html").exists()   # nothing ran
+
+
+def test_check_targets_refuses_to_pass_with_no_target_switched_on(tmp_path):
+    """A monitor that measured nothing must not report success."""
+    pytest.importorskip("pm4py")
+    off = _target_widget("easy", 6)
+    off["target"]["on"] = False
+    proc = _monitor(tmp_path, [off])("--check-targets")
+    assert proc.returncode == 2
+    assert "no target is switched on" in proc.stderr
+
+
+def test_the_target_check_is_emitted_only_with_dashboards():
+    plain = generate_script(_doc({}))
+    assert "--check-targets" not in plain
+    assert "def run_check_targets" not in plain
+    assert plain.rstrip().endswith("run(args.log)")

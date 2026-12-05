@@ -26,6 +26,7 @@ from pm4py_ucm.algo.dashboards import (
     build_fact_table,
     bundle_script,
     catalog_json,
+    check_targets,
     compute_widget,
     dashboard_html,
     fmt,
@@ -37,6 +38,8 @@ from pm4py_ucm.algo.dashboards import (
     segment_keys,
     series_values,
     target_state,
+    targets_exit_code,
+    targets_report,
     worst_state,
 )
 from pm4py_ucm.algo.dashboards.engine import (
@@ -2816,3 +2819,103 @@ class TestHandoverColumns:
         assert "const target = pin.dashboard || {};" in ui
         assert "x.id === target.id" in ui and "x.name === target.name" in ui
         assert "this._reg.dashboards.push(d);" in ui
+
+
+# ---------------------------------------------------------------------------
+# Checking targets (#165)
+# ---------------------------------------------------------------------------
+
+class TestCheckTargets:
+    """``_log()``: durations 3, 6, 4 and 8 days; AUS has 3 and 4, NZL 6
+    and 8; the mean is 5.25."""
+
+    _AVG = {"on": True, "dir": "<=", "value": 4, "warn": 6}
+
+    def _kpi(self, wid, target, **more):
+        return {"id": wid, "title": wid, "metric": "duration", "viz": "kpi",
+                "agg": "avg", "target": target, **more}
+
+    def test_rows_name_their_dashboard_and_the_worst_state_wins(self, table):
+        dashboards = [
+            {"id": "d1", "name": "Service", "specs": [
+                self._kpi("slow", self._AVG),                      # 5.25: risk
+                self._kpi("easy", {"on": True, "dir": "<=", "value": 9}),
+                {"id": "plain", "metric": "duration", "viz": "kpi"},
+            ]},
+            {"id": "d2", "specs": [
+                self._kpi("strict", {"on": True, "dir": "<=", "value": 2}),
+            ]},
+        ]
+        rows, worst = check_targets(dashboards, table)
+        assert [(r["dashboard"], r["dashboard_id"], r["id"], r["state"])
+                for r in rows] == [
+            ("Service", "d1", "slow", "risk"), ("Service", "d1", "easy", "met"),
+            ("d2", "d2", "strict", "missed")]
+        assert worst == "missed"
+        assert rows[0]["goal"] == "≤ 4 d" and rows[0]["actual"] == "5.3 d"
+        assert rows[0]["value"] == pytest.approx(5.25)
+
+    def test_a_segmented_widget_counts_as_its_worst_segment(self, table):
+        """Over all cases the mean (5.25) is only at risk; NZL alone (7) is
+        missed, and that is what the check reports."""
+        spec = {"id": "w", "title": "by country", "metric": "duration",
+                "viz": "bar", "agg": "avg",
+                "segment": {"rows": "attr:case:country"}, "target": self._AVG}
+        rows, worst = check_targets([{"id": "d", "specs": [spec]}], table)
+        assert [r["state"] for r in rows] == ["missed"] and worst == "missed"
+
+    def test_a_per_case_target_is_scored_on_the_share_of_cases(self, table):
+        """Two of four cases are within 4 days: 50%."""
+        def target(share):
+            return {"on": True, "dir": "<=", "value": 4, "mode": "per_case",
+                    "shareGoal": share, "warn": 6}
+        rows, worst = check_targets(
+            [{"id": "d", "specs": [self._kpi("a", target(90))]}], table)
+        assert rows[0]["goal"] == "≥ 90% of cases"
+        assert rows[0]["actual"] == "50.0%" and worst == "missed"
+        _, worst = check_targets(
+            [{"id": "d", "specs": [self._kpi("a", target(50))]}], table)
+        assert worst == "met"
+
+    def test_a_dashboards_own_filters_apply_to_its_widgets(self, table):
+        aus = [{"field": "attr:case:country", "op": "is", "value": "AUS"}]
+        rows, worst = check_targets(
+            [{"id": "d", "filters": aus,
+              "specs": [self._kpi("slow", self._AVG)]}], table)
+        assert rows[0]["nCases"] == 2 and rows[0]["actual"] == "3.5 d"
+        assert worst == "met"
+
+    def test_a_plain_list_of_widgets_is_one_dashboard(self, table):
+        rows, worst = check_targets([self._kpi("slow", self._AVG)], table)
+        assert [(r["dashboard"], r["id"]) for r in rows] == [("", "slow")]
+        assert worst == "risk"
+
+    def test_nothing_to_check(self, table):
+        off = dict(self._AVG, on=False)
+        assert check_targets([], table) == ([], None)
+        assert check_targets([{"id": "d", "specs": [self._kpi("a", off)]}],
+                             table) == ([], None)
+        assert targets_report([]) == "No target is switched on."
+
+    @pytest.mark.parametrize("worst, breach, warn", [
+        ("missed", 1, 1), ("risk", 0, 1), ("met", 0, 0), (None, 0, 0)])
+    def test_exit_codes(self, worst, breach, warn):
+        assert targets_exit_code(worst) == breach
+        assert targets_exit_code(worst, "breach") == breach
+        assert targets_exit_code(worst, "warn") == warn
+
+    def test_an_unknown_fail_on_is_refused(self):
+        with pytest.raises(ValueError, match="fail_on"):
+            targets_exit_code("met", "always")
+
+    def test_the_report_is_an_aligned_table(self, table):
+        rows, _ = check_targets([{"id": "d1", "name": "Service", "specs": [
+            self._kpi("slow", self._AVG),
+            self._kpi("strict", {"on": True, "dir": "<=", "value": 2})]}],
+            table)
+        assert targets_report(rows).splitlines() == [
+            "Dashboard  Widget  Goal   Actual  State",
+            "---------  ------  -----  ------  -------",
+            "Service    slow    ≤ 4 d  5.3 d   AT RISK",
+            "Service    strict  ≤ 2 d  5.3 d   MISSED",
+        ]

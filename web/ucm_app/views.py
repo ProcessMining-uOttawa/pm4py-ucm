@@ -213,14 +213,24 @@ CSS = """
       /* The open view in green rather than the theme's red: red already
          marks the primary actions on every page, and the bar is
          navigation, not an action. The --pm-view-* tokens follow the
-         light / dark theme (see _TOKENS_LIGHT / _TOKENS_DARK). */
-      .st-key-viewbar_wide [data-testid="stBaseButton-segmented_controlActive"] {
+         light / dark theme (see _TOKENS_LIGHT / _TOKENS_DARK).
+
+         Two markups, since requirements.txt allows any Streamlit 1.x from
+         1.57 and Streamlit Cloud installs the newest when it rebuilds:
+         up to some release after 1.57 an option is a button whose test id
+         says whether it is the open one; by 1.68 it is a toggle carrying
+         data-variant, with data-selected / data-hovered set on it. The
+         attribute is doubled in the second form to outrank Streamlit's own
+         selected-and-hovered rule. */
+      .st-key-viewbar_wide [data-testid="stBaseButton-segmented_controlActive"],
+      .st-key-viewbar_wide [data-variant="segmented_control"][data-selected][data-selected]:not([data-disabled]) {
         background: var(--pm-view-bg, #e3f1e7);
         color: var(--pm-view-fg, #1e6b3a);
         border-color: var(--pm-view-bd, #2e8b57);
         font-weight: 600;
       }
-      .st-key-viewbar_wide [data-testid="stBaseButton-segmented_control"]:hover {
+      .st-key-viewbar_wide [data-testid="stBaseButton-segmented_control"]:hover,
+      .st-key-viewbar_wide [data-variant="segmented_control"][data-hovered]:not([data-selected]):not([data-disabled]) {
         color: var(--pm-view-fg, #1e6b3a);
         border-color: var(--pm-view-bd, #2e8b57);
       }

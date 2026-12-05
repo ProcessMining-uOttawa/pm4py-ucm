@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Target checks for scheduled monitoring** (#165). A script exported
+  from a project with dashboards takes `--check-targets`: it checks every
+  switched-on target against the log, prints one row per target and exits
+  **0** when all are met, **1** when one is missed, **2** when it could
+  not check (including when no target is switched on). `--fail-on warn`
+  also fails on a target at risk, `--json PATH` writes the result for
+  other tools, and `--since DATE` keeps the cases that start on or after
+  a date. The model is not mined; `dashboards.html` is still written. In
+  Python: `check_targets(dashboards, table)`, `targets_exit_code` and
+  `targets_report` in `pm4py_ucm.algo.dashboards`. `docs/code_export.md`
+  §11, with cron and GitHub Actions examples.
+
+### Fixed
+
+- Web app V7: the open view in the view bar was **red** again, not green,
+  on a deployment running a recent Streamlit. The green was attached to
+  the markup Streamlit 1.57 gives a segmented control; by 1.68 an option
+  is a different element and the rule matched nothing. Both markups are
+  styled now.
+- A V6 project opened in V7 was refused with a message pointing to
+  `pm4py-ucm.streamlit.app` for the 0.9 app, the address that serves V7
+  once 0.10.0 is out. The message now says to open the project's log and
+  set it up again.
+
 ### Changed
 
 - **A split model is screened and timed per value** (#167). With *Split
@@ -19,6 +45,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whatever it cost. Declining the replay now also holds for a split. In
   Python: `complexity.screen_split(df, attribute)` and
   `complexity.estimate_replay_split(df, attribute, ...)`.
+- CI starts the V7 app: a `v7-app` job installs `web/requirements.txt`
+  (the newest Streamlit 1.x, as a rebuilt deployment gets) and runs
+  `tests/test_v7_smoke.py` through Streamlit's test harness: the start
+  page, the version in the rail, a bundled sample mined into the Model
+  view, and each other view opened once. Until now no CI job executed
+  the app.
+- `publish.yml` runs the test suite on the release commit, and the upload
+  waits for it as well as for the build.
 
 ## [0.10.0a4] — 2026-12-04 (pre-release)
 

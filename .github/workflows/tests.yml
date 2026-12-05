@@ -53,3 +53,33 @@ jobs:
 
       - name: Run pytest
         run: pytest -v --tb=short
+
+  v7-app:
+    # The matrix above installs the dev extras, which do not include
+    # Streamlit: it never executes the web app. This job installs what the
+    # deployment installs (web/requirements.txt: the newest Streamlit 1.x,
+    # as Streamlit Cloud does on a rebuild) and runs the app through
+    # Streamlit's test harness: start page, a sample mined, every view.
+    name: V7 app starts (Streamlit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Graphviz binary
+        run: sudo apt-get update && sudo apt-get install -y graphviz
+
+      - name: Install the deployment's requirements
+        # From the repository root: the file's `-e .` is the checkout.
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r web/requirements.txt pytest
+
+      - name: Start the app
+        run: pytest -v --tb=short tests/test_v7_smoke.py tests/test_v7_launcher.py
