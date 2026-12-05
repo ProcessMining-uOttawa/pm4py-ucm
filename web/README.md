@@ -22,7 +22,7 @@ under *Analytics*. Settings move into windows (*Filter the log…*, whose
 first tab is **Privacy**, then Cleaning, Cases (ƒ), Activities, Time
 window, Cycle time and Variants;
 *Save…*, *Open…*), and a Next-steps guide suggests what to do on every
-view. See the 0.10.0a1–a4 entries of the
+view. See the 0.10.0a1–a4 and rc1 entries of the
 [changelog](../CHANGELOG.md); this page moves to V7 when it replaces V6.
 
 - [Run locally](#run-locally)

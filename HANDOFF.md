@@ -258,8 +258,28 @@ a state left by a launcher with other roots (`state.roots`) is purged
 once, so no reboot is needed for the change itself. Left open from that
 review: the V6-project refusal in `web/sessions/schema.py` names the main
 hosted URL (wrong once that URL serves V7), `publish.yml` has no test
-gate, and CI never starts V7. Next: the 0.10.0 cut-over (merge `next`
-into `main`, point the main app at V7, deprecate V6).
+gate, and CI never starts V7.
+
+**0.10.0rc1** (2026-12-05): the release candidate, a GitHub pre-release on
+`next`, again **not on PyPI**. Since a4: the three items left open above
+are closed (PR #236: the refusal names no hosted address, `publish.yml`
+has a `test` job the upload waits for, and the `v7-app` CI job installs
+`web/requirements.txt` and runs `tests/test_v7_smoke.py` through
+Streamlit's test harness); the view bar is green again on Streamlit 1.68,
+whose segmented control is a different element from 1.57's (`views.CSS`
+styles both; not checked in a browser when merged); `--check-targets` in
+the exported script and `check_targets` in the dashboards package (#165,
+PR #237); `complexity.screen_split` / `estimate_replay_split` and the V7
+gate and replay prompt per value under a split (#167, PR #238). Issues
+closed on `next` are closed by hand: `Closes #n` only fires on `main`.
+To test on the second deployment before the cut-over: upload and column
+mapping, a wide table through to the model, scenario simulation,
+dashboards, project save and reopen, model download, a split model, and
+a browser session left open across an update. Still as they were: CSV
+case ids `NA` / `null` are read as missing (pandas' list is per file),
+and the V6 app is not maintained. Next: the 0.10.0 cut-over (merge `next`
+into `main`, point the main app at V7, update both READMEs, deprecate
+V6, release on PyPI; closes #195).
 
 ---
 
