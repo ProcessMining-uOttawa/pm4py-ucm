@@ -17,6 +17,7 @@ def _ranker(df):
     st = types.SimpleNamespace(cache_data=lambda **_k: (lambda f: f))
     ns = {"st": st, "pd": pd, "Dict": Dict, "List": List,
           "_load_log_df": lambda *_a: df}
+    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
     exec(compile(_SRC[start:end], "<performer slice>", "exec"), ns)
     return ns["_performer_candidates"](b"", "csv", None, "fh")
 
