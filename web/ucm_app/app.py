@@ -606,7 +606,7 @@ def _dashboard_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
 #: one ramp for every kind of metric.
 _HEAT_PALETTE_LABELS = {
     "standard": "Standard (red, blue, brown)",
-    "cvd": "Colour-blind safe (yellow to navy)",
+    "cvd": "Colour-deficiency safe (yellow to navy)",
     "grey": "Greyscale (grey to black)",
 }
 _HEAT_PALETTE_WORDS = {"cvd": "yellow to navy", "grey": "grey to black"}
@@ -4436,11 +4436,13 @@ def _ovl_swap(side: str) -> None:
     ss[f"ovl_order::{side}"] = list(reversed(_ovl_chosen(side)))
 
 
-def _ovl_chip_css(side: str, chosen: List[str], has_costs: bool) -> str:
-    """Colour the picked chips: ① in its heat-map colour, ② in grey; once
-    two are picked, the other chips are greyed out and unclickable. Chips
-    are styled by position, so their labels never change (a widget whose
-    labels change is a new widget to Streamlit and loses its picks)."""
+def _ovl_chip_css(side: str, chosen: List[str], has_costs: bool,
+                  palette: str = "standard") -> str:
+    """Colour the picked chips: ① in its heat-map colour (the chosen
+    palette's), ② in grey; once two are picked, the other chips are greyed
+    out and unclickable. Chips are styled by position, so their labels
+    never change (a widget whose labels change is a new widget to Streamlit
+    and loses its picks)."""
     rules = []
     for i, (label, shown, folded) in enumerate(_OVERLAY_GROUPS[side]):
         if label == "Cost" and not has_costs:
@@ -4452,7 +4454,7 @@ def _ovl_chip_css(side: str, chosen: List[str], has_costs: bool) -> str:
                     continue
                 nth = opts.index(metric) + 1
                 if rank == 0:
-                    colour = _heat_colour(metric)
+                    colour = _heat_colour(metric, palette)
                     rules.append(
                         f"{box} button:nth-of-type({nth}){{background:{colour}"
                         f" !important;border-color:{colour} !important;"
@@ -4469,37 +4471,56 @@ def _ovl_chip_css(side: str, chosen: List[str], has_costs: bool) -> str:
     return "\n".join(rules)
 
 
-def _heat_colour(metric: Optional[str]) -> str:
-    """The dark end of a metric's heat-map ramp, for the preview."""
+def _heat_colour(metric: Optional[str], palette: str = "standard") -> str:
+    """The dark end of a metric's heat-map ramp, for the window's picks and
+    preview: red, brown or blue by kind of metric in the standard palette,
+    the one ramp's dark end in the others."""
     if not metric:
         return "#9aa3ad"
-    from pm4py_ucm.visualization.ucm.variants.classic import heat_kind
-    return {"time": "#c0392b", "cost": "#8b5a2b"}.get(heat_kind(metric),
+    from pm4py_ucm.visualization.ucm.variants import classic as _cl
+    if palette in _HEAT_PALETTE_WORDS:
+        return _cl._heat_color(1.0, _cl.heat_kind(metric, "@" + palette))
+    return {"time": "#c0392b", "cost": "#8b5a2b"}.get(_cl.heat_kind(metric),
                                                       "#2b6cb0")
 
 
 def _overlay_preview_svg(node: Optional[str], edge: Optional[str],
-                         heat: bool) -> str:
+                         heat: bool, palette: str = "standard") -> str:
     """A tiny map drawn the way the choice will draw the real one: ① of each
-    side colours (and, for edges, thickens) when the heat-map is on."""
-    nc, ec = _heat_colour(node), _heat_colour(edge)
+    side colours (and, for edges, thickens) when the heat-map is on, in the
+    chosen palette."""
+    from pm4py_ucm.visualization.ucm.variants import classic as _cl
+    alt = palette in _HEAT_PALETTE_WORDS
+    nc, ec = _heat_colour(node, palette), _heat_colour(edge, palette)
     grey = "#9aa3ad"
 
     def fill(level):           # 0..1 → a tint of the node colour
         if not heat or not node:
             return "#f7f4ee"
+        if alt:                # the renderer's own fill ramp
+            return _cl._heat_fill_color(
+                level, _cl.heat_kind(node, "@" + palette))
         return {0.2: "#fbe9e7", 0.6: "#f3b8ae", 1.0: "#e57368"}[level] \
             if nc == "#c0392b" else (
             {0.2: "#e8f0fa", 0.6: "#b6cdee", 1.0: "#6f9bd8"}[level]
             if nc == "#2b6cb0" else
             {0.2: "#f3ebe3", 0.6: "#d9bfa3", 1.0: "#b58a5e"}[level])
 
-    def stroke(w):
-        return (ec if heat and edge else grey), (w if heat and edge else 2)
+    def stroke(w, level):
+        if not (heat and edge):
+            return grey, 2
+        if alt:                # the ramp runs light to dark with the value
+            return _cl._heat_color(
+                level, _cl.heat_kind(edge, "@" + palette)), w
+        return ec, w
 
-    e_main, w_main = stroke(6)
-    e_hi, w_hi = stroke(5)
-    e_lo, w_lo = stroke(1.5)
+    e_main, w_main = stroke(6, 1.0)
+    e_hi, w_hi = stroke(5, 0.8)
+    e_lo, w_lo = stroke(1.5, 0.1)
+    # An activity's contour takes the ramp too, under an alternative palette.
+    box = (lambda level: _cl._heat_color(
+        level, _cl.heat_kind(node, "@" + palette))) \
+        if alt and heat and node else (lambda level: "#555")
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 150" width="360" height="150" role="img"
   aria-label="Preview of the overlay" style="background:#fbfaf7;border:1px solid #e6e1d8;border-radius:8px">
   <path d="M28 75 H108" stroke="{e_main}" stroke-width="{w_main}" fill="none"/>
@@ -4509,11 +4530,11 @@ def _overlay_preview_svg(node: Optional[str], edge: Optional[str],
         stroke="{grey}" stroke-width="2" fill="none"/>
   <circle cx="22" cy="75" r="7" fill="#333"/>
   <path d="M322 63 L338 75 L322 87 Z" fill="#333"/>
-  <rect x="108" y="62" width="50" height="26" rx="5" fill="{fill(0.2)}" stroke="#555"/>
+  <rect x="108" y="62" width="50" height="26" rx="5" fill="{fill(0.2)}" stroke="{box(0.2)}"/>
   <text x="133" y="79" font-size="9" text-anchor="middle" font-family="sans-serif">Register</text>
-  <rect x="222" y="22" width="50" height="26" rx="5" fill="{fill(1.0)}" stroke="#555"/>
+  <rect x="222" y="22" width="50" height="26" rx="5" fill="{fill(1.0)}" stroke="{box(1.0)}" stroke-width="{2 if alt and heat and node else 1}"/>
   <text x="247" y="39" font-size="9" text-anchor="middle" font-family="sans-serif">Assess</text>
-  <rect x="222" y="102" width="50" height="26" rx="5" fill="{fill(0.6)}" stroke="#555"/>
+  <rect x="222" y="102" width="50" height="26" rx="5" fill="{fill(0.6)}" stroke="{box(0.6)}"/>
   <text x="247" y="119" font-size="9" text-anchor="middle" font-family="sans-serif">Quick</text>
 </svg>"""
 
@@ -4529,6 +4550,12 @@ def _overlay_window(h: str, has_costs: bool):
                          key="ovl_all_stats")
     c_nodes, c_edges, c_prev = st.columns([1.1, 1, 1], gap="medium")
     chosen = {}
+    # The palette being chosen in this window (its select is drawn below,
+    # but its value is known from the start of the run): the picks and the
+    # preview are drawn in it, so the colours match what the model will show.
+    _ovl_pal = ss.get("ovl_palette", "standard")
+    if _ovl_pal not in _HEAT_PALETTE_LABELS:
+        _ovl_pal = "standard"
     for col, side, title in ((c_nodes, "nodes", "On activities"),
                              (c_edges, "edges", "On edges")):
         with col:
@@ -4562,7 +4589,8 @@ def _overlay_window(h: str, has_costs: bool):
                           help="Swap ① and ②.")
             elif picks:
                 st.caption(f"① **{picks[0]}** drives the heat-map.")
-            st.html(f"<style>{_ovl_chip_css(side, picks, has_costs)}</style>")
+            st.html(f"<style>{_ovl_chip_css(side, picks, has_costs, _ovl_pal)}"
+                    "</style>")
             chosen[side] = picks[:2]
     with c_prev:
         st.markdown("**Preview**")
@@ -4570,7 +4598,8 @@ def _overlay_window(h: str, has_costs: bool):
         n1 = (chosen["nodes"] or [None])[0] if chosen["nodes"] else None
         e1 = (chosen["edges"] or [None])[0] if chosen["edges"] else None
         # st.image takes SVG markup (st.html drops an <svg>).
-        st.image(_overlay_preview_svg(n1, e1, heat), width="stretch")
+        st.image(_overlay_preview_svg(n1, e1, heat, _ovl_pal),
+                 width="stretch")
         if heat and (n1 or e1):
             st.caption(" · ".join(x for x in (
                 f"activities: ① {n1}" if n1 else "",
@@ -4586,8 +4615,9 @@ def _overlay_window(h: str, has_costs: bool):
                  "on telling those colours apart: yellow to navy reads "
                  "with the common colour-vision deficiencies and in a "
                  "greyscale print, greyscale is the plainest. Thickness "
-                 "carries the value in all three. The sketch above shows "
-                 "the standard colours. Kept for the session and saved "
+                 "carries the value in all three. The picks and the "
+                 "sketch above take the chosen colours. Kept for the "
+                 "session and saved "
                  "with the project; the BPMN file keeps the standard "
                  "colours.")
         family = bool(ss.get("family_result"))

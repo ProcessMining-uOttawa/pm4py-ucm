@@ -951,7 +951,7 @@ export function fmt(value, unit) {
  */
 export const PALETTES = [
   ["default", "Default colours"],
-  ["cvd", "Colour-blind safe"],
+  ["cvd", "Colour-deficiency safe"],
   ["contrast", "High contrast"],
 ];
 

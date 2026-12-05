@@ -78,12 +78,12 @@ below means "nothing found", not "conforms".
 Beyond AA, and what readers with low or atypical colour vision ask for
 first.
 
-- **Dashboards**: *Default colours*, *Colour-blind safe* (met blue, at
+- **Dashboards**: *Default colours*, *Colour-deficiency safe* (met blue, at
   risk amber, missed vermilion; a blue accent and ramp) and *High
   contrast* (black and white, strong borders), in the header of the
   dashboard and of every exported page, in both themes, saved with the
   project. See [`dashboards.md`](dashboards.md) §9.
-- **The model's heat-map**: *Standard* (red, blue, brown), *Colour-blind
+- **The model's heat-map**: *Standard* (red, blue, brown), *Colour-deficiency
   safe* (one yellow-to-navy ramp for every kind of metric) and
   *Greyscale*, in *Performance overlay…*. Thickness carries the value in
   all three. The BPMN file and the hand-over network keep the standard
@@ -97,7 +97,7 @@ first.
   described label.
 - **Target states are not colour alone**: MET, AT RISK and MISSED are
   written out.
-- **The family report** uses the Okabe-Ito colour-blind-safe palette.
+- **The family report** uses the Okabe-Ito colour-deficiency-safe palette.
 - **The heat-map** pairs colour with line thickness.
 - **Dialogs** close on Escape (*Filter the log…*, *Save…*).
 - **Reflow**: no horizontal scrolling at 320 px wide. The view bar is not
@@ -149,12 +149,12 @@ The pattern: two of eleven commercial products publish a report one can
 read, and neither claims full AA. Where the process graph is mentioned,
 it is the weak point, for the same reason as here: a picture with no
 table behind it and no complete keyboard path through it. No vendor was
-found advertising keyboard navigation of the graph, a colour-blind
+found advertising keyboard navigation of the graph, a colour-deficiency-safe
 palette for it, or a table alternative.
 
 PM4Py-UCM is **not worse on the hard part**. After the fixes it is level
 with the two readable reports on contrast and names, and offers a
-colour-blind-safe palette for the graph, which none of them advertises. A
+colour-deficiency-safe palette for the graph, which none of them advertises. A
 table alternative to the model would put it ahead of what those reports
 describe.
 
@@ -179,8 +179,8 @@ palette choices; the primary colour.
 >
 > **Works**: the controls reached in the keyboard pass have names, and a
 > dashboard can be edited from the keyboard; the app's own text meets
-> the contrast minimum in the light theme; dashboards offer a colour-blind-safe and a
-> high-contrast palette, and the model's heat-map a colour-blind-safe and
+> the contrast minimum in the light theme; dashboards offer a colour-deficiency-safe and a
+> high-contrast palette, and the model's heat-map a colour-deficiency-safe and
 > a greyscale one; charts in dashboards have text descriptions; target
 > states are written out, not only coloured; the model picture is named,
 > and its view scrolls and zooms from the keyboard; the page reflows at

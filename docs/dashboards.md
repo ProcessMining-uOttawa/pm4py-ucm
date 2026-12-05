@@ -886,7 +886,7 @@ editable dashboard and in every exported page:
 | Palette | What changes |
 |---|---|
 | **Default colours** | The garnet accent and ramp; met green, at risk amber, missed garnet. |
-| **Colour-blind safe** (`cvd`) | Nothing rests on telling green from red: met is blue, at risk amber, missed vermilion (the Okabe-Ito set), the accent and the ramp are blue. |
+| **Colour-deficiency safe** (`cvd`) | Nothing rests on telling green from red: met is blue, at risk amber, missed vermilion (the Okabe-Ito set), the accent and the ramp are blue. |
 | **High contrast** (`contrast`) | Black on white (white on black in the dark theme), strong borders, no tinted surface behind text; target pills get an outline. |
 
 A palette is one more set of token values (`data-palette` on the root and

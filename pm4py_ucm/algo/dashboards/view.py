@@ -233,7 +233,7 @@ def dashboard_html(
         name, so two logs do not share one dashboard.
     palette
         The colour palette the page opens with: ``"default"``, ``"cvd"``
-        (colour-blind safe: blue, amber and vermilion in place of green
+        (colour-deficiency safe: blue, amber and vermilion in place of green
         and red) or ``"contrast"`` (black and white, strong borders). The
         reader can change it in the header; an editable dashboard's saved
         choice wins.

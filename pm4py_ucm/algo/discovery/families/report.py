@@ -223,7 +223,7 @@ def _html_escape(text: str) -> str:
 # One template, two placeholders (__TITLE__, __DATA__). Everything else
 # is client-side: the tables, heatmaps, bars and comparisons are built
 # in vanilla JS from the embedded DATA object. Colors are
-# colorblind-safe (blue sequential ramp, blue-orange diverging scale,
+# colour-deficiency safe (blue sequential ramp, blue-orange diverging scale,
 # Okabe-Ito categorical palette for choice branches).
 
 _TEMPLATE = r"""<!DOCTYPE html>
@@ -406,7 +406,7 @@ GitHub</a></footer>
 <script>
 const DATA = __DATA__;
 
-// ---------- palettes (colorblind-safe) ------------------------------------
+// ---------- palettes (colour-deficiency safe) -----------------------------
 const CAT = ["#0072B2","#E69F00","#009E73","#CC79A7","#56B4E9",
              "#D55E00","#F0E442","#999999"];
 function lerp(a, b, t) { return a + (b - a) * t; }

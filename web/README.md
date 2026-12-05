@@ -501,7 +501,7 @@ match it, and the `.jucm` is unchanged. The heat-map's on/off and scale
 travel with a saved project.
 
 **Heat-map colours** (same window) picks the palette: **Standard** (the
-red, blue and brown above), **Colour-blind safe** (one yellow-to-navy ramp
+red, blue and brown above), **Colour-deficiency safe** (one yellow-to-navy ramp
 for every kind of metric, which reads with the common colour-vision
 deficiencies and in a greyscale print) or **Greyscale** (grey to black).
 The two alternatives no longer tell the kind of metric by colour; the

@@ -281,3 +281,63 @@ def test_the_bridge_frames_declare_a_language_and_a_title():
         html = (ROOT / "web" / part / "frontend" / "index.html").read_text(
             encoding="utf-8")
         assert '<html lang="en">' in html and "<title>" in html
+
+
+# ---- the overlay window shows the palette it is choosing --------------------
+
+def _overlay_ns():
+    """``_ovl_chip_css``, ``_heat_colour`` and ``_overlay_preview_svg`` cut
+    out of the app's source."""
+    from typing import List, Optional
+    src = APP.read_text(encoding="utf-8")
+    code = src[src.index("def _ovl_chip_css("):
+               src.index('@st.dialog("Performance overlay"')]
+    ns = {"Optional": Optional, "List": List,
+          "_HEAT_PALETTE_WORDS": {"cvd": "", "grey": ""},
+          "_OVERLAY_GROUPS": {"nodes": [("Time", ["sojourn_mean_time"], [])]}}
+    exec(compile(code, "<overlay slice>", "exec"), ns)      # noqa: S102
+    return ns
+
+
+@pytest.mark.parametrize("palette", ["cvd", "grey"])
+def test_the_overlay_preview_is_drawn_in_the_chosen_palette(palette):
+    ns = _overlay_ns()
+    std = ns["_overlay_preview_svg"]("sojourn_mean_time", "frequency", True)
+    alt = ns["_overlay_preview_svg"]("sojourn_mean_time", "frequency", True,
+                                     palette)
+    kind = "count@" + palette
+    # Standard: red activities, blue edges. Alternative: the model's own
+    # ramp, on the boxes' fills and contours and along the edges.
+    assert "#e57368" in std and "#2b6cb0" in std
+    assert "#e57368" not in alt and "#2b6cb0" not in alt
+    for level in (0.2, 0.6, 1.0):
+        assert c._heat_fill_color(level, kind) in alt
+    for level in (0.1, 0.8, 1.0):
+        assert c._heat_color(level, kind) in alt
+    # With the heat-map off the sketch is the same plain one in any palette.
+    assert ns["_overlay_preview_svg"]("frequency", "frequency", False, palette) \
+        == ns["_overlay_preview_svg"]("frequency", "frequency", False)
+
+
+@pytest.mark.parametrize("palette, colour", [
+    ("standard", "#c0392b"), ("cvd", "#00204d"), ("grey", "#000000")])
+def test_the_first_pick_is_coloured_in_the_chosen_palette(palette, colour):
+    css = _overlay_ns()["_ovl_chip_css"](
+        "nodes", ["sojourn_mean_time"], False, palette)
+    assert f"background:{colour} !important" in css
+
+
+def test_the_window_draws_its_picks_and_preview_in_the_palette_being_chosen():
+    src = APP.read_text(encoding="utf-8")
+    assert '_ovl_pal = ss.get("ovl_palette", "standard")' in src
+    assert "_ovl_chip_css(side, picks, has_costs, _ovl_pal)" in src
+    assert "_overlay_preview_svg(n1, e1, heat, _ovl_pal)" in src
+
+
+def test_the_palette_is_called_colour_deficiency_safe():
+    src = APP.read_text(encoding="utf-8")
+    engine = (ASSETS / "dash-engine.js").read_text(encoding="utf-8")
+    assert '"cvd": "Colour-deficiency safe (yellow to navy)"' in src
+    assert '["cvd", "Colour-deficiency safe"]' in engine
+    for text in (src, engine, (ASSETS / "dash-ui.js").read_text(encoding="utf-8")):
+        assert not re.search(r"colou?r[- ]?blind", text, re.I)

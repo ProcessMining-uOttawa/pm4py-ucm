@@ -1186,8 +1186,8 @@ export class Dashboard {
     // The palette is the reader's to choose, in an export too.
     kids.push(h("select", {
       class: "pm-select", "aria-label": "Colour palette",
-      title: "Colours of the charts, targets and accents. Colour-blind "
-           + "safe uses blue, amber and vermilion in place of green and "
+      title: "Colours of the charts, targets and accents. "
+           + "Colour-deficiency safe uses blue, amber and vermilion in place of green and "
            + "red; High contrast uses black and white with strong borders. "
            + "Saved with the dashboards.",
       onchange: (e) => this.setPalette(e.target.value),

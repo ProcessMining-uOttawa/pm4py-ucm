@@ -16,14 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A line at the foot of the rail**: research software, provided as is,
   without warranty, with links to the licence, the privacy page and the
   accessibility page.
-- **Colour palettes for dashboards**: *Default*, *Colour-blind safe*
+- **Colour palettes for dashboards**: *Default*, *Colour-deficiency safe*
   (blue, amber and vermilion in place of green and red, a blue ramp for
   the charts) and *High contrast* (black and white, strong borders),
   chosen in the dashboard header, in both themes, saved with the
   dashboards and so with the project, and carried into the exported
   pages. In Python: `dashboard_html(..., palette="cvd")`.
 - **Colour palettes for the model's heat-map**, in *Performance
-  overlay…*: *Standard* (red, blue, brown), *Colour-blind safe* (one
+  overlay…*: *Standard* (red, blue, brown), *Colour-deficiency safe* (one
   yellow-to-navy ramp for every kind of metric) and *Greyscale*. Applies
   to the Model view, its SVG and PNG, the Family grid and Compare, is
   saved with the project and used by the exported script. In Python:
