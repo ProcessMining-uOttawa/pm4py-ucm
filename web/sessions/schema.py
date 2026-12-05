@@ -30,10 +30,13 @@ SCHEMA_VERSION = 2
 
 #: Schema versions this app refuses, with what to tell the user.
 UNSUPPORTED = {
-    1: ("This project was saved with the V6 web app (PM4Py-UCM 0.9.x). "
-        "The V7 app does not open V6 projects: open it in the 0.9 app at "
-        "https://pm4py-ucm.streamlit.app/, or load its log here and set it "
-        "up again."),
+    # No link to a hosted 0.9 app: the address that serves it today serves
+    # this app once 0.10.0 is out, and the message would send the reader
+    # back to where they are.
+    1: ("This project was saved with the V6 web app (PM4Py-UCM 0.9.x), "
+        "and this app does not open V6 projects. Open its log here and set "
+        "the project up again: the log is the file the project was saved "
+        "from, or the one inside its bundle."),
 }
 
 #: Marker so we can recognise (and refuse) unrelated files.

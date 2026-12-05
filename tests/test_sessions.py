@@ -208,3 +208,7 @@ def test_v6_projects_are_refused_with_a_message():
     with pytest.raises(ProjectError, match="V6"):
         ProjectDoc.from_dict(raw)
     assert SCHEMA_VERSION == 2
+    # No hosted address: the one that serves the 0.9 app today serves this
+    # app after 0.10.0, and would send the reader back to where they are.
+    assert "streamlit.app" not in UNSUPPORTED[1]
+    assert "http" not in UNSUPPORTED[1]
