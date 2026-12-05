@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0rc2] — 2026-12-06 (release candidate)
+
+The second release candidate of **0.10.0**, web app **V7**. Since
+0.10.0rc1: what a shared deployment does with an uploaded log (results
+expire, and the app says where the log goes), and accessibility (an audit
+against WCAG 2.1 AA, colour palettes for the dashboards and the model's
+heat-map, text contrast, names). In the light theme the app's primary
+colour is now the garnet. Not published on PyPI (`pip install pm4py-ucm`
+still installs 0.9.7); a GitHub pre-release marks the tag.
+
 ### Added
 
 - **Accessibility audit and statement** (`docs/accessibility.md`): the V7
