@@ -252,6 +252,12 @@ export class Dashboard {
     this.notation = Object.keys(this.renders)[0] || "ucm";
 
     root.classList.add("pm-dash");
+    // The colour palette: an accessibility choice of the reader. The
+    // registry's (saved with the dashboards, so with the project), else
+    // the one an export was taken under, else the default.
+    this.palette = this._knownPalette(
+      (this._multi && this._reg.palette) || opts.palette);
+    this._applyPalette();
     // A headless section inherits the report's theme rather than resolving
     // its own; the report owns the one <html> data-theme.
     if (this.headless) this.dark = !!opts.dark;
@@ -416,6 +422,26 @@ export class Dashboard {
 
   /** The resolved theme, for surfaces that render outside the root. */
   _theme() { return this.dark ? "dark" : "light"; }
+
+  _knownPalette(p) {
+    return E.PALETTES.some(([k]) => k === p) ? p : "default";
+  }
+
+  /** Mirror the palette onto the root (its token blocks key off the
+   *  attribute) and onto <html> (the page background follows it). */
+  _applyPalette() {
+    this.root.setAttribute("data-palette", this.palette);
+    if (!this.headless) {
+      document.documentElement.setAttribute("data-palette", this.palette);
+    }
+  }
+
+  setPalette(p) {
+    this.palette = this._knownPalette(p);
+    if (this._multi) { this._reg.palette = this.palette; this._save(); }
+    this._applyPalette();
+    this.render();
+  }
 
   // -- persistence ---------------------------------------------------
   // localStorage, not the server: the embedding iframe cannot send state
@@ -600,6 +626,7 @@ export class Dashboard {
   _dashSwitcher() {
     const sel = h("select", {
       class: "pm-select pm-dashsel", title: "Switch dashboard",
+      "aria-label": "Dashboard",
       onchange: (e) => this._switchTo(e.target.value),
     }, ...this._reg.dashboards.map((d) =>
       h("option", { value: d.id, selected: d.id === this.activeId }, d.name)));
@@ -643,6 +670,7 @@ export class Dashboard {
     const cfg = JSON.parse(
       document.getElementById("pm-data").textContent);
     cfg.specs = this.specs;
+    cfg.palette = this.palette;
     cfg.readOnly = true;
     cfg.suggestions = [];   // a reader cannot add a dashboard
     // Ship the reader the view as filtered, so an export sent to answer
@@ -682,6 +710,7 @@ export class Dashboard {
     const cfg = JSON.parse(document.getElementById("pm-data").textContent);
     cfg.dashboards = JSON.parse(JSON.stringify(this._reg.dashboards));
     cfg.active = this.activeId;
+    cfg.palette = this.palette;
     cfg.readOnly = true;
     cfg.suggestions = [];
     delete cfg.specs;    // dashboards[] supersedes the single-dashboard config
@@ -1148,12 +1177,22 @@ export class Dashboard {
 
     if (Object.keys(this.renders).length > 1) {
       kids.push(h("select", {
-        class: "pm-select",
+        class: "pm-select", "aria-label": "Model notation",
         onchange: (e) => { this.notation = e.target.value; this.render(); },
       }, ...Object.keys(this.renders).map((k) =>
         h("option", { value: k, selected: k === this.notation },
           k.toUpperCase()))));
     }
+    // The palette is the reader's to choose, in an export too.
+    kids.push(h("select", {
+      class: "pm-select", "aria-label": "Colour palette",
+      title: "Colours of the charts, targets and accents. "
+           + "Colour-deficiency safe uses blue, amber and vermilion in place of green and "
+           + "red; High contrast uses black and white with strong borders. "
+           + "Saved with the dashboards.",
+      onchange: (e) => this.setPalette(e.target.value),
+    }, ...E.PALETTES.map(([k, label]) =>
+      h("option", { value: k, selected: k === this.palette }, label))));
     if (!this.readOnly) {
       kids.push(h("button", {
         class: "pm-btn pm-btn--ghost",
@@ -1657,7 +1696,7 @@ export class Dashboard {
     // Largest slice hottest, down the ramp — the one palette the design
     // system has, and it moves with the theme.
     const steps = Math.max(1, slices.length - 1);
-    const hue = (i) => E.heat(1 - i / steps, this.dark).bg;
+    const hue = (i) => E.heat(1 - i / steps, this.dark, this.palette).bg;
     const label = (p) => (p.label.length > 16 ? p.label.slice(0, 15) + "…" : p.label);
     const els = [];
 
@@ -1734,7 +1773,7 @@ export class Dashboard {
       ...pts.map((p) => {
       const v = p.value == null ? 0 : Math.max(0, p.value);
       const u = dataMax > 0 ? v / dataMax : 0;
-      const bg = p.state ? `var(--${p.state}-fg)` : E.heat(u, this.dark).bg;
+      const bg = p.state ? `var(--${p.state}-fg)` : E.heat(u, this.dark, this.palette).bg;
       return h("i", {
         style: `height:${((v / ax.top) * 100).toFixed(2)}%;background:${bg}`
           + (p.value == null ? ";min-height:0" : ""),
@@ -1802,7 +1841,7 @@ export class Dashboard {
           style = `background:var(--${cell.state}-bg);color:var(--${cell.state}-fg)`;
         } else {
           const u = hi > lo ? (cell.value - lo) / (hi - lo) : 0;
-          const c = E.heat(u * 0.85, this.dark);
+          const c = E.heat(u * 0.85, this.dark, this.palette);
           style = `background:${c.bg};color:${c.fg}`;
         }
         grid.append(h("div", {

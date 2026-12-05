@@ -429,6 +429,32 @@ _HEAT_BROWN_FILL = ((250, 243, 232), (225, 200, 165))  # near-white → pastel t
 _HEAT_RAMPS = {"time": (_HEAT_RED, _HEAT_RED_FILL),
                "cost": (_HEAT_BROWN, _HEAT_BROWN_FILL),
                "count": (_HEAT_BLUE, _HEAT_BLUE_FILL)}
+#: Alternative heat-map palettes (accessibility). ``"standard"`` is the
+#: three ramps above, one hue per kind of metric. The other two use ONE
+#: ramp for every kind, so nothing depends on telling red from blue from
+#: brown: ``"cvd"`` runs from olive yellow to navy (the blue-yellow axis
+#: survives the common colour-vision deficiencies, and lightness falls
+#: steadily, so it also prints in greyscale); ``"grey"`` runs from mid
+#: grey to black. Line thickness and marker size carry the value in all
+#: three. Each entry: ``(contour ramp, fill ramp)``.
+HEAT_PALETTES = ("standard", "cvd", "grey")
+_HEAT_PALETTE_RAMPS = {
+    "cvd": (((201, 186, 105), (0, 32, 77)),
+            ((251, 248, 232), (222, 211, 150))),
+    "grey": (((165, 165, 165), (0, 0, 0)),
+             ((248, 248, 248), (200, 200, 200))),
+}
+
+
+def heat_flag(metric: "Optional[str]", palette: str = "standard"):
+    """The second element of a ``(metric, flag)`` heat-map tuple
+    (``heatmap_node`` / ``heatmap_edge``): the legacy time boolean for
+    the standard palette, else ``"@<palette>"``."""
+    if palette in _HEAT_PALETTE_RAMPS:
+        return "@" + palette
+    return _metric_is_time(metric)
+
+
 #: UCM responsibility marker: square side (inches) at the lowest and highest
 #: value. The marker grows with the value so a hot responsibility is easy to
 #: spot; the small fixed 0.10 marker was hard to see.
@@ -449,13 +475,20 @@ def heat_kind(metric: "Optional[str]", time_flag=None) -> str:
     aggregates (red), ``"cost"`` for the ``cost_*`` ones (brown), else
     ``"count"`` (blue). ``time_flag`` is the legacy ``(metric, time_based)``
     boolean callers still pass; a string is taken as the kind itself."""
+    palette = ""
+    if isinstance(time_flag, str) and "@" in time_flag:
+        # "@cvd" or "time@cvd": an alternative palette (HEAT_PALETTES),
+        # carried with the kind to the ramp lookup.
+        time_flag, _, pal = time_flag.partition("@")
+        palette = "@" + pal if pal in _HEAT_PALETTE_RAMPS else ""
+        time_flag = time_flag or None
     if isinstance(time_flag, str) and time_flag in _HEAT_RAMPS:
-        return time_flag
+        return time_flag + palette
     if metric and metric.startswith("cost_"):
-        return "cost"
+        return "cost" + palette
     if time_flag is True or _metric_is_time(metric):
-        return "time"
-    return "count"
+        return "time" + palette
+    return "count" + palette
 
 
 def _parse_perf_value(text: "Optional[str]") -> "Optional[float]":
@@ -605,6 +638,10 @@ def _ramp_of(kind):
         kind = "time"
     elif kind is False or kind is None:
         kind = "count"
+    if isinstance(kind, str) and "@" in kind:
+        kind, _, palette = kind.partition("@")
+        if palette in _HEAT_PALETTE_RAMPS:
+            return _HEAT_PALETTE_RAMPS[palette]
     return _HEAT_RAMPS.get(kind, _HEAT_RAMPS["count"])
 
 

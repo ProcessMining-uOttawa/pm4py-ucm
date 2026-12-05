@@ -500,6 +500,16 @@ up to the next real node. It is a render-time overlay — the SVG and PNG
 match it, and the `.jucm` is unchanged. The heat-map's on/off and scale
 travel with a saved project.
 
+**Heat-map colours** (same window) picks the palette: **Standard** (the
+red, blue and brown above), **Colour-deficiency safe** (one yellow-to-navy ramp
+for every kind of metric, which reads with the common colour-vision
+deficiencies and in a greyscale print) or **Greyscale** (grey to black).
+The two alternatives no longer tell the kind of metric by colour; the
+caption under the diagram names the metric, and thickness still carries
+the value. The choice is yours rather than the log's: it holds for the
+session, is saved with a project and is used by the exported script. The
+BPMN file and the hand-over network keep the standard colours.
+
 #### Notation
 
 - **BPMN** (default) — Activity boxes for responsibilities, gateway diamonds

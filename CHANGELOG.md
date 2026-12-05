@@ -7,8 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Accessibility audit and statement** (`docs/accessibility.md`): the V7
+  app scanned with axe-core and walked with the keyboard against WCAG 2.1
+  AA, the findings split between the app and Streamlit, a comparison with
+  commercial process mining tools, the first fixes, and a draft statement.
+- **A line at the foot of the rail**: research software, provided as is,
+  without warranty, with links to the licence, the privacy page and the
+  accessibility page.
+- **Colour palettes for dashboards**: *Default*, *Colour-deficiency safe*
+  (blue, amber and vermilion in place of green and red, a blue ramp for
+  the charts) and *High contrast* (black and white, strong borders),
+  chosen in the dashboard header, in both themes, saved with the
+  dashboards and so with the project, and carried into the exported
+  pages. In Python: `dashboard_html(..., palette="cvd")`.
+- **Colour palettes for the model's heat-map**, in *Performance
+  overlay…*: *Standard* (red, blue, brown), *Colour-deficiency safe* (one
+  yellow-to-navy ramp for every kind of metric) and *Greyscale*. Applies
+  to the Model view, its SVG and PNG, the Family grid and Compare, is
+  saved with the project and used by the exported script. In Python:
+  `model_to_svg(..., heat_palette="cvd")`, `classic.HEAT_PALETTES`. The
+  BPMN file and the hand-over network keep the standard colours.
+- **The model picture has a name**: the viewer's frame, picture and
+  scrollable area are labelled with what the picture shows; the area
+  takes the keyboard focus (arrow keys scroll, + and − zoom, 0 fits),
+  and a stub link shows its explanation when it takes the focus.
+
 ### Changed
 
+- **Text contrast** (WCAG 1.4.3): the small grey text of the app and of
+  the dashboards (3.7 : 1 and 2.8 : 1 on white) is now at least 4.5 : 1,
+  as are the *at risk* label and the model viewer's zoom buttons. In the
+  light theme the primary colour is the garnet `#8f001a` in place of
+  Streamlit's red, on which white text read 3.3 : 1.
+- **Dashboard details**: the widget tools are at least 24 px targets,
+  and the dashboard, notation and palette selects have names.
 - **A shared deployment no longer keeps an uploaded log without end.**
   Every cached result of the web app held the log and what was computed
   from it in the server's memory until the app restarted. On Streamlit

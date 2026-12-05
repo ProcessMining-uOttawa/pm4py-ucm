@@ -609,7 +609,7 @@ as supplementary material for a paper. Six views:
 - **Edges** — the directly-follows pairs × members matrix (traversal
   frequency, waiting times), busiest handovers first.
 - **Choices** — every aligned OR-fork as one 100% stacked bar per
-  member, colorblind-safe categorical palette, exact shares and
+  member, colour-deficiency-safe categorical palette, exact shares and
   counts on hover, `n` printed next to every bar.
 - **Models** — the per-cell images as a browsable gallery.
 

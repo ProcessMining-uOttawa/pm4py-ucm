@@ -504,7 +504,8 @@ def render_svg(family, style: str = "ucm", *,
                edge_metric: "Optional[str]" = None,
                heatmap_global: bool = False,
                node_span=None, edge_span=None,
-               progress_callback=None) -> str:
+               progress_callback=None,
+               heat_palette: str = "standard") -> str:
     """Render ``family`` as a single **2-D vector SVG** — the same matrix
     the PNG :func:`render` composites (rows = first attribute's values,
     columns = the second's; a stack for one attribute), but as vectors:
@@ -579,7 +580,8 @@ def render_svg(family, style: str = "ucm", *,
                     cell.ucm, style, id_prefix=f"r{r}c{c}-",
                     heatmap=heatmap, node_metric=node_metric,
                     edge_metric=edge_metric, heatmap_global=heatmap_global,
-                    node_span=node_span, edge_span=edge_span)
+                    node_span=node_span, edge_span=edge_span,
+                    heat_palette=heat_palette)
                 w, h = _svg.svg_dimensions(cell_svg)
                 panels[(r, c)] = (w, h, _svg.svg_inner(cell_svg))
                 captions[(r, c)] = cell.caption

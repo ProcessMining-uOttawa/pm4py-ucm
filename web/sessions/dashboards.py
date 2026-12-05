@@ -38,7 +38,12 @@ def _registry_or_none(reg: Any) -> Optional[Dict[str, Any]]:
     dashboards = reg.get("dashboards")
     if not isinstance(dashboards, list) or not dashboards:
         return None
-    return {"active": reg.get("active"), "dashboards": dashboards}
+    out = {"active": reg.get("active"), "dashboards": dashboards}
+    # The reader's colour palette ("default" / "cvd" / "contrast"), when the
+    # island recorded one; the island itself rejects a name it does not know.
+    if isinstance(reg.get("palette"), str):
+        out["palette"] = reg["palette"]
+    return out
 
 
 def wrap_registry(

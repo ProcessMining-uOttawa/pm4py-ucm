@@ -1677,13 +1677,15 @@ class TestTheme:
         """The ramp is a function of the value, so CSS tokens cannot
         reach it — the two themes are spelled out in JS."""
         js = (ASSETS / "dash-engine.js").read_text(encoding="utf8")
-        assert "export function heat(u, dark)" in js
+        assert "export function heat(u, dark, palette)" in js
         ui = (ASSETS / "dash-ui.js").read_text(encoding="utf8")
         # Every call site must pass the resolved theme, or a chart keeps
-        # the light ramp on a dark page.
+        # the light ramp on a dark page; and the palette, or it keeps the
+        # default colours under another one.
         assert "E.heat(" in ui
-        assert not re.search(r"E\.heat\([^)]*\)(?<!this\.dark\))", ui), \
-            "an E.heat() call is not passing this.dark"
+        assert not re.search(
+            r"E\.heat\([^)]*\)(?<!this\.dark, this\.palette\))", ui), \
+            "an E.heat() call is not passing this.dark, this.palette"
 
     def test_surfaces_outside_the_root_are_told_the_theme(self):
         """The toast and the modal scrim mount on <body>, outside the

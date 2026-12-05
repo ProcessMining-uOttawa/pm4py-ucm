@@ -745,7 +745,7 @@ def target_state(value: Optional[float],
 #: garnet in one place and red in another.
 STATE_UI: Dict[str, Dict[str, str]] = {
     "met": {"label": "MET", "bg": "#e6f4ec", "fg": "#166b42"},
-    "risk": {"label": "AT RISK", "bg": "#fdf3d7", "fg": "#8a6d00"},
+    "risk": {"label": "AT RISK", "bg": "#fdf3d7", "fg": "#7a6000"},
     "missed": {"label": "MISSED", "bg": "#fbeaec", "fg": "#8f001a"},
 }
 

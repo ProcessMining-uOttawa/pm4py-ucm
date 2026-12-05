@@ -43,6 +43,7 @@ FULL_VALUES = {
     "overlay_replay": False,
     "overlay_heatmap": True,
     "overlay_heatmap_scope": "family",
+    "overlay_heat_palette": "cvd",
     "filter_spec": [["exclude_activities", ["Fix Bug"]],
                     ["rename_map", [["A", "B"]]]],
     "csv_columns": ["case", "act", "ts", "role", "res"],

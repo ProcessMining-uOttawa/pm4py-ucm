@@ -282,6 +282,9 @@ REGISTRY: Tuple[Param, ...] = (
     # boolean overlay_heatmap_global; a project written by an older app is
     # migrated on load (see _apply_project_config).
     Param("overlay_heatmap_scope", "overlay", "local", export=Export()),
+    # Heat-map colours: "standard" | "cvd" | "grey" (classic.HEAT_PALETTES).
+    # A preference of the person, not of the log.
+    Param("overlay_heat_palette", "overlay", "standard", export=Export()),
     # Pre-mining transforms (rename lives inside the filter spec).
     Param("filter_spec", "transform", [],       # list of [key, value] pairs
           export=Export(literal=_py_dict)),
