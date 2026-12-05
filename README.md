@@ -538,6 +538,18 @@ else:
     print(f"{est.noise_rate:.0%} of sampled cases did not fit the model")
 ```
 
+A model **split by a case attribute** (`discover_ucm_by_attribute`) mines
+each value on its own, so the whole-log screen asks the wrong question: a
+log of 55 unrelated services trips it on its alphabet although no service
+does. Screen and time the split instead:
+
+```python
+split = complexity.screen_split(df, "case:service")
+print(split.risk.reason)              # names the values that are still large
+print(split.high_values)              # [] when every value mines quickly
+est = complexity.estimate_replay_split(df, "case:service", time_budget=5.0)
+```
+
 Across twelve logs the extrapolation landed within 0.79×–1.39× of the real
 time. The measurements behind all of this — including why no miner setting
 is a fast path — are in [`docs/miner_performance.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/miner_performance.md).

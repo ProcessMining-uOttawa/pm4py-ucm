@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A split model is screened and timed per value** (#167). With *Split
+  by attribute* set, the check before mining looks at each value's cases
+  on their own, as they are mined: a log of many unrelated processes no
+  longer stops at the gate for its 400 activities when no value has more
+  than 30, and when a value is large on its own the gate names it. The
+  replay prompt measures the replay a split runs (each case on its
+  value's model); before, a split skipped the prompt and always replayed,
+  whatever it cost. Declining the replay now also holds for a split. In
+  Python: `complexity.screen_split(df, attribute)` and
+  `complexity.estimate_replay_split(df, attribute, ...)`.
+
 ## [0.10.0a4] — 2026-12-04 (pre-release)
 
 The fourth pre-release of web app **V7**, fixes only: the bugs found by

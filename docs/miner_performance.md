@@ -352,7 +352,21 @@ Recommendations 1–4 are built (0.7.11); 5 is not, for a reason given below.
   a duration; `estimate_replay(df, tree, time_budget=5.0, probe_cases=50)` →
   `ReplayEstimate`, which replays a small batch, finishes the whole log if
   it fits the time box (`complete`, with the real clustering attached) and
-  otherwise extrapolates linearly.
+  otherwise extrapolates linearly. **For a split model** (one model per
+  value of a case attribute, `discover_ucm_by_attribute`):
+  `screen_split(df, attribute)` → `SplitScreen`, which profiles and
+  screens each value's cases on their own (`profiles`, `risks`,
+  `high_values`) and is at risk exactly when a value is, and
+  `estimate_replay_split(df, attribute, noise_threshold=…, time_budget=5.0)`
+  → `ReplayEstimate` summed over the values, each probed on its own
+  value's tree with its share of the time box.
+- **App (V7), under a split** (#167) — the gate before mining and the
+  replay prompt use those two. A log of many unrelated processes trips
+  the whole-log screen on its alphabet although no value does; split, it
+  is mined without the gate, and when a value is large on its own the
+  gate names the values. The replay prompt measures the replay that will
+  run (each case on its value's model); before, a split skipped the
+  prompt and always replayed.
 - **App (V6)** — the log is profiled and screened before mining and again
   after every filter change. A risky log gets the cost screen with two
   one-click reductions — keep the most frequent variants, keep the most

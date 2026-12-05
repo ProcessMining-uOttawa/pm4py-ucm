@@ -362,6 +362,13 @@ def _wants_traversal(*metric_groups) -> bool:
                for group in metric_groups for m in (group or ()))
 
 
+def _without_traversal(*metric_groups):
+    """Each overlay layer without its replay-based metrics, as tuples."""
+    from pm4py_ucm.algo.performance import TRAVERSAL_METRICS
+    return tuple(tuple(m for m in (group or ()) if m not in TRAVERSAL_METRICS)
+                 for group in metric_groups)
+
+
 def _fit_note(fit: Optional[Dict[str, Any]]) -> None:
     """Say what the traversal counts cover, and how to widen it.
 

@@ -168,6 +168,7 @@ from ucm_app.mining import (  # noqa: F401
     _split_attributes,
     _split_suggestions,
     _wants_traversal,
+    _without_traversal,
     _without_cases,
 )
 from ucm_app.tables import (  # noqa: F401
@@ -198,6 +199,8 @@ from ucm_app.logdata import (  # noqa: F401
     _ranked_activities,
     _replay_estimate,
     _screen_log,
+    _screen_split,
+    _replay_estimate_split,
     _variant_filter_options,
     _variant_log_export,
 )
@@ -6993,7 +6996,22 @@ except Exception as _read_exc:
 # it changes the mined tree, not the log's size or alphabet, so re-asking
 # after every threshold nudge would send an already-consented user back to
 # the gate instead of re-mining the log they already approved.
-_screen_fp = _arg_fingerprint(file_hash, filter_spec)
+# The split attribute is part of it too: a split model is screened per
+# value (#167), which is a different question with a different answer.
+_screen_fp = _arg_fingerprint(file_hash, filter_spec, split_attribute or "")
+
+# Under a split each value is mined on its own, so each value is screened
+# on its own: a log of 55 unrelated services trips the whole-log screen on
+# its alphabet although no service does. The whole-log profile still
+# feeds the counts and the mapping check below.
+_split_screen = None
+if split_attribute:
+    try:
+        _split_screen = _screen_split(log_bytes, log_kind, csv_columns,
+                                      filter_spec, split_attribute, file_hash)
+    except Exception:
+        _split_screen = None        # screened as a whole log instead
+_gate_risk = _split_screen.risk if _split_screen is not None else _risk
 
 # activities == cases == variants means every case is one distinct symbol:
 # the tell-tale of an activity column pointing at the case id. Checked here
@@ -7019,7 +7037,7 @@ if _degenerate:
         icon=":material/error:",
     )
 
-if _risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
+if _gate_risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
     st.subheader("Mine a Use Case Map model")
     _full = _profile
     if filter_spec:
@@ -7063,7 +7081,28 @@ if _risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
 
     # (The degenerate-mapping check runs above, outside this gate, so it is
     # not silenced once the user has consented to mine this log.)
-    st.warning(_risk.reason, icon=":material/hourglass_top:")
+    st.warning(_gate_risk.reason, icon=":material/hourglass_top:")
+    if _split_screen is not None:
+        # Which values, and how large: the counts above are the whole
+        # log's, and the reductions below work on the whole log too.
+        _big = _split_screen.high_values
+        st.dataframe(
+            pd.DataFrame([
+                {split_attribute: v,
+                 "Cases": _split_screen.profiles[v].cases,
+                 "Activities": _split_screen.profiles[v].activities,
+                 "Variants": _split_screen.profiles[v].seq_variants}
+                for v in sorted(
+                    _big, key=lambda v: -_split_screen.profiles[v].activities)
+            ]), hide_index=True, width="stretch",
+            height=min(38 + 35 * len(_big), 250))
+        st.caption(
+            f"The model is split by `{split_attribute}`: one model per "
+            f"value, so each value is checked on its own. "
+            f"{len(_big):,} of {len(_split_screen.profiles):,} values are "
+            "over the limits"
+            + ("." if len(_big) == len(_split_screen.profiles)
+               else "; the others mine quickly."))
     st.markdown(
         "**Reducing the log is the only remedy that keeps the model "
         "usable.** Faster miner settings exist, but on logs like this one "
@@ -7225,7 +7264,21 @@ if prune_spec_wanted:
     _replay_needs.append("the removal of infrequent paths")
 _replay_what = " and ".join(_replay_needs)
 _replay_what_single = (len(_replay_needs) == 1 and not _metrics_wanted)
-_replay_fp = _arg_fingerprint(file_hash, filter_spec, noise_threshold)
+_replay_fp = _arg_fingerprint(file_hash, filter_spec, noise_threshold,
+                              split_attribute or "")
+
+
+def _replay_cost() -> Dict[str, Any]:
+    """The replay's measured cost: on the whole-log model, or, for a
+    split model, per value on that value's own model (#167)."""
+    if split_attribute:
+        return _replay_estimate_split(
+            log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
+            split_attribute, file_hash)
+    return _replay_estimate(log_bytes, log_kind, csv_columns,
+                            noise_threshold, filter_spec, file_hash)
+
+
 _replay_state = st.session_state.get("replay_choice")
 _replay_choice = (_replay_state.get("choice")
                   if isinstance(_replay_state, dict)
@@ -7235,18 +7288,13 @@ if _replay_choice is None and st.session_state.get("auto_metrics_off"):
     _replay_choice = "drop"
 _replay_ok = False
 
-if _replay_wanted and split_attribute:
-    # The estimate below times a replay on the whole-log model, which a
-    # split never runs: each case is replayed on its own value's model.
-    _replay_ok = True
-elif _replay_wanted:
+if _replay_wanted:
     if _replay_choice == "go":
         _replay_ok = True
     elif _replay_choice in ("drop", "postpone"):
         # (C) Metrics were switched off, and a metric now needs them. Remind
         # with the estimate rather than silently showing empty counts.
-        _est = _replay_estimate(log_bytes, log_kind, csv_columns,
-                                noise_threshold, filter_spec, file_hash)
+        _est = _replay_cost()
         _c1, _c2 = st.columns([3, 2])
         _c1.info(
             f"{_replay_what[0].upper() + _replay_what[1:]} "
@@ -7269,8 +7317,7 @@ elif _replay_wanted:
     else:
         # (B) Undecided: measure before asking. A completed probe means the
         # real run is about as quick, so it proceeds without interrupting.
-        _est = _replay_estimate(log_bytes, log_kind, csv_columns,
-                                noise_threshold, filter_spec, file_hash)
+        _est = _replay_cost()
         if _est["complete"]:
             _replay_ok = True
             st.session_state["replay_choice"] = {"fp": _replay_fp,
@@ -7280,8 +7327,9 @@ elif _replay_wanted:
             _pretty = (f"{_est['estimated_total_s']:.0f} seconds"
                        if _mins < 1.5 else f"about {_mins:.0f} minutes")
             st.warning(
-                f"Replaying this log on the model is estimated to "
-                f"take **{_pretty}** "
+                f"Replaying this log on "
+                f"{'the models of the split' if split_attribute else 'the model'}"
+                f" is estimated to take **{_pretty}** "
                 f"(measured on {_est['sampled_cases']:,} of "
                 f"{_est['total_cases']:,} cases). Roughly "
                 f"{_est['noise_rate'] * 100:.0f}% of the sampled cases did "
@@ -7355,11 +7403,16 @@ try:
             else None
         )
         if split_attribute:
+            # The split miner replays whenever a replay-based metric is
+            # asked for; with the replay declined, they are not asked for.
+            _split_nodes, _split_edges = (
+                (overlay_nodes, overlay_edges) if _replay_ok
+                else _without_traversal(overlay_nodes, overlay_edges))
             mined = _mine_split(
                 log_bytes, log_kind, csv_columns, split_attribute,
                 decomposition_spec, resource_attribute,
                 effective_min_support, noise_threshold,
-                overlay_nodes, overlay_edges,
+                _split_nodes, _split_edges,
                 file_hash, filter_spec,
                 _status=status,
                 _progress=_ProgressUI(status),
