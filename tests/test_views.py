@@ -105,3 +105,20 @@ def test_the_hand_over_network_lives_in_the_organisation_view_only():
                  _SRC.index('if _view == "Scenarios":')]
     assert "_handover_network(" not in model
     assert 'goto_view"] = "Organisation"' in model
+
+
+def test_the_open_view_is_green_in_both_segmented_control_markups():
+    """Streamlit 1.57 draws an option as a button whose test id says it is
+    the open one; 1.68 as a toggle with ``data-variant`` and
+    ``data-selected``. The deployment installs the newest 1.x, so the green
+    has to be attached to both: with only the first, the bar went back to
+    the theme's red after a rebuild."""
+    rule = next(r for r in views.CSS.split("}")
+                if "--pm-view-bg" in r and "viewbar_wide" in r)
+    selectors, _, body = rule.partition("{")
+    assert "background: var(--pm-view-bg" in body
+    assert '[data-testid="stBaseButton-segmented_controlActive"]' in selectors
+    assert ('[data-variant="segmented_control"][data-selected]'
+            in selectors)
+    assert all(s.strip().startswith(".st-key-viewbar_wide ")
+               for s in selectors.split("*/")[-1].split(","))
