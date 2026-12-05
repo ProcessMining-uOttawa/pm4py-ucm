@@ -30,6 +30,7 @@ from PIL import Image as _PILImage
 _PILImage.MAX_IMAGE_PIXELS = 1_000_000_000
 from ucm_app.state import _sticky_get
 
+from ucm_app.hosting import _CACHE_TTL
 from ucm_app.constants import (
     _TABLE_KINDS,
 )
@@ -41,7 +42,7 @@ from ucm_app.constants import (
 # step can detect whether its inputs changed.
 # ---------------------------------------------------------------------------
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _log_and_tree(
     log_bytes: bytes,
     log_kind: str,
@@ -173,7 +174,7 @@ def _prune_summary(prune_spec: Tuple, results, total_cases: int,
     }
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _pruned_tree(
     log_bytes: bytes,
     log_kind: str,
@@ -315,7 +316,7 @@ def _prune_note(prune: Optional[Dict[str, Any]]) -> None:
     st.caption(" ".join(parts))
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _parse_table(
     log_bytes: bytes,
     log_kind: str,
@@ -413,7 +414,7 @@ def _fit_note(fit: Optional[Dict[str, Any]]) -> None:
     (st.warning if ratio < 0.7 else st.caption)(" ".join(parts))
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _mine(
     log_bytes: bytes,
     log_kind: str,
@@ -601,7 +602,7 @@ def _mine(
     return out
 
 
-@st.cache_data(show_spinner="Mining the hand-over network...")
+@st.cache_data(show_spinner="Mining the hand-over network...", ttl=_CACHE_TTL)
 def _handover_network(log_bytes: bytes, log_kind: str, csv_columns,
                       noise_threshold: float, filter_spec: Tuple,
                       prune_spec: Tuple, resource_attribute: str,
@@ -625,7 +626,7 @@ def _handover_network(log_bytes: bytes, log_kind: str, csv_columns,
         cost_columns=list(cost_columns) or None)
 
 
-@st.cache_data(show_spinner="Profiling the performers...")
+@st.cache_data(show_spinner="Profiling the performers...", ttl=_CACHE_TTL)
 def _performer_profile(log_bytes: bytes, log_kind: str, csv_columns,
                        noise_threshold: float, filter_spec: Tuple,
                        prune_spec: Tuple, resource_attribute: str,
@@ -684,7 +685,7 @@ def _cost_params(cost_columns) -> Dict[str, Any]:
     return {"cost_columns": list(cost_columns)} if cost_columns else {}
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _cost_column_options(log_bytes: bytes, log_kind: str, csv_columns,
                          filter_spec: Tuple, _file_hash: str):
     """``(numeric columns, detected cost columns)`` of the loaded log, for
@@ -702,7 +703,7 @@ def _cost_column_options(log_bytes: bytes, log_kind: str, csv_columns,
     return numeric, detected
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _cost_by_performer(log_bytes: bytes, log_kind: str, csv_columns,
                        filter_spec: Tuple, _file_hash: str,
                        cost_columns: Tuple, attribute: str):
@@ -780,7 +781,7 @@ def _handover_svg_for_dashboard(net, currency: str = "") -> str:
 _SPLIT_MAX_VALUES = 200
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _split_attributes(log_bytes: bytes, log_kind: str, csv_columns,
                       filter_spec: Tuple, _file_hash: str) -> Dict[str, int]:
     """``{attribute: distinct values}`` for the case attributes the Model
@@ -805,7 +806,7 @@ def _split_attributes(log_bytes: bytes, log_kind: str, csv_columns,
     return dict(sorted(out.items()))
 
 
-@st.cache_data(show_spinner="Looking for a mixture of processes...")
+@st.cache_data(show_spinner="Looking for a mixture of processes...", ttl=_CACHE_TTL)
 def _split_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
                        filter_spec: Tuple, _file_hash: str) -> List[Dict[str, Any]]:
     """The split advisor's candidates (``suggest_splits``, issue #167) as
@@ -818,7 +819,7 @@ def _split_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
     return [c.to_row() for c in suggest_splits(df, max_values=_SPLIT_MAX_VALUES)]
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _mine_split(
     log_bytes: bytes,
     log_kind: str,
@@ -909,7 +910,7 @@ def _mine_split(
     return out
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _render_cached(jucm_bytes: bytes, style: str,
                    heatmap: bool = False,
                    node_metric: Optional[str] = None,
@@ -946,7 +947,7 @@ def _render_cached(jucm_bytes: bytes, style: str,
 _APP_BPMN_OPTIONS = {"stubs": "inline"}
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _bpmn_cached(jucm_bytes: bytes,
                  heatmap: bool = False,
                  node_metric: Optional[str] = None,
@@ -977,7 +978,7 @@ def _bpmn_cached(jucm_bytes: bytes,
     return xml.encode("utf-8")
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _family_bpmn_zip(mine_fingerprint: str, _family, umbrella_jucm: bytes,
                      heatmap: bool = False,
                      node_metric: Optional[str] = None,
@@ -1006,7 +1007,7 @@ def _family_bpmn_zip(mine_fingerprint: str, _family, umbrella_jucm: bytes,
         return zip_path.read_bytes()
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _render_svg_cached(jucm_bytes: bytes, style: str,
                        heatmap: bool = False,
                        node_metric: Optional[str] = None,

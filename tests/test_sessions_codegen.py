@@ -726,6 +726,7 @@ def _app_apply_log_filters():
     app = app_source()
     m = re.search(r"\ndef _apply_log_filters\(.*?(?=\ndef )", app, re.S)
     ns = {"pd": pd, "pm4py": pm4py}
+    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
     exec(compile(m.group(0), "<streamlit_app_v6 slice>", "exec"), ns)
     return ns["_apply_log_filters"]
 

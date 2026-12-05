@@ -17,6 +17,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without warranty, with links to the licence, the privacy page and the
   accessibility page.
 
+### Changed
+
+- **A shared deployment no longer keeps an uploaded log without end.**
+  Every cached result of the web app held the log and what was computed
+  from it in the server's memory until the app restarted. On Streamlit
+  Community Cloud they now expire after 2 hours; a local run keeps them,
+  as before. `PM4PY_UCM_CACHE_TTL_MINUTES` sets the expiry on any
+  deployment (`0` = never).
+- **The Open… window says where the log goes.** Under each place a log is
+  dropped: on the public app, that it is sent to a server in the United
+  States, held in memory, and how long results stay, with the advice to
+  run locally or pseudonymise first for personal data; locally, that it
+  stays on the machine. `docs/privacy.md` has a new section, *Where an
+  uploaded log goes*.
+
 ## [0.10.0rc1] — 2026-12-05 (release candidate)
 
 The release candidate of **0.10.0**, web app **V7**. Since 0.10.0a4: the

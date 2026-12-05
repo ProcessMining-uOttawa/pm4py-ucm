@@ -14,6 +14,7 @@ from typing import Dict, List, Optional
 import pandas as pd
 import streamlit as st
 
+from ucm_app.hosting import _CACHE_TTL
 from ucm_app.constants import (
     _CSV_AUTOPICK,
     _LOG_SUFFIXES,
@@ -298,7 +299,7 @@ def _read_table_bytes(log_bytes: bytes, log_kind: str, sheet: str = "",
     return df
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _excel_sheets(log_bytes: bytes, _file_hash: str) -> List[str]:
     """The worksheet names of an uploaded workbook, in file order."""
     try:
@@ -308,7 +309,7 @@ def _excel_sheets(log_bytes: bytes, _file_hash: str) -> List[str]:
         raise _engine_missing("xlsx", exc) from exc
 
 
-@st.cache_data(show_spinner="Reading the columns...")
+@st.cache_data(show_spinner="Reading the columns...", ttl=_CACHE_TTL)
 def _table_columns(log_bytes: bytes, log_kind: str, sheet: str,
                    _file_hash: str) -> List[str]:
     """The column names of the uploaded table (of ``sheet``, for a workbook).
@@ -332,7 +333,7 @@ def _table_columns(log_bytes: bytes, log_kind: str, sheet: str,
         return next(reader, [])
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _csv_dayfirst_ambiguous(csv_bytes: bytes, log_kind: str, sheet: str,
                             ts_col: str, _file_hash: str) -> bool:
     """True when the timestamp column reads *differently* day-first.
@@ -364,7 +365,7 @@ def _csv_dayfirst_ambiguous(csv_bytes: bytes, log_kind: str, sheet: str,
         return False
 
 
-@st.cache_data(show_spinner="Checking the column mapping...")
+@st.cache_data(show_spinner="Checking the column mapping...", ttl=_CACHE_TTL)
 def _csv_mapping_problem(csv_bytes: bytes, log_kind: str, csv_columns,
                          _file_hash: str):
     """A one-line reason the applied CSV mapping cannot be mined, or None.
@@ -401,7 +402,7 @@ def _csv_start_caption(csv_columns, late: int = 0) -> str:
     return f" · start: `{start}`{note}{sheet_txt}"
 
 
-@st.cache_data(show_spinner=False)
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _csv_late_starts(csv_bytes: bytes, log_kind: str, csv_columns,
                      _file_hash: str):
     """``(late, checked)``: rows whose start is after their completion.
