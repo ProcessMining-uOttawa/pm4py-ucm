@@ -85,6 +85,43 @@ def _screen_log(log_bytes: bytes, log_kind: str, csv_columns,
     return profile, _complexity.screen_mining(profile)
 
 
+@st.cache_data(show_spinner=False)
+def _screen_split(log_bytes: bytes, log_kind: str, csv_columns,
+                  filter_spec: Tuple, split_attribute: str, _file_hash: str):
+    """The screen of a split model (#167): each value's cases profiled and
+    screened on their own, since each value is mined on its own.
+
+    The whole-log screen (:func:`_screen_log`) asks the wrong question
+    under a split: a log of many unrelated processes has a large alphabet
+    and trips it, although no value does. Returns a
+    :class:`pm4py_ucm.algo.complexity.SplitScreen`."""
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    return _complexity.screen_split(df, split_attribute)
+
+
+@st.cache_data(show_spinner="Estimating replay cost...")
+def _replay_estimate_split(log_bytes: bytes, log_kind: str, csv_columns,
+                           noise_threshold: float, filter_spec: Tuple,
+                           split_attribute: str,
+                           _file_hash: str) -> Dict[str, Any]:
+    """:func:`_replay_estimate` for a split model: each value's cases
+    probed on that value's own tree, the 10 s shared between the values
+    by their cases, and the estimates added up. Same keys."""
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    est = _complexity.estimate_replay_split(
+        df, split_attribute, noise_threshold=float(noise_threshold),
+        time_budget=10.0)
+    return {
+        "complete": est.complete,
+        "estimated_total_s": est.estimated_total_s,
+        "sampled_cases": est.sampled_cases,
+        "total_cases": est.total_cases,
+        "noise_rate": est.noise_rate,
+    }
+
+
 @st.cache_data(show_spinner="Estimating replay cost...")
 def _replay_estimate(log_bytes: bytes, log_kind: str, csv_columns,
                      noise_threshold: float, filter_spec: Tuple,
