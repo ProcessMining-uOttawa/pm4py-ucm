@@ -1025,6 +1025,59 @@ def _dashboards_fn() -> str:
     )
 
 
+# Checking the dashboards' targets (#165). Emitted after ``run_dashboards``;
+# a plain string, like the simulation block (braces, no f-string).
+_CHECK_TARGETS_FN = '''def cases_since(log, since):
+    """``log`` restricted to the cases whose first event is on or after
+    ``since`` (a date or a timestamp; taken as UTC when it has no zone)."""
+    df = log if isinstance(log, pd.DataFrame) else pm4py.convert_to_dataframe(log)
+    stamps = pd.to_datetime(df["time:timestamp"], utc=True)
+    cutoff = pd.Timestamp(since)
+    cutoff = (cutoff.tz_localize("UTC") if cutoff.tzinfo is None
+              else cutoff.tz_convert("UTC"))
+    first = stamps.groupby(df["case:concept:name"]).transform("min")
+    return df[first >= cutoff]
+
+
+def run_check_targets(log_path=DEFAULT_LOG, fail_on="breach", json_path=None,
+                      since=None):
+    """Check every switched-on target of the saved dashboards against the
+    log and return an exit code: 0 when all are met, 1 when one is missed
+    (``fail_on="warn"``: or at risk). The model is not mined; the
+    dashboards are written to OUT_DIR as in a full run, so a failed check
+    leaves the page that shows why. Raises when there is nothing to check:
+    a monitor must not pass for having measured nothing."""
+    from pm4py_ucm.algo.dashboards import (
+        check_targets, targets_exit_code, targets_report)
+    targets_exit_code(None, fail_on)            # an unknown fail_on, early
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    log = read_log(log_path)
+    log = apply_log_filters(log, FILTER_SPEC)
+    if since:
+        log = cases_since(log, since)
+        if not len(log):
+            raise ValueError(f"no case starts on or after {since}")
+    table = run_dashboards(log)
+    rows, worst = check_targets(DASHBOARDS, table) if table is not None else ([], None)
+    if not rows:
+        raise ValueError("no target is switched on in the saved dashboards")
+    code = targets_exit_code(worst, fail_on)
+    print(targets_report(rows))
+    print(f"[targets] {len(rows)} target(s) over {table.n_cases:,} case(s): "
+          f"{'FAILED' if code else 'passed'} (fail on {fail_on})")
+    if json_path:
+        import json
+        Path(json_path).write_text(json.dumps({
+            "log": str(log_path), "since": since or None,
+            "cases": int(table.n_cases), "events": int(table.n_events),
+            "fail_on": fail_on, "worst_state": worst, "exit_code": code,
+            "targets": rows,
+        }, indent=2, ensure_ascii=False, default=float) + chr(10),
+            encoding="utf-8")
+        print(f"[targets] wrote {json_path}")
+    return code'''
+
+
 def _handover_fn() -> str:
     return (
         "def run_handover(log):\n"
@@ -1101,7 +1154,53 @@ def _run_fn(include_scenarios: bool, include_family: bool,
     return "\n".join(body)
 
 
-def _main() -> str:
+#: The command line of a script that carries dashboards: the same two
+#: arguments, plus the target check (#165). Exit codes: 0 all targets met,
+#: 1 one missed (or at risk, with --fail-on warn), 2 an error (argparse's
+#: own code for a bad command line).
+_MAIN_WITH_TARGETS = '''if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(
+        description="Reproduce this pm4py-ucm analysis.")
+    ap.add_argument("log", nargs="?", default=DEFAULT_LOG,
+                    help="path to the event log (default: %(default)s)")
+    ap.add_argument("--out", default=str(OUT_DIR),
+                    help="output directory (default: %(default)s)")
+    ap.add_argument("--check-targets", action="store_true",
+                    help="check the dashboards' targets instead of the full "
+                         "run: exit 0 when all are met, 1 when one is "
+                         "missed, 2 on an error")
+    ap.add_argument("--fail-on", choices=("warn", "breach"), default="breach",
+                    help="with --check-targets: 'breach' fails on a missed "
+                         "target, 'warn' also on one at risk "
+                         "(default: %(default)s)")
+    ap.add_argument("--json", metavar="PATH",
+                    help="with --check-targets: also write the result as JSON")
+    ap.add_argument("--since", metavar="DATE",
+                    help="with --check-targets: only the cases that start on "
+                         "or after DATE (e.g. 2026-11-01)")
+    args = ap.parse_args()
+    OUT_DIR = Path(args.out)
+    if args.check_targets:
+        import sys
+        for _stream in (sys.stdout, sys.stderr):    # a console without the goal signs
+            if hasattr(_stream, "reconfigure"):
+                _stream.reconfigure(errors="replace")
+        try:
+            _code = run_check_targets(args.log, fail_on=args.fail_on,
+                                      json_path=args.json, since=args.since)
+        except Exception as exc:
+            print(f"[targets] error: {exc}", file=sys.stderr)
+            sys.exit(2)
+        sys.exit(_code)
+    if args.json or args.since or args.fail_on != "breach":
+        ap.error("--fail-on, --json and --since need --check-targets")
+    run(args.log)'''
+
+
+def _main(include_dashboards: bool = False) -> str:
+    if include_dashboards:
+        return _MAIN_WITH_TARGETS
     return (
         'if __name__ == "__main__":\n'
         "    import argparse\n"
@@ -1149,9 +1248,10 @@ def _blocks(
         blocks.append(("family", _family_fn()))
     if include_dashboards:
         blocks.append(("dashboards", _dashboards_fn()))
+        blocks.append(("targets", _CHECK_TARGETS_FN))
     blocks.append(("run", _run_fn(include_scenarios, include_family,
                                   include_dashboards)))
-    blocks.append(("main", _main()))
+    blocks.append(("main", _main(include_dashboards)))
     return blocks
 
 

@@ -228,3 +228,107 @@ name until changed).
 - **`.py` vs `.ipynb`:** both, in one zip — the script for automation, the
   notebook as the tutorial.
 - **Shared transform helper:** not adopted; the transform is inlined (§6a).
+
+## 11. Monitoring: the script as a target check (#165)
+
+A script exported from a project that carries dashboards can check their
+**targets** instead of doing the full run, and say the result in its exit
+code. Any scheduler can then run it on the latest log and raise the alarm
+itself: no server and no alerting service in the tool.
+
+```
+python pipeline.py latest.xes --check-targets
+python pipeline.py latest.csv --check-targets --fail-on warn --json targets.json
+python pipeline.py latest.csv --check-targets --since 2026-11-01
+```
+
+| Option | Meaning |
+|---|---|
+| `--check-targets` | Check every target that is switched on in the saved dashboards; print one row per target (dashboard, widget, goal, actual, state). |
+| `--fail-on warn\|breach` | `breach` (the default) fails on a **missed** target; `warn` also on one **at risk**. |
+| `--json PATH` | Also write the result as JSON. |
+| `--since DATE` | Only the cases whose first event is on or after `DATE` (UTC when it names no zone): a rolling window over a growing log. |
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Every target is met (or, without `--fail-on warn`, at worst at risk). |
+| `1` | A target is missed (with `--fail-on warn`: missed or at risk). |
+| `2` | The check could not be done: a bad command line, an unreadable log, no case left after `--since`, or **no target switched on**. A monitor that measured nothing does not report success. |
+
+What it does and does not do:
+
+- The log goes through the project's own filters and renames, then the
+  dashboards' fact table is built as in a full run, so the numbers are the
+  dashboards' numbers.
+- **The model is not mined.** `dashboards.html` is still written to the
+  output folder (`--out`), so a failed check leaves the page that shows
+  why; a widget that pins the model shows its placeholder there.
+- A segmented widget counts as its **worst segment**: one country over
+  its limit fails the check even when the overall figure is fine.
+- A target with nothing to measure (no case passes the widget's filter)
+  reads `NO VALUE` and does not fail the check.
+- `--fail-on`, `--json` and `--since` without `--check-targets` are a
+  usage error, not a full run that ignores them.
+- The notebook flavour has no such cell; call the library function below.
+
+The JSON:
+
+```json
+{
+  "log": "latest.csv", "since": null, "cases": 4, "events": 8,
+  "fail_on": "breach", "worst_state": "missed", "exit_code": 1,
+  "targets": [
+    {"dashboard": "Service", "dashboard_id": "d1", "id": "w1",
+     "title": "Case duration", "goal": "≤ 6 d", "actual": "5.3 d",
+     "value": 5.25, "state": "met", "nCases": 4}
+  ]
+}
+```
+
+`state` is `met`, `risk` or `missed`, or `null` for a target with no value.
+
+**In a notebook or another script**, the same check is three functions of
+`pm4py_ucm.algo.dashboards`:
+
+```python
+from pm4py_ucm.algo.dashboards import (
+    build_fact_table, check_targets, targets_exit_code, targets_report)
+
+table = build_fact_table(log_df)
+rows, worst = check_targets(dashboards, table)   # dashboards: [{id, name, specs, filters}]
+print(targets_report(rows))
+code = targets_exit_code(worst, fail_on="breach")   # 0 or 1
+```
+
+**cron**, every morning at six, with a mail on failure:
+
+```
+0 6 * * *  cd /srv/claims && python pipeline.py export/latest.csv --check-targets --json targets.json || mail -s "Claims targets" ops@example.org < targets.json
+```
+
+**GitHub Actions**, on a schedule; the job fails when a target is missed:
+
+```yaml
+on:
+  schedule:
+    - cron: "0 6 * * 1-5"
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install "pm4py-ucm[pm4py]"
+      - run: python pipeline.py data/latest.csv --check-targets --json targets.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: targets
+          path: |
+            targets.json
+            pm4py_ucm_output/dashboards.html
+```
+
+Both examples are illustrations: they were written from the options above
+and have not been run on a scheduler.
