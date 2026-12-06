@@ -42,6 +42,10 @@ dependencies = [
     # per outside-loop XOR, so this is not optional: without it,
     # discover_scenarios(..., condition_strategy="data-driven") raises.
     "scikit-learn>=1.3",
+    # Public holidays per country and region for the business calendar
+    # (issue #175). Below 0.110, which moved to python-dateutil 4 while
+    # pandas is tested on 2.x; pip picks 0.107 or older on Python 3.10.
+    "holidays>=0.84,<0.110",
 ]
 
 [project.optional-dependencies]

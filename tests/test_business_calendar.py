@@ -291,3 +291,40 @@ def test_the_exported_script_measures_on_the_calendar():
     assert list(out["cost:model"]) == [20, 20, 20]          # lunch is free
     ns["CLOCK"] = "wall"
     assert "calendar" not in ns["cost_params"]()
+
+
+# ---- public holidays (the holidays package) --------------------------------
+
+def test_public_holidays_for_the_years_of_a_log():
+    from pm4py_ucm.util.timing import (holiday_countries, holiday_regions,
+                                       log_years, merge_holidays,
+                                       public_holidays)
+    names = dict(holiday_countries())
+    assert names["CA"] == "Canada" and len(names) > 100
+    assert ("ON", "Ontario") in holiday_regions("CA")
+    assert log_years(_log()) == (2024, 2024)
+    on = public_holidays("CA", "ON", years=2024)
+    days = {h[0]: h[2] for h in on}
+    assert days["2024-07-01"] == "Canada Day"
+    assert "2024-02-19" in days                       # Family Day, Ontario
+    assert "2024-02-19" not in {h[0] for h in public_holidays("CA",
+                                                              years=2024)}
+    assert all(h[0] == h[1] for h in on)
+    two = public_holidays("CA", "ON", years=(2023, 2024))
+    assert {h[0][:4] for h in two} == {"2023", "2024"}
+    # Adding twice changes nothing; a typed closure keeps its days.
+    closure = [("2024-12-24", "2024-12-31", "Closure")]
+    once = merge_holidays(closure, on)
+    assert merge_holidays(once, on) == once
+    assert not any(h[0] == "2024-12-25" for h in once)
+    with pytest.raises(ValueError, match="years"):
+        public_holidays("CA", years=())
+
+
+def test_public_holidays_make_a_working_calendar():
+    from pm4py_ucm.util.timing import public_holidays
+    cal = BusinessCalendar(WorkingHours().week,
+                           public_holidays("CA", years=2024))
+    # Mon 2024-07-01 is Canada Day: Mon–Tue is one working day, not two.
+    assert cal.worked_seconds(T("2024-07-01 00:00"),
+                              T("2024-07-03 00:00")) == 8 * 3600

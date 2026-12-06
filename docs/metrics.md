@@ -748,7 +748,12 @@ not worked), holidays (`first`, `last`, `name`, whole days, inclusive),
 and a time zone (zoned timestamps are converted to it first; without one,
 UTC; naive timestamps are taken as they are). `WorkingHours` (§11.4) is
 its simplest case. Presets: Mon–Fri 09:00–17:00, the same with a lunch
-break, Mon–Fri 24 h, every day 24 h.
+break, Mon–Fri 24 h, every day 24 h. Public holidays come from the
+`holidays` package (`public_holidays(country, region, years=…)`, observed
+days included; `log_years` gives the years a log spans) and are kept as
+ordinary dates, so a saved calendar does not change when the package is
+updated; `merge_holidays` adds them without duplicating a day already
+covered.
 
 One primitive does the arithmetic: `calendar.clock(t)`, the working
 seconds from a fixed Monday to `t`. Every duration the package measures

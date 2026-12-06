@@ -11,8 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Business calendar** (issue #175, stage 2, first part): working ranges
   per weekday (a lunch break is two ranges), holidays (dates or closures,
-  typed or loaded from a `first,last,name` CSV, and saved to one) and a
-  time zone, with presets. One app-wide switch in the rail, *Durations:
+  typed or loaded from a `first,last,name` CSV, and saved to one; or the
+  **public holidays of a country and region** for the years the log
+  spans, from the `holidays` package, now a dependency) and a time zone,
+  with presets. One app-wide switch in the rail, *Durations:
   Around the clock / Working time*, measures every duration of the Model,
   Family and Organisation views in working time, written in `work-h`
   (hours; never days, since a working day is not 24 hours) and said in

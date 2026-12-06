@@ -4396,6 +4396,94 @@ def _open_calendar_window() -> None:
     _calendar_window()
 
 
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _cal_log_years(log_bytes: bytes, log_kind: str, csv_columns,
+                   _file_hash: str):
+    """The first and last years of the (unfiltered) log, or None."""
+    from pm4py_ucm.util.timing import log_years
+    try:
+        return log_years(_load_log_df(log_bytes, log_kind, csv_columns,
+                                      _file_hash))
+    except ValueError:
+        return None
+
+
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _cal_countries():
+    from pm4py_ucm.util.timing import holiday_countries
+    return holiday_countries()
+
+
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _cal_regions(country: str):
+    from pm4py_ucm.util.timing import holiday_regions
+    return holiday_regions(country)
+
+
+def _cal_public_holidays(g: int) -> None:
+    """Public holidays of a country (and region) for the log's years,
+    added to the table as ordinary, editable rows."""
+    from pm4py_ucm.util.timing import merge_holidays, public_holidays
+    ss = st.session_state
+    years = _cal_log_years(ss["log_bytes"], ss["log_kind"],
+                           ss.get("applied_csv_columns"), ss["log_hash"])
+    with st.expander("Add public holidays", expanded=False,
+                     icon=":material/public:"):
+        countries = _cal_countries()
+        names = dict(countries)
+        country = st.selectbox(
+            "Country", [c for c, _ in countries], index=None,
+            key=f"cal_country_{g}", placeholder="Choose a country",
+            format_func=lambda c: f"{names.get(c, c)} ({c})")
+        region = None
+        if country:
+            regions = _cal_regions(country)
+            if regions:
+                rnames = dict(regions)
+                region = st.selectbox(
+                    "Region", [""] + [r for r, _ in regions],
+                    key=f"cal_region_{country}_{g}",
+                    format_func=lambda r: ("Whole country (national holidays)"
+                                           if not r else
+                                           f"{rnames.get(r, r)} ({r})"),
+                    help="A state or province adds its own holidays to the "
+                         "national ones.") or None
+        y1, y2 = st.columns(2)
+        lo, hi = years or (_dt.date.today().year, _dt.date.today().year)
+        y1.number_input("From year", 1900, 2100, value=lo, step=1,
+                        key=f"cal_y1_{g}")
+        y2.number_input("To year", 1900, 2100, value=hi, step=1,
+                        key=f"cal_y2_{g}")
+        st.caption("Seeded with the years the log spans"
+                   + (f" ({lo}–{hi})." if years else "."))
+        if st.button("Add them", key=f"cal_add_hol_{g}",
+                     icon=":material/add:", disabled=not country):
+            first, last = sorted((int(ss[f"cal_y1_{g}"]),
+                                  int(ss[f"cal_y2_{g}"])))
+            try:
+                got = public_holidays(country, region, years=(first, last))
+                cur = _calwin.calendar_from_frames(
+                    ss.get(f"_cal_week_df_{g}"), ss.get(f"_cal_hol_df_{g}"),
+                    ss.get(f"cal_tz_{g}", ""))
+            except Exception as exc:
+                st.error(f"The holidays could not be added: {exc}")
+                return
+            before = len(cur.get("holidays") or ())
+            cur["holidays"] = [list(h) for h in merge_holidays(
+                cur.get("holidays"), got)]
+            _cal_seed(cur)
+            # Keep the choice for the next region or year range.
+            g2 = ss["_cal_gen"]
+            ss[f"cal_country_{g2}"] = country
+            ss[f"cal_region_{country}_{g2}"] = region or ""
+            st.toast(f"Added {len(cur['holidays']) - before} holiday"
+                     f"{'' if len(cur['holidays']) - before == 1 else 's'} "
+                     f"({names.get(country, country)}"
+                     + (f", {region}" if region else "")
+                     + f", {first}–{last}).", icon=":material/public:")
+            st.rerun(scope="fragment")
+
+
 @st.dialog("Business calendar", width="large")
 def _calendar_window():
     from pm4py_ucm.util.timing import (CALENDAR_PRESETS, BusinessCalendar,
@@ -4450,6 +4538,7 @@ def _calendar_window():
                 "To": st.column_config.DateColumn(
                     help="Optional: the last day of a closure."),
                 "Name": st.column_config.TextColumn()})
+        _cal_public_holidays(g)
 
     problem = None
     try:

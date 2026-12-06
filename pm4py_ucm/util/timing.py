@@ -510,6 +510,94 @@ def holidays_from_csv(source) -> List[Tuple[str, str, str]]:
     return out
 
 
+# ---------------------------------------------------------------------------
+# Public holidays per country and region, from the ``holidays`` package:
+# computed for the years a log spans, then kept as ordinary dates (a saved
+# calendar never changes when the package updates).
+# ---------------------------------------------------------------------------
+
+def holiday_countries() -> List[Tuple[str, str]]:
+    """``[(code, name)]`` of the countries the ``holidays`` package knows,
+    by name (``("CA", "Canada")``)."""
+    import re
+
+    import holidays
+    out = []
+    for cls_name, code, *_ in holidays.registry.COUNTRIES.values():
+        name = re.sub(r"(?<!^)(?=[A-Z])", " ", cls_name)
+        out.append((code, name))
+    return sorted(out, key=lambda cn: cn[1])
+
+
+def holiday_regions(country: str) -> List[Tuple[str, str]]:
+    """``[(code, name)]`` of a country's subdivisions (states, provinces),
+    in the package's order; ``[]`` for a country without any."""
+    import holidays
+    cal = holidays.country_holidays(country)
+    names = {}
+    try:
+        names = {k: v[0] for k, v in cal.get_subdivision_aliases().items()
+                 if v}
+    except Exception:
+        pass
+    return [(code, names.get(code, code)) for code in cal.subdivisions]
+
+
+def log_years(log_df, timestamp_col: str = "time:timestamp",
+              start_timestamp_col: str = "start_timestamp") -> Tuple[int, int]:
+    """The first and last calendar years a log's events fall in."""
+    import pandas as pd
+    cols = [c for c in (start_timestamp_col, timestamp_col)
+            if c in log_df.columns]
+    if not cols:
+        raise ValueError("the log has no timestamps")
+    ts = pd.concat([pd.to_datetime(log_df[c], errors="coerce", utc=True)
+                    for c in cols]).dropna()
+    if ts.empty:
+        raise ValueError("the log has no timestamps")
+    return int(ts.min().year), int(ts.max().year)
+
+
+def public_holidays(country: str, region: Optional[str] = None, *,
+                    years=None) -> List[Tuple[str, str, str]]:
+    """The public holidays of ``country`` (an ISO code such as ``"CA"``)
+    and, optionally, one of its regions (``"ON"``), for ``years`` (an int,
+    a ``(first, last)`` pair, or an iterable of years), as
+    ``(first, last, name)`` holiday rows: one per day, observed days
+    included, names joined when two fall on one day."""
+    import holidays
+    if isinstance(years, int):
+        ys = [years]
+    elif isinstance(years, tuple) and len(years) == 2:
+        ys = list(range(int(years[0]), int(years[1]) + 1))
+    else:
+        ys = sorted({int(y) for y in years or ()})
+    if not ys:
+        raise ValueError("name the years to compute holidays for")
+    cal = holidays.country_holidays(country, subdiv=region or None, years=ys)
+    return [(d.isoformat(), d.isoformat(), str(name))
+            for d, name in sorted(cal.items())]
+
+
+def merge_holidays(existing, added) -> List[Tuple[str, str, str]]:
+    """``existing`` plus the ``added`` holidays whose days it does not
+    cover yet, sorted: adding a country's holidays twice changes
+    nothing, and a closure typed by hand is kept as it is."""
+    import pandas as pd
+    rows = [tuple(h) for h in existing or ()]
+    covered = set()
+    for h in rows:
+        first = _iso_day(h[0])
+        last = _iso_day(h[1]) if len(h) > 1 and h[1] else first
+        covered.update(d.strftime("%Y-%m-%d")
+                       for d in pd.date_range(first, last))
+    for h in added or ():
+        if _iso_day(h[0]) not in covered:
+            rows.append(tuple(h))
+            covered.add(_iso_day(h[0]))
+    return sorted(rows, key=lambda h: (_iso_day(h[0]), str(h[2] if len(h) > 2 else "")))
+
+
 def _iso_day(v) -> str:
     import pandas as pd
     t = pd.to_datetime(str(v).strip(), errors="coerce")
@@ -597,4 +685,6 @@ def calendar_from(value) -> Optional[BusinessCalendar]:
 __all__ += ["BusinessCalendar", "WorkingHours", "CALENDAR_PRESETS",
             "worked_seconds", "clock_seconds", "seconds_between",
             "calendar_from", "parse_ranges", "format_ranges", "WEEKDAYS",
-            "holidays_to_csv", "holidays_from_csv"]
+            "holidays_to_csv", "holidays_from_csv", "holiday_countries",
+            "holiday_regions", "public_holidays", "merge_holidays",
+            "log_years"]
