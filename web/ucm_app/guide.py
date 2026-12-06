@@ -80,8 +80,8 @@ STAGE_DONE: Dict[str, Callable[[Facts], bool]] = {
 @dataclass(frozen=True)
 class Action:
     """What a card's button does: open ``view`` and/or ``window`` (one of
-    ``open``, ``save``, ``cols``, ``filter``, ``rename``, ``overlay``,
-    ``split``, ``decomp``), on filter-window ``tab``, after setting the
+    ``open``, ``save``, ``cols``, ``cm``, ``filter``, ``rename``,
+    ``overlay``, ``split``, ``decomp``), on filter-window ``tab``, after setting the
     session keys ``set`` returns for the facts."""
 
     label: str
@@ -437,6 +437,16 @@ def _map_costs(f):
     return None
 
 
+def _price_work(f):
+    if (f.get("interval") and f.get("performer_attr")
+            and int(f.get("n_resources") or 0) > 1
+            and not f.get("cost_columns") and not f.get("cost_model")):
+        return ("The log says who worked and for how long, but carries no "
+                "cost: hourly rates per role or resource turn that time "
+                "into money.")
+    return None
+
+
 def _bpmn(f):
     if f.get("mined") and f.get("notation") != "BPMN":
         return ("The same model in BPMN: the UCM / BPMN switch in the Model "
@@ -655,6 +665,13 @@ RULES: Tuple[Rule, ...] = (
          _map_costs, Action("Log columns & costs…", window="cols"),
          condition="cost-like columns, none used",
          done=lambda f: "Cost columns are used." if f.get("cost_columns") else None,
+         where=("Model", "Organisation", "Dashboards")),
+    Rule("price_work", "mine", "Price the work with hourly rates",
+         "Hourly rates per role or resource, fixed costs and working hours "
+         "give every event a cost.",
+         _price_work, Action("Cost model…", window="cm"),
+         condition="performers and durations, no cost",
+         done=lambda f: "A cost model prices the events." if f.get("cost_model") else None,
          where=("Model", "Organisation", "Dashboards")),
     Rule("bpmn", "mine", "See it in BPMN",
          "The same model, in the notation most modellers read.",
@@ -881,8 +898,8 @@ def stage_cards(f: Facts, sid: str) -> List[Tuple[Rule, str, str]]:
 
 
 #: Every context a card can belong to: the views, then the windows.
-WINDOWS = ("open", "cols", "filter", "rename", "overlay", "split", "decomp",
-           "save")
+WINDOWS = ("open", "cols", "cm", "filter", "rename", "overlay", "split",
+           "decomp", "save")
 
 
 def contexts(r: Rule) -> Tuple[str, ...]:

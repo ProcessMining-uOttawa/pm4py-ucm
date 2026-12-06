@@ -40,7 +40,8 @@ def detect_cost_columns(log_df) -> List[str]:
     out: List[str] = []
     for col in log_df.columns:
         name = str(col)
-        if COST_NAME_HINT not in name.lower():
+        # The cost model's own column (stage 1) is not one of the log's.
+        if name == "cost:model" or COST_NAME_HINT not in name.lower():
             continue
         s = log_df[col]
         if pd.api.types.is_bool_dtype(s):

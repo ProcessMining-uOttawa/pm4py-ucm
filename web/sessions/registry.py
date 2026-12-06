@@ -182,6 +182,19 @@ def _py_dict_or_none(v) -> str:
     return repr(as_dict(v)) if v else "None"
 
 
+def _dict_or_none(v):
+    return dict(v) if v else None
+
+
+def _py_pretty_dict_or_none(v) -> str:
+    """A dict literal laid out over several lines (the cost model's rows
+    read one per line), or ``None``."""
+    if not v:
+        return "None"
+    import pprint
+    return pprint.pformat(dict(v), sort_dicts=False, width=76)
+
+
 def _py_list_or_none(v) -> str:
     return repr(list(v) if v else None)
 
@@ -266,6 +279,25 @@ REGISTRY: Tuple[Param, ...] = (
               "currency label; None or [] = no cost metrics."))),
     Param("currency", "cost", "", "cfg_currency", "key", _str, _str,
           export=Export(literal=lambda v: repr(str(v or "")))),
+    # The cost model (stage 1, issue #175): hourly rates per role and
+    # resource, fixed costs and working times per activity, the working-
+    # hours preset and where costs come from ("log" keeps the model unused).
+    # A plain dict (pm4py_ucm.algo.cost_model.CostModel.to_dict) or None.
+    Param("cost_model", "cost", None, "cfg_cost_model", "key",
+          _dict_or_none, _dict_or_none,
+          export=Export(literal=_py_pretty_dict_or_none, comment=(
+              "The cost model: cost(event) = fixed cost of its activity + "
+              "hourly rate of",
+              "its resource, else its role, else the default x its hours "
+              "(end - start, at",
+              "24/7 or inside 'working_hours'; an activity's 'working_hours' "
+              "overrides it).",
+              "'source': 'model' prices events with it alone, 'both' adds "
+              "COST_COLUMNS,",
+              "'log' leaves it unused. Rows: [kind, name, rate_per_hour, "
+              "fixed_cost,",
+              "working_hours, valid_from]; the same table as the app's rate "
+              "CSV."))),
     # Performance overlay.
     Param("overlay_nodes", "overlay", [], export=Export(literal=_PY_LIST)),
     Param("overlay_edges", "overlay", [], export=Export(literal=_PY_LIST)),

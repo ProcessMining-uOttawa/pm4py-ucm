@@ -169,3 +169,157 @@ def _endpoint_mask(log_df, last, case_id_col="case:concept:name",
     edge = when.groupby(log_df[case_id_col]).transform(
         "max" if last else "min")
     return when == edge
+
+
+# ---------------------------------------------------------------------------
+# Working hours (issue #175, stage 1): the simple preset of the cost model.
+# Stage 2's business calendar (holidays, several ranges a day, per-role
+# calendars) will replace this with a richer object behind the same
+# function, ``worked_seconds``.
+# ---------------------------------------------------------------------------
+
+_DAY_S = 86400
+#: Weekday names, Monday first (``datetime.weekday()`` order).
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _clock_seconds(text) -> int:
+    """``"09:00"`` / ``"17:30"`` / ``"24:00"`` → seconds since midnight."""
+    s = str(text).strip()
+    parts = s.split(":")
+    if not 1 <= len(parts) <= 2:
+        raise ValueError(f"not a time of day: {text!r} (use HH:MM)")
+    h = int(parts[0])
+    m = int(parts[1]) if len(parts) == 2 else 0
+    if not (0 <= h <= 24 and 0 <= m < 60) or (h == 24 and m):
+        raise ValueError(f"not a time of day: {text!r} (use HH:MM)")
+    return h * 3600 + m * 60
+
+
+class WorkingHours:
+    """One working window a day on chosen weekdays — the cost model's
+    simple preset (Monday to Friday, 09:00–17:00 by default).
+
+    Times are read on the log's own clock: a time-zone-aware timestamp is
+    first converted to ``timezone`` when one is given (an IANA name such as
+    ``"Australia/Sydney"``), else to UTC; a naive timestamp is taken as it
+    is. No holidays, one window a day: the business calendar of stage 2
+    adds those.
+    """
+
+    __slots__ = ("days", "start", "end", "timezone")
+
+    def __init__(self, days=(0, 1, 2, 3, 4), start: str = "09:00",
+                 end: str = "17:00", timezone: Optional[str] = None):
+        ds = sorted({int(d) for d in days})
+        if not ds or any(d < 0 or d > 6 for d in ds):
+            raise ValueError("working days must be a non-empty subset of "
+                             "0 (Monday) … 6 (Sunday)")
+        a, b = _clock_seconds(start), _clock_seconds(end)
+        if b <= a:
+            raise ValueError(f"the working day must end after it starts "
+                             f"({start}–{end}); overnight shifts come with "
+                             f"the business calendar")
+        self.days = tuple(ds)
+        self.start = f"{a // 3600:02d}:{a % 3600 // 60:02d}"
+        self.end = f"{b // 3600:02d}:{b % 3600 // 60:02d}"
+        self.timezone = timezone or None
+
+    # -- plain data ---------------------------------------------------------
+    def to_dict(self) -> dict:
+        return {"days": list(self.days), "start": self.start, "end": self.end,
+                "timezone": self.timezone}
+
+    @classmethod
+    def from_dict(cls, d) -> "WorkingHours":
+        d = dict(d or {})
+        return cls(d.get("days", (0, 1, 2, 3, 4)), d.get("start", "09:00"),
+                   d.get("end", "17:00"), d.get("timezone"))
+
+    def __eq__(self, other):
+        return (isinstance(other, WorkingHours)
+                and self.to_dict() == other.to_dict())
+
+    def __repr__(self):
+        days = ",".join(WEEKDAYS[d] for d in self.days)
+        tz = f", {self.timezone}" if self.timezone else ""
+        return f"WorkingHours({days} {self.start}–{self.end}{tz})"
+
+    def describe(self) -> str:
+        """``"Mon–Fri 09:00–17:00"`` (a run of days is shown as a range)."""
+        d = self.days
+        if len(d) > 2 and list(d) == list(range(d[0], d[-1] + 1)):
+            days = f"{WEEKDAYS[d[0]]}–{WEEKDAYS[d[-1]]}"
+        else:
+            days = ", ".join(WEEKDAYS[i] for i in d)
+        tz = f" ({self.timezone})" if self.timezone else ""
+        return f"{days} {self.start}–{self.end}{tz}"
+
+    # -- arithmetic ---------------------------------------------------------
+    def _cumulative(self, ts):
+        """Worked seconds from a fixed Monday 00:00 to each instant of the
+        datetime Series ``ts`` (float; NaN where ``ts`` is missing)."""
+        import numpy as np
+        import pandas as pd
+
+        t = pd.to_datetime(ts, errors="coerce")
+        if getattr(t.dt, "tz", None) is not None:
+            t = t.dt.tz_convert(self.timezone or "UTC").dt.tz_localize(None)
+        ns = t.to_numpy(dtype="datetime64[ns]")
+        missing = np.isnat(ns)
+        # 1970-01-05 was a Monday: count whole days from there.
+        sec = (ns - np.datetime64("1970-01-05T00:00:00", "ns")) \
+            .astype("timedelta64[s]").astype("float64")
+        day = np.floor(sec / _DAY_S)
+        into = sec - day * _DAY_S
+        weekday = np.mod(day, 7).astype("int64")
+        weeks = np.floor(day / 7)
+        a, b = _clock_seconds(self.start), _clock_seconds(self.end)
+        span = float(b - a)
+        working = np.zeros(7, dtype=bool)
+        working[list(self.days)] = True
+        before = np.concatenate([[0], np.cumsum(working)])[:7]  # days before
+        out = (weeks * len(self.days) * span
+               + before[weekday] * span
+               + np.where(working[weekday], np.clip(into - a, 0, span), 0.0))
+        out[missing] = np.nan
+        return out
+
+    def worked_seconds(self, start, end):
+        """Working seconds between each ``start`` and ``end`` (two datetime
+        Series of one length, or scalars): the part of ``[start, end]``
+        inside the working windows. ``NaN`` where either is missing; ``0``
+        where ``end`` precedes ``start``."""
+        import numpy as np
+        import pandas as pd
+
+        scalar = not hasattr(start, "__len__") or isinstance(start, str)
+        s = pd.Series([start] if scalar else list(start)) \
+            if not isinstance(start, pd.Series) else start
+        e = pd.Series([end] if scalar else list(end)) \
+            if not isinstance(end, pd.Series) else end
+        out = self._cumulative(e.reset_index(drop=True)) \
+            - self._cumulative(s.reset_index(drop=True))
+        out = np.where(np.isnan(out), np.nan, np.maximum(out, 0.0))
+        return float(out[0]) if scalar else out
+
+
+def worked_seconds(start, end, working_hours: Optional[WorkingHours] = None):
+    """Seconds between ``start`` and ``end``: wall-clock (24/7) without
+    ``working_hours``, else only those inside the working windows.
+
+    The one place durations meet a calendar (issue #175): the cost model's
+    hours go through here, and stage 2's business calendar will plug in
+    behind the same signature."""
+    import numpy as np
+    import pandas as pd
+
+    if working_hours is not None:
+        return working_hours.worked_seconds(start, end)
+    s = pd.to_datetime(pd.Series(start), errors="coerce").reset_index(drop=True)
+    e = pd.to_datetime(pd.Series(end), errors="coerce").reset_index(drop=True)
+    d = (e - s).dt.total_seconds().to_numpy(dtype="float64")
+    return np.where(np.isnan(d), np.nan, np.maximum(d, 0.0))
+
+
+__all__ += ["WorkingHours", "worked_seconds", "WEEKDAYS"]

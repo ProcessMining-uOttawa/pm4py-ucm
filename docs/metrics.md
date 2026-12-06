@@ -655,11 +655,12 @@ a downloaded SVG or a report shows the same text as the browser's plain
 tooltip. The graph's own name, which browsers used to show wherever an
 element had no text of its own, is no longer written into the SVG.
 
-## 11. Cost (the log's own cost columns)
+## 11. Cost (the log's own cost columns, or a cost model)
 
-Stage 0 of cost analysis (issue #175): no rates and no calendar, only the
-costs an event log already carries. Held to the code by
-[`test_cost.py`](../tests/test_cost.py).
+Stage 0 of cost analysis (issue #175) reads the costs an event log
+already carries; stage 1 computes them from a cost model (§11.4). Held
+to the code by [`test_cost.py`](../tests/test_cost.py) and
+[`test_cost_model.py`](../tests/test_cost_model.py).
 
 ### 11.1 The cost of an event
 
@@ -688,6 +689,55 @@ converts currencies).
 
 ### 11.3 What this is not yet
 
-Stage 1 will *compute* the per-event cost from hourly rates per role and
-resource plus a fixed cost per activity, and stage 2 will count the hours
-on a business calendar; both will feed the same aggregates.
+Stage 2 will count hours on a full business calendar (holidays, several
+working ranges a day, per-role calendars) and give every duration in the
+package a "worked" variant beside the wall-clock one. Stage 1's working
+hours (§11.4) are its simple preset, and the calendar will plug in at the
+same place.
+
+### 11.4 The cost model (stage 1)
+
+`pm4py_ucm.algo.cost_model.CostModel` computes a cost per event:
+
+    cost(event) = fixed(activity) + rate(resource | role | default) × hours(event)
+
+* **rate**: the event's own resource's hourly rate if it has one, else
+  its role's, else the default rate, else 0 (IBM Process Mining's
+  precedence). The resource and role are the event's own attributes
+  (`org:resource` / `org:role` by default): each event is priced with the
+  performer the log records for it, not with the single performer the
+  model draws per activity, which is only the most frequent one.
+* **fixed**: the activity's fixed cost per execution, or 0. Activities
+  are named as the model shows them, after any rename.
+* **hours**: the activity's *working time* when one is entered (the time
+  someone actually spends on it, which replaces the measured time);
+  otherwise end − start on an interval log, either around the clock or
+  only the part inside the **working hours** (`WorkingHours`: one window
+  a day on chosen weekdays, Monday to Friday 09:00–17:00 by default, on
+  the log's clock or in a given time zone; no holidays); otherwise 0, so
+  an event without a start time and without a working time costs its
+  fixed part only. The model never guesses a duration from the time
+  between events.
+* **dates**: every row may carry a `valid_from` date. An event uses, for
+  each of its keys, the latest row that started on or before the event
+  (its start, else its completion); undated rows apply from the
+  beginning.
+
+`apply_cost_model` writes the result into the column `cost:model`, and the
+aggregates of §11.2 read it like any cost column. *Where costs come
+from* chooses the columns they read: the log's own (`log`), `cost:model`
+alone (`model`), or both, summed per event (`both`). The model prices
+the events before any filter and before the privacy step, so neither
+changes what an event cost; a merged repeat (`collapse_repeats` with
+`merge`) costs the sum of its parts.
+
+`suggest_rates` reads rates back from a cost column: per resource, the
+median of cost ÷ hours over its events that took at least a minute
+(hours counted as the model will count them); per role, the rate held by
+most of its events' resources (the lower one on a tie), and a resource
+row only where its rate differs from its role's. `check_cost_model`
+compares the model with the log's columns: the events that agree within
+0.01 or 1 % (whichever is larger), and the two totals. On the claims
+sample, rates read back at 24/7 overstate the logged total about four
+times (the simulator charged working hours only); with Monday to Friday
+09:00–17:00 the totals agree within 0.1 %.

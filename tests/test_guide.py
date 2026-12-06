@@ -17,7 +17,7 @@ from ucm_app import guide as g  # noqa: E402
 from ucm_app import views  # noqa: E402
 
 SAMPLES = ROOT / "web" / "samples"
-WINDOWS = {"open", "save", "cols", "filter", "rename", "overlay", "split",
+WINDOWS = {"open", "save", "cols", "cm", "filter", "rename", "overlay", "split",
            "decomp"}
 
 
@@ -88,6 +88,8 @@ def test_every_rule_can_fire():
                           saved=False),
               _full_facts(table_pending=False, mined=True, cost_columns=(),
                           views_seen=("Model", "Family")),
+              _full_facts(table_pending=False, mined=True, cost_columns=(),
+                          performer_attr="org:role"),
               _full_facts(table_pending=False, mined=True, notation="BPMN",
                           dashboards=1, views_seen=("Dashboards",))):
         fired |= {r.id for r in g.RULES if r.when(f)}

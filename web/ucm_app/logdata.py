@@ -272,6 +272,18 @@ def _apply_log_filters(log, filter_spec):
     spec = dict(filter_spec)
     df = log if isinstance(log, pd.DataFrame) else pm4py.convert_to_dataframe(log)
 
+    # The cost model (#175 stage 1, a JSON string so the spec stays
+    # hashable) prices every event BEFORE anything else: its rates name the
+    # real performers, which the privacy step below replaces, and a later
+    # filter must not change what an event cost. Activities are named as
+    # the model shows them (after the rename).
+    model_json = spec.get("cost_model")
+    if model_json:
+        import json
+        from pm4py_ucm.algo.cost_model import CostModel, apply_cost_model
+        df = apply_cost_model(df, CostModel.from_dict(json.loads(model_json)),
+                              rename_map=spec.get("rename_map"))
+
     # Privacy (#186): pseudonymise FIRST, on the whole log, so the numbering
     # (Case 1 = the first case, Resource 1 = the busiest) never depends on
     # another filter, and every later filter, view and export sees only
@@ -306,6 +318,9 @@ def _apply_log_filters(log, filter_spec):
     if rep:
         from pm4py_ucm.util.repeats import collapse_repeats
         sums = tuple(rep[3]) if len(rep) > 3 else ()
+        if model_json and rep[2] == "merge":
+            # A merged event costs what its parts cost.
+            sums = tuple(dict.fromkeys(sums + ("cost:model",)))
         df = collapse_repeats(df, rep[0] or None, rep[1], rep[2],
                               {c: "sum" for c in sums} or None)
     # Cleaning (#185): whole cases by how they start and end, their length,

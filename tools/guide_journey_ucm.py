@@ -123,6 +123,7 @@ def build(out_dir: str) -> list:
 
 #: Window ids as the docs name them.
 WINDOW_NAMES = {"open": "Open…", "cols": "Log columns & costs…",
+                "cm": "Cost model…",
                 "filter": "Filter the log…", "rename": "Rename activities…",
                 "overlay": "Performance overlay…",
                 "split": "Split by attribute…",

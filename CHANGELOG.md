@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Cost model** (issue #175, stage 1): hourly rates per role and per
+  resource (a resource's own rate wins, a default rate covers the rest),
+  a fixed cost and an optional working time per activity, and rates that
+  change from a date. `cost(event) = fixed + rate × hours`, each event
+  priced with its own performer. Hours are end − start, either around the
+  clock or only inside a **working-hours preset** (Monday to Friday
+  09:00–17:00 by default, chosen days and times, an optional time zone;
+  no holidays yet). Costs come from the log's columns, the model, or both
+  added. Library: `pm4py_ucm.algo.cost_model` (`CostModel`,
+  `apply_cost_model`, `suggest_rates`, `check_cost_model`, `rate_table`)
+  and `pm4py_ucm.util.timing.WorkingHours` / `worked_seconds`. Web app: a
+  **Cost model…** window (rail, the columns window, the Organisation
+  view's *Rates & calendar* tab) with editable rate tables, *Suggest*
+  (rates read back from the log's cost columns), a check against them,
+  and the rate table saved to and loaded from **CSV**. Projects carry it
+  as `cost_model`, the exported script as `COST_MODEL`; a 🧭 card offers
+  it when the log has performers and durations but no cost.
+
 ## [0.10.0rc2] — 2026-12-06 (release candidate)
 
 The second release candidate of **0.10.0**, web app **V7**. Since

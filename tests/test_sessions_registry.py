@@ -37,6 +37,7 @@ FULL_VALUES = {
     "handover_min_count": 3,
     "cost_columns": ["ResourceCost", "FixedCost"],
     "currency": "CAD",
+    "cost_model": {"source": "both", "currency": "CAD", "role_column": "org:role", "resource_column": "org:resource", "working_hours": {"days": [0, 1, 2, 3, 4], "start": "09:00", "end": "17:00", "timezone": None}, "rows": [["default", "", 18.0, None, None, None], ["role", "Clerk", 20.0, None, None, None], ["activity", "Pay", None, 5.0, 0.5, "2024-01-01"]]},
     "resource_attribute": "org:resource",
     "overlay_nodes": ["frequency", "sojourn_median_time"],
     "overlay_edges": ["percentage", "frequency"],

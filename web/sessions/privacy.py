@@ -75,6 +75,30 @@ def _translate_family_values(values, mapping) -> Any:
     return out
 
 
+def _translate_cost_model(model, mapping) -> Any:
+    """A cost model (#175 stage 1) whose role and resource rows name
+    pseudonyms: rates are typed against the real names, and the shared
+    log no longer has them. Names without a pseudonym (roles kept as
+    they are) stay."""
+    if not model or mapping is None or len(mapping) == 0:
+        return model
+    table: Dict[str, Dict[str, str]] = {}
+    for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
+            index=False):
+        table.setdefault(col, {})[str(o)] = str(p)
+    cols = {"role": model.get("role_column") or "org:role",
+            "resource": model.get("resource_column") or "org:resource"}
+    out = dict(model)
+    rows = []
+    for r in model.get("rows") or ():
+        r = list(r)
+        if r[0] in cols:
+            r[1] = table.get(cols[r[0]], {}).get(str(r[1]), r[1])
+        rows.append(r)
+    out["rows"] = rows
+    return out
+
+
 def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
                          log_name: str) -> bytes:
     """The bundle bytes: ``log_df`` (the log after the privacy step only)
@@ -102,6 +126,8 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
     if cfg.get("family_include_values"):
         cfg["family_include_values"] = _translate_family_values(
             cfg["family_include_values"], mapping)
+    if cfg.get("cost_model"):
+        cfg["cost_model"] = _translate_cost_model(cfg["cost_model"], mapping)
     new.config = cfg
     return write_bundle(dumps(new), name, data)
 

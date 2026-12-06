@@ -1018,10 +1018,12 @@ def test_cost_columns_and_currency_are_emitted():
     assert "parameters={**cost_params(), **resource_params()})" in src   # the overlay
     assert ('family, parameters={**cost_params(), "currency": CURRENCY})'
             in src)                                      # the statistics
-    assert "cost_columns=COST_COLUMNS, currency=CURRENCY" in src  # the table
-    assert "cost_columns=COST_COLUMNS)" in src           # the hand-over
+    # The table and the hand-over read cost_columns(): COST_COLUMNS, or the
+    # cost model's column when COST_MODEL prices the events (#175 stage 1).
+    assert "cost_columns=cost_columns() or None, currency=CURRENCY" in src
+    assert "cost_columns=cost_columns() or None)" in src
     none = generate_script(_doc({}))
-    assert "COST_COLUMNS = None" in none
+    assert "COST_COLUMNS = None" in none and "COST_MODEL = None" in none
 
 
 def test_handover_settings_are_emitted_and_gate_the_step():

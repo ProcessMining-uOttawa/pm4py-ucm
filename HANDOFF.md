@@ -98,7 +98,8 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
 
 - **Organisation view** (#198, `_organisation_view`): the hand-over
   section moved out of the Model view (which keeps a pointer button) into
-  tabs Hand-over network · Performers · Rates & calendar (#175 placeholder).
+  tabs Hand-over network · Performers · Rates & calendar (the cost model,
+  read-only, with its Edit button; see below).
   Opening the view sets `ho_mined::<hash>` (it is the request to mine).
   Click-to-highlight lives in `_SVG_VIEWER_TEMPLATE` (anchors
   `#pm-performer-…`, classes from `handover_graph(node_urls=True)`); the
@@ -106,6 +107,24 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `mining._performer_profile`, which reuses `_handover_network`, as the
   dashboards do, so all three agree. Pass cached functions their arguments
   spelled out: `tools/cache_audit.py` cannot see through `*args`.
+
+- **Cost model** (#175 stage 1, `_cost_model_window`, pure helpers in
+  `ucm_app/costwin.py`, library `pm4py_ucm.algo.cost_model` +
+  `util.timing.WorkingHours`). The committed model is the plain dict
+  `cfg_cost_model` (registry `cost_model`, bind `key`). It reaches every
+  cost consumer through **one** door: when its source is `model`/`both`,
+  the app adds `("cost_model", <json>)` to the filter spec it computes with
+  (`filter_spec`; the saved one is `filter_spec_saved`), and
+  `_apply_log_filters` prices the events FIRST (before the privacy step,
+  since rates name real performers), writing column `cost:model`;
+  `cost_columns` then names that column (`log_cost_columns` is what the
+  project saves). The exported script mirrors it (`COST_MODEL`,
+  `cost_model_active()`, `cost_columns()`). The window's widgets are keyed
+  `cm_*_<gen>`; Suggest and a CSV load re-seed under a new generation. Its
+  working-hours widgets are always drawn (greyed at 24/7): Streamlit
+  forgets an undrawn widget's value. With privacy on, the window still
+  lists real names (it reads the raw log), and a bundle translates the
+  model's names to pseudonyms (`sessions.privacy._translate_cost_model`).
 
 - **Family = Family + Compare** (#199): one view, the attribute row
   (`family_attr1/2` + Suggest popover) above `st.tabs(..., key="family_tab",

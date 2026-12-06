@@ -238,10 +238,22 @@ def as_hashable(value):
 
 def apply_log_filters(log, filter_spec):
     """Apply the pre-mining rename + log filters (mirrors the web app)."""
-    if not filter_spec:
+    if not filter_spec and not cost_model_active():
         return log
-    spec = dict(filter_spec)
+    spec = dict(filter_spec or {})
     df = log if isinstance(log, pd.DataFrame) else pm4py.convert_to_dataframe(log)
+    # The cost model (#175 stage 1) prices every event first, with the real
+    # performers and the activities as renamed: COST_MODEL (the app passes
+    # it in the spec instead, as a JSON string).
+    model = spec.get("cost_model") or (COST_MODEL if cost_model_active()
+                                       else None)
+    if model:
+        import json
+        from pm4py_ucm.algo.cost_model import CostModel, apply_cost_model
+        if isinstance(model, str):
+            model = json.loads(model)
+        df = apply_cost_model(df, CostModel.from_dict(model),
+                              rename_map=spec.get("rename_map"))
     # Privacy (#186): pseudonymise FIRST, on the whole log, so the numbering
     # (Case 1 = the first case, Resource 1 = the busiest) never depends on
     # another filter, and every later filter, view and export sees only
@@ -275,6 +287,8 @@ def apply_log_filters(log, filter_spec):
     if rep:
         from pm4py_ucm.util.repeats import collapse_repeats
         sums = tuple(rep[3]) if len(rep) > 3 else ()
+        if model and rep[2] == "merge":
+            sums = tuple(dict.fromkeys(tuple(sums) + ("cost:model",)))
         df = collapse_repeats(df, rep[0] or None, rep[1], rep[2],
                               {c: "sum" for c in sums} or None)
     # Cleaning (#185): whole cases by how they start and end, their length,
@@ -371,10 +385,30 @@ def apply_log_filters(log, filter_spec):
     return df
 
 
+def cost_model_active():
+    """Whether COST_MODEL prices the events (its source is "model" or
+    "both"; "log" keeps it for later without using it)."""
+    model = globals().get("COST_MODEL")
+    return bool(model) and model.get("source") in ("model", "both")
+
+
+def cost_columns():
+    """The cost columns every consumer reads: the log's own (COST_COLUMNS),
+    the model's ``cost:model`` alone, or both added (COST_MODEL's source)."""
+    own = [c for c in (globals().get("COST_COLUMNS") or [])
+           if c != "cost:model"]
+    if not cost_model_active():
+        return own
+    if COST_MODEL.get("source") == "model":
+        return ["cost:model"]
+    return own + ["cost:model"]
+
+
 def cost_params():
     """The ``parameters`` entry that hands the cost columns to the overlay,
     the family statistics and the split miner ({} without)."""
-    return {"cost_columns": list(COST_COLUMNS)} if COST_COLUMNS else {}
+    cols = cost_columns()
+    return {"cost_columns": cols} if cols else {}
 
 
 def resource_params():
@@ -983,12 +1017,12 @@ def _dashboards_fn() -> str:
         "        _tree, _hdf = prune_tree(_tree, df)\n"
         "        try:\n"
         "            handover = pm4py_ucm.discover_handover(\n"
-        "                _hdf, _res, tree=_tree, cost_columns=COST_COLUMNS)\n"
+        "                _hdf, _res, tree=_tree, cost_columns=cost_columns() or None)\n"
         "        except Exception as exc:\n"
         '            print(f"[warn] hand-over network skipped: {exc}")\n'
         "    table = build_fact_table(df, log_name=Path(DEFAULT_LOG).stem,\n"
         "                             behaviour=behaviour, handover=handover,\n"
-        "                             cost_columns=COST_COLUMNS, "
+        "                             cost_columns=cost_columns() or None, "
         "currency=CURRENCY)\n"
         "    # Embed the model SVG only when a dashboard actually pins the "
         "model\n"
@@ -1111,7 +1145,7 @@ def _handover_fn() -> str:
         "        log, noise_threshold=NOISE_THRESHOLD)\n"
         "    tree, log = prune_tree(tree, log)\n"
         "    net = pm4py_ucm.discover_handover(log, res, tree=tree,\n"
-        "                                     cost_columns=COST_COLUMNS)\n"
+        "                                     cost_columns=cost_columns() or None)\n"
         '    (OUT_DIR / "handover.svg").write_text(\n'
         "        handover_svg(net, colour_by=HANDOVER_COLOUR,\n"
         "                     min_count=HANDOVER_MIN_COUNT, currency=CURRENCY),\n"
