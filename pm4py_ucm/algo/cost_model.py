@@ -210,6 +210,10 @@ class CostModel:
         line of the first bad row."""
         if hasattr(source, "read"):
             source = source.read()
+        if hasattr(source, "__fspath__"):
+            # A pathlib.Path (or any os.PathLike), as to_csv() accepts.
+            with open(source, encoding="utf-8-sig") as fh:
+                source = fh.read()
         if isinstance(source, bytes):
             source = source.decode("utf-8-sig")
         elif isinstance(source, str) and "\n" not in source and "," not in source:

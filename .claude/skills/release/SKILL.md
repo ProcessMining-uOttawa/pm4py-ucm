@@ -45,6 +45,22 @@ superseded app is still called deployed, if a retired deployment is linked, if
 a local link is broken, or if the app the shim runs is not the one the READMEs
 name. Fix what it reports — do not skip it.
 
+`tests/test_notebook_coverage.py` fails if a public name of `pm4py_ucm`
+appears in no demo notebook and is not excused in its lists, if a notebook
+is missing from the READMEs, or if one was committed without its outputs.
+
+Then **run every demo notebook** against the branch, for pre-releases too:
+
+```bash
+python tools/run_notebooks.py
+```
+
+It executes each notebook from `demo/` with this checkout first on the
+import path and writes the fresh outputs back (`--check` runs copies
+instead). A failing notebook stops the release like any other check: fix
+the notebook or the code, re-run, and commit the refreshed notebooks with
+the release. It takes several minutes; run it in the background.
+
 ## 3. Bump, on a release branch
 
 `git checkout -b release/<version>`, then **three** sites, kept in lock-step by
@@ -73,9 +89,14 @@ hand and only touch what the release actually changed:
   in `docs/sessions.md` if it is worth an example. Tests enforce the first
   three; §5 of that document is an example list, not a catalogue, so not every
   parameter belongs there.
-- **The notebooks in `demo/`** — only when a release changes an API they
-  demonstrate. Version numbers inside them are usually historical ("As of
-  pm4py-ucm 0.3.1"), and are correct as they stand.
+- **The notebooks in `demo/`** — §2 runs them and the coverage guard
+  catches a public name none shows; neither catches a *feature* a notebook
+  should tell (a new metric, a new option of a shown call). Read the
+  changelog's `[Unreleased]` section against the notebooks and add what a
+  reader would miss; prefer shrinking `NOT_YET_DEMONSTRATED` in
+  `tests/test_notebook_coverage.py` to growing it. Version numbers inside
+  them are usually historical ("As of pm4py-ucm 0.3.1"), and are correct as
+  they stand.
 - **Screenshots in `web/*.png`** — the maintainer captures these by hand. If
   the release changed the UI visibly, *say so and ask*; do not generate them.
 
