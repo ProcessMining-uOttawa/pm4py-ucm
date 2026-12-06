@@ -352,6 +352,12 @@ export function perCaseValues(t, metric, params) {
     case "actService": {
       if (!t.buffers.sdt) return out;
       const code = actCode(t, p.activity);
+      const own = t.working ? t.buffers.wsvc : null;
+      if (own) {
+        // Each event's own time on its performer's calendar (#175).
+        return perCaseMeanFor(t, code, (j) =>
+          own[j] === SENTINEL.uint32 ? NaN : own[j] / DAY);
+      }
       return perCaseMeanFor(t, code, (j) => (t.ddt[j] - sdtDurOf(t, j)) / DAY);
     }
     case "actWaiting": {

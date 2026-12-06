@@ -271,7 +271,11 @@ def apply_log_filters(log, filter_spec):
             attributes=dict(opts.get("attributes") or ()),
             time_shift=bool(opts.get("time_shift", False)),
             case_jitter=int(opts.get("case_jitter") or 0),
-            seed=int(opts.get("seed") or 0))[0]
+            seed=int(opts.get("seed") or 0))
+        # Kept for calendar(): calendars per role and resource name the
+        # real people, the log from here on their pseudonyms.
+        globals()["PRIVACY_MAPPING"] = df[1]
+        df = df[0]
     rename = spec.get("rename_map")
     if rename:
         df = apply_rename(df, dict(rename))
@@ -410,7 +414,12 @@ def calendar():
     """The business calendar the durations are measured on: BUSINESS_CALENDAR
     when CLOCK is "working", else None (around the clock)."""
     cal = globals().get("BUSINESS_CALENDAR")
-    return cal if cal and globals().get("CLOCK") == "working" else None
+    if not cal or globals().get("CLOCK") != "working":
+        return None
+    if cal.get("assign") and globals().get("PRIVACY_MAPPING") is not None:
+        from pm4py_ucm.util.privacy import translate_calendar
+        cal = translate_calendar(cal, PRIVACY_MAPPING)
+    return cal
 
 
 def priced_cost_model(model):

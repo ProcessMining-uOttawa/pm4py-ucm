@@ -35,6 +35,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   table carries two more buffers, `wdt` / `wsdt` (`build_fact_table(
   calendar=…)`), and the JavaScript engine reads them as the Python one
   does.
+- **Calendars per role and resource** (issue #175): in *Business
+  calendar…*, named weekly patterns (a night shift is
+  `Every day 19:00-24:00, 00:00-07:00`; `24/7` is all the time), each off
+  on the holidays or not, and which role or resource follows which (a
+  resource wins over its role). An event's own time, its service time and
+  the hours a cost model charges, counts on its performer's calendar;
+  waiting and case durations stay on the process calendar, which may now
+  run through the holidays (*The process stops on these days*). Saved and
+  loaded as one CSV; carried by projects, shared bundles (translated to
+  the pseudonyms behind the Privacy step) and the exported script.
+  Library: `BusinessCalendar(shifts=, assign=, process_holidays=)`,
+  `event_seconds`, `parse_week` / `format_week`, `shifts_to_csv` /
+  `shifts_from_csv`, `pm4py_ucm.util.privacy.translate_calendar`; the
+  dashboards' `wsvc` buffer.
 
 - **Cost model** (issue #175, stage 1): hourly rates per role and per
   resource (a resource's own rate wins, a default rate covers the rest),

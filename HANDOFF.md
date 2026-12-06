@@ -142,6 +142,16 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `decodePayload`) print `work-h`. Dates and endpoint order keep `dt`.
   The cost model now stores `hours` ("24/7"/"calendar");
   `costwin.priced` injects the calendar in force into the spec.
+  Calendars per role and resource (#175, after part 2): the window's
+  *Calendars per role and resource* expander (`_cal_people`; tables
+  `_cal_sh/_ro/_rs_*_{g}`, all read by `_cal_current(g)`, which every
+  re-seed uses so a preset or a holiday load keeps them). The calendar
+  dict gains `shifts` / `assign` (and `process_holidays` when false);
+  only an event's own time moves (`timing.event_seconds`: overlay service,
+  cost hours, `performer_profile`, the dashboards' `wsvc` buffer).
+  Privacy: the app translates the computing calendar
+  (`clock_calendar_json`) with `_privacy_mapping`, bundles via
+  `sessions.privacy`, the export keeps `PRIVACY_MAPPING` for `calendar()`.
 
 - **Family = Family + Compare** (#199): one view, the attribute row
   (`family_attr1/2` + Suggest popover) above `st.tabs(..., key="family_tab",

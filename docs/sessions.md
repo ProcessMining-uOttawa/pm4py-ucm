@@ -180,8 +180,10 @@ Example entries — **not a catalogue**; the registry is the list:
 - `business_calendar` / `clock` — the **Business calendar…** window and
   the rail's *Durations* switch (#175 stage 2): `null` or
   `BusinessCalendar.to_dict()` (`week` {weekday: [[start, end], …]},
-  `holidays` [[first, last, name], …], `timezone`), and `"wall"` or
-  `"working"`. The exported script carries them as `BUSINESS_CALENDAR` /
+  `holidays` [[first, last, name], …], `timezone`; with calendars per
+  role and resource also `shifts` {name: {week, holidays}}, `assign`
+  [[role|resource, name, calendar], …], `role_column`, `resource_column`;
+  `process_holidays` only when false), and `"wall"` or `"working"`. The exported script carries them as `BUSINESS_CALENDAR` /
   `CLOCK`.
 - `handover_mined` / `handover_colour` / `handover_min_count` — the
   **Organisation** view's hand-over network (the Model view's section before

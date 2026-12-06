@@ -253,3 +253,28 @@ def shift_time_text(text: Optional[str], weeks: int) -> Optional[str]:
     import pandas as pd
     t = pd.Timestamp(str(text)) + pd.Timedelta(weeks=weeks)
     return t.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def translate_calendar(calendar, mapping):
+    """A business calendar (its dict, :meth:`~pm4py_ucm.util.timing.\
+BusinessCalendar.to_dict`) whose role and resource assignments name the
+    pseudonyms of ``mapping`` (the second result of :func:`pseudonymise`):
+    the calendars are assigned to the real names, which a pseudonymised log
+    no longer has. Names without a pseudonym (roles kept as they are)
+    stay; a calendar without assignments is returned as it is."""
+    if not calendar or not dict(calendar).get("assign") or mapping is None \
+            or len(mapping) == 0:
+        return calendar
+    table = {}
+    for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
+            index=False):
+        table.setdefault(str(col), {})[str(o)] = str(p)
+    out = dict(calendar)
+    cols = {"role": out.get("role_column") or "org:role",
+            "resource": out.get("resource_column") or "org:resource"}
+    out["assign"] = [[k, table.get(cols.get(k, ""), {}).get(str(w), w), c]
+                     for k, w, c in (list(a) for a in out["assign"])]
+    return out
+
+
+__all__ += ["translate_calendar"]

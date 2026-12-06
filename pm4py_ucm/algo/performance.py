@@ -195,7 +195,11 @@ def compute_performance_stats(
     dict, or ``None``) counts every time metric in working time only: the
     service, waiting and sojourn times are then differences of the two
     instants' working clocks (:func:`~pm4py_ucm.util.timing.clock_seconds`),
-    and :attr:`PerformanceStats.clock` is ``"working"``.
+    and :attr:`PerformanceStats.clock` is ``"working"``. When the calendar
+    gives roles or resources calendars of their own, the service time (an
+    event's own time) is counted on its performer's calendar
+    (:func:`~pm4py_ucm.util.timing.event_seconds`); waiting and sojourn
+    times stay on the process calendar.
 
     ``cost_columns`` (a sequence of column names, or a string) adds the
     ``cost_*`` activity metrics from the sum of those columns per event
@@ -269,7 +273,12 @@ def compute_performance_stats(
         # A start that is missing or after its own completion is not a
         # start (pm4py_ucm.util.timing; the dashboards' service time):
         # that event gives no service sample rather than a negative one.
-        duration = (_clk(_end) - _clk(_start)).where(_start <= _end)
+        # An event's own time: on its performer's calendar when the
+        # business calendar gives roles or resources one of their own.
+        from ..util.timing import event_seconds
+        duration = pd.Series(event_seconds(_start, _end, calendar,
+                                           frame=log_df),
+                             index=log_df.index).where(_start <= _end)
         grouped = duration.groupby(activities)
         timed = grouped.count()
         timed = set(str(a) for a, n in timed.items() if n > 0)

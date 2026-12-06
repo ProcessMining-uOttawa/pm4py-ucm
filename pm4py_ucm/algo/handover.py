@@ -704,9 +704,12 @@ def performer_profile(
         start = pd.to_datetime(df[start_timestamp_col], utc=True,
                                errors="coerce")
         # Service time on the network's clock (``calendar`` gives the
-        # working clock; pass the one the network was mined with).
-        from ..util.timing import calendar_from, seconds_between
-        frame["_svc"] = seconds_between(start, end, calendar_from(calendar))
+        # working clock; pass the one the network was mined with): an
+        # event's own time, so on its performer's calendar when the
+        # calendar has one for them.
+        from ..util.timing import calendar_from, event_seconds
+        frame["_svc"] = event_seconds(start, end, calendar_from(calendar),
+                                      frame=df)
     frame = frame[frame["_perf"].notna()]
     groups = frame.groupby("_perf", sort=False)
     acts = groups["_act"].nunique() if "_act" in frame else {}

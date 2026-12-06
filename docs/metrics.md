@@ -778,3 +778,34 @@ heat-map reads that unit back.
 A cost model with `"hours": "calendar"` charges only the calendar's
 working time; `"24/7"` charges every hour (§11.4). The time-window and
 cycle-time filters stay on calendar dates and wall-clock durations.
+
+### 11.6 Calendars per role and resource
+
+A business calendar may also name calendars of its own for roles and
+resources (`shifts`: a weekly pattern each, written on one line such as
+`Mon–Fri 07:00-15:00; Sat 08:00-12:00` or `Every day 19:00-24:00,
+00:00-07:00`, and whether its people are off on the holidays) and say who
+follows which (`assign`: `[role | resource, name, calendar]`, read from
+`org:role` / `org:resource`). An event follows its **resource's**
+calendar, else its **role's**, else the process calendar, as rates do
+(§11.4).
+
+Only an event's **own time** moves to its performer's calendar: its
+service time (start to completion) in the overlay, the family
+statistics, *Performers at a glance* and the dashboards (a third buffer,
+`wsvc`, present only then), and the hours a cost model charges.
+**Waiting, sojourn, hand-over and case durations stay on the process
+calendar**: they are the process's time, not one person's, and an
+interval between two people's events has no single person's calendar. So
+on the working clock, service plus waiting need not add up to the
+sojourn when performers follow other calendars.
+
+The holidays are one list. `process_holidays=False` keeps the process
+running through them (a hospital), while the calendars marked off on the
+holidays still lose those days; a calendar that works on them ignores the
+list. `shifts_to_csv` / `shifts_from_csv` save and load the calendars
+and the assignments as one CSV (`kind,name,calendar,working_time,
+holidays`). Behind the Privacy step the assignments are translated to the
+pseudonyms (`pm4py_ucm.util.privacy.translate_calendar`), in the app, in
+shared bundles and in the exported script. Checked by hand in
+`tests/test_role_calendars.py`.
