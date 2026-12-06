@@ -55,7 +55,16 @@ def version_sites() -> dict:
 
 
 def version_key(tag: str):
-    return tuple(int(p) for p in re.findall(r"\d+", tag))
+    """Sort key in version order, pre-releases included: ``a`` < ``b`` <
+    ``rc`` < the release (``v0.10.0a4`` < ``v0.10.0rc2`` < ``v0.10.0``),
+    and ``v0.7.10`` after ``v0.7.5``. A tag that is not a version sorts
+    first."""
+    m = re.match(r"v?(\d+(?:\.\d+)*)(?:(a|b|rc)(\d+))?$", tag.strip())
+    if not m:
+        return ((-1,), -1, 0)
+    nums = tuple(int(p) for p in m.group(1).split("."))
+    stage = {"a": 0, "b": 1, "rc": 2}.get(m.group(2) or "", 3)
+    return (nums, stage, int(m.group(3) or 0))
 
 
 def bandit_scan() -> tuple:
