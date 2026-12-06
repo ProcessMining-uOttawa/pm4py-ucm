@@ -283,9 +283,13 @@ def _spec(model, **extra):
     return in_spec(base, model.to_dict())
 
 
-def test_the_app_prices_before_the_privacy_step():
-    """Rates name the real performers; pseudonymisation comes after."""
-    from ucm_app.logdata import _apply_log_filters
+@pytest.mark.parametrize("which", [0, 1], ids=["app", "export"])
+def test_the_app_prices_before_the_privacy_step(which):
+    """Rates name the real performers; pseudonymisation comes after. The
+    app's pipeline and the exported one (both exec'd from source: CI has no
+    Streamlit) read the model from the spec alike."""
+    from tests.test_filter_window import _pipelines
+    _apply_log_filters = _pipelines()[which]
     spec = _spec(_model(), pseudonymise=(("cases", True), ("resources", True),
                                          ("roles", True)))
     out = _apply_log_filters(_log(), spec)
@@ -293,8 +297,10 @@ def test_the_app_prices_before_the_privacy_step():
     assert "Bob" not in set(out["org:resource"])
 
 
-def test_a_merged_repeat_costs_what_its_parts_cost():
-    from ucm_app.logdata import _apply_log_filters
+@pytest.mark.parametrize("which", [0, 1], ids=["app", "export"])
+def test_a_merged_repeat_costs_what_its_parts_cost(which):
+    from tests.test_filter_window import _pipelines
+    _apply_log_filters = _pipelines()[which]
     log = _log()
     log.loc[1, "concept:name"] = "A"                 # A, A in case 1
     spec = _spec(CostModel(rows=[["activity", "A", None, 5, None, None]]),
