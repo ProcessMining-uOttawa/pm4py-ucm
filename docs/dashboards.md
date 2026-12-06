@@ -107,6 +107,7 @@ without the decoder caring:
 | `dt` | event | completion time, seconds since the case's `start` |
 | `res` | event | index into `resources` (absent when the log has no resource column) |
 | `sdt` | event | start timestamp, seconds since the case's `start` (interval logs only) |
+| `wdt`, `wsdt` | event | the same two offsets in **working** seconds of a business calendar — present only on a table built with `calendar=` (`log.clock` is then `"working"`). Every duration metric reads them instead of `dt` / `sdt`; dates, axes over time and the order of events keep reading `start + dt`. Values stay in days of 86,400 working seconds (so targets and parity are unchanged) and are written in hours, `26.5 work-h`. See [`metrics.md` §11.5](metrics.md) |
 | `attr<i>`, `behaviour` | case | one column per case attribute: a dictionary index, or the raw number for a numeric attribute |
 | `cost` | event | the event's cost (the sum of the log's cost columns; `NaN` where none is set) — present only on a table built with `cost_columns`; see [`metrics.md` §11](metrics.md#11-cost-the-logs-own-cost-columns) |
 | `ho_n`, `ho_kept`, `ho_perf`, `ho_maxd`, `ho_sumd`, `ho_slow` | case | the hand-over figures of a counted case (hand-offs, kept, performers, longest and total delay in seconds, and the `slowest hand-over` attribute's dictionary index) — present only on a table built with a mined hand-over network; see [`handover_dashboard.md`](handover_dashboard.md) |

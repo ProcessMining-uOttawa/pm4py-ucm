@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .contract import BEHAVIOUR_ATTRIBUTE, FactTable, SLOWEST_HANDOVER_ATTRIBUTE
 from .engine import (
+    _working,
     ACTIVITY_AXIS,
     _case_of_event,
     _prev_dt,
@@ -357,10 +358,10 @@ def _overview(table, ctx) -> Tuple[str, List[Dict[str, Any]]]:
     specs = [
         _spec("median case duration", "duration", agg="median",
               target=_baseline_target(med),
-              why=f"Half of the cases finish within {fmt(med, 'd')}."),
+              why=f"Half of the cases finish within {fmt(med, 'd', _working(table))}."),
         _spec("P90 case duration", "duration", agg="p90",
               target=_baseline_target(p90),
-              why=f"One case in ten takes longer than {fmt(p90, 'd')} — the "
+              why=f"One case in ten takes longer than {fmt(p90, 'd', _working(table))} — the "
                   "tail the median hides."),
         _spec("Rework rate", "rework",
               target=_baseline_target(rework * 100),
@@ -401,7 +402,7 @@ def _overview(table, ctx) -> Tuple[str, List[Dict[str, Any]]]:
         rows=ACTIVITY_AXIS,
         why=f"The whole process at a glance: how many cases reach each of "
             f"its {len(table.activities)} activities."))
-    why = (f"{table.n_cases:,} cases, median {fmt(med, 'd')}, "
+    why = (f"{table.n_cases:,} cases, median {fmt(med, 'd', _working(table))}, "
            f"{_pct(rework)} with rework.")
     return why, specs
 
@@ -426,7 +427,7 @@ def _bottlenecks(table, ctx) -> Tuple[str, List[Dict[str, Any]]]:
             params={"activity": acts[i]}, target=_baseline_target(value),
             why=f"{acts[i]} holds {_pct(share[i])} of all elapsed time "
                 f"(summed over every execution); a case spends "
-                f"{fmt(value, 'd')} reaching it on average."))
+                f"{fmt(value, 'd', _working(table))} reaching it on average."))
 
     top = acts[order[0]]
     if table.interval_log:
@@ -440,7 +441,7 @@ def _bottlenecks(table, ctx) -> Tuple[str, List[Dict[str, Any]]]:
                 f"avg {word} — {top}", metric, agg="avg",
                 params={"activity": top},
                 why=f"Splits {top}'s sojourn into queueing and work: "
-                    f"{fmt(value, 'd')} of {word} on average."))
+                    f"{fmt(value, 'd', _working(table))} of {word} on average."))
 
     # The whole picture, not only the top of the ranking: every activity
     # side by side, then every activity over time.
@@ -476,7 +477,7 @@ def _bottlenecks(table, ctx) -> Tuple[str, List[Dict[str, Any]]]:
             f"avg time {a} → {b}", "edgeTime", agg="avg",
             params={"from": a, "to": b}, target=_baseline_target(value),
             why=f"Among the steps at least {_pct(MIN_CASE_SHARE)} of cases "
-                f"take, one of the slowest: {fmt(value, 'd')} on average, "
+                f"take, one of the slowest: {fmt(value, 'd', _working(table))} on average, "
                 f"taken by {_pct(prof['edge_cases'][k] / n)} of cases."))
 
     if ctx["period"] and not heatmap:

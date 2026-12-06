@@ -749,8 +749,12 @@ def _handover_wanted(file_hash: str) -> bool:
 def _handover_net_for_dashboard(mined, log_bytes, log_kind, csv_columns,
                                 noise_threshold, filter_spec, prune_spec,
                                 resource_attribute, file_hash,
-                                cost_columns: Tuple = ()):
+                                cost_columns: Tuple = (),
+                                calendar_json: str = ""):
     """``(network, fingerprint)`` for the dashboards, or ``(None, "")``.
+    ``calendar_json``: the business calendar on the working clock (its
+    delays then count working time, like the dashboards' other durations),
+    else ``""``.
 
     Mined only when :func:`_handover_wanted`; otherwise a pinned widget
     shows a placeholder that says where to mine it and the hand-over
@@ -763,17 +767,15 @@ def _handover_net_for_dashboard(mined, log_bytes, log_kind, csv_columns,
     paths = mined.get("repaired_paths")
     fp = _arg_fingerprint(sorted(paths.items()) if paths else None)
     try:
-        # The dashboards count around the clock until their worked
-        # buffers land (#175 stage 2, second part): wall-clock delays.
         net = _handover_network(
             log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
             prune_spec, resource_attribute, fp, paths, file_hash,
-            cost_columns, "")
+            cost_columns, calendar_json)
     except Exception:
         return None, ""
     return net, _arg_fingerprint(file_hash, filter_spec, prune_spec,
                                  noise_threshold, resource_attribute, fp,
-                                 cost_columns)
+                                 cost_columns, calendar_json)
 
 
 def _handover_svg_for_dashboard(net, currency: str = "") -> str:
