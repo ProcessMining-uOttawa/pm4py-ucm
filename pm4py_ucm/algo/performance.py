@@ -126,6 +126,11 @@ TRAVERSAL_METRICS = frozenset(
 class PerformanceStats:
     """Log statistics keyed by activity name and activity pair."""
 
+    #: The clock every ``*_time`` value is measured on: ``"wall"`` (around
+    #: the clock) or ``"working"`` (a business calendar's working time,
+    #: issue #175 stage 2). Labels say which.
+    clock: str = "wall"
+
     #: ``{activity: {"frequency", "case_coverage", "mean_time",
     #: "median_time", "min_time", "max_time", "total_time",
     #: "sojourn_mean_time", ...}}``. The plain ``*_time`` entries are
@@ -182,8 +187,15 @@ def compute_performance_stats(
     start_timestamp_col: str = "start_timestamp",
     cost_columns=None,
     resource_attribute=None,
+    calendar=None,
 ) -> PerformanceStats:
     """Compute :class:`PerformanceStats` from an event-log DataFrame.
+
+    ``calendar`` (a :class:`~pm4py_ucm.util.timing.BusinessCalendar`, its
+    dict, or ``None``) counts every time metric in working time only: the
+    service, waiting and sojourn times are then differences of the two
+    instants' working clocks (:func:`~pm4py_ucm.util.timing.clock_seconds`),
+    and :attr:`PerformanceStats.clock` is ``"working"``.
 
     ``cost_columns`` (a sequence of column names, or a string) adds the
     ``cost_*`` activity metrics from the sum of those columns per event
@@ -204,10 +216,18 @@ def compute_performance_stats(
     if not log_df.index.is_unique:
         log_df = log_df.reset_index(drop=True)
 
+    from ..util.timing import calendar_from, clock_seconds
+    calendar = calendar_from(calendar)
+
+    def _clk(ts):
+        """Seconds on the chosen clock, aligned with ``ts``."""
+        return pd.Series(clock_seconds(ts, calendar), index=ts.index)
+
     n_events = int(len(log_df))
     stats = PerformanceStats(
         total_cases=int(log_df[case_id_col].nunique()),
         n_events=n_events,
+        clock="working" if calendar is not None else "wall",
     )
 
     activities = log_df[activity_col].astype(str)
@@ -249,7 +269,7 @@ def compute_performance_stats(
         # A start that is missing or after its own completion is not a
         # start (pm4py_ucm.util.timing; the dashboards' service time):
         # that event gives no service sample rather than a negative one.
-        duration = (_end - _start).dt.total_seconds().where(_start <= _end)
+        duration = (_clk(_end) - _clk(_start)).where(_start <= _end)
         grouped = duration.groupby(activities)
         timed = grouped.count()
         timed = set(str(a) for a, n in timed.items() if n > 0)
@@ -340,7 +360,7 @@ def compute_performance_stats(
         "a": act,
         "b": act.shift(-1),
         "case": case.values,
-        "delta": (next_start - end_ts).dt.total_seconds(),
+        "delta": (_clk(next_start) - _clk(end_ts)).to_numpy(),
     })[same_case.values]
     total_pairs = int(len(pdf))
     for (a, b), g in pdf.groupby(["a", "b"], sort=True):
@@ -374,7 +394,7 @@ def compute_performance_stats(
     # A case's first event has no predecessor and is excluded.
     sojourn = pd.DataFrame({
         "act": act,
-        "delta": (end_ts - end_ts.shift(1)).dt.total_seconds(),
+        "delta": (_clk(end_ts) - _clk(end_ts).shift(1)).to_numpy(),
     })[case.eq(case.shift(1)).values]
     for name, g in sojourn.groupby("act", sort=True):
         entry = stats.activity.get(str(name))
@@ -415,11 +435,21 @@ def _resource_priority(resource_attribute) -> List[str]:
 # Display formatting
 # ---------------------------------------------------------------------------
 
-def _format_duration(seconds: Optional[float]) -> Optional[str]:
+#: The unit a working-time duration is written in (always hours: a
+#: working "day" is not 24 hours, so days would mislead).
+WORKING_UNIT = "work-h"
+
+
+def _format_duration(seconds: Optional[float],
+                     working: bool = False) -> Optional[str]:
     if seconds is None or seconds != seconds:
         return None
     s = abs(float(seconds))
     sign = "-" if seconds < 0 else ""
+    if working:
+        h = s / 3600
+        return (f"{sign}{h:.1f} {WORKING_UNIT}" if round(h, 1) >= 1
+                else f"{sign}{h:.2f} {WORKING_UNIT}")
     # Each unit is chosen on the value as it will print, so a value just
     # under a boundary does not read as the boundary in the smaller unit
     # (59.6 s is "1.0m", not "60s"; 3599 s is "1.0h", not "60.0m").
@@ -476,7 +506,7 @@ def _traversal_percentage_text(entry: Dict[str, float]) -> Optional[str]:
 
 
 def _node_text(entry: Dict[str, float],
-               metrics: Sequence[str]) -> Optional[str]:
+               metrics: Sequence[str], working: bool = False) -> Optional[str]:
     parts: List[str] = []
     for m in metrics:
         if m == "traversal_frequency" and "traversal_frequency" in entry:
@@ -490,7 +520,7 @@ def _node_text(entry: Dict[str, float],
         elif m == "repeat_frequency" and "repeat_frequency" in entry:
             parts.append(f"rpt {int(entry['repeat_frequency'])}")
         elif m in _TIME_PREFIX and m in entry:
-            text = _format_duration(entry.get(m))
+            text = _format_duration(entry.get(m), working)
             if text:
                 parts.append(f"{_TIME_PREFIX[m]} {text}")
         elif m in _COST_PREFIX and m in entry:
@@ -501,7 +531,8 @@ def _node_text(entry: Dict[str, float],
 
 
 def _edge_text(entry: Dict[str, float], metrics: Sequence[str],
-               percentage: Optional[float]) -> Optional[str]:
+               percentage: Optional[float],
+               working: bool = False) -> Optional[str]:
     parts: List[str] = []
     for m in metrics:
         if m == "traversal_frequency" and "traversal_frequency" in entry:
@@ -519,7 +550,7 @@ def _edge_text(entry: Dict[str, float], metrics: Sequence[str],
         elif m == "percentage" and percentage is not None:
             parts.append(f"{percentage * 100:.0f}%")
         elif m in _TIME_PREFIX and m in entry:
-            text = _format_duration(entry.get(m))
+            text = _format_duration(entry.get(m), working)
             if text:
                 parts.append(f"{_TIME_PREFIX[m]} {text}")
     return " · ".join(parts) or None
@@ -782,7 +813,8 @@ def _annotate_performers(target_maps, stats: "PerformanceStats") -> None:
 
 
 def _metric_value(metric: str, entry: Dict[str, float],
-                  percentage: Optional[float] = None) -> Optional[str]:
+                  percentage: Optional[float] = None,
+                  working: bool = False) -> Optional[str]:
     """One metric as a human-readable metadata value."""
     if metric in ("frequency", "case_coverage", "repeat_frequency",
                   "case_frequency", "traversal_frequency") and metric in entry:
@@ -794,7 +826,7 @@ def _metric_value(metric: str, entry: Dict[str, float],
     if metric == "percentage":
         return f"{percentage * 100:.0f}%" if percentage is not None else None
     if metric in _TIME_PREFIX and metric in entry:
-        return _format_duration(entry.get(metric))
+        return _format_duration(entry.get(metric), working)
     if metric in _COST_PREFIX and metric in entry:
         return _format_cost(entry.get(metric))
     return None
@@ -850,11 +882,12 @@ class _TraversalIndex:
 
 def _add_metric_metadata(element, metrics: Sequence[str],
                          entry: Dict[str, float],
-                         percentage: Optional[float] = None) -> None:
+                         percentage: Optional[float] = None,
+                         working: bool = False) -> None:
     """Every available metric as its own ``perf_<metric>`` metadata
     entry — one per line in jUCMNav's properties view."""
     for metric in metrics:
-        value = _metric_value(metric, entry, percentage)
+        value = _metric_value(metric, entry, percentage, working)
         if value is not None:
             element.add_metadata(f"perf_{metric}", value)
 
@@ -921,7 +954,9 @@ def annotate_performance(
                 "start_timestamp_col", "start_timestamp"),
             cost_columns=params.get("cost_columns"),
             resource_attribute=params.get("resource_attribute"),
+            calendar=params.get("calendar"),
         )
+    working = stats.clock == "working"
 
     target_maps = list(maps) if maps is not None else list(ucm.maps)
     _strip_perf(target_maps)
@@ -939,9 +974,9 @@ def annotate_performance(
             entry = traversals.augment(entry, n)
             # Every available metric as its own metadata line; the
             # display overlay carries only the selected ones.
-            _add_metric_metadata(n, NODE_METRICS, entry)
+            _add_metric_metadata(n, NODE_METRICS, entry, working=working)
             if node_metrics:
-                text = _node_text(entry, node_metrics)
+                text = _node_text(entry, node_metrics, working)
                 if text:
                     n.add_metadata(PERF_KEY, text)
 
@@ -1024,13 +1059,13 @@ def annotate_performance(
             except ValueError:
                 continue
             for metric in EDGE_METRICS:
-                value = _metric_value(metric, entry, percentage)
+                value = _metric_value(metric, entry, percentage, working)
                 if value is not None:
                     c.source.add_metadata(
                         f"perf_branch{branch}_{metric}", value,
                     )
             if edge_metrics:
-                text = _edge_text(entry, edge_metrics, percentage)
+                text = _edge_text(entry, edge_metrics, percentage, working)
                 if text:
                     c.source.add_metadata(
                         f"{PERF_KEY}_branch{branch}", text,

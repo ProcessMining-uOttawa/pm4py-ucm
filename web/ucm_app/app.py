@@ -89,6 +89,7 @@ from ucm_app import guide as _guide
 from ucm_app import wide as _wide
 from ucm_app import tips as _tips
 from ucm_app import costwin as _costwin
+from ucm_app import calwin as _calwin
 from pm4py_ucm.util.wide import (  # noqa: E402
     layout_missing_columns as _wide_missing,
     milestone_activity as _wide_activity,
@@ -820,6 +821,7 @@ def _mine_family(
     _progress=None,
     prune_spec: Tuple = (),
     cost_columns: Tuple = (),
+    calendar_json: str = "",
 ) -> Dict[str, Any]:
     """Mine the family and its comparative statistics.
 
@@ -921,7 +923,7 @@ def _mine_family(
                 node_metrics=list(overlay_nodes),
                 edge_metrics=list(overlay_edges),
                 traversal=cell_traversal, tree=cell.tree,
-                parameters={**_cost_params(cost_columns),
+                parameters={**_cost_params(cost_columns, calendar_json),
                             "resource_attribute": resource_attribute or False},
             )
 
@@ -934,7 +936,7 @@ def _mine_family(
     _phase("Computing family statistics...")
     family_stats = pm4py_ucm.compute_family_stats(
         family, progress_callback=_progress,
-        parameters=_cost_params(cost_columns),
+        parameters=_cost_params(cost_columns, calendar_json),
     )
 
     # The statistics above were the last consumer of the full log for the
@@ -4351,6 +4353,179 @@ def _cost_options_for_window() -> List[str]:
 
 
 
+# ---- Business calendar… window (#175 stage 2) ------------------------------
+# Working ranges per weekday, holidays and a time zone. The committed
+# calendar is a plain dict in ``cfg_calendar`` (registry
+# ``business_calendar``); the app-wide clock switch ``cfg_clock`` (rail)
+# says whether durations are measured in its working time. Widgets are
+# keyed ``cal_*_<gen>``; a preset or a CSV load re-seeds them under a new
+# generation.
+_CAL_KEY = _calwin.KEY
+
+
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _cal_preview(log_bytes: bytes, log_kind: str, csv_columns,
+                 calendar_json: str, _file_hash: str):
+    """The median case duration around the clock and in working time, on
+    the (unfiltered) log: what the calendar changes, at a glance."""
+    from pm4py_ucm.util.timing import calendar_from, case_durations
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    if "time:timestamp" not in df.columns:
+        return None
+    start = "start_timestamp" if "start_timestamp" in df.columns else None
+    wall = case_durations(df, start_timestamp_col=start).median()
+    work = case_durations(df, start_timestamp_col=start,
+                          calendar=calendar_from(calendar_json)).median()
+    return float(wall), float(work)
+
+
+def _cal_seed(calendar) -> None:
+    ss = st.session_state
+    ss["_cal_gen"] = int(ss.get("_cal_gen", 0)) + 1
+    g = ss["_cal_gen"]
+    # The calendar as last seeded: the window's draft of ``cfg_calendar``.
+    ss[_win.draft_key("cal", "cfg_calendar")] = dict(calendar or {})
+    ss[f"_cal_week_in_{g}"] = _calwin.week_frame(calendar)
+    ss[f"_cal_hol_in_{g}"] = _calwin.holiday_frame(calendar)
+    ss[f"cal_tz_{g}"] = (dict(calendar or {}).get("timezone") or "")
+
+
+def _open_calendar_window() -> None:
+    ss = st.session_state
+    _cal_seed(ss.get(_CAL_KEY))
+    _calendar_window()
+
+
+@st.dialog("Business calendar", width="large")
+def _calendar_window():
+    from pm4py_ucm.util.timing import (CALENDAR_PRESETS, BusinessCalendar,
+                                       holidays_from_csv, holidays_to_csv)
+    ss = st.session_state
+    g = int(ss.get("_cal_gen", 1))
+    had = bool(ss.get(_CAL_KEY))
+    st.caption("When work happens: working time per weekday, holidays and "
+               "a time zone. Durations count only this time when the rail's "
+               "clock says *Working time*, and a cost model on working time "
+               "charges only it.")
+    p1, p2 = st.columns([3, 1], vertical_alignment="bottom")
+    preset = p1.selectbox("Start from a preset", list(CALENDAR_PRESETS),
+                          key=f"cal_preset_{g}")
+    if p2.button("Use it", key=f"cal_use_{g}", width="stretch",
+                 help="Replaces the week below; holidays and the time zone "
+                      "stay."):
+        try:
+            cur = _calwin.calendar_from_frames(
+                ss.get(f"_cal_week_df_{g}"), ss.get(f"_cal_hol_df_{g}"),
+                ss.get(f"cal_tz_{g}", ""))
+        except ValueError:
+            cur = {}
+        cal = BusinessCalendar.preset(
+            preset, holidays=[tuple(h) for h in cur.get("holidays") or ()],
+            timezone=cur.get("timezone"))
+        _cal_seed(cal.to_dict())
+        st.rerun(scope="fragment")
+
+    w1, w2 = st.columns([3, 2])
+    with w1:
+        st.markdown("**Week**")
+        ss[f"_cal_week_df_{g}"] = st.data_editor(
+            ss[f"_cal_week_in_{g}"], key=f"cal_week_{g}", hide_index=True,
+            width="stretch", num_rows="fixed", disabled=["Day"],
+            column_config={"Working time": st.column_config.TextColumn(
+                help="Ranges such as 09:00-12:00, 13:00-17:00; blank = "
+                     "not worked. An overnight shift is two ranges on two "
+                     "days.")})
+        st.text_input("Time zone", key=f"cal_tz_{g}",
+                      placeholder="the log's clock",
+                      help="An IANA name such as Australia/Sydney: zoned "
+                           "timestamps are converted to it first. Empty: "
+                           "the log's own clock (UTC for zoned times).")
+    with w2:
+        st.markdown("**Holidays** (no work on these days)")
+        ss[f"_cal_hol_df_{g}"] = st.data_editor(
+            ss[f"_cal_hol_in_{g}"], key=f"cal_hol_{g}", hide_index=True,
+            width="stretch", num_rows="dynamic", height=280,
+            column_config={
+                "From": st.column_config.DateColumn(required=False),
+                "To": st.column_config.DateColumn(
+                    help="Optional: the last day of a closure."),
+                "Name": st.column_config.TextColumn()})
+
+    problem = None
+    try:
+        draft = _calwin.calendar_from_frames(
+            ss[f"_cal_week_df_{g}"], ss[f"_cal_hol_df_{g}"],
+            ss.get(f"cal_tz_{g}", ""))
+    except ValueError as exc:
+        draft, problem = None, str(exc)
+
+    with st.expander("Holidays as CSV (first,last,name)", expanded=False):
+        f1, f2 = st.columns(2)
+        if draft is not None:
+            f1.download_button(
+                "Save holidays as CSV",
+                holidays_to_csv(draft.get("holidays") or ()),
+                file_name="holidays.csv", mime="text/csv",
+                icon=":material/download:", key=f"cal_dl_{g}",
+                width="stretch")
+        up = f2.file_uploader("Load holidays from CSV", type=["csv"],
+                              key=f"cal_up_{g}")
+        if up is not None:
+            try:
+                loaded = holidays_from_csv(up.getvalue())
+            except ValueError as exc:
+                st.error(f"That CSV could not be read: {exc}")
+            else:
+                base = dict(draft or BusinessCalendar().to_dict())
+                base["holidays"] = [list(h) for h in loaded]
+                _cal_seed(base)
+                st.toast(f"Loaded {len(loaded)} holiday"
+                         f"{'' if len(loaded) == 1 else 's'}.",
+                         icon=":material/upload_file:")
+                st.rerun(scope="fragment")
+
+    if problem:
+        st.error(problem[:1].upper() + problem[1:] + ".")
+    elif draft is not None:
+        cal = BusinessCalendar.from_dict(draft)
+        msg = (f"**{cal.describe()}** · {cal.weekly_hours():g} working "
+               f"hours a week.")
+        try:
+            prev = _cal_preview(ss["log_bytes"], ss["log_kind"],
+                                ss.get("applied_csv_columns"),
+                                _json.dumps(draft, sort_keys=True),
+                                ss["log_hash"])
+        except Exception:
+            prev = None
+        if prev and prev[0] == prev[0]:
+            from pm4py_ucm.algo.performance import _format_duration
+            msg += (f" Median case duration: "
+                    f"{_format_duration(prev[0])} around the clock, "
+                    f"{_format_duration(prev[1], True)} in working time.")
+        st.info(msg, icon=":material/calendar_month:")
+
+    st.divider()
+    b_rm, b_gap, b_cancel, b_apply = st.columns([1.4, 1.6, 1, 1.2])
+    if had and b_rm.button("Remove the calendar", key="cal_remove",
+                           help="Back to the wall clock everywhere."):
+        _win.commit(ss, _CAL_KEY, None)
+        _win.commit(ss, _calwin.CLOCK_KEY, "wall")
+        ss.pop(_win.draft_key("cal", "cfg_calendar"), None)
+        st.rerun()
+    if b_cancel.button("Cancel", width="stretch", key="cal_cancel"):
+        st.rerun()
+    if b_apply.button("Apply", type="primary", width="stretch",
+                      key="cal_apply", disabled=draft is None):
+        ss[_win.draft_key("cal", "cfg_calendar")] = draft
+        _win.commit(ss, _CAL_KEY, draft)
+        if not had:
+            # A new calendar is there to be used: the clock switches to it
+            # (the rail's switch turns it back).
+            _win.commit(ss, _calwin.CLOCK_KEY, "working")
+        ss.pop(_win.draft_key("cal", "cfg_calendar"), None)
+        st.rerun()
+
+
 # ---- Cost model… window (#175 stage 1) ------------------------------------
 # Hourly rates per role and resource, fixed costs and working times per
 # activity, and how hours count (24/7 or a working-hours preset). The
@@ -4358,7 +4533,10 @@ def _cost_options_for_window() -> List[str]:
 # ``cost_model``); the window keeps its draft in ``cm_*`` widget keys,
 # re-keyed by a generation counter whenever Suggest or a CSV load replaces
 # the tables.
-_CM_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _calwin_describe(calendar) -> str:
+    return _costwin.describe_calendar(calendar) + "."
 
 
 def _active_cost_model() -> Optional[Dict[str, Any]]:
@@ -4370,7 +4548,7 @@ def _cm_effective_columns(log_cols, model) -> Tuple[str, ...]:
 
 
 def _cm_in_spec(spec, model) -> Tuple:
-    return _costwin.in_spec(spec, model)
+    return _costwin.in_spec(spec, model, st.session_state.get(_CAL_KEY))
 
 
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
@@ -4408,12 +4586,12 @@ def _cm_suggest(log_bytes: bytes, log_kind: str, csv_columns, own_cols: Tuple,
                 _file_hash: str):
     """Rates read back from the log's own cost columns (as row lists)."""
     from pm4py_ucm.algo.cost_model import suggest_rates
-    from pm4py_ucm.util.timing import WorkingHours
+    from pm4py_ucm.util.timing import calendar_from
     df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
     wh = _json.loads(working_json)
     return [r.as_list() for r in suggest_rates(
         df, list(own_cols),
-        working_hours=WorkingHours.from_dict(wh) if wh else None,
+        working_hours=calendar_from(wh),
         role_column=role_col, resource_column=res_col)]
 
 
@@ -4428,14 +4606,7 @@ def _cm_seed(model: Optional[Dict[str, Any]]) -> None:
     ss["_cm_rows"] = [list(r) for r in m.get("rows") or ()]
     g = ss["_cm_gen"]
     ss[f"cm_source_{g}"] = _costwin.SOURCE_LABELS[m.get("source", "model")]
-    wh = m.get("working_hours")
-    ss[f"cm_hours_{g}"] = _costwin.HOURS_LABELS["working" if wh else "24/7"]
-    wh = wh or {"days": [0, 1, 2, 3, 4], "start": "09:00", "end": "17:00"}
-    ss[f"cm_days_{g}"] = [_CM_DAYS[d] for d in wh["days"]]
-    ss[f"cm_start_{g}"] = _dt.time.fromisoformat(wh["start"])
-    ss[f"cm_end_{g}"] = (_dt.time(23, 59) if wh["end"] == "24:00"
-                         else _dt.time.fromisoformat(wh["end"]))
-    ss[f"cm_tz_{g}"] = wh.get("timezone") or ""
+    ss[f"cm_hours_{g}"] = _costwin.HOURS_LABELS[_costwin.hours_of(m)]
     ss[f"cm_rc_{g}"] = m.get("role_column") or "org:role"
     ss[f"cm_sc_{g}"] = m.get("resource_column") or "org:resource"
     ss[f"cm_default_{g}"] = next(
@@ -4453,29 +4624,23 @@ def _open_cost_model_window() -> None:
 
 
 def _cm_draft(source_label, hours_label, g) -> Dict[str, Any]:
-    """The model the window's widgets describe (raises ValueError)."""
+    """The model the window's widgets describe (raises ValueError). Its
+    ``hours`` is "24/7" or "calendar"; with the calendar, ``working_hours``
+    carries the business calendar in force (the one the app's spec will
+    inject), so the check and Suggest count as the model will."""
     from pm4py_ucm.algo.cost_model import CostModel
-    from pm4py_ucm.util.timing import WorkingHours
+    from pm4py_ucm.util.timing import calendar_from
     ss = st.session_state
     source = {v: k for k, v in _costwin.SOURCE_LABELS.items()}[source_label]
+    hours = {v: k for k, v in _costwin.HOURS_LABELS.items()}[hours_label]
     wh = None
-    if hours_label == _costwin.HOURS_LABELS["working"]:
-        days = [_CM_DAYS.index(d) for d in ss.get(f"cm_days_{g}") or ()]
-        if not days:
-            raise ValueError("Pick at least one working day.")
-        start, end = ss.get(f"cm_start_{g}"), ss.get(f"cm_end_{g}")
-        if start is None or end is None:
-            raise ValueError("Set when the working day starts and ends.")
-        wh = WorkingHours(days, start.strftime("%H:%M"),
-                          end.strftime("%H:%M"),
-                          (ss.get(f"cm_tz_{g}") or "").strip() or None)
-        if wh.timezone:
-            import zoneinfo
-            try:
-                zoneinfo.ZoneInfo(wh.timezone)
-            except Exception:
-                raise ValueError(f"Unknown time zone {wh.timezone!r}: use a "
-                                 "name such as Europe/Paris.") from None
+    if hours == "calendar":
+        seeded = ss.get(_win.draft_key("cm", "cfg_cost_model")) or {}
+        wh = calendar_from(ss.get(_CAL_KEY) or seeded.get("working_hours"))
+        if wh is None:
+            raise ValueError("No business calendar yet: set one in "
+                             "Business calendar…, or count around the "
+                             "clock.")
     rows = _costwin.rows_from_frames(
         ss.get(f"cm_default_{g}"), ss.get(f"_cm_roles_df_{g}"),
         ss.get(f"_cm_res_df_{g}"), ss.get(f"_cm_act_df_{g}"))
@@ -4485,7 +4650,9 @@ def _cm_draft(source_label, hours_label, g) -> Dict[str, Any]:
                       role_column=str(ss.get(f"cm_rc_{g}") or "org:role"),
                       resource_column=str(ss.get(f"cm_sc_{g}")
                                           or "org:resource"))
-    return model.to_dict()
+    out = model.to_dict()
+    out["hours"] = hours
+    return out
 
 
 @st.dialog("Cost model", width="large")
@@ -4523,27 +4690,24 @@ def _cost_model_window():
         st.caption(":material/info: No cost column is chosen for this log "
                    "(Log columns & costs…), so only the model can price it.")
 
-    h1, h2 = st.columns([2, 3])
+    h1, h2 = st.columns([2, 3], vertical_alignment="center")
     hours_label = h1.radio("Hours", list(_costwin.HOURS_LABELS.values()),
                            key=f"cm_hours_{g}",
                            help="How an event's time (end − start) is "
-                                "counted. Working hours skip nights, "
-                                "weekends and whatever lies outside the "
-                                "window; no holidays yet.")
-    # Always drawn (greyed at 24/7): Streamlit forgets the value of a
-    # widget a run does not draw, and the preset must survive a switch.
-    off = hours_label != _costwin.HOURS_LABELS["working"]
+                                "counted: every hour, or only the working "
+                                "time of the business calendar (working "
+                                "ranges, weekends, holidays).")
+    _cal_now = ss.get(_CAL_KEY)
     with h2:
-        st.pills("Working days", _CM_DAYS, selection_mode="multi",
-                 key=f"cm_days_{g}", disabled=off)
-        t1, t2, t3 = st.columns(3)
-        t1.time_input("From", key=f"cm_start_{g}", step=900, disabled=off)
-        t2.time_input("To", key=f"cm_end_{g}", step=900, disabled=off)
-        t3.text_input("Time zone", key=f"cm_tz_{g}", disabled=off,
-                      placeholder="log's clock",
-                      help="An IANA name such as Australia/Sydney: "
-                           "timestamps are converted to it first. Empty: "
-                           "the log's own clock (UTC for zoned times).")
+        if _cal_now:
+            st.caption(":material/calendar_month: Business calendar: "
+                       + _costwin.describe_calendar(_cal_now) + ".")
+        else:
+            st.caption(":material/calendar_month: No business calendar yet.")
+        if st.button("Business calendar…", key=f"cm_to_cal_{g}",
+                     icon=":material/calendar_month:"):
+            ss["_cal_requested"] = True
+            st.rerun()
 
     with st.expander("Columns the rates are read from", expanded=False):
         k1, k2 = st.columns(2)
@@ -4722,6 +4886,10 @@ def _cost_model_window():
     if b_apply.button("Apply", type="primary", width="stretch",
                       key="cm_apply", disabled=draft is None):
         empty = not draft["rows"] and draft["source"] == "log"
+        if draft.get("hours") == "calendar" and not ss.get(_CAL_KEY):
+            # A stage-1 model's own working hours become the business
+            # calendar the app (and its durations) can then use too.
+            _win.commit(ss, _CAL_KEY, draft["working_hours"])
         ss[_win.draft_key("cm", "cfg_cost_model")] = draft
         _win.commit(ss, _costwin.KEY, None if empty else draft)
         ss.pop(_win.draft_key("cm", "cfg_cost_model"), None)
@@ -5440,6 +5608,27 @@ with st.sidebar:
              "and working hours: what each event costs. "
              + (_costwin.describe(_cm_now) + "." if _cm_now else
                 "None yet: costs come from the log's own columns."))
+    # Business calendar… (#175 stage 2) and the app-wide clock: one switch
+    # for every duration the app measures.
+    _cal_now = st.session_state.get(_CAL_KEY)
+    st.button(
+        "Business calendar…", icon=":material/calendar_month:",
+        width="stretch", key="cal_btn",
+        disabled="log_bytes" not in st.session_state,
+        on_click=lambda: st.session_state.update(_cal_requested=True),
+        help="Working time per weekday, holidays and a time zone. "
+             + (_calwin_describe(_cal_now) if _cal_now else
+                "None yet: durations count every hour."))
+    if _cal_now:
+        st.session_state.setdefault(_calwin.CLOCK_KEY, "wall")
+        st.segmented_control(
+            "Durations", list(_calwin.CLOCKS), key="cfg_clock",
+            format_func=lambda c: _calwin.CLOCKS[c], required=True,
+            width="stretch",
+            help="Every duration in the Model, Family and Organisation "
+                 "views, measured around the clock or in the business "
+                 "calendar's working time (shown in work-h). The "
+                 "dashboards still count around the clock.")
     # Slot for the two pre-mining transforms (activity rename + log
     # filters): log-level windows, so they sit under the card, in the order
     # they apply. They are *rendered* later — they need the loaded log,
@@ -5663,6 +5852,11 @@ with st.sidebar:
     # reads its column (alone, or after the log's own: "both"); the
     # project still saves the log's own choice (``log_cost_columns``).
     log_cost_columns = cost_columns
+    # ---- The clock (#175 stage 2): durations around the clock, or in the
+    # business calendar's working time. ``clock_calendar_json`` is the
+    # calendar the mining functions take on the working clock ("" = wall).
+    clock = _calwin.clock(_ss)
+    clock_calendar_json = _calwin.clock_json(_ss)
     cost_model_dict = _active_cost_model()
     if cost_model_dict:
         cost_columns = _cm_effective_columns(log_cost_columns,
@@ -6063,6 +6257,8 @@ if st.session_state.pop("_cols_requested", False):
 # or the Organisation view asked for it.
 elif st.session_state.pop("_cm_requested", False):
     _open_cost_model_window()
+elif st.session_state.pop("_cal_requested", False):
+    _open_calendar_window()
 decomposition_spec = st.session_state["applied_decomp"]
 
 # ---- Log filters (applied before mining the model + scenarios) -------------
@@ -8010,6 +8206,7 @@ try:
                 _progress=_ProgressUI(status),
                 prune_spec=prune_spec,
                 cost_columns=cost_columns,
+                calendar_json=clock_calendar_json,
             )
         else:
             mined = _mine(
@@ -8024,6 +8221,7 @@ try:
                 _progress=_ProgressUI(status),
                 prune_spec=prune_spec,
                 cost_columns=cost_columns,
+                calendar_json=clock_calendar_json,
             )
         status.update(label="Done.", state="complete")
 except Exception as exc:
@@ -8438,6 +8636,10 @@ if _view == "Model":
             "Ctrl + scroll (or pinch, or the − / + buttons) to zoom, drag "
             "to pan; Fit resets. Export it as SVG, PNG, .jucm or BPMN "
             "from the toolbar above." + _count_caption + _heat_caption
+            + ((" Times are **working time** (work-h) of the business "
+                "calendar: " + _costwin.describe_calendar(
+                    st.session_state.get(_CAL_KEY)) + ".")
+               if clock == "working" else "")
         )
     else:
         # SVG failed for some reason — fall back to a PNG so the model is
@@ -9447,6 +9649,7 @@ if _view == "Family":
                         noise_threshold, decomposition_spec,
                         resource_attribute, effective_min_support,
                         overlay_nodes, overlay_edges, filter_spec, prune_spec,
+                        cost_columns, clock_calendar_json,
                     )
                     stashed_family_fp = st.session_state.get("family_fp")
                     family_params_changed = (
@@ -9475,6 +9678,7 @@ if _view == "Family":
                                     _progress=_ProgressUI(status),
                                     prune_spec=prune_spec,
                                     cost_columns=cost_columns,
+                                    calendar_json=clock_calendar_json,
                                 )
                                 status.update(label="Done.", state="complete")
                             st.session_state["family_fp"] = _family_fp
@@ -10296,7 +10500,7 @@ def _organisation_view() -> None:
         _ho_net = _handover_network(
             log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
             prune_spec, resource_attribute, _ho_fp, _ho_paths, file_hash,
-            cost_columns)
+            cost_columns, clock_calendar_json)
     except Exception as _ho_exc:
         st.warning(f"The hand-over network could not be mined: {_ho_exc}")
         return
@@ -10461,7 +10665,7 @@ def _organisation_view() -> None:
             _prof = _performer_profile(
             log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
             prune_spec, resource_attribute, _ho_fp, _ho_paths, file_hash,
-            cost_columns)
+            cost_columns, clock_calendar_json)
         except Exception as _prof_exc:
             _prof = []
             st.warning(f"Could not profile the performers: {_prof_exc}")

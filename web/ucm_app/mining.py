@@ -433,6 +433,7 @@ def _mine(
     _parses=None,
     prune_spec: Tuple = (),
     cost_columns: Tuple = (),
+    calendar_json: str = "",
 ) -> Dict[str, Any]:
     """Mine a UCM from the event log. Returns .jucm bytes + metadata.
 
@@ -540,7 +541,7 @@ def _mine(
             node_metrics=list(overlay_nodes),
             edge_metrics=list(overlay_edges),
             traversal=traversal, tree=tree,
-            parameters={**_cost_params(cost_columns),
+            parameters={**_cost_params(cost_columns, calendar_json),
                         "resource_attribute": resource_attribute or False},
         )
 
@@ -607,7 +608,7 @@ def _handover_network(log_bytes: bytes, log_kind: str, csv_columns,
                       noise_threshold: float, filter_spec: Tuple,
                       prune_spec: Tuple, resource_attribute: str,
                       paths_fp: str, _repaired_paths, _file_hash: str,
-                      cost_columns: Tuple = ()):
+                      cost_columns: Tuple = (), calendar_json: str = ""):
     """The hand-over of work between performers, counted along the model
     the Model view shows (issue #161; see ``pm4py_ucm.algo.handover``).
 
@@ -623,7 +624,8 @@ def _handover_network(log_bytes: bytes, log_kind: str, csv_columns,
     return pm4py_ucm.discover_handover(
         log, resource_attribute, tree=tree,
         repaired_paths=_repaired_paths if _repaired_paths is not None else {},
-        cost_columns=list(cost_columns) or None)
+        cost_columns=list(cost_columns) or None,
+        calendar=calendar_json or None)
 
 
 @st.cache_data(show_spinner="Profiling the performers...", ttl=_CACHE_TTL)
@@ -631,17 +633,18 @@ def _performer_profile(log_bytes: bytes, log_kind: str, csv_columns,
                        noise_threshold: float, filter_spec: Tuple,
                        prune_spec: Tuple, resource_attribute: str,
                        paths_fp: str, _repaired_paths, _file_hash: str,
-                       cost_columns: Tuple = ()):
+                       cost_columns: Tuple = (), calendar_json: str = ""):
     """*Performers at a glance* (#198): ``pm4py_ucm.performer_profile`` of
     the network :func:`_handover_network` mines with the same arguments,
     on the same log, so the table and the network agree."""
     net = _handover_network(log_bytes, log_kind, csv_columns, noise_threshold,
                             filter_spec, prune_spec, resource_attribute,
                             paths_fp, _repaired_paths, _file_hash,
-                            cost_columns)
+                            cost_columns, calendar_json)
     log, _ = _model_tree(log_bytes, log_kind, csv_columns, noise_threshold,
                          filter_spec, _file_hash, prune_spec)
-    return pm4py_ucm.performer_profile(net, log)
+    return pm4py_ucm.performer_profile(net, log,
+                                       calendar=calendar_json or None)
 
 
 def _pin_target_picker(key: str, new_name: str):
@@ -679,10 +682,22 @@ def _pin_target_picker(key: str, new_name: str):
     return None
 
 
-def _cost_params(cost_columns) -> Dict[str, Any]:
-    """The ``parameters`` entry that hands the log's cost columns to the
-    overlay, the family statistics and the split miner (``{}`` without)."""
-    return {"cost_columns": list(cost_columns)} if cost_columns else {}
+def _cost_params(cost_columns, calendar_json: str = "") -> Dict[str, Any]:
+    """The ``parameters`` entries that hand the log's cost columns and, on
+    the working clock, the business calendar (#175 stage 2; a JSON string,
+    so it can be a cache key) to the overlay, the family statistics and
+    the split miner (``{}`` without either)."""
+    out: Dict[str, Any] = {}
+    if cost_columns:
+        out["cost_columns"] = list(cost_columns)
+    if calendar_json:
+        out["calendar"] = _json_loads(calendar_json)
+    return out
+
+
+def _json_loads(text: str):
+    import json
+    return json.loads(text)
 
 
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
@@ -748,10 +763,12 @@ def _handover_net_for_dashboard(mined, log_bytes, log_kind, csv_columns,
     paths = mined.get("repaired_paths")
     fp = _arg_fingerprint(sorted(paths.items()) if paths else None)
     try:
+        # The dashboards count around the clock until their worked
+        # buffers land (#175 stage 2, second part): wall-clock delays.
         net = _handover_network(
             log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
             prune_spec, resource_attribute, fp, paths, file_hash,
-            cost_columns)
+            cost_columns, "")
     except Exception:
         return None, ""
     return net, _arg_fingerprint(file_hash, filter_spec, prune_spec,
@@ -837,6 +854,7 @@ def _mine_split(
     _progress=None,
     prune_spec: Tuple = (),
     cost_columns: Tuple = (),
+    calendar_json: str = "",
 ) -> Dict[str, Any]:
     """Mine the model split along ``split_attribute``. Same result shape as
     :func:`_mine`, plus a ``split`` entry.
@@ -865,7 +883,7 @@ def _mine_split(
     decomp_arg = ("off" if decomposition_spec == "off"
                   else dict(decomposition_spec))
     fit: Dict[str, int] = {}
-    params.update(_cost_params(cost_columns))
+    params.update(_cost_params(cost_columns, calendar_json))
     ucm, family = pm4py_ucm.discover_ucm_by_attribute(
         df, split_attribute,
         decomposition=decomp_arg,

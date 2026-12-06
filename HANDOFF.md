@@ -126,6 +126,20 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   lists real names (it reads the raw log), and a bundle translates the
   model's names to pseudonyms (`sessions.privacy._translate_cost_model`).
 
+- **Business calendar** (#175 stage 2, part 1; `_calendar_window`, pure
+  helpers `ucm_app/calwin.py`, library `util.timing.BusinessCalendar`).
+  Committed dict `cfg_calendar` (registry `business_calendar`) and the
+  rail's switch `cfg_clock` (registry `clock`, drawn only with a
+  calendar). `clock_calendar_json` (the calendar on the working clock,
+  else "") is the extra cache-key argument of `_mine`, `_mine_split`,
+  `_mine_family`, `_handover_network`, `_performer_profile`;
+  `_cost_params(cost_columns, calendar_json)` hands it on. Every duration
+  is a difference of `calendar.clock(t)` values (working seconds since a
+  Monday), so the formulas did not change, only their timestamps. The
+  dashboards' hand-over passes "" (wall) on purpose until part 2 (worked
+  buffers + JS). The cost model now stores `hours` ("24/7"/"calendar");
+  `costwin.priced` injects the calendar in force into the spec.
+
 - **Family = Family + Compare** (#199): one view, the attribute row
   (`family_attr1/2` + Suggest popover) above `st.tabs(..., key="family_tab",
   on_change="rerun")` — lazy tabs: only the open one runs (`tab.open`).

@@ -433,9 +433,13 @@ function esc(s) {
   return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;")
     .replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
+const WORKING = DATA.clock === "working";
 function fmtDur(s) {
   if (s == null || isNaN(s)) return "—";
   const sign = s < 0 ? "-" : ""; s = Math.abs(s);
+  // Working time (a business calendar): always hours, labelled.
+  if (WORKING) { const h = s / 3600;
+    return sign + h.toFixed(h >= 0.95 ? 1 : 2) + " work-h"; }
   if (s < 60) return sign + s.toFixed(0) + "s";
   if (s < 3600) return sign + (s/60).toFixed(1) + "m";
   if (s < 86400) return sign + (s/3600).toFixed(1) + "h";

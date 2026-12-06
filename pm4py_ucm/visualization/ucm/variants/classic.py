@@ -516,6 +516,12 @@ def _parse_perf_value(text: "Optional[str]") -> "Optional[float]":
             return float(s.split("%", 1)[0])
         except ValueError:
             return None
+    if s.endswith("work-h"):
+        # Working time (a business calendar, #175 stage 2): always hours.
+        try:
+            return float(s[:-len("work-h")]) * 3600
+        except ValueError:
+            return None
     unit = _DURATION_UNITS.get(s[-1:])
     if unit is not None:
         try:

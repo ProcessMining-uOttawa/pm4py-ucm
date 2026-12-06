@@ -44,7 +44,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from ..util.timing import WorkingHours, worked_seconds
+from ..util.timing import BusinessCalendar, WorkingHours, worked_seconds
 
 #: The column :func:`apply_cost_model` writes: the model's cost per event.
 MODEL_COST_COLUMN = "cost:model"
@@ -175,7 +175,7 @@ class CostModel:
         wh = d.get("working_hours")
         return cls(rows=[CostRow(*r) if isinstance(r, (list, tuple))
                          else CostRow(**r) for r in d.get("rows") or ()],
-                   working_hours=WorkingHours.from_dict(wh) if wh else None,
+                   working_hours=BusinessCalendar.from_dict(wh) if wh else None,
                    currency=str(d.get("currency") or ""),
                    source=str(d.get("source") or "model"),
                    role_column=str(d.get("role_column") or "org:role"),

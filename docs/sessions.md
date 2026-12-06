@@ -174,7 +174,15 @@ Example entries — **not a catalogue**; the registry is the list:
   the rate CSV's columns. The filter spec never carries it (the app adds
   it to the spec it computes with, not to the one it saves). A bundle
   with pseudonymised performers carries the model with their pseudonyms.
-  The exported script carries it as `COST_MODEL`.
+  The exported script carries it as `COST_MODEL`. Its `hours` is `"24/7"`
+  or `"calendar"` (priced on `business_calendar`; a stage-1 model with
+  its own `working_hours` and no `hours` reads as `"calendar"`).
+- `business_calendar` / `clock` — the **Business calendar…** window and
+  the rail's *Durations* switch (#175 stage 2): `null` or
+  `BusinessCalendar.to_dict()` (`week` {weekday: [[start, end], …]},
+  `holidays` [[first, last, name], …], `timezone`), and `"wall"` or
+  `"working"`. The exported script carries them as `BUSINESS_CALENDAR` /
+  `CLOCK`.
 - `handover_mined` / `handover_colour` / `handover_min_count` — the
   **Organisation** view's hand-over network (the Model view's section before
   V7): whether the network was

@@ -55,8 +55,9 @@ def _edge_tip(e: HandoverEdge, net: HandoverNetwork,
     text = (f"{e.source} → {e.target}: {e.count:,} hand-offs in "
             f"{e.cases:,} cases")
     if e.median_delay is not None:
-        text += (f"; delay median {_format_duration(e.median_delay)}, "
-                 f"P90 {_format_duration(e.p90_delay)}")
+        w = net.clock == "working"
+        text += (f"; delay median {_format_duration(e.median_delay, w)}, "
+                 f"P90 {_format_duration(e.p90_delay, w)}")
     if net.costed and e.cost is not None:
         from ..algo.cost import format_cost
         text += (f"; work received costs {format_cost(e.cost, currency)}"
@@ -139,7 +140,8 @@ def handover_graph(net: HandoverNetwork, *, colour_by: str = "count",
             return e.median_delay
 
         def second_line(e):
-            return _format_duration(e.median_delay)
+            return _format_duration(e.median_delay,
+                                    net.clock == "working")
     elif colour_by == "cost":
         from ..algo.cost import format_cost
 

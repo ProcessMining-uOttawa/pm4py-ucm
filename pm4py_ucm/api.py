@@ -1115,6 +1115,7 @@ def compute_family_stats(family, parameters: Optional[Dict[str, Any]] = None,
         progress_callback=progress_callback,
         cost_columns=params.get("cost_columns"),
         currency=str(params.get("currency") or ""),
+        calendar=params.get("calendar"),
     )
 
 

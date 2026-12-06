@@ -60,7 +60,7 @@ from .algo.handover import (  # noqa: E402
 from .algo.cost_model import (  # noqa: E402
     CostModel, apply_cost_model, suggest_rates, check_cost_model,
 )
-from .util.timing import WorkingHours  # noqa: E402
+from .util.timing import BusinessCalendar, WorkingHours  # noqa: E402
 
 # Scenario simulation. Note the neighbouring ``compute_traversal_stats``
 # above: despite the shared word, the two are unrelated. That one replays
@@ -156,6 +156,7 @@ __all__ = [
     "suggest_rates",
     "check_cost_model",
     "WorkingHours",
+    "BusinessCalendar",
     "HandoverNetwork",
     "HandoverEdge",
     "PerformerStats",

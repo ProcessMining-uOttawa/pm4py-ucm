@@ -182,6 +182,10 @@ def _py_dict_or_none(v) -> str:
     return repr(as_dict(v)) if v else "None"
 
 
+def _clock(v) -> str:
+    return "working" if v == "working" else "wall"
+
+
 def _dict_or_none(v):
     return dict(v) if v else None
 
@@ -298,6 +302,21 @@ REGISTRY: Tuple[Param, ...] = (
               "fixed_cost,",
               "working_hours, valid_from]; the same table as the app's rate "
               "CSV."))),
+    # The business calendar (stage 2, issue #175): working ranges per
+    # weekday, holidays, a time zone (BusinessCalendar.to_dict), and the
+    # clock every duration is measured on ("wall" or "working").
+    Param("business_calendar", "cost", None, "cfg_calendar", "key",
+          _dict_or_none, _dict_or_none,
+          export=Export(literal=_py_pretty_dict_or_none, gap=True, comment=(
+              "The business calendar: working ranges per weekday (0 = "
+              "Monday), holidays",
+              "[first, last, name] and a time zone; None = none. With CLOCK "
+              "= 'working',",
+              "every duration (overlay, families, hand-over) counts only its "
+              "working",
+              "time; a COST_MODEL with 'hours': 'calendar' charges only it."))),
+    Param("clock", "cost", "wall", "cfg_clock", "key", _clock, _clock,
+          export=Export(literal=lambda v: repr(_clock(v)))),
     # Performance overlay.
     Param("overlay_nodes", "overlay", [], export=Export(literal=_PY_LIST)),
     Param("overlay_edges", "overlay", [], export=Export(literal=_PY_LIST)),

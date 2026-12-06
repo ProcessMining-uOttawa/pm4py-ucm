@@ -689,11 +689,9 @@ converts currencies).
 
 ### 11.3 What this is not yet
 
-Stage 2 will count hours on a full business calendar (holidays, several
-working ranges a day, per-role calendars) and give every duration in the
-package a "worked" variant beside the wall-clock one. Stage 1's working
-hours (§11.4) are its simple preset, and the calendar will plug in at the
-same place.
+Per-role calendars, and the dashboards' durations on the working clock
+(their own buffers and JavaScript parity, the second part of stage 2):
+until then the dashboards count around the clock.
 
 ### 11.4 The cost model (stage 1)
 
@@ -741,3 +739,35 @@ compares the model with the log's columns: the events that agree within
 sample, rates read back at 24/7 overstate the logged total about four
 times (the simulator charged working hours only); with Monday to Friday
 09:00–17:00 the totals agree within 0.1 %.
+
+### 11.5 The business calendar and the working clock (stage 2)
+
+`pm4py_ucm.util.timing.BusinessCalendar` says when work happens: working
+ranges per weekday (`09:00-12:00, 13:00-17:00`; a weekday without one is
+not worked), holidays (`first`, `last`, `name`, whole days, inclusive),
+and a time zone (zoned timestamps are converted to it first; without one,
+UTC; naive timestamps are taken as they are). `WorkingHours` (§11.4) is
+its simplest case. Presets: Mon–Fri 09:00–17:00, the same with a lunch
+break, Mon–Fri 24 h, every day 24 h.
+
+One primitive does the arithmetic: `calendar.clock(t)`, the working
+seconds from a fixed Monday to `t`. Every duration the package measures
+is the difference of two instants, so on the **working clock** it is the
+difference of their `clock` values, sign included (an edge's wait can be
+negative where branches overlap, on either clock). Checked against a
+minute-by-minute count in `tests/test_business_calendar.py`.
+
+Passing `calendar=` (or `parameters={"calendar": …}`) measures in working
+time: the overlay's service, waiting and sojourn times
+(`compute_performance_stats`, `annotate_performance`), case durations
+(`case_durations`), the family statistics (`compute_family_stats`), the
+hand-over delays (`discover_handover`) and the performers' service time
+(`performer_profile`). The results say which clock they used
+(`PerformanceStats.clock`, `FamilyStats.clock`, `HandoverNetwork.clock`),
+and working durations are written in hours with their unit, `work-h`
+(`26.5 work-h`), never in days: a working day is not 24 hours. The
+heat-map reads that unit back.
+
+A cost model with `"hours": "calendar"` charges only the calendar's
+working time; `"24/7"` charges every hour (§11.4). The time-window and
+cycle-time filters stay on calendar dates and wall-clock durations.

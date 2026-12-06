@@ -18,9 +18,28 @@ KEY = "cfg_cost_model"
 SOURCE_LABELS = {"log": "Log columns", "model": "Cost model",
                  "both": "Both, added"}
 
-#: The hours choices.
+#: The hours choices: every hour, or the business calendar's working time
+#: (#175 stage 2; stage 1 had a working-hours preset of its own, which
+#: still reads as "calendar").
 HOURS_LABELS = {"24/7": "Around the clock (24/7)",
-                "working": "Working hours only"}
+                "calendar": "Working time (business calendar)"}
+
+
+def hours_of(model: Optional[Mapping[str, Any]]) -> str:
+    """"24/7" or "calendar" for a committed model: its ``hours``, or for a
+    stage-1 model, whether it had working hours of its own."""
+    m = dict(model or {})
+    if m.get("hours") in HOURS_LABELS:
+        return m["hours"]
+    return "calendar" if m.get("working_hours") else "24/7"
+
+
+def describe_calendar(calendar) -> str:
+    """The business calendar in one line (``"Mon–Fri 09:00–17:00 · 2
+    holidays"``)."""
+    from pm4py_ucm.util.timing import calendar_from
+    cal = calendar_from(calendar)
+    return cal.describe() if cal is not None else "none"
 
 
 def active(state: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
@@ -46,11 +65,27 @@ def effective_columns(log_columns: Sequence[str],
     return own + (MODEL_COST_COLUMN,)
 
 
-def in_spec(filter_spec: Tuple, model: Mapping[str, Any]) -> Tuple:
+def priced(model: Mapping[str, Any], calendar=None) -> Dict[str, Any]:
+    """The model as it prices events: on the business calendar
+    (``hours`` "calendar") its ``working_hours`` is the calendar in force
+    (``calendar``, else what the model carried), around the clock none."""
+    m = dict(model)
+    if hours_of(m) == "calendar":
+        m["working_hours"] = (dict(calendar) if calendar
+                              else m.get("working_hours"))
+    else:
+        m["working_hours"] = None
+    return m
+
+
+def in_spec(filter_spec: Tuple, model: Mapping[str, Any],
+            calendar=None) -> Tuple:
     """``filter_spec`` with the model as its ``cost_model`` entry (a JSON
-    string, so the spec stays hashable and its fingerprint stable)."""
+    string, so the spec stays hashable and its fingerprint stable), priced
+    on ``calendar`` when its hours say so."""
     rest = tuple((k, v) for k, v in filter_spec if k != "cost_model")
-    entry = ("cost_model", json.dumps(dict(model), sort_keys=True))
+    entry = ("cost_model", json.dumps(priced(model, calendar),
+                                      sort_keys=True))
     return tuple(sorted(rest + (entry,)))
 
 
@@ -72,12 +107,8 @@ def describe(model: Optional[Mapping[str, Any]]) -> str:
                          ("activity", "activity entry", "activity entries")):
         if n[k]:
             parts.append(f"{n[k]} {one if n[k] == 1 else many}")
-    wh = model.get("working_hours")
-    if wh:
-        from pm4py_ucm.util.timing import WorkingHours
-        parts.append(WorkingHours.from_dict(wh).describe())
-    else:
-        parts.append("24/7")
+    parts.append("working time" if hours_of(model) == "calendar"
+                 else "24/7")
     return " · ".join(parts)
 
 

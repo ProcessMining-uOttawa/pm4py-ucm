@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Business calendar** (issue #175, stage 2, first part): working ranges
+  per weekday (a lunch break is two ranges), holidays (dates or closures,
+  typed or loaded from a `first,last,name` CSV, and saved to one) and a
+  time zone, with presets. One app-wide switch in the rail, *Durations:
+  Around the clock / Working time*, measures every duration of the Model,
+  Family and Organisation views in working time, written in `work-h`
+  (hours; never days, since a working day is not 24 hours) and said in
+  the Model caption. A cost model counts its hours around the clock or on
+  the calendar (its own working-hours preset of stage 1 becomes the
+  calendar). Library: `pm4py_ucm.util.timing.BusinessCalendar`
+  (`clock`, `worked_seconds`, presets), `calendar=` on
+  `compute_performance_stats` / `annotate_performance` (parameters),
+  `case_durations`, `compute_family_stats`, `discover_handover`,
+  `performer_profile`; projects carry `business_calendar` and `clock`, the
+  exported script `BUSINESS_CALENDAR` / `CLOCK`. The dashboards still
+  count around the clock (their worked buffers come next).
+
 - **Cost model** (issue #175, stage 1): hourly rates per role and per
   resource (a resource's own rate wins, a default rate covers the rest),
   a fixed cost and an optional working time per activity, and rates that
