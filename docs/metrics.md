@@ -689,8 +689,7 @@ converts currencies).
 
 ### 11.3 What this is not yet
 
-Per-role and per-resource calendars (an event's own time on its
-performer's calendar).
+Every stage of issue #175 is done (§11.4–§11.7).
 
 ### 11.4 The cost model (stage 1)
 
@@ -809,3 +808,45 @@ holidays`). Behind the Privacy step the assignments are translated to the
 pseudonyms (`pm4py_ucm.util.privacy.translate_calendar`), in the app, in
 shared bundles and in the exported script. Checked by hand in
 `tests/test_role_calendars.py`.
+
+### 11.7 Cost along the model and per scenario
+
+**Branches.** On the arcs leaving a choice, a parallel fork or a loop,
+three edge metrics price the work on that branch:
+
+- `cost_branch_case`, the cost of the branch per case that took it
+  (per **round** on a loop's redo path, written with the rounds per
+  looping case: `100.00 per round · 1.5 rounds`);
+- `cost_branch_total`, the cost of the branch;
+- `cost_branch_share`, that cost as a share of the log's cost.
+
+A branch is the child subtree of the fork's node in the process tree the
+model was built from. Its cost is the cost of the log's events of the
+activities in it (the activities' `cost_total`); an activity that appears
+at several leaves is shared out by their traversal counts. The cases that
+took the branch and a loop's rounds come from the replay
+(`node_cases` / `node_counts`), so the metrics need the replay and costs,
+and are absent without either (`COST_EDGE_METRICS`, a subset of
+`TRAVERSAL_METRICS`).
+
+Only the work **on** the branch counts, not what its cases did elsewhere:
+the branches of one choice can then be compared fairly, and they add up
+without counting anything twice. The events of a non-fitting case that
+the model has no place for are in no branch, so the shares of a fork's
+branches need not reach the share of everything after it. A parallel
+branch is marked `∥`: every case takes each one, so its figures are a
+share of the work, not an alternative. The metadata hold plain numbers,
+which the heat-map colours on the brown cost ramp.
+
+**Scenarios.** A synthesized scenario is one behavioural variant, a
+whole way through the process, so its cost is the **whole** cost of its
+cases (`pm4py_ucm.algo.cost.scenario_costs`): cases, total, cost per
+case, share of the log's cost, and the cost per case of each activity.
+`compare_scenario_costs(a, b)` gives B − A per case, relative to A, and
+the activities that make the difference (only in A, only in B, or in
+both and cheaper in one), largest first, the rest folded into one row so
+the rows add up to the difference. The Scenarios view's Simulation tab
+shows both: a line per scenario in *Coverage*, A against B in *Compare*;
+the exported script writes them as `scenario_costs.csv` and, comparing
+two scenarios, `simulation_compare_costs.csv`.
+Checked by hand in `tests/test_cost_along_model.py`.

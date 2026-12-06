@@ -457,6 +457,71 @@ def _simulation_svg(synth_fingerprint: str, style: str, mode: str,
         return None, payload, _render_failure(exc)
 
 
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _scenario_cost_table(synth_fingerprint: str, log_bytes: bytes,
+                         log_kind: str, csv_columns, filter_spec: Tuple,
+                         cost_columns: Tuple, _file_hash: str, _synth):
+    """What each synthesized scenario's cases cost (#175): its variant's
+    cases priced on the log the synthesis read. ``{}`` without costs."""
+    from pm4py_ucm.algo.cost import scenario_cases, scenario_costs
+    if not cost_columns:
+        return {}
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    return scenario_costs(scenario_cases(_synth["ucm"], _synth["clustering"]),
+                          df, list(cost_columns))
+
+
+def _scenario_cost_panel(costs: Dict[str, Any], mode: str, picks,
+                         currency: str) -> None:
+    """The cost of the picked scenarios: a line per scenario in Coverage,
+    and A against B with where the difference comes from in Compare."""
+    if not costs:
+        return
+    if mode == "coverage":
+        rows = [{"Scenario": n, "Cases": costs[n]["cases"],
+                 "Cost per case": _fmt_cost_v(costs[n]["per_case"], currency),
+                 "Total": _fmt_cost_v(costs[n]["total"], currency),
+                 "Share of all cost": f"{costs[n]['share']:.0%}"}
+                for n in picks if n in costs]
+        if rows:
+            st.markdown("**What these scenarios cost** :gray[(the whole cost "
+                        "of their cases)]")
+            st.dataframe(pd.DataFrame(rows), hide_index=True,
+                         width="stretch")
+        return
+    a, b = picks
+    if a == b or a not in costs or b not in costs:
+        return
+    from pm4py_ucm.algo.cost import compare_scenario_costs
+    ca, cb = costs[a], costs[b]
+    cmp_ = compare_scenario_costs(ca, cb)
+    st.markdown("**What they cost** :gray[(the whole cost of their cases, "
+                "per case)]")
+    k1, k2, k3 = st.columns(3)
+    k1.metric(f"A · {ca['cases']:,} cases",
+              _fmt_cost_v(ca["per_case"], currency),
+              help=f"Total {_fmt_cost_v(ca['total'], currency)}, "
+                   f"{ca['share']:.0%} of all cost.")
+    k2.metric(f"B · {cb['cases']:,} cases",
+              _fmt_cost_v(cb["per_case"], currency),
+              help=f"Total {_fmt_cost_v(cb['total'], currency)}, "
+                   f"{cb['share']:.0%} of all cost.")
+    rel = cmp_["relative"]
+    k3.metric("B against A",
+              (f"{rel:+.0%} per case" if rel is not None else "—"),
+              f"{_fmt_cost_v(cmp_['delta'], currency)} per case",
+              delta_color="inverse",
+              help="Cheaper is green: a lower cost per case.")
+    if cmp_["rows"]:
+        st.dataframe(pd.DataFrame([
+            {"Where the difference comes from": x,
+             "": {"only A": "only in A", "only B": "only in B",
+                  "both": "in both"}.get(w, ""),
+             "B − A per case": _fmt_cost_v(d, currency)}
+            for x, d, w in cmp_["rows"]]), hide_index=True, width="stretch")
+
+
 def _scenario_jucm(synth_fingerprint: str, _ucm) -> bytes:
     """The synthesized model as ``.jucm`` bytes — download-only, built on
     request. Cached on ``synth_fingerprint``; ``_ucm`` is the unhashable
@@ -5179,6 +5244,10 @@ _OVERLAY_GROUPS = {
                        "percentage"], []),
         ("Time", [f"{x}_time" for x in _STATS],
          [f"{x}_time" for x in _STATS_TAIL]),
+        # What a branch costs (#175): on the arcs leaving a choice, a
+        # parallel fork or a loop; needs the replay.
+        ("Cost", ["cost_branch_case", "cost_branch_total",
+                  "cost_branch_share"], []),
     ],
 }
 
@@ -5445,7 +5514,8 @@ def _overlay_window(h: str, has_costs: bool):
             help="The traversal metrics count how often the log walks the "
                  "model, which makes the numbers add up, but need a full "
                  "replay (minutes on a large log). Off, they fall back to "
-                 "observed event and directly-follows counts.")
+                 "observed event and directly-follows counts, and the "
+                 "edges' Cost metrics (what a branch costs) show nothing.")
 
     st.divider()
     b_gap, b_cancel, b_apply = st.columns([3, 1, 1.2])
@@ -6129,6 +6199,7 @@ with st.sidebar:
                                              cost_model_dict)
 
     from pm4py_ucm.algo.performance import (
+        COST_EDGE_METRICS as _COST_EDGE_METRICS,
         COST_METRICS as _COST_METRICS,
         EDGE_METRICS as _EDGE_METRICS,
         NODE_METRICS as _NODE_METRICS,
@@ -6184,6 +6255,10 @@ with st.sidebar:
     if not cost_columns and st.session_state.get(_node_key):
         st.session_state[_node_key] = [
             m for m in st.session_state[_node_key] if m not in _COST_METRICS]
+    if not cost_columns and st.session_state.get(_edge_key):
+        st.session_state[_edge_key] = [
+            m for m in st.session_state[_edge_key]
+            if m not in _COST_EDGE_METRICS]
     # Applied values (what mining + rendering use), set by the Performance
     # overlay… window's Apply (#192). Seeded from the defaults above, or from
     # what a resumed project set, on first use.
@@ -6197,6 +6272,9 @@ with st.sidebar:
         st.session_state[_applied_node_key] = [
             m for m in st.session_state[_applied_node_key]
             if m not in _COST_METRICS]
+        st.session_state[_applied_edge_key] = [
+            m for m in st.session_state[_applied_edge_key]
+            if m not in _COST_EDGE_METRICS]
     overlay_nodes = tuple(st.session_state[_applied_node_key])
     overlay_edges = tuple(st.session_state[_applied_edge_key])
 
@@ -9492,6 +9570,14 @@ if _view == "Scenarios":
                                 f"{len(_payload.neither):,} element(s) were walked "
                                 "by neither."
                             )
+
+                        if cost_columns:
+                            _scenario_cost_panel(
+                                _scenario_cost_table(
+                                    _synth_fp, log_bytes, log_kind,
+                                    csv_columns, filter_spec,
+                                    tuple(cost_columns), file_hash, synth),
+                                _sim_mode_key, _picks, currency)
 
                         if overlay_heatmap:
                             st.info(

@@ -248,7 +248,11 @@ The **Simulation** section appears once scenarios have been synthesised:
   plus a summary CSV (`simulation_coverage.csv` by kind, or
   `simulation_compare.csv` with the A-only / B-only / both / neither
   partition), and the selected variants' sub-log as `simulation_log.csv` /
-  `.xes`. The notebook gets the same as a cell, previewed inline
+  `.xes`. With costs it also writes `scenario_costs.csv` (every
+  scenario's cases, total, cost per case and share) and, in compare mode,
+  `simulation_compare_costs.csv` (B − A per case by activity), and prints
+  the selected scenarios' cost per case ([`metrics.md`](metrics.md)
+  §11.7). The notebook gets the same as a cell, previewed inline
   ([`code_export.md`](code_export.md) §4).
 
 ## Measurements

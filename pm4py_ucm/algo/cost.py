@@ -150,3 +150,86 @@ def format_cost(value: Optional[float], currency: str = "") -> str:
         return "—"
     text = f"{value:,.2f}"
     return f"{text} {currency}".rstrip() if currency else text
+
+
+# ---------------------------------------------------------------------------
+# Cost per scenario (issue #175): a scenario is a whole way through the
+# process (one behavioural variant), so its cost is the whole cost of its
+# cases.
+# ---------------------------------------------------------------------------
+
+def scenario_cases(ucm, clustering) -> Dict[str, List[str]]:
+    """``{scenario name: case ids}`` of synthesized scenarios: each
+    ScenarioDef stands for one variant of ``clustering``, in its order
+    (:func:`pm4py_ucm.discover_scenarios`)."""
+    variants = list(getattr(clustering, "variants", None) or ())
+    out: Dict[str, List[str]] = {}
+    for g in getattr(ucm, "scenario_groups", None) or ():
+        for sc, v in zip(g.scenarios, variants):
+            out[sc.name] = [str(c) for c in v.case_ids]
+    return out
+
+
+def scenario_costs(groups, log_df, cost_columns: Sequence[str], *,
+                   case_id_col: str = "case:concept:name",
+                   activity_col: str = "concept:name") -> Dict[str, Dict[str, Any]]:
+    """The cost of each scenario's cases. ``groups`` maps a scenario's name
+    to its case ids (``{"v1_…": ["c1", "c4"], …}``). Per scenario:
+    ``cases`` (of the log), ``total``, ``per_case`` (``total / cases``),
+    ``share`` (of the whole log's cost) and ``by_activity``, the cost per
+    case of each activity (``{activity: cost / cases}``, summing to
+    ``per_case``). Events without a cost count as nothing; a scenario
+    whose cases the log lacks is left out."""
+    import pandas as pd
+
+    cols = resolve_cost_columns(log_df, cost_columns)
+    if not cols:
+        return {}
+    cost = event_costs(log_df, cols).fillna(0.0)
+    case = log_df[case_id_col].astype(str)
+    act = log_df[activity_col].astype(str)
+    total_log = float(cost.sum())
+    frame = pd.DataFrame({"case": case.to_numpy(), "act": act.to_numpy(),
+                          "cost": cost.to_numpy()})
+    present = set(frame["case"].unique())
+    out: Dict[str, Dict[str, Any]] = {}
+    for name, ids in groups.items():
+        ids = {str(i) for i in ids} & present
+        if not ids:
+            continue
+        sub = frame[frame["case"].isin(ids)]
+        n = len(ids)
+        total = float(sub["cost"].sum())
+        by_act = (sub.groupby("act")["cost"].sum() / n).to_dict()
+        out[str(name)] = {"cases": n, "total": total, "per_case": total / n,
+                          "share": total / total_log if total_log else 0.0,
+                          "by_activity": {str(k): float(v)
+                                          for k, v in by_act.items()},
+                          "activities": set(sub["act"].unique())}
+    return out
+
+
+def compare_scenario_costs(a: Dict[str, Any], b: Dict[str, Any],
+                           top: int = 5) -> Dict[str, Any]:
+    """Where B's cost per case differs from A's: ``delta`` (B − A per
+    case), ``relative`` (``delta / A``), and ``rows``, the activities that
+    make the difference, largest first, each ``(activity, delta, where)``
+    with ``where`` = ``"only A"``, ``"only B"`` or ``"both"``; the rest is
+    folded into one ``("other activities", delta, "")`` row, so the rows
+    sum to ``delta``."""
+    acts = set(a["by_activity"]) | set(b["by_activity"])
+    rows = []
+    for x in acts:
+        d = b["by_activity"].get(x, 0.0) - a["by_activity"].get(x, 0.0)
+        in_a, in_b = x in a["activities"], x in b["activities"]
+        where = ("both" if in_a and in_b else "only A" if in_a else "only B")
+        rows.append((x, d, where))
+    rows.sort(key=lambda r: (-abs(r[1]), r[0]))
+    shown = [r for r in rows[:top] if abs(r[1]) > 1e-9]
+    rest = sum(r[1] for r in rows) - sum(r[1] for r in shown)
+    if abs(rest) > 1e-9:
+        shown.append(("other activities", rest, ""))
+    delta = b["per_case"] - a["per_case"]
+    return {"delta": delta,
+            "relative": delta / a["per_case"] if a["per_case"] else None,
+            "rows": shown}

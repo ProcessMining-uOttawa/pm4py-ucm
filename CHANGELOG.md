@@ -49,6 +49,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `event_seconds`, `parse_week` / `format_week`, `shifts_to_csv` /
   `shifts_from_csv`, `pm4py_ucm.util.privacy.translate_calendar`; the
   dashboards' `wsvc` buffer.
+- **Cost along the model and per scenario** (issue #175): three edge
+  metrics in *Performance overlay…* (Cost, on edges) price each branch
+  of a choice, a parallel fork (marked `∥`) or a loop: the work on that
+  branch per case that took it (per round on a rework loop, with the
+  rounds), in total, and as a share of all cost, coloured by the cost
+  heat-map. They need costs and the replay. In the Scenarios view the
+  Simulation tab says what each scenario's cases cost, and *Compare A
+  vs B* gives B against A per case and the activities that make the
+  difference; the exported script writes the same as
+  `scenario_costs.csv` and `simulation_compare_costs.csv`. Library:
+  `COST_EDGE_METRICS` (`cost_branch_case`, `cost_branch_total`,
+  `cost_branch_share`), `scenario_cases`, `scenario_costs`,
+  `compare_scenario_costs`.
 
 - **Cost model** (issue #175, stage 1): hourly rates per role and per
   resource (a resource's own rate wins, a default rate covers the rest),
