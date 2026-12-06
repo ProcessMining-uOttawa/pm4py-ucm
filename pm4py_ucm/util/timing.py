@@ -27,7 +27,7 @@ Three callers share this definition and must keep agreeing:
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 __all__ = ["case_durations", "case_bounds", "filter_time_window", "TIME_MODES",
            "endpoint_activities"]
@@ -40,9 +40,11 @@ def case_durations(
     start_timestamp_col: Optional[str] = "start_timestamp",
     *,
     case=None,
+    calendar=None,
 ):
     """Per-case duration in **seconds**: earliest start to latest
-    completion (see the module docstring).
+    completion (see the module docstring). With ``calendar`` (a
+    :class:`BusinessCalendar`), only its working seconds count.
 
     Returns a ``pandas.Series`` indexed by case id, in order of first
     appearance. A case none of whose completion timestamps parse has
@@ -55,6 +57,10 @@ def case_durations(
     """
     first, last = case_bounds(log_df, case_id_col, timestamp_col,
                               start_timestamp_col, case=case)
+    if calendar is not None:
+        import pandas as pd
+        cal = calendar_from(calendar)
+        return pd.Series(cal.clock(last) - cal.clock(first), index=last.index)
     return (last - first).dt.total_seconds()
 
 
@@ -172,15 +178,32 @@ def _endpoint_mask(log_df, last, case_id_col="case:concept:name",
 
 
 # ---------------------------------------------------------------------------
-# Working hours (issue #175, stage 1): the simple preset of the cost model.
-# Stage 2's business calendar (holidays, several ranges a day, per-role
-# calendars) will replace this with a richer object behind the same
-# function, ``worked_seconds``.
+# The business calendar (issue #175, stage 2). Working ranges per weekday,
+# holidays and a time zone; every duration the package measures can be
+# counted on it (the "working" clock) instead of around the clock. Stage
+# 1's ``WorkingHours`` (one window on chosen weekdays) is its simplest case.
+#
+# The arithmetic is a single primitive, :meth:`BusinessCalendar.clock`:
+# the working seconds from a fixed origin to each instant. Every duration
+# is a difference of two instants, so the difference of their ``clock``
+# values is that duration in working time, sign included (an edge's wait
+# can be negative where branches overlap, on either clock).
 # ---------------------------------------------------------------------------
 
 _DAY_S = 86400
 #: Weekday names, Monday first (``datetime.weekday()`` order).
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+#: The calendar's origin, a Monday: clocks count from its midnight.
+_ORIGIN = "1970-01-05T00:00:00"
+
+#: Presets, as Apromore offers them: name -> (days, ranges).
+CALENDAR_PRESETS = {
+    "Mon–Fri 09:00–17:00": ((0, 1, 2, 3, 4), (("09:00", "17:00"),)),
+    "Mon–Fri 09:00–12:00, 13:00–17:00": (
+        (0, 1, 2, 3, 4), (("09:00", "12:00"), ("13:00", "17:00"))),
+    "Mon–Fri 24 h": ((0, 1, 2, 3, 4), (("00:00", "24:00"),)),
+    "Every day 24 h": ((0, 1, 2, 3, 4, 5, 6), (("00:00", "24:00"),)),
+}
 
 
 def _clock_seconds(text) -> int:
@@ -189,25 +212,404 @@ def _clock_seconds(text) -> int:
     parts = s.split(":")
     if not 1 <= len(parts) <= 2:
         raise ValueError(f"not a time of day: {text!r} (use HH:MM)")
-    h = int(parts[0])
-    m = int(parts[1]) if len(parts) == 2 else 0
+    try:
+        h = int(parts[0])
+        m = int(parts[1]) if len(parts) == 2 else 0
+    except ValueError:
+        raise ValueError(f"not a time of day: {text!r} (use HH:MM)") from None
     if not (0 <= h <= 24 and 0 <= m < 60) or (h == 24 and m):
         raise ValueError(f"not a time of day: {text!r} (use HH:MM)")
     return h * 3600 + m * 60
 
 
-class WorkingHours:
-    """One working window a day on chosen weekdays — the cost model's
-    simple preset (Monday to Friday, 09:00–17:00 by default).
+def _hhmm(sec: int) -> str:
+    return f"{sec // 3600:02d}:{sec % 3600 // 60:02d}"
 
-    Times are read on the log's own clock: a time-zone-aware timestamp is
-    first converted to ``timezone`` when one is given (an IANA name such as
-    ``"Australia/Sydney"``), else to UTC; a naive timestamp is taken as it
-    is. No holidays, one window a day: the business calendar of stage 2
-    adds those.
+
+def parse_ranges(text) -> Tuple[Tuple[str, str], ...]:
+    """``"9-12, 13:00-17:30"`` → ``(("09:00", "12:00"), ("13:00",
+    "17:30"))``; empty text is no working time. Raises ``ValueError`` on a
+    range that ends before it starts or overlaps the previous one."""
+    out = []
+    for part in str(text or "").replace(";", ",").split(","):
+        part = part.strip().replace("–", "-")
+        if not part:
+            continue
+        if "-" not in part:
+            raise ValueError(f"not a range: {part!r} (use 09:00-17:00)")
+        a, b = (x.strip() for x in part.split("-", 1))
+        out.append((_hhmm(_clock_seconds(a)), _hhmm(_clock_seconds(b))))
+    return _checked_ranges(out)
+
+
+def _checked_ranges(ranges) -> Tuple[Tuple[str, str], ...]:
+    secs = sorted((_clock_seconds(a), _clock_seconds(b)) for a, b in ranges)
+    prev_end = -1
+    for a, b in secs:
+        if b <= a:
+            raise ValueError(f"the range {_hhmm(a)}–{_hhmm(b)} must end after "
+                             f"it starts (overnight shifts are two ranges)")
+        if a < prev_end:
+            raise ValueError(f"the range starting {_hhmm(a)} overlaps the "
+                             f"one before it")
+        prev_end = b
+    return tuple((_hhmm(a), _hhmm(b)) for a, b in secs)
+
+
+def format_ranges(ranges) -> str:
+    """The inverse of :func:`parse_ranges`: ``"09:00-12:00, 13:00-17:00"``."""
+    return ", ".join(f"{a}-{b}" for a, b in ranges)
+
+
+class BusinessCalendar:
+    """When work happens: working ranges per weekday, holidays, a time zone.
+
+    ``week`` maps a weekday (0 = Monday … 6 = Sunday) to its ranges,
+    ``(("09:00", "12:00"), ("13:00", "17:00"))``; a weekday that is absent
+    or has none is not worked. ``holidays`` are ``(first, last, name)``
+    triples of ``YYYY-MM-DD`` dates, inclusive: no work on those days.
+    Times are read on the log's clock: a time-zone-aware timestamp is first
+    converted to ``timezone`` when one is given (an IANA name such as
+    ``"Australia/Sydney"``), else to UTC; a naive one is taken as it is.
     """
 
-    __slots__ = ("days", "start", "end", "timezone")
+    def __init__(self, week=None, holidays=(), timezone: Optional[str] = None):
+        if week is None:
+            days, ranges = CALENDAR_PRESETS["Mon–Fri 09:00–17:00"]
+            week = {d: ranges for d in days}
+        w: Dict[int, Tuple[Tuple[str, str], ...]] = {}
+        for d, ranges in dict(week).items():
+            d = int(d)
+            if not 0 <= d <= 6:
+                raise ValueError("weekdays are 0 (Monday) … 6 (Sunday)")
+            rs = (parse_ranges(ranges) if isinstance(ranges, str)
+                  else _checked_ranges(ranges))
+            if rs:
+                w[d] = rs
+        if not w:
+            raise ValueError("the calendar needs at least one working range")
+        self.week = dict(sorted(w.items()))
+        hs = []
+        for h in holidays or ():
+            h = list(h) if not isinstance(h, str) else [h]
+            first = _iso_day(h[0])
+            last = _iso_day(h[1]) if len(h) > 1 and h[1] else first
+            if last < first:
+                raise ValueError(f"the holiday {first}…{last} ends before it "
+                                 f"starts")
+            name = str(h[2]).strip() if len(h) > 2 and h[2] else ""
+            hs.append((first, last, name))
+        self.holidays = tuple(sorted(hs))
+        self.timezone = timezone or None
+        self._prepared = None
+
+    # -- plain data ---------------------------------------------------------
+    def to_dict(self) -> Dict[str, Any]:
+        return {"week": {str(d): [list(r) for r in rs]
+                         for d, rs in self.week.items()},
+                "holidays": [list(h) for h in self.holidays],
+                "timezone": self.timezone}
+
+    @classmethod
+    def from_dict(cls, d) -> "BusinessCalendar":
+        """From :meth:`to_dict`, or from stage 1's working-hours dict
+        (``days`` / ``start`` / ``end``)."""
+        d = dict(d or {})
+        if "week" not in d:
+            return WorkingHours(d.get("days", (0, 1, 2, 3, 4)),
+                                d.get("start", "09:00"), d.get("end", "17:00"),
+                                d.get("timezone"))
+        return BusinessCalendar({int(k): [tuple(r) for r in v]
+                    for k, v in (d.get("week") or {}).items()},
+                   [tuple(h) for h in d.get("holidays") or ()],
+                   d.get("timezone"))
+
+    @classmethod
+    def preset(cls, name: str, **kw) -> "BusinessCalendar":
+        days, ranges = CALENDAR_PRESETS[name]
+        return cls({d: ranges for d in days}, **kw)
+
+    def __eq__(self, other):
+        return (isinstance(other, BusinessCalendar)
+                and self.to_dict() == other.to_dict())
+
+    def __repr__(self):
+        return f"{type(self).__name__}({self.describe()})"
+
+    def describe(self) -> str:
+        """``"Mon–Fri 09:00–12:00, 13:00–17:00 · 3 holidays (Europe/Paris)"``:
+        weekdays with the same ranges are grouped, a run of days shown as a
+        range."""
+        groups: List[Tuple[List[int], Tuple]] = []
+        for d, rs in self.week.items():
+            same = next((g for g in groups if g[1] == rs), None)
+            if same:
+                same[0].append(d)
+            else:
+                groups.append(([d], rs))
+        parts = []
+        for days, rs in groups:
+            if len(days) > 2 and days == list(range(days[0], days[-1] + 1)):
+                ds = f"{WEEKDAYS[days[0]]}–{WEEKDAYS[days[-1]]}"
+            else:
+                ds = ", ".join(WEEKDAYS[i] for i in days)
+            parts.append(ds + " " + ", ".join(f"{a}–{b}" for a, b in rs))
+        text = "; ".join(parts)
+        if self.holidays:
+            n = len(self.holidays)
+            text += f" · {n} holiday{'s' if n != 1 else ''}"
+        if self.timezone:
+            text += f" ({self.timezone})"
+        return text
+
+    # -- holidays as CSV (first,last,name) ----------------------------------
+    def holidays_csv(self) -> str:
+        """The holidays as CSV text: ``first,last,name``, one row each."""
+        return holidays_to_csv(self.holidays)
+
+    def weekly_hours(self) -> float:
+        return sum(_clock_seconds(b) - _clock_seconds(a)
+                   for rs in self.week.values() for a, b in rs) / 3600
+
+    # -- arithmetic ---------------------------------------------------------
+    def _prepare(self):
+        """Per-weekday tables and the holiday corrections, once."""
+        import numpy as np
+        if self._prepared is not None:
+            return self._prepared
+        day_work = np.zeros(7)
+        ranges = []
+        for d in range(7):
+            rs = [(_clock_seconds(a), _clock_seconds(b))
+                  for a, b in self.week.get(d, ())]
+            ranges.append(rs)
+            day_work[d] = sum(b - a for a, b in rs)
+        before = np.concatenate([[0.0], np.cumsum(day_work)])[:7]
+        week_total = float(day_work.sum())
+        origin = np.datetime64(_ORIGIN, "D")
+        hdays = set()
+        for first, last, _name in self.holidays:
+            a = np.datetime64(first, "D")
+            b = np.datetime64(last, "D")
+            for k in range(int((b - a).astype(int)) + 1):
+                hdays.add(int((a + k - origin).astype(int)))
+        # Only holidays that fall on worked weekdays take work away.
+        hd = np.array(sorted(h for h in hdays if day_work[h % 7] > 0),
+                      dtype="int64")
+        hwork = day_work[hd % 7] if len(hd) else np.zeros(0)
+        hcum = np.concatenate([[0.0], np.cumsum(hwork)])
+        self._prepared = (ranges, day_work, before, week_total, hd, hcum)
+        return self._prepared
+
+    def clock(self, ts):
+        """Working seconds from the calendar's origin (a Monday, 1970-01-05)
+        to each instant of ``ts`` (a datetime Series, array or list):
+        a float array, ``NaN`` where an instant is missing. The difference
+        of two instants' clocks is the working time between them."""
+        import numpy as np
+        import pandas as pd
+
+        t = pd.to_datetime(pd.Series(ts) if not isinstance(ts, pd.Series)
+                           else ts, errors="coerce")
+        if getattr(t.dt, "tz", None) is not None:
+            t = t.dt.tz_convert(self.timezone or "UTC").dt.tz_localize(None)
+        ns = t.to_numpy(dtype="datetime64[ns]")
+        missing = np.isnat(ns)
+        sec = (ns - np.datetime64(_ORIGIN, "ns")) \
+            .astype("timedelta64[s]").astype("float64")
+        day = np.floor(sec / _DAY_S)
+        into = sec - day * _DAY_S
+        weekday = np.mod(day, 7).astype("int64")
+        weeks = np.floor(day / 7)
+        ranges, day_work, before, week_total, hd, hcum = self._prepare()
+        within = np.zeros(len(sec))
+        for d in range(7):
+            if not ranges[d]:
+                continue
+            m = weekday == d
+            if not m.any():
+                continue
+            part = np.zeros(int(m.sum()))
+            for a, b in ranges[d]:
+                part += np.clip(into[m] - a, 0, b - a)
+            within[m] = part
+        out = weeks * week_total + before[weekday] + within
+        if len(hd):
+            dayi = np.where(missing, 0, day).astype("int64")
+            k = np.searchsorted(hd, dayi, side="left")
+            out = out - hcum[k]
+            on_holiday = (k < len(hd)) & (hd[np.minimum(k, len(hd) - 1)]
+                                          == dayi)
+            out = np.where(on_holiday, out - within, out)
+        out[missing] = np.nan
+        return out
+
+    def worked_seconds(self, start, end):
+        """Working seconds between each ``start`` and ``end`` (two datetime
+        Series of one length, or scalars): ``NaN`` where either is missing;
+        ``0`` where ``end`` precedes ``start``."""
+        import numpy as np
+        import pandas as pd
+
+        scalar = not hasattr(start, "__len__") or isinstance(start, str)
+        s = (pd.Series([start]) if scalar else
+             start if isinstance(start, pd.Series) else pd.Series(list(start)))
+        e = (pd.Series([end]) if scalar else
+             end if isinstance(end, pd.Series) else pd.Series(list(end)))
+        out = self.clock(e.reset_index(drop=True)) \
+            - self.clock(s.reset_index(drop=True))
+        out = np.where(np.isnan(out), np.nan, np.maximum(out, 0.0))
+        return float(out[0]) if scalar else out
+
+
+def holidays_to_csv(holidays) -> str:
+    """``first,last,name`` CSV text from ``(first, last, name)`` triples."""
+    import csv
+    import io
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(["first", "last", "name"])
+    for h in holidays or ():
+        h = list(h) + [None, None]
+        first = _iso_day(h[0])
+        last = _iso_day(h[1]) if h[1] else first
+        w.writerow([first, "" if last == first else last, h[2] or ""])
+    return buf.getvalue()
+
+
+def holidays_from_csv(source) -> List[Tuple[str, str, str]]:
+    """Holidays from CSV text or bytes: a ``first`` (or ``date``) column,
+    optional ``last`` and ``name``; header names matched without case.
+    Raises ``ValueError`` naming the line of the first bad row."""
+    import csv
+    import io
+    if isinstance(source, bytes):
+        source = source.decode("utf-8-sig")
+    source = str(source).lstrip("\ufeff")
+    reader = csv.DictReader(io.StringIO(source))
+    alias = {"date": "first", "from": "first", "start": "first",
+             "to": "last", "end": "last", "holiday": "name"}
+    header = {h: alias.get(str(h).strip().lower(), str(h).strip().lower())
+              for h in reader.fieldnames or ()}
+    if "first" not in header.values():
+        raise ValueError("the CSV needs a 'first' (or 'date') column")
+    out = []
+    for i, raw in enumerate(reader, start=2):
+        rec = {header[k]: (v or "").strip() for k, v in raw.items()
+               if k in header}
+        if not any(rec.values()):
+            continue
+        try:
+            first = _iso_day(rec.get("first"))
+            last = _iso_day(rec["last"]) if rec.get("last") else first
+        except ValueError as exc:
+            raise ValueError(f"line {i}: {exc}") from None
+        if last < first:
+            raise ValueError(f"line {i}: the holiday ends before it starts")
+        out.append((first, last, rec.get("name", "")))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Public holidays per country and region, from the ``holidays`` package:
+# computed for the years a log spans, then kept as ordinary dates (a saved
+# calendar never changes when the package updates).
+# ---------------------------------------------------------------------------
+
+def holiday_countries() -> List[Tuple[str, str]]:
+    """``[(code, name)]`` of the countries the ``holidays`` package knows,
+    by name (``("CA", "Canada")``)."""
+    import re
+
+    import holidays
+    out = []
+    for cls_name, code, *_ in holidays.registry.COUNTRIES.values():
+        name = re.sub(r"(?<!^)(?=[A-Z])", " ", cls_name)
+        out.append((code, name))
+    return sorted(out, key=lambda cn: cn[1])
+
+
+def holiday_regions(country: str) -> List[Tuple[str, str]]:
+    """``[(code, name)]`` of a country's subdivisions (states, provinces),
+    in the package's order; ``[]`` for a country without any."""
+    import holidays
+    cal = holidays.country_holidays(country)
+    names = {}
+    try:
+        names = {k: v[0] for k, v in cal.get_subdivision_aliases().items()
+                 if v}
+    except Exception:
+        pass
+    return [(code, names.get(code, code)) for code in cal.subdivisions]
+
+
+def log_years(log_df, timestamp_col: str = "time:timestamp",
+              start_timestamp_col: str = "start_timestamp") -> Tuple[int, int]:
+    """The first and last calendar years a log's events fall in."""
+    import pandas as pd
+    cols = [c for c in (start_timestamp_col, timestamp_col)
+            if c in log_df.columns]
+    if not cols:
+        raise ValueError("the log has no timestamps")
+    ts = pd.concat([pd.to_datetime(log_df[c], errors="coerce", utc=True)
+                    for c in cols]).dropna()
+    if ts.empty:
+        raise ValueError("the log has no timestamps")
+    return int(ts.min().year), int(ts.max().year)
+
+
+def public_holidays(country: str, region: Optional[str] = None, *,
+                    years=None) -> List[Tuple[str, str, str]]:
+    """The public holidays of ``country`` (an ISO code such as ``"CA"``)
+    and, optionally, one of its regions (``"ON"``), for ``years`` (an int,
+    a ``(first, last)`` pair, or an iterable of years), as
+    ``(first, last, name)`` holiday rows: one per day, observed days
+    included, names joined when two fall on one day."""
+    import holidays
+    if isinstance(years, int):
+        ys = [years]
+    elif isinstance(years, tuple) and len(years) == 2:
+        ys = list(range(int(years[0]), int(years[1]) + 1))
+    else:
+        ys = sorted({int(y) for y in years or ()})
+    if not ys:
+        raise ValueError("name the years to compute holidays for")
+    cal = holidays.country_holidays(country, subdiv=region or None, years=ys)
+    return [(d.isoformat(), d.isoformat(), str(name))
+            for d, name in sorted(cal.items())]
+
+
+def merge_holidays(existing, added) -> List[Tuple[str, str, str]]:
+    """``existing`` plus the ``added`` holidays whose days it does not
+    cover yet, sorted: adding a country's holidays twice changes
+    nothing, and a closure typed by hand is kept as it is."""
+    import pandas as pd
+    rows = [tuple(h) for h in existing or ()]
+    covered = set()
+    for h in rows:
+        first = _iso_day(h[0])
+        last = _iso_day(h[1]) if len(h) > 1 and h[1] else first
+        covered.update(d.strftime("%Y-%m-%d")
+                       for d in pd.date_range(first, last))
+    for h in added or ():
+        if _iso_day(h[0]) not in covered:
+            rows.append(tuple(h))
+            covered.add(_iso_day(h[0]))
+    return sorted(rows, key=lambda h: (_iso_day(h[0]), str(h[2] if len(h) > 2 else "")))
+
+
+def _iso_day(v) -> str:
+    import pandas as pd
+    t = pd.to_datetime(str(v).strip(), errors="coerce")
+    if pd.isna(t):
+        raise ValueError(f"not a date: {v!r} (use YYYY-MM-DD)")
+    return t.strftime("%Y-%m-%d")
+
+
+class WorkingHours(BusinessCalendar):
+    """One working window a day on chosen weekdays — the cost model's
+    simple preset of stage 1 (Monday to Friday, 09:00–17:00 by default).
+    A :class:`BusinessCalendar` without holidays."""
 
     def __init__(self, days=(0, 1, 2, 3, 4), start: str = "09:00",
                  end: str = "17:00", timezone: Optional[str] = None):
@@ -218,99 +620,44 @@ class WorkingHours:
         a, b = _clock_seconds(start), _clock_seconds(end)
         if b <= a:
             raise ValueError(f"the working day must end after it starts "
-                             f"({start}–{end}); overnight shifts come with "
-                             f"the business calendar")
+                             f"({start}–{end}); an overnight shift is two "
+                             f"ranges of a business calendar")
+        super().__init__({d: ((_hhmm(a), _hhmm(b)),) for d in ds}, (),
+                         timezone)
         self.days = tuple(ds)
-        self.start = f"{a // 3600:02d}:{a % 3600 // 60:02d}"
-        self.end = f"{b // 3600:02d}:{b % 3600 // 60:02d}"
-        self.timezone = timezone or None
-
-    # -- plain data ---------------------------------------------------------
-    def to_dict(self) -> dict:
-        return {"days": list(self.days), "start": self.start, "end": self.end,
-                "timezone": self.timezone}
-
-    @classmethod
-    def from_dict(cls, d) -> "WorkingHours":
-        d = dict(d or {})
-        return cls(d.get("days", (0, 1, 2, 3, 4)), d.get("start", "09:00"),
-                   d.get("end", "17:00"), d.get("timezone"))
-
-    def __eq__(self, other):
-        return (isinstance(other, WorkingHours)
-                and self.to_dict() == other.to_dict())
-
-    def __repr__(self):
-        days = ",".join(WEEKDAYS[d] for d in self.days)
-        tz = f", {self.timezone}" if self.timezone else ""
-        return f"WorkingHours({days} {self.start}–{self.end}{tz})"
-
-    def describe(self) -> str:
-        """``"Mon–Fri 09:00–17:00"`` (a run of days is shown as a range)."""
-        d = self.days
-        if len(d) > 2 and list(d) == list(range(d[0], d[-1] + 1)):
-            days = f"{WEEKDAYS[d[0]]}–{WEEKDAYS[d[-1]]}"
-        else:
-            days = ", ".join(WEEKDAYS[i] for i in d)
-        tz = f" ({self.timezone})" if self.timezone else ""
-        return f"{days} {self.start}–{self.end}{tz}"
-
-    # -- arithmetic ---------------------------------------------------------
-    def _cumulative(self, ts):
-        """Worked seconds from a fixed Monday 00:00 to each instant of the
-        datetime Series ``ts`` (float; NaN where ``ts`` is missing)."""
-        import numpy as np
-        import pandas as pd
-
-        t = pd.to_datetime(ts, errors="coerce")
-        if getattr(t.dt, "tz", None) is not None:
-            t = t.dt.tz_convert(self.timezone or "UTC").dt.tz_localize(None)
-        ns = t.to_numpy(dtype="datetime64[ns]")
-        missing = np.isnat(ns)
-        # 1970-01-05 was a Monday: count whole days from there.
-        sec = (ns - np.datetime64("1970-01-05T00:00:00", "ns")) \
-            .astype("timedelta64[s]").astype("float64")
-        day = np.floor(sec / _DAY_S)
-        into = sec - day * _DAY_S
-        weekday = np.mod(day, 7).astype("int64")
-        weeks = np.floor(day / 7)
-        a, b = _clock_seconds(self.start), _clock_seconds(self.end)
-        span = float(b - a)
-        working = np.zeros(7, dtype=bool)
-        working[list(self.days)] = True
-        before = np.concatenate([[0], np.cumsum(working)])[:7]  # days before
-        out = (weeks * len(self.days) * span
-               + before[weekday] * span
-               + np.where(working[weekday], np.clip(into - a, 0, span), 0.0))
-        out[missing] = np.nan
-        return out
-
-    def worked_seconds(self, start, end):
-        """Working seconds between each ``start`` and ``end`` (two datetime
-        Series of one length, or scalars): the part of ``[start, end]``
-        inside the working windows. ``NaN`` where either is missing; ``0``
-        where ``end`` precedes ``start``."""
-        import numpy as np
-        import pandas as pd
-
-        scalar = not hasattr(start, "__len__") or isinstance(start, str)
-        s = pd.Series([start] if scalar else list(start)) \
-            if not isinstance(start, pd.Series) else start
-        e = pd.Series([end] if scalar else list(end)) \
-            if not isinstance(end, pd.Series) else end
-        out = self._cumulative(e.reset_index(drop=True)) \
-            - self._cumulative(s.reset_index(drop=True))
-        out = np.where(np.isnan(out), np.nan, np.maximum(out, 0.0))
-        return float(out[0]) if scalar else out
+        self.start, self.end = _hhmm(a), _hhmm(b)
 
 
-def worked_seconds(start, end, working_hours: Optional[WorkingHours] = None):
-    """Seconds between ``start`` and ``end``: wall-clock (24/7) without
-    ``working_hours``, else only those inside the working windows.
+def clock_seconds(ts, calendar: Optional[BusinessCalendar] = None):
+    """Seconds on a clock for each instant of ``ts``: epoch seconds (the
+    wall clock) without ``calendar``, its working seconds with one. Any
+    duration is the difference of two instants' clock seconds."""
+    import numpy as np
+    import pandas as pd
+
+    if calendar is not None:
+        return calendar.clock(ts)
+    t = pd.to_datetime(pd.Series(ts) if not isinstance(ts, pd.Series) else ts,
+                       errors="coerce", utc=True)
+    ns = t.dt.tz_localize(None).to_numpy(dtype="datetime64[ns]")
+    out = ns.astype("int64").astype("float64") / 1e9
+    out[np.isnat(ns)] = np.nan
+    return out
+
+
+def seconds_between(start, end, calendar: Optional[BusinessCalendar] = None):
+    """``end − start`` in seconds, signed, on the wall clock or the
+    calendar's: a float array aligned with the two Series (NaN where
+    either is missing)."""
+    return (clock_seconds(end, calendar) - clock_seconds(start, calendar))
+
+
+def worked_seconds(start, end, working_hours: Optional[BusinessCalendar] = None):
+    """Seconds between ``start`` and ``end``: wall-clock (24/7) without a
+    calendar, else only those inside its working time; never negative.
 
     The one place durations meet a calendar (issue #175): the cost model's
-    hours go through here, and stage 2's business calendar will plug in
-    behind the same signature."""
+    hours go through here."""
     import numpy as np
     import pandas as pd
 
@@ -322,4 +669,22 @@ def worked_seconds(start, end, working_hours: Optional[WorkingHours] = None):
     return np.where(np.isnan(d), np.nan, np.maximum(d, 0.0))
 
 
-__all__ += ["WorkingHours", "worked_seconds", "WEEKDAYS"]
+def calendar_from(value) -> Optional[BusinessCalendar]:
+    """A calendar from what a caller passes: ``None``, a
+    :class:`BusinessCalendar`, or its dict (or JSON string)."""
+    if value is None or value == "" or value == {}:
+        return None
+    if isinstance(value, BusinessCalendar):
+        return value
+    if isinstance(value, str):
+        import json
+        value = json.loads(value)
+    return BusinessCalendar.from_dict(value)
+
+
+__all__ += ["BusinessCalendar", "WorkingHours", "CALENDAR_PRESETS",
+            "worked_seconds", "clock_seconds", "seconds_between",
+            "calendar_from", "parse_ranges", "format_ranges", "WEEKDAYS",
+            "holidays_to_csv", "holidays_from_csv", "holiday_countries",
+            "holiday_regions", "public_holidays", "merge_holidays",
+            "log_years"]

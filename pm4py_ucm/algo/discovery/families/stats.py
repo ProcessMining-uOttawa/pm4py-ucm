@@ -179,6 +179,9 @@ class FamilyStats:
     has_cost: bool = False
     #: The currency label the costs are displayed with (may be empty).
     currency: str = ""
+    #: The clock every duration is measured on: ``"wall"`` or
+    #: ``"working"`` (a business calendar, issue #175 stage 2).
+    clock: str = "wall"
 
     @property
     def cell_labels(self) -> List[str]:
@@ -344,6 +347,7 @@ class FamilyStats:
             "hasTimestamps": self.has_timestamps,
             "hasCost": self.has_cost,
             "currency": self.currency,
+            "clock": self.clock,
             "totalCases": self.total_cases,
             "coveredCases": self.covered_cases,
             "droppedCases": self.dropped_cases,
@@ -445,6 +449,7 @@ def _process_level(
     activity_col: str,
     timestamp_col: str,
     start_timestamp_col: str,
+    calendar=None,
 ) -> Tuple[Dict[str, float], Dict[str, float], int, int]:
     """``(events_per_case, duration, n_events, n_activities)`` for one
     cell's sub-log. ``duration`` includes the **total** (summed) case
@@ -462,7 +467,7 @@ def _process_level(
         from ....util.timing import case_durations
         duration = _duration_stats(case_durations(
             cell_df, case_id_col, timestamp_col, start_timestamp_col,
-            case=cell_df[case_id_col].astype(str)))
+            case=cell_df[case_id_col].astype(str), calendar=calendar))
     return events_per_case, duration, n_events, n_activities
 
 
@@ -642,8 +647,13 @@ def compute_family_stats(
     progress_callback=None,
     cost_columns=None,
     currency: str = "",
+    calendar=None,
 ) -> FamilyStats:
     """Compute :class:`FamilyStats` for a mined family.
+
+    ``calendar`` (a :class:`~pm4py_ucm.util.timing.BusinessCalendar` or
+    its dict) measures every duration in working time
+    (:attr:`FamilyStats.clock` ``"working"``).
 
     ``cost_columns`` (the log's cost columns, see
     :mod:`pm4py_ucm.algo.cost`) adds each cell's cost per case
@@ -673,6 +683,8 @@ def compute_family_stats(
     from .assembly import _VariationPoint, _merge_variants
     from .scenarios import _configured_tree
 
+    from ....util.timing import calendar_from
+    calendar = calendar_from(calendar)
     df = family.log_df
     has_timestamps = timestamp_col in df.columns
     has_intervals = has_timestamps and start_timestamp_col in df.columns
@@ -699,7 +711,7 @@ def compute_family_stats(
 
         events_per_case, duration, n_events, n_activities = _process_level(
             cell_df, case_id_col, activity_col,
-            timestamp_col, start_timestamp_col,
+            timestamp_col, start_timestamp_col, calendar=calendar,
         )
         cell_cost: Dict[str, float] = {}
         if cost_columns:
@@ -721,6 +733,7 @@ def compute_family_stats(
                 timestamp_col=timestamp_col,
                 start_timestamp_col=start_timestamp_col,
                 cost_columns=cost_columns or None,
+                calendar=calendar,
             )
             activity_stats = {
                 act: dict(entry) for act, entry in perf.activity.items()
@@ -863,4 +876,5 @@ def compute_family_stats(
             (tuple(v.label for v in values), n)
             for values, n in family.skipped_cells
         ],
+        clock="working" if calendar is not None else "wall",
     )

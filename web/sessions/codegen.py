@@ -251,7 +251,9 @@ def apply_log_filters(log, filter_spec):
         import json
         from pm4py_ucm.algo.cost_model import CostModel, apply_cost_model
         if isinstance(model, str):
-            model = json.loads(model)
+            model = json.loads(model)          # the app's, already priced
+        else:
+            model = priced_cost_model(model)
         df = apply_cost_model(df, CostModel.from_dict(model),
                               rename_map=spec.get("rename_map"))
     # Privacy (#186): pseudonymise FIRST, on the whole log, so the numbering
@@ -404,11 +406,37 @@ def cost_columns():
     return own + ["cost:model"]
 
 
+def calendar():
+    """The business calendar the durations are measured on: BUSINESS_CALENDAR
+    when CLOCK is "working", else None (around the clock)."""
+    cal = globals().get("BUSINESS_CALENDAR")
+    return cal if cal and globals().get("CLOCK") == "working" else None
+
+
+def priced_cost_model(model):
+    """COST_MODEL as it prices events: on working time ("hours":
+    "calendar") with BUSINESS_CALENDAR (else the hours it carries), around
+    the clock with none."""
+    model = dict(model)
+    hours = model.get("hours") or ("calendar" if model.get("working_hours")
+                                   else "24/7")
+    model["working_hours"] = ((globals().get("BUSINESS_CALENDAR")
+                               or model.get("working_hours"))
+                              if hours == "calendar" else None)
+    return model
+
+
 def cost_params():
-    """The ``parameters`` entry that hands the cost columns to the overlay,
-    the family statistics and the split miner ({} without)."""
+    """The ``parameters`` entries that hand the cost columns, and on the
+    working clock the business calendar, to the overlay, the family
+    statistics and the split miner ({} without either)."""
+    out = {}
     cols = cost_columns()
-    return {"cost_columns": cols} if cols else {}
+    if cols:
+        out["cost_columns"] = cols
+    if calendar():
+        out["calendar"] = calendar()
+    return out
 
 
 def resource_params():
@@ -1145,7 +1173,8 @@ def _handover_fn() -> str:
         "        log, noise_threshold=NOISE_THRESHOLD)\n"
         "    tree, log = prune_tree(tree, log)\n"
         "    net = pm4py_ucm.discover_handover(log, res, tree=tree,\n"
-        "                                     cost_columns=cost_columns() or None)\n"
+        "                                     cost_columns=cost_columns() or None,\n"
+        "                                     calendar=calendar())\n"
         '    (OUT_DIR / "handover.svg").write_text(\n'
         "        handover_svg(net, colour_by=HANDOVER_COLOUR,\n"
         "                     min_count=HANDOVER_MIN_COUNT, currency=CURRENCY),\n"

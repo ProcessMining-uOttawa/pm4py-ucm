@@ -394,12 +394,18 @@ def _stub_hover(stub, currency: str = "") -> Optional[str]:
         return sum(vals) if vals else None
 
     time_total, label = total_of("total_time"), "service time inside"
+    key = "total_time"
     if time_total is None:
         time_total, label = total_of("sojourn_total_time"), "sojourn time inside"
+        key = "sojourn_total_time"
+    # Times measured on a business calendar say so ("work-h", #175).
+    working = any(str(_perf_metadata(r).get(key) or "").endswith("work-h")
+                  for r in refs)
     if time_total is not None:
-        text = f"{label}: total {_format_duration(time_total)}"
+        text = f"{label}: total {_format_duration(time_total, working)}"
         if entering:
-            text += f" · per case {_format_duration(time_total / entering)}"
+            text += (f" · per case "
+                     f"{_format_duration(time_total / entering, working)}")
         lines.append(text)
     cost_total = total_of("cost_total")
     if cost_total is not None:

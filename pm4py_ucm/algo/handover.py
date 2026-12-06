@@ -151,6 +151,9 @@ class HandoverNetwork:
     #: True when the network was mined with cost columns: the edges carry
     #: the cost of the work received and the performers their own cost.
     costed: bool = False
+    #: The clock the delays are measured on: ``"wall"`` or ``"working"``
+    #: (a business calendar's working time).
+    clock: str = "wall"
 
     #: Cases in the log, and how they were counted (``mode="model"``;
     #: in trace mode every case fits).
@@ -388,7 +391,7 @@ def _resolve_performers(frame, attributes: Sequence[str]):
 
 
 def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
-                 timestamp_col, start_col, cost_columns=None):
+                 timestamp_col, start_col, cost_columns=None, calendar=None):
     """``[(case_id, activities, performers, ends, starts, costs)]`` in log
     order, performers ``None`` where no priority attribute is set, and
     ``costs`` ``None`` without cost columns (else one float or ``None``
@@ -425,16 +428,25 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
         _cc = resolve_cost_columns(frame, cost_columns)
         if _cc:
             costs_all = event_costs(frame, _cc)
+    # Every instant as seconds on the chosen clock (epoch seconds, or a
+    # business calendar's working seconds, #175 stage 2): a delay is the
+    # difference of two of them.
+    from ..util.timing import clock_seconds
+    end_s = (pd.Series(clock_seconds(ends, calendar), index=ends.index)
+             if ends is not None else None)
+    start_s = (pd.Series(clock_seconds(starts, calendar), index=starts.index)
+               if starts is not None else None)
     out = []
     activities = frame[activity_col].astype(str)
     for cid, idx in frame.groupby(case_col, sort=False).indices.items():
         acts = activities.iloc[idx].tolist()
         perfs = frame["_perf"].iloc[idx].tolist()
         perfs = [p if isinstance(p, str) else None for p in perfs]
-        e = ([t.timestamp() if t == t else None
-              for t in ends.iloc[idx]] if ends is not None else [None] * len(idx))
-        s = ([t.timestamp() if t == t else None
-              for t in starts.iloc[idx]] if starts is not None else None)
+        e = ([float(t) if t == t else None
+              for t in end_s.iloc[idx]] if end_s is not None
+             else [None] * len(idx))
+        s = ([float(t) if t == t else None
+              for t in start_s.iloc[idx]] if start_s is not None else None)
         c = ([float(v) if v == v else None for v in costs_all.iloc[idx]]
              if costs_all is not None else None)
         out.append((str(cid), acts, perfs, e, s, c))
@@ -459,6 +471,7 @@ def discover_handover(
     activity_col: str = "concept:name",
     timestamp_col: str = "time:timestamp",
     start_timestamp_col: str = "start_timestamp",
+    calendar=None,
     **traversal_kwargs,
 ) -> HandoverNetwork:
     """Mine the hand-over network of ``log``.
@@ -502,13 +515,17 @@ def discover_handover(
 
     df = _as_dataframe(log)
     attributes = _resolve_attributes(resource_attribute)
+    from ..util.timing import calendar_from
+    calendar = calendar_from(calendar)
     cases, interval = _case_events(
         df, attributes, case_col=case_id_col, activity_col=activity_col,
         timestamp_col=timestamp_col, start_col=start_timestamp_col,
-        cost_columns=cost_columns)
+        cost_columns=cost_columns, calendar=calendar)
     net = HandoverNetwork(attributes=attributes, mode=mode, interval=interval,
                           total_cases=len(cases),
-                          costed=any(c[5] is not None for c in cases))
+                          costed=any(c[5] is not None for c in cases),
+                          clock="working" if calendar is not None
+                          else "wall")
 
     paths: Dict[Tuple[str, ...], Tuple[str, ...]] = {}
     node_ids = None
@@ -642,6 +659,7 @@ def performer_profile(
     activity_col: str = "concept:name",
     timestamp_col: str = "time:timestamp",
     start_timestamp_col: str = "start_timestamp",
+    calendar=None,
 ) -> List[Dict[str, Any]]:
     """One row per performer of ``net``: who they are, how much they do,
     what it costs and to whom they pass work — the *Performers at a
@@ -685,7 +703,10 @@ def performer_profile(
         end = pd.to_datetime(df[timestamp_col], utc=True, errors="coerce")
         start = pd.to_datetime(df[start_timestamp_col], utc=True,
                                errors="coerce")
-        frame["_svc"] = (end - start).dt.total_seconds()
+        # Service time on the network's clock (``calendar`` gives the
+        # working clock; pass the one the network was mined with).
+        from ..util.timing import calendar_from, seconds_between
+        frame["_svc"] = seconds_between(start, end, calendar_from(calendar))
     frame = frame[frame["_perf"].notna()]
     groups = frame.groupby("_perf", sort=False)
     acts = groups["_act"].nunique() if "_act" in frame else {}
