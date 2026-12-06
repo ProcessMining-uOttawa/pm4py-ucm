@@ -152,6 +152,15 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   Privacy: the app translates the computing calendar
   (`clock_calendar_json`) with `_privacy_mapping`, bundles via
   `sessions.privacy`, the export keeps `PRIVACY_MAPPING` for `calendar()`.
+  Cost along the model (#175, last item): `performance._BranchCostIndex`
+  climbs from an arc's `_tree_python_id` to the child of its fork's tree
+  node and sums the activities' `cost_total` there (duplicate labels
+  shared by leaf traversals); edge metrics `cost_branch_*`
+  (`COST_EDGE_METRICS` ⊂ `TRAVERSAL_METRICS`, so they trigger the
+  replay), the overlay window's edge *Cost* chip row. Per scenario:
+  `_scenario_cost_table` (cached on the synthesis fingerprint; scenarios
+  zip with `clustering.variants` in order) and `_scenario_cost_panel`
+  under the Simulation tab's coverage/compare figures.
 
 - **Family = Family + Compare** (#199): one view, the attribute row
   (`family_attr1/2` + Suggest popover) above `st.tabs(..., key="family_tab",

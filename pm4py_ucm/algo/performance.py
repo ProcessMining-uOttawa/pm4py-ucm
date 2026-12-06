@@ -65,7 +65,13 @@ Edges (:data:`EDGE_METRICS`):
   for single-timestamp logs; completion to start for interval logs).
   ``min``/``max`` combine across a multi-pair segment; the
   distribution-shape aggregates (median, std, percentiles) are kept
-  only for single-pair segments.
+  only for single-pair segments;
+* ``cost_branch_case`` / ``cost_branch_total`` / ``cost_branch_share`` —
+  on the arcs leaving a choice, a parallel fork or a loop: the cost of
+  the work on that branch per case that took it (per round for a loop's
+  redo path, with the rounds per looping case), in total, and as a share
+  of the log's cost. Need the log's costs and ``traversal`` + ``tree``
+  (:data:`COST_EDGE_METRICS`; see ``docs/metrics.md`` §11.7).
 
 Edge statistics are attributed via *segments*: every arc is walked
 backwards and forwards through routing bends, empty points and joins to
@@ -112,14 +118,20 @@ EDGE_METRICS = (
     "frequency", "case_frequency", "relative_frequency", "percentage",
     "mean_time", "median_time", "min_time", "max_time",
     "std_time", "p90_time", "p95_time", "total_time",
+    "cost_branch_case", "cost_branch_total", "cost_branch_share",
 )
+#: The edge metrics that price a branch of the model (issue #175): on the
+#: arcs leaving a choice, a parallel fork or a loop, the cost of the work
+#: on that branch. They need the log's costs AND the replay.
+COST_EDGE_METRICS = frozenset(
+    {"cost_branch_case", "cost_branch_total", "cost_branch_share"})
 
 #: Metrics computed by replaying the log on the process tree rather than
 #: by counting events / directly-follows pairs. They require
 #: ``traversal`` + ``tree`` to be passed to :func:`annotate_performance`;
 #: without them these metrics are simply absent.
 TRAVERSAL_METRICS = frozenset(
-    {"traversal_frequency", "traversal_percentage"})
+    {"traversal_frequency", "traversal_percentage"}) | COST_EDGE_METRICS
 
 
 @dataclass
@@ -499,6 +511,24 @@ def _format_cost(value: Optional[float]) -> Optional[str]:
     return f"{value:,.2f}"
 
 
+def _branch_cost_text(metric: str, entry: Dict[str, Any]) -> str:
+    """``310.00 per case`` / ``120.00 per round · 1.4 rounds`` /
+    ``48,000.00 on the branch`` / ``9% of cost`` (:func:`_edge_text`
+    marks a parallel branch ``∥`` once, so it is not read as an
+    alternative)."""
+    kind = entry.get("_cost_branch_kind")
+    mark = ""
+    if metric == "cost_branch_share":
+        return f"{mark}{entry[metric] * 100:.0f}% of cost"
+    if metric == "cost_branch_total":
+        return f"{mark}{_format_cost(entry[metric])} on the branch"
+    if kind == "loop":
+        rounds = entry.get("_cost_branch_rounds")
+        tail = f" · {rounds:.1f} rounds" if rounds else ""
+        return f"{_format_cost(entry[metric])} per round{tail}"
+    return f"{mark}{_format_cost(entry[metric])} per case"
+
+
 def _traversal_percentage_text(entry: Dict[str, float]) -> Optional[str]:
     """``25% of 258`` — a share always carries the base it divides.
 
@@ -558,11 +588,17 @@ def _edge_text(entry: Dict[str, float], metrics: Sequence[str],
             parts.append(f"{entry['relative_frequency'] * 100:.0f}%")
         elif m == "percentage" and percentage is not None:
             parts.append(f"{percentage * 100:.0f}%")
+        elif m in COST_EDGE_METRICS and m in entry:
+            parts.append(_branch_cost_text(m, entry))
         elif m in _TIME_PREFIX and m in entry:
             text = _format_duration(entry.get(m), working)
             if text:
                 parts.append(f"{_TIME_PREFIX[m]} {text}")
-    return " · ".join(parts) or None
+    text = " · ".join(parts)
+    if text and entry.get("_cost_branch_kind") == "parallel" and any(
+            m in COST_EDGE_METRICS and m in entry for m in metrics):
+        text = "∥ " + text
+    return text or None
 
 
 # ---------------------------------------------------------------------------
@@ -838,6 +874,10 @@ def _metric_value(metric: str, entry: Dict[str, float],
         return _format_duration(entry.get(metric), working)
     if metric in _COST_PREFIX and metric in entry:
         return _format_cost(entry.get(metric))
+    if metric == "cost_branch_share" and metric in entry:
+        return f"{entry[metric] * 100:.1f}%"
+    if metric in ("cost_branch_case", "cost_branch_total") and metric in entry:
+        return _format_cost(entry.get(metric))
     return None
 
 
@@ -887,6 +927,108 @@ class _TraversalIndex:
         if total:
             out["traversal_total"] = total
         return out
+
+
+class _BranchCostIndex:
+    """Prices the branches of the model (issue #175): the cost of the work
+    on each branch of a choice, a parallel fork or a loop's redo path.
+
+    A branch is a child subtree of the fork's tree node; its cost is the
+    cost of the log's events of the activities in it (an activity that
+    appears at several leaves is shared out by their traversal counts).
+    The cases that took it, and a loop's rounds, come from the replay.
+    Inert without traversal, tree or costs."""
+
+    def __init__(self, stats: "PerformanceStats",
+                 traversal: Optional["TraversalStats"], tree) -> None:
+        self._ok = False
+        if traversal is None or tree is None:
+            return
+        costs = {a: e.get("cost_total") for a, e in stats.activity.items()
+                 if e.get("cost_total") is not None}
+        if not costs:
+            return
+        from .discovery.variants.choice_signature import assign_node_ids
+        self._ids = assign_node_ids(tree)
+        self._t = traversal
+        self._by_py: Dict[int, Any] = {}
+        self._parent: Dict[int, Any] = {}
+        leaves: Dict[str, List[Any]] = {}
+        stack = [tree]
+        while stack:
+            node = stack.pop()
+            self._by_py[id(node)] = node
+            kids = list(getattr(node, "children", None) or [])
+            for k in kids:
+                self._parent[id(k)] = node
+                stack.append(k)
+            label = getattr(node, "label", None)
+            if not kids and label is not None:
+                leaves.setdefault(str(label), []).append(node)
+        # Each leaf's share of its activity's cost.
+        self._leaf_cost: Dict[int, float] = {}
+        for label, nodes in leaves.items():
+            total = costs.get(label)
+            if total is None:
+                continue
+            counts = [traversal.node_counts.get(self._ids.get(id(n)), 0)
+                      for n in nodes]
+            denom = sum(counts)
+            for n, c in zip(nodes, counts):
+                self._leaf_cost[id(n)] = (
+                    total * c / denom if denom else total / len(nodes))
+        self._total = float(sum(costs.values()))
+        self._ok = self._total > 0
+        self._cache: Dict[int, float] = {}
+
+    def _cost(self, node) -> float:
+        key = id(node)
+        if key not in self._cache:
+            kids = list(getattr(node, "children", None) or [])
+            self._cache[key] = (sum(self._cost(k) for k in kids) if kids
+                                else self._leaf_cost.get(key, 0.0))
+        return self._cache[key]
+
+    def entry(self, connection) -> Optional[Dict[str, Any]]:
+        """The branch-cost fields of an arc leaving a fork, or None."""
+        if not self._ok:
+            return None
+        fork = self._by_py.get(getattr(connection.source, "_tree_python_id",
+                                       None))
+        node = self._by_py.get(getattr(connection, "_tree_python_id", None))
+        if fork is None or node is None or node is fork:
+            return None
+        # Climb from the arc's own subtree to the fork's child.
+        while id(node) in self._parent and self._parent[id(node)] is not fork:
+            node = self._parent[id(node)]
+        if self._parent.get(id(node)) is not fork:
+            return None
+        op = _tree_op(fork)
+        kids = list(fork.children)
+        nid = self._ids.get(id(node))
+        cases = self._t.node_cases.get(nid) or 0
+        walks = self._t.node_counts.get(nid) or 0
+        cost = self._cost(node)
+        out: Dict[str, Any] = {"cost_branch_total": cost,
+                               "cost_branch_share": cost / self._total}
+        if op == "*":
+            if kids.index(node) != 1 or not walks:
+                return None
+            out["_cost_branch_kind"] = "loop"
+            out["cost_branch_case"] = cost / walks
+            out["_cost_branch_rounds"] = walks / cases if cases else None
+        else:
+            if not cases:
+                return None
+            out["_cost_branch_kind"] = ("parallel" if op in ("+", "o")
+                                        else "choice")
+            out["cost_branch_case"] = cost / cases
+        return out
+
+
+def _tree_op(node) -> Optional[str]:
+    op = getattr(node, "operator", None)
+    return getattr(op, "value", op) if op is not None else None
 
 
 def _add_metric_metadata(element, metrics: Sequence[str],
@@ -971,6 +1113,7 @@ def annotate_performance(
     _strip_perf(target_maps)
     resolver = _SegmentResolver(ucm)
     traversals = _TraversalIndex(traversal, tree)
+    branch_costs = _BranchCostIndex(stats, traversal, tree)
     _annotate_performers(target_maps, stats)
 
     for m in target_maps:
@@ -1002,6 +1145,11 @@ def annotate_performance(
             entry = _aggregate_pair_stats(
                 stats, prevs, resolver.next_activities(c),
             ) if prevs else None
+            bc = (branch_costs.entry(c)
+                  if isinstance(c.source, (UCM.OrFork, UCM.AndFork))
+                  else None)
+            if entry is None and bc is not None:
+                entry = {}
             if entry is None:
                 # No directly-follows evidence for this arc. Replay still
                 # has something to say — indeed this is exactly the case
@@ -1063,6 +1211,8 @@ def annotate_performance(
                 total=(traversals.count(c.source)
                        if isinstance(c.source, UCM.OrFork) else None),
             )
+            if bc:
+                entry = {**entry, **bc}
             try:
                 branch = c.source.succ_connections.index(c)
             except ValueError:
