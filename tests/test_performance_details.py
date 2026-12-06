@@ -104,10 +104,13 @@ def _first(ucm, cls):
 
 class TestConstants:
 
-    def test_traversal_metrics_are_the_two_replay_metrics(self):
-        """§9: the replay-based metrics, both selectable on edges."""
+    def test_traversal_metrics_are_the_replay_metrics(self):
+        """§9: the replay-based metrics, all selectable on edges: the two
+        counts, and the branch costs (§11.7), which read the replay's
+        cases and rounds."""
+        from pm4py_ucm.algo.performance import COST_EDGE_METRICS
         assert TRAVERSAL_METRICS == {"traversal_frequency",
-                                     "traversal_percentage"}
+                                     "traversal_percentage"} | COST_EDGE_METRICS
         assert TRAVERSAL_METRICS <= set(EDGE_METRICS)
         assert "traversal_frequency" in NODE_METRICS
 
