@@ -2079,7 +2079,11 @@ st.markdown(
       /* The rail's buttons (Rename activities…, Log columns…,
          Split by attribute…) read like its expander headers: icon and
          text on the left, not centred. */
-      section[data-testid="stSidebar"] .stButton > button {
+      /* Any depth: a button with help= sits inside Streamlit's tooltip
+         wrapper (stTooltipHoverTarget), which ``.stButton > button`` missed,
+         and the label is laid out by the button's inner div. */
+      section[data-testid="stSidebar"] .stButton button,
+      section[data-testid="stSidebar"] .stButton button > div {
         justify-content: flex-start;
         text-align: left;
       }
