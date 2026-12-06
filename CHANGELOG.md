@@ -89,7 +89,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   calendars per role and resource, and what branches and scenarios cost.
   The main tutorial gains repeated events and pseudonymising a log; the
   families tutorial, which attribute is worth a split (`suggest_splits`).
-  Every notebook re-run on this version.
+  Every public function of `pm4py_ucm` is now shown in a notebook (the
+  case filters, wide tables, pruning, model validation, the performer
+  profile, fitted decomposition, BPMN as a string or per family member,
+  the attribute ranker, scenario checks and variant sub-logs), except the
+  three `view_*` functions, which open a desktop viewer. Every notebook
+  re-run on this version.
 - **Notebooks kept in step**: `tests/test_notebook_coverage.py` fails when
   a public name of `pm4py_ucm` appears in no demo notebook and is not
   excused, when a notebook is missing from the READMEs or committed

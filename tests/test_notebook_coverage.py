@@ -35,29 +35,12 @@ RESULT_TYPES = {
 #: Public functions no notebook shows yet. Shrink this list; do not grow it
 #: without a reason a reviewer would accept.
 NOT_YET_DEMONSTRATED = {
-    "convert_to_bpmn_xml": "write_bpmn is shown; this is its in-memory twin",
-    "view_ucm": "opens a viewer window, which a committed notebook cannot show",
-    "view_ucm_family": "opens a viewer window",
-    "view_handover": "opens a viewer window",
-    "write_bpmn_family": "write_ucm_family is shown; BPMN twin",
-    "filter_log_by_variants": "not yet demonstrated",
-    "filter_endpoints": "not yet demonstrated",
-    "filter_trace_length": "not yet demonstrated",
-    "filter_cases_with": "not yet demonstrated",
-    "filter_cases_without": "not yet demonstrated",
-    "wide_to_long": "not yet demonstrated (wide logs, docs/wide_logs.md)",
-    "wide_layout": "not yet demonstrated (wide logs)",
-    "wide_layout_from_dict": "not yet demonstrated (wide logs)",
-    "resolve_variant_names": "not yet demonstrated",
-    "prune_infrequent_paths": "not yet demonstrated",
-    "performer_profile": "not yet demonstrated",
-    "traverse_scenario": "traverse_all is shown; one-scenario form",
-    "check_traversal": "not yet demonstrated",
-    "required_max_hit_count": "not yet demonstrated",
-    "validate_ucm": "not yet demonstrated",
-    "check_ucm": "not yet demonstrated",
-    "suggest_decomposition": "not yet demonstrated",
-    "rank_partition_attributes": "suggest_splits is shown; the older ranker",
+    "view_ucm": "opens the system image viewer: nothing a committed "
+                "notebook can show (save_vis_ucm is shown instead)",
+    "view_ucm_family": "opens the system image viewer (save_vis_ucm_family "
+                       "is shown instead)",
+    "view_handover": "opens the system image viewer (save_vis_handover is "
+                     "shown instead)",
 }
 
 

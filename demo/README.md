@@ -25,23 +25,30 @@ notebook-aware editor. Its sections:
 
 1. Loading the event log, **filtering** it before mining (variants,
    activities, a time window) and **renaming / merging** activities — what
-   the web app's log filters and rename dialog do — reading a log
-   that comes as a **Parquet file or an Excel workbook**, **collapsing
-   repeated events**, and **pseudonymising** a log before sharing it.
-2. Discovering a first UCM, rendering it as PNG and writing the `.jucm`.
+   the web app's log filters and rename dialog do — the **case filters**
+   (endpoints, length, with / without activities), reading a log that
+   comes as a **Parquet file, an Excel workbook or a wide table** (one row
+   per case), **collapsing repeated events**, and **pseudonymising** a log
+   before sharing it.
+2. Discovering a first UCM, rendering it as PNG and writing the `.jucm`;
+   **pruning infrequent paths**, and checking the model is well-formed
+   (`validate_ucm`, `check_ucm`).
 3. Switching to the BPMN-flavoured rendering.
 4. Mining performers giving priority to roles vs individual
    resources, with both visualisations — and the **hand-over of work**
    between them (`discover_handover`, `save_vis_handover`): who hands
-   work to whom, how often, with what delay, counted along the model.
+   work to whom, how often, with what delay, counted along the model —
+   and the per-performer profile (`performer_profile`).
 5. Providing manual performer mappings — and watching the
    deterministic colour hashing follow the new team names.
 6. Hierarchical decomposition: the four boundary rules
    (`on_root_sequence`, `on_parallel`, `on_alternative`, `on_loop`) in
    isolation, the combined `"auto"` preset, filtering to a single map, and
-   rendering as **navigable SVG** (click a stub to reach its plug-in map).
+   rendering as **navigable SVG** (click a stub to reach its plug-in map),
+   and sizes fitted to the tree (`suggest_decomposition`).
 7. Round-tripping a model through `.jucm` (open in jUCMNav, read
-   it back here), and exporting it to standard **BPMN 2.0**.
+   it back here), and exporting it to standard **BPMN 2.0** (to a file or
+   a string).
 8. Programmatic construction — both directly against the `UCM`
    object model and from a hand-built process tree.
 9. Smaller helpers worth knowing: `discover_resources`,
@@ -75,7 +82,9 @@ real log:
    traversal semantics, then measuring **coverage** (elements and path
    segments, separately, against the whole model) and comparing two
    scenarios **A vs B** — including painting either highlight onto the
-   diagram as SVG.
+   diagram as SVG; checking a model before publishing it
+   (`check_traversal`, `required_max_hit_count`), running one scenario,
+   and cutting the log to chosen variants (`filter_log_by_variants`).
 
 Requires `pm4py` (for reading XES). The data-driven sections and the
 capstone use `scikit-learn`, which installs with the package. Outputs land
@@ -88,12 +97,13 @@ in `tutorial_output/`. The simulator's semantics are specified in
 overlays on `ClaimsPaymentLog`:
 
 1. Detecting the case-constant attributes usable as partition axes,
-   and asking which one is worth a split (`suggest_splits`).
+   asking which one is worth a split (`suggest_splits`), and ranking them
+   for a family (`rank_partition_attributes`).
 2. Previewing the partition (a coverage table) *before* mining.
 3. Mining one UCM per combination and rendering the family as a
    stack / matrix grid with per-cell `n (%)` captions.
-4. Exporting: one `.jucm` per cell (zip) and the combined single-file
-   form with shared definitions.
+4. Exporting: one `.jucm` per cell (zip), the combined single-file
+   form with shared definitions, and the family as BPMN 2.0.
 5. Assembling the **umbrella** — the shared skeleton with dynamic
    stubs at the points of divergence, attribute-guarded plug-ins,
    resource variation as variation, and executable **path scenarios**
