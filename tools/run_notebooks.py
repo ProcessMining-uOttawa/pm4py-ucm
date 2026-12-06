@@ -15,7 +15,9 @@ Graphviz ``dot`` binary.
 from __future__ import annotations
 
 import argparse
+import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -23,6 +25,50 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO = ROOT / "demo"
+
+
+#: A local absolute path in an output (a warning's file name, a traceback):
+#: a Windows user folder, or a Unix home.
+LOCAL_PATH = re.compile(
+    r"[A-Za-z]:(?:\\\\|\\|/)Users(?:\\\\|\\|/)[^\\/\"\s]+"
+    r"|/(?:home|Users)/[^/\"\s]+")
+
+
+def scrub(path: Path) -> int:
+    """Replace local absolute paths in the notebook's outputs: this checkout
+    becomes ``<repo>``, any other user folder ``~``. Returns how many were
+    replaced. The outputs are committed and published; a user name or a
+    machine's layout has no place in them."""
+    nb = json.loads(path.read_text(encoding="utf-8"))
+    roots = sorted({str(ROOT), str(ROOT).replace("\\", "\\\\"),
+                    ROOT.as_posix()}, key=len, reverse=True)
+    n = 0
+
+    def clean(text: str) -> str:
+        nonlocal n
+        for r in roots:
+            if r in text:
+                n += text.count(r)
+                text = text.replace(r, "<repo>")
+        text, k = LOCAL_PATH.subn("~", text)
+        n += k
+        return text
+
+    for cell in nb.get("cells", []):
+        for out in cell.get("outputs", []) or []:
+            for key in ("text", "traceback"):
+                if key in out:
+                    v = out[key]
+                    out[key] = ([clean(x) for x in v] if isinstance(v, list)
+                                else clean(v))
+            for mime, v in (out.get("data") or {}).items():
+                if mime.startswith("text/"):
+                    out["data"][mime] = ([clean(x) for x in v]
+                                         if isinstance(v, list) else clean(v))
+    if n:
+        path.write_text(json.dumps(nb, indent=1, ensure_ascii=False) + "\n",
+                        encoding="utf-8")
+    return n
 
 
 def run(path: Path, check: bool, timeout: int) -> tuple[bool, str]:
@@ -43,6 +89,8 @@ def run(path: Path, check: bool, timeout: int) -> tuple[bool, str]:
         if check:
             target.unlink(missing_ok=True)
     if proc.returncode == 0:
+        if not check:
+            scrub(path)
         return True, ""
     err = [ln for ln in proc.stderr.splitlines()
            if "Error" in ln or "error" in ln]
@@ -56,6 +104,9 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true",
                     help="run copies and leave the committed notebooks as "
                          "they are")
+    ap.add_argument("--scrub-only", action="store_true",
+                    help="only remove local paths from the committed "
+                         "outputs; run nothing")
     ap.add_argument("--timeout", type=int, default=1800,
                     help="seconds per cell (default 1800)")
     args = ap.parse_args(argv)
@@ -65,6 +116,10 @@ def main(argv=None) -> int:
     if not books:
         print("no notebook matches")
         return 1
+    if args.scrub_only:
+        for p in books:
+            print(f"{p.name}: {scrub(p)} local path(s) removed")
+        return 0
     failed = []
     for p in books:
         t0 = time.time()

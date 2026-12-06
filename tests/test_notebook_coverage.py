@@ -119,3 +119,16 @@ def test_notebooks_are_committed_with_their_outputs():
                  if c["cell_type"] == "code" and "".join(c["source"]).strip()
                  and c.get("execution_count") is None]
         assert not unrun, f"{name}: code cells never run: {unrun}"
+
+
+def test_outputs_carry_no_local_paths():
+    """Committed outputs are published: no user folder or home directory
+    in a warning or traceback (``tools/run_notebooks.py`` scrubs them)."""
+    import sys
+    sys.path.insert(0, str(ROOT / "tools"))
+    from run_notebooks import LOCAL_PATH
+    for path in DEMO.glob("*.ipynb"):
+        nb = json.loads(path.read_text(encoding="utf-8"))
+        outs = json.dumps([c.get("outputs", []) for c in nb["cells"]])
+        found = LOCAL_PATH.findall(outs)
+        assert not found, f"{path.name}: local paths in outputs: {found[:3]}"
