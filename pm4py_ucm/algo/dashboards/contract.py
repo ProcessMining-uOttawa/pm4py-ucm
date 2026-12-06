@@ -229,6 +229,12 @@ class FactTable:
     cost: bool = False
     #: The label shown after a cost ("CAD"); display only.
     currency: str = ""
+    #: The clock durations are measured on: ``"wall"``, or ``"working"``
+    #: when built with ``calendar=`` (a business calendar, issue #175):
+    #: the ``wdt`` / ``wsdt`` buffers then hold the working seconds from
+    #: the case start, which every duration metric reads instead of
+    #: ``dt`` / ``sdt``. Dates and event order stay on ``start + dt``.
+    clock: str = "wall"
     #: True when the table carries the per-case hand-over columns
     #: (``ho_n``, ``ho_kept``, ``ho_perf``, ``ho_maxd``, ``ho_sumd``): built
     #: with ``handover=`` a mined :class:`~pm4py_ucm.algo.handover.HandoverNetwork`.
@@ -258,6 +264,7 @@ class FactTable:
                 "handover": bool(self.handover),
                 "cost": bool(self.cost),
                 "currency": self.currency or "",
+                "clock": self.clock or "wall",
             },
             "activities": self.activities,
             "resources": self.resources,
@@ -641,6 +648,7 @@ def build_fact_table(
     handover=None,
     cost_columns=None,
     currency: str = "",
+    calendar=None,
 ) -> FactTable:
     """Build the client-side fact table for ``log_df``.
 
@@ -680,6 +688,11 @@ def build_fact_table(
         set), read by the ``caseCost`` / ``actCost`` metrics;
         :attr:`FactTable.cost` is then true. ``currency`` is the label
         shown after a cost.
+    calendar
+        A :class:`~pm4py_ucm.util.timing.BusinessCalendar` (or its dict):
+        every duration metric is then measured in its working time, from
+        the ``wdt`` / ``wsdt`` buffers, and :attr:`FactTable.clock` is
+        ``"working"``.
 
     Returns
     -------
@@ -798,6 +811,34 @@ def build_fact_table(
             attrs.append(b_attr)
             buffers[b_attr.buffer] = b_buffer
 
+    # The working clock (#175 stage 2): working seconds from the case start
+    # to each completion (``wdt``) and start (``wsdt``), computed here once
+    # so the browser never does calendar arithmetic. A difference of two
+    # of them is the working time between the two instants.
+    clock = "wall"
+    if calendar is not None:
+        from ...util.timing import calendar_from
+        cal = calendar_from(calendar)
+        if cal is not None:
+            clock = "working"
+            aware = getattr(getattr(pd.to_datetime(
+                df[timestamp_col], errors="coerce"), "dt", None), "tz",
+                None) is not None
+
+            def _clk(sec):
+                t = pd.to_datetime(pd.Series(np.asarray(sec, dtype=np.int64)),
+                                   unit="s", utc=aware)
+                return np.rint(cal.clock(t))
+
+            case_clk = np.repeat(_clk(starts), counts)
+            buffers["wdt"] = np.clip(_clk(ts) - case_clk, 0, None).astype(
+                np.uint32)
+            if interval:
+                wsdt = np.clip(_clk(np.where(bad, ts, sts)) - case_clk, 0,
+                               None).astype(np.uint32)
+                wsdt[bad] = np.iinfo(np.uint32).max
+                buffers["wsdt"] = wsdt
+
     has_cost = False
     if cost_columns:
         from ..cost import event_costs, resolve_cost_columns
@@ -831,5 +872,6 @@ def build_fact_table(
         handover=has_handover,
         cost=has_cost,
         currency=str(currency or ""),
+        clock=clock,
         case_ids=list(case_ids),
     )

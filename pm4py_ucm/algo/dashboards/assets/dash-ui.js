@@ -92,7 +92,10 @@ function donutPath(cx, cy, rIn, rOut, a0, a1) {
  */
 export function axisTicks(max, unit) {
   let scale = 1, suffix = "";
-  if (unit === "d") {
+  if (unit === "d" && E.isWorking()) {
+    // Working time: always hours (fmtDays says why).
+    scale = 24; suffix = " work-h";
+  } else if (unit === "d") {
     if (max >= 1) suffix = " d";
     else if (max * 24 >= 1) { scale = 24; suffix = " h"; }
     else if (max * 1440 >= 1) { scale = 1440; suffix = " m"; }

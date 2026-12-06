@@ -528,8 +528,11 @@ def _fact_table(log_bytes: bytes, log_kind: str, csv_columns,
                 behaviour_noise: Optional[float] = None,
                 prune_spec: Tuple = (), handover_fp: str = "",
                 _handover=None, cost_columns: Tuple = (),
-                currency: str = ""):
+                currency: str = "", calendar_json: str = ""):
     """The per-case fact table the Dashboards view computes over.
+
+    ``calendar_json`` is the business calendar on the working clock (every
+    duration metric then counts working time, #175 stage 2), else ``""``.
 
     ``behaviour_noise`` is the miner's noise threshold when the cases'
     **behavioural variants** should ride along as a segment axis, else
@@ -571,7 +574,8 @@ def _fact_table(log_bytes: bytes, log_kind: str, csv_columns,
     return build_fact_table(df, log_name=log_name, behaviour=behaviour,
                             handover=_handover,
                             cost_columns=list(cost_columns) or None,
-                            currency=currency)
+                            currency=currency,
+                            calendar=calendar_json or None)
 
 
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
@@ -581,7 +585,8 @@ def _dashboard_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
                            behaviour_noise: Optional[float] = None,
                            prune_spec: Tuple = (), handover_fp: str = "",
                            _handover=None, cost_columns: Tuple = (),
-                           currency: str = "") -> str:
+                           currency: str = "",
+                           calendar_json: str = "") -> str:
     """Dashboards proposed from the log itself, as JSON (``"[]"`` if none).
 
     Takes ``_fact_table``'s own arguments rather than the table, so the key
@@ -598,7 +603,7 @@ def _dashboard_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
         table = _fact_table(log_bytes, log_kind, csv_columns, log_name,
                             filter_spec, _file_hash, behaviour_noise,
                             prune_spec, handover_fp, _handover,
-                            cost_columns, currency)
+                            cost_columns, currency, calendar_json)
         return _json.dumps(suggest_dashboards(table))
     except Exception:
         return "[]"
@@ -5718,10 +5723,11 @@ with st.sidebar:
             "Durations", list(_calwin.CLOCKS), key="cfg_clock",
             format_func=lambda c: _calwin.CLOCKS[c], required=True,
             width="stretch",
-            help="Every duration in the Model, Family and Organisation "
-                 "views, measured around the clock or in the business "
-                 "calendar's working time (shown in work-h). The "
-                 "dashboards still count around the clock.")
+            help="Every duration in the app (the Model, Family, "
+                 "Organisation and Dashboards views), measured around the "
+                 "clock or in the business calendar's working time "
+                 "(shown in work-h). Dates, and the log filters, stay on "
+                 "the calendar.")
     # Slot for the two pre-mining transforms (activity rename + log
     # filters): log-level windows, so they sit under the card, in the order
     # they apply. They are *rendered* later — they need the loaded log,
@@ -10905,7 +10911,7 @@ if _view == "Dashboards":
     _ho_net, _ho_fp = _handover_net_for_dashboard(
         mined, log_bytes, log_kind, csv_columns, noise_threshold,
         filter_spec, prune_spec, resource_attribute, file_hash,
-        cost_columns)
+        cost_columns, clock_calendar_json)
     if (_ho_net is None and resource_attribute.strip() and mined is not None
             and not split_attribute):
         if st.button("Mine the hand-over network", key="ho_mine_dash",
@@ -10919,7 +10925,8 @@ if _view == "Dashboards":
     try:
         _ft = _fact_table(log_bytes, log_kind, csv_columns, log_name,
                           filter_spec, file_hash, _bv_noise, prune_spec,
-                          _ho_fp, _ho_net, cost_columns, currency)
+                          _ho_fp, _ho_net, cost_columns, currency,
+                          clock_calendar_json)
     except Exception as exc:
         st.error(
             f"Could not prepare dashboard data: {type(exc).__name__}: {exc}"
@@ -10989,7 +10996,8 @@ if _view == "Dashboards":
     _sugg_json = _dashboard_suggestions(log_bytes, log_kind, csv_columns,
                                         log_name, filter_spec, file_hash,
                                         _bv_noise, prune_spec, _ho_fp,
-                                        _ho_net, cost_columns, currency)
+                                        _ho_net, cost_columns, currency,
+                                        clock_calendar_json)
     _sugg = _json.loads(_sugg_json)
     _specs_json = _json.dumps(_sugg[0]["specs"] if _sugg
                               else _DEFAULT_DASHBOARD_SPECS)

@@ -25,8 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `compute_performance_stats` / `annotate_performance` (parameters),
   `case_durations`, `compute_family_stats`, `discover_handover`,
   `performer_profile`; projects carry `business_calendar` and `clock`, the
-  exported script `BUSINESS_CALENDAR` / `CLOCK`. The dashboards still
-  count around the clock (their worked buffers come next).
+  exported script `BUSINESS_CALENDAR` / `CLOCK`.
+- **Dashboards on the working clock** (issue #175, stage 2, second part):
+  with the switch on *Working time*, every duration metric of the
+  dashboards (case duration, time between activities, service, waiting
+  and sojourn times, edge times, hand-over delays, and `duration()` in ƒ)
+  counts the business calendar's working time and reads in `work-h`,
+  axes included; dates and the time axes stay on the calendar. The fact
+  table carries two more buffers, `wdt` / `wsdt` (`build_fact_table(
+  calendar=…)`), and the JavaScript engine reads them as the Python one
+  does.
 
 - **Cost model** (issue #175, stage 1): hourly rates per role and per
   resource (a resource's own rate wins, a default rate covers the rest),

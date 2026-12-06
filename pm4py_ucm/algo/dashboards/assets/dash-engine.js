@@ -80,6 +80,12 @@ function b64ToBytes(b64) {
 }
 
 /** Decode a contract payload into the table the rest of this module reads. */
+// The page's clock: set by decodePayload (one table per page). On the working
+// clock a duration is hours of working time, "26.5 work-h" (a working day
+// is not 24 hours). Mirrors fmt_work in engine.py.
+let WORKING = false;
+export function isWorking() { return WORKING; }
+
 export function decodePayload(payload) {
   if (payload.version !== CONTRACT_VERSION) {
     throw new Error(
@@ -107,6 +113,7 @@ export function decodePayload(payload) {
     handover: !!payload.log.handover,
     cost: !!payload.log.cost,
     currency: payload.log.currency || "",
+    clock: payload.log.clock || "wall",
     activities: payload.activities,
     resources: payload.resources || [],
     attributes: payload.attributes || [],
@@ -117,6 +124,12 @@ export function decodePayload(payload) {
   t.starts = buffers.start;
   t.act = buffers.act;
   t.dt = buffers.dt;
+  // Durations read the table's clock: working seconds from the case start
+  // (wdt / wsdt, computed in Python with the business calendar, #175) on
+  // the working clock, else dt / sdt. Dates and event order read dt.
+  t.working = t.clock === "working" && !!buffers.wdt;
+  t.ddt = t.working ? buffers.wdt : buffers.dt;
+  WORKING = t.working;
   t._cache = {};
   return t;
 }
@@ -190,9 +203,19 @@ function perCaseMean(t, keep, value) {
   return out;
 }
 
-/** Previous event's dt within the case, NaN at a case's first event. */
+/** Previous event's duration offset within the case (on the table's
+ * clock), NaN at a case's first event. */
 function prevDt(t, j, i) {
-  return j > t.off[i] ? t.dt[j - 1] : NaN;
+  return j > t.off[i] ? t.ddt[j - 1] : NaN;
+}
+
+/** Start offset of event j on the table's clock (for durations), NaN when
+ * absent/invalid. Mirror of engine._sdt(table, durations=True). */
+function sdtDurOf(t, j) {
+  const b = t.working && t.buffers.wsdt ? t.buffers.wsdt : t.buffers.sdt;
+  if (!b) return NaN;
+  const v = b[j];
+  return v === SENTINEL.uint32 ? NaN : v;
 }
 
 /** Start-time delta of event j, or NaN when absent/invalid. */
@@ -217,7 +240,7 @@ export function perCaseValues(t, metric, params) {
     case "duration": {
       // dt counts from the case start (the earliest start on an interval
       // log), so the last dt is earliest start to latest completion.
-      for (let i = 0; i < n; i++) out[i] = t.dt[t.off[i + 1] - 1] / DAY;
+      for (let i = 0; i < n; i++) out[i] = t.ddt[t.off[i + 1] - 1] / DAY;
       return out;
     }
     case "eventCount": {
@@ -278,7 +301,7 @@ export function perCaseValues(t, metric, params) {
       const a = firstOccurrence(t, actCode(t, p.from));
       const b = firstFollowing(t, a, actCode(t, p.to));
       for (let i = 0; i < n; i++) {
-        if (a[i] >= 0 && b[i] >= 0) out[i] = (t.dt[b[i]] - t.dt[a[i]]) / DAY;
+        if (a[i] >= 0 && b[i] >= 0) out[i] = (t.ddt[b[i]] - t.ddt[a[i]]) / DAY;
       }
       return out;
     }
@@ -324,19 +347,19 @@ export function perCaseValues(t, metric, params) {
     }
     case "actSojourn": {
       const code = actCode(t, p.activity);
-      return perCaseMeanFor(t, code, (j, i) => (t.dt[j] - prevDt(t, j, i)) / DAY);
+      return perCaseMeanFor(t, code, (j, i) => (t.ddt[j] - prevDt(t, j, i)) / DAY);
     }
     case "actService": {
       if (!t.buffers.sdt) return out;
       const code = actCode(t, p.activity);
-      return perCaseMeanFor(t, code, (j) => (t.dt[j] - sdtOf(t, j)) / DAY);
+      return perCaseMeanFor(t, code, (j) => (t.ddt[j] - sdtDurOf(t, j)) / DAY);
     }
     case "actWaiting": {
       if (!t.buffers.sdt) return out;
       const code = actCode(t, p.activity);
       // Negative waiting = the activity started before the previous event
       // finished. Real concurrency, kept rather than clamped.
-      return perCaseMeanFor(t, code, (j, i) => (sdtOf(t, j) - prevDt(t, j, i)) / DAY);
+      return perCaseMeanFor(t, code, (j, i) => (sdtDurOf(t, j) - prevDt(t, j, i)) / DAY);
     }
     case "edgeFreq":
     case "edgeTime":
@@ -352,7 +375,7 @@ export function perCaseValues(t, metric, params) {
           reached = true;
           if (j + 1 < t.off[i + 1] && t.act[j + 1] === tgt) {
             count++;
-            sum += (t.dt[j + 1] - t.dt[j]) / DAY;
+            sum += (t.ddt[j + 1] - t.ddt[j]) / DAY;
           }
         }
         if (metric === "edgeFreq") out[i] = count;
@@ -910,6 +933,12 @@ const withSeparators = (v) => roundHalfAway(v).toLocaleString("en-US");
 // hours → minutes → seconds) so a short duration reads "2.4 h" or "43 m",
 // not "0.0 d". Mirrors fmt_days in engine.py.
 export function fmtDays(value) {
+  if (WORKING) {
+    const h = value * 24;
+    return Math.abs(h) >= 100
+      ? `${withSeparators(h)} work-h`
+      : `${roundHalfAway(h, 1).toFixed(1)} work-h`;
+  }
   const a = Math.abs(value);
   if (a >= 1) {
     return a >= 100

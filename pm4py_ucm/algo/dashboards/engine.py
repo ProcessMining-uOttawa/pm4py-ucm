@@ -160,12 +160,26 @@ def _per_case_mean(table: FactTable, event_mask, values):
     return out
 
 
-def _prev_dt(table: FactTable):
+def _working(table: FactTable) -> bool:
+    """Whether the table measures durations in working time (#175)."""
+    return (getattr(table, "clock", "wall") == "working"
+            and "wdt" in table.buffers)
+
+
+def _dur_dt(table: FactTable):
+    """``[n_events]`` completion offsets for **durations**: the working
+    seconds from the case start on the working clock (``wdt``), else
+    ``dt``. Dates and event order always read ``dt``."""
+    return table.buffers["wdt"] if _working(table) else table.dt
+
+
+def _prev_dt(table: FactTable, dt=None):
     """``[n_events]`` completion time of the previous event in the same
-    case, ``NaN`` at each case's first event."""
+    case, ``NaN`` at each case's first event (``dt``: the offsets to
+    read, by default the wall-clock ones)."""
     import numpy as np
 
-    dt = table.dt.astype(np.float64)
+    dt = (table.dt if dt is None else dt).astype(np.float64)
     prev = np.full(dt.shape, np.nan)
     prev[1:] = dt[:-1]
     first = table.offsets[:-1].astype(np.int64)
@@ -173,13 +187,16 @@ def _prev_dt(table: FactTable):
     return prev
 
 
-def _sdt(table: FactTable):
-    """``[n_events]`` start-time delta, ``NaN`` where absent/invalid."""
+def _sdt(table: FactTable, durations: bool = False):
+    """``[n_events]`` start-time delta, ``NaN`` where absent/invalid
+    (``durations``: on the table's clock, ``wsdt`` when working)."""
     import numpy as np
 
     if "sdt" not in table.buffers:
         return None
     raw = table.buffers["sdt"]
+    if durations and _working(table) and "wsdt" in table.buffers:
+        raw = table.buffers["wsdt"]
     out = raw.astype(np.float64)
     out[raw == np.iinfo(raw.dtype).max] = np.nan
     return out
@@ -230,7 +247,9 @@ def per_case_values(table: FactTable, metric: str,
     p = params or {}
     n = table.n_cases
     off = table.offsets.astype(np.int64)
-    dt = table.dt.astype(np.float64)
+    # Every duration below reads the table's clock (working time with a
+    # business calendar); dates never come through here.
+    dt = _dur_dt(table).astype(np.float64)
 
     if metric == "custom":
         return custom_values(table, p.get("formula", ""))
@@ -332,11 +351,12 @@ def per_case_values(table: FactTable, metric: str,
 
     if metric == "actSojourn":
         code = _act_code(table, p.get("activity", ""))
-        mask = (table.act_codes == code) & np.isfinite(_prev_dt(table))
-        return _per_case_mean(table, mask, (dt - _prev_dt(table)) / DAY)
+        prev = _prev_dt(table, dt)
+        mask = (table.act_codes == code) & np.isfinite(prev)
+        return _per_case_mean(table, mask, (dt - prev) / DAY)
 
     if metric == "actService":
-        sdt = _sdt(table)
+        sdt = _sdt(table, durations=True)
         if sdt is None:
             return np.full(n, np.nan)
         code = _act_code(table, p.get("activity", ""))
@@ -344,11 +364,11 @@ def per_case_values(table: FactTable, metric: str,
         return _per_case_mean(table, mask, (dt - sdt) / DAY)
 
     if metric == "actWaiting":
-        sdt = _sdt(table)
+        sdt = _sdt(table, durations=True)
         if sdt is None:
             return np.full(n, np.nan)
         code = _act_code(table, p.get("activity", ""))
-        prev = _prev_dt(table)
+        prev = _prev_dt(table, dt)
         mask = (table.act_codes == code) & np.isfinite(sdt) & np.isfinite(prev)
         # Negative waiting means the activity started before the previous
         # event finished — real concurrency, kept rather than clamped.
@@ -1139,6 +1159,21 @@ def round_half_away(value: float, digits: int = 0) -> float:
     return math.copysign(math.floor(abs(value) * m + 0.5) / m, value)
 
 
+#: The unit a working-time duration is written in (always hours: a
+#: working "day" is not 24 hours). Same as the overlay's.
+WORKING_UNIT = "work-h"
+
+
+def fmt_work(value: float) -> str:
+    """A working-time duration given in days (of 86,400 working seconds),
+    in hours: ``"26.5 work-h"``. Mirrors fmtDays in dash-engine.js on the
+    working clock."""
+    h = value * 24
+    if abs(h) >= 100:
+        return f"{int(round_half_away(h)):,} {WORKING_UNIT}"
+    return f"{round_half_away(h, 1):.1f} {WORKING_UNIT}"
+
+
 def fmt_days(value: float) -> str:
     """A duration given in DAYS, shown in the largest unit that keeps it
     legible: days when ≥ 1 d, else hours, else minutes, else seconds — so
@@ -1158,10 +1193,12 @@ def fmt_days(value: float) -> str:
     return f"{int(round_half_away(value * 86400.0)):,} s"
 
 
-def fmt(value: Optional[float], unit: str) -> str:
+def fmt(value: Optional[float], unit: str, working: bool = False) -> str:
     """Format a value the way the design's KPI and table cells read.
 
-    Durations adapt their unit (see :func:`fmt_days`), percentages keep
+    Durations adapt their unit (see :func:`fmt_days`), or on the working
+    clock (``working``) are hours of working time (:func:`fmt_work`),
+    percentages keep
     one decimal, counts get thousands separators. Mirrored by ``fmt`` in
     ``dash-engine.js`` — see :func:`round_half_away`.
     """
@@ -1170,7 +1207,7 @@ def fmt(value: Optional[float], unit: str) -> str:
     if unit == "%":
         return f"{round_half_away(value, 1):.1f}%"
     if unit == "d":
-        return fmt_days(value)
+        return fmt_work(value) if working else fmt_days(value)
     if unit == "cost":
         # Money keeps its cents, with thousands separators; the currency
         # is the table's label, shown by the UI beside the value.
@@ -1260,7 +1297,7 @@ def compute_widget(spec: Dict[str, Any], table: FactTable, *,
         out["series"] = pts
         value = aggregate([p["value"] for p in pts], agg_kind)
         out["value"] = value
-        out["text"] = fmt(value, unit)
+        out["text"] = fmt(value, unit, _working(table))
         out["state"] = target_state(value, spec.get("target"))
         return out
 
@@ -1280,7 +1317,8 @@ def compute_widget(spec: Dict[str, Any], table: FactTable, *,
     values = np.where(mask, values, np.nan)
 
     if rows_ax == "none" and cols_ax == "none":
-        res = {**out, **_kpi(values, agg_kind, unit, target, n_cases)}
+        res = {**out, **_kpi(values, agg_kind, unit, target, n_cases,
+                                  _working(table))}
         # hist/box keep the KPI headline and add the distribution's shape;
         # both are only meaningful for an unsegmented per-case metric.
         # The shape is of the metric's own values, so it carries their
@@ -1355,11 +1393,12 @@ def _score(values, agg_kind: str, target) -> Tuple[Optional[float],
     return share, state, dist
 
 
-def _kpi(values, agg_kind, unit, target, n_cases) -> Dict[str, Any]:
+def _kpi(values, agg_kind, unit, target, n_cases,
+         working: bool = False) -> Dict[str, Any]:
     per_case = _share_mode(target)  # compute_widget already set the unit
     value, state, dist = _score(values, agg_kind, target)
     out: Dict[str, Any] = {
-        "value": value, "text": fmt(value, unit), "state": state,
+        "value": value, "text": fmt(value, unit, working), "state": state,
         "unit": unit,
     }
     if dist:
@@ -1389,7 +1428,7 @@ def _series_by(table, values, axis, agg_kind, unit, target) -> Dict[str, Any]:
             continue  # a segment with no surviving case is not a zero bar
         value, state, _ = _score(sel, agg_kind, target)
         series.append({"label": label, "value": value,
-                       "text": fmt(value, unit), "state": state,
+                       "text": fmt(value, unit, _working(table)), "state": state,
                        "nCases": int(np.count_nonzero(np.isfinite(sel)))})
         states.append(state)
     # The widget's own value, over all its cases: the aggregate, or in
@@ -1397,7 +1436,7 @@ def _series_by(table, values, axis, agg_kind, unit, target) -> Dict[str, Any]:
     overall = _score(values, agg_kind, target)[0]
     return {"axis": axis, "series": series,
             "state": worst_state(states),
-            "value": overall, "text": fmt(overall, unit)}
+            "value": overall, "text": fmt(overall, unit, _working(table))}
 
 
 def _grid(table, values, rows_ax, cols_ax, agg_kind, unit,
@@ -1426,7 +1465,7 @@ def _grid(table, values, rows_ax, cols_ax, agg_kind, unit,
                             "nCases": 0})
                 continue
             value, state, _ = _score(sel, agg_kind, target)
-            row.append({"value": value, "text": fmt(value, unit),
+            row.append({"value": value, "text": fmt(value, unit, _working(table)),
                         "state": state, "nCases": n})
             states.append(state)
         cells.append(row)
@@ -1438,7 +1477,7 @@ def _grid(table, values, rows_ax, cols_ax, agg_kind, unit,
         "cols": [c_labels[i] for i in c_used],
         "cells": cells,
         "state": worst_state(states),
-        "value": overall, "text": fmt(overall, unit),
+        "value": overall, "text": fmt(overall, unit, _working(table)),
     }
 
 
@@ -1486,12 +1525,12 @@ def _by_activity(table, spec, mask, rows_ax, cols_ax, agg_kind, unit,
         for name, v in per_activity:
             value, state, _ = _score(v, agg_kind, target)
             series.append({"label": name, "value": value,
-                           "text": fmt(value, unit), "state": state,
+                           "text": fmt(value, unit, _working(table)), "state": state,
                            "nCases": int(np.count_nonzero(np.isfinite(v)))})
             states.append(state)
         return {"axis": ACTIVITY_AXIS, "series": series,
                 "state": worst_state(states), "value": None,
-                "text": fmt(None, unit)}
+                "text": fmt(None, unit, _working(table))}
 
     codes, labels = segment_keys(table, other)
     used = [k for k in range(len(labels))
@@ -1509,7 +1548,7 @@ def _by_activity(table, spec, mask, rows_ax, cols_ax, agg_kind, unit,
                             "nCases": 0})
                 continue
             value, state, _ = _score(sel, agg_kind, target)
-            row.append({"value": value, "text": fmt(value, unit),
+            row.append({"value": value, "text": fmt(value, unit, _working(table)),
                         "state": state, "nCases": n})
             states.append(state)
         cells.append(row)
@@ -1523,7 +1562,7 @@ def _by_activity(table, spec, mask, rows_ax, cols_ax, agg_kind, unit,
         "rowsAxis": rows_ax, "colsAxis": cols_ax,
         "rows": acts, "cols": segs, "cells": cells,
         "state": worst_state(states), "value": None,
-        "text": fmt(None, unit),
+        "text": fmt(None, unit, _working(table)),
     }
 
 

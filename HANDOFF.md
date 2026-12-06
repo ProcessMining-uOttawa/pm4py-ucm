@@ -136,8 +136,11 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `_cost_params(cost_columns, calendar_json)` hands it on. Every duration
   is a difference of `calendar.clock(t)` values (working seconds since a
   Monday), so the formulas did not change, only their timestamps. The
-  dashboards' hand-over passes "" (wall) on purpose until part 2 (worked
-  buffers + JS). The cost model now stores `hours` ("24/7"/"calendar");
+  dashboards (part 2, #175) read `wdt`/`wsdt` built by `build_fact_table(
+  calendar=…)`: `engine._dur_dt` / `_sdt(durations=True)` in Python, `t.ddt`
+  / `sdtDurOf` in JS; `fmt(…, working)` / module flag `WORKING` (set by
+  `decodePayload`) print `work-h`. Dates and endpoint order keep `dt`.
+  The cost model now stores `hours` ("24/7"/"calendar");
   `costwin.priced` injects the calendar in force into the spec.
 
 - **Family = Family + Compare** (#199): one view, the attribute row

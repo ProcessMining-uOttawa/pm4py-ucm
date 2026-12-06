@@ -689,9 +689,8 @@ converts currencies).
 
 ### 11.3 What this is not yet
 
-Per-role calendars, and the dashboards' durations on the working clock
-(their own buffers and JavaScript parity, the second part of stage 2):
-until then the dashboards count around the clock.
+Per-role and per-resource calendars (an event's own time on its
+performer's calendar).
 
 ### 11.4 The cost model (stage 1)
 
@@ -766,8 +765,11 @@ Passing `calendar=` (or `parameters={"calendar": …}`) measures in working
 time: the overlay's service, waiting and sojourn times
 (`compute_performance_stats`, `annotate_performance`), case durations
 (`case_durations`), the family statistics (`compute_family_stats`), the
-hand-over delays (`discover_handover`) and the performers' service time
-(`performer_profile`). The results say which clock they used
+hand-over delays (`discover_handover`), the performers' service time
+(`performer_profile`) and every duration metric of the dashboards
+(`build_fact_table(calendar=…)`: the `wdt` / `wsdt` buffers, computed in
+Python so the browser does no calendar arithmetic, with the JavaScript
+engine held to the Python one in `tests/test_dashboards_working_clock.py`). The results say which clock they used
 (`PerformanceStats.clock`, `FamilyStats.clock`, `HandoverNetwork.clock`),
 and working durations are written in hours with their unit, `work-h`
 (`26.5 work-h`), never in days: a working day is not 24 hours. The
