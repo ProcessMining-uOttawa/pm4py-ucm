@@ -316,6 +316,16 @@ the second deployment: the garnet buttons, the upload notice, the palette
 selects (dashboard header; *Performance overlay…*), and the foot of the
 rail.
 
+**State after rc2** (2026-12-06, session closed clean): `next` is at
+0.10.0rc2 with no open pull request and no work in flight; `main` is at
+0.9.7 and has not been touched since its release. PyPI has 0.9.7; every
+0.10 tag is a GitHub pre-release whose publish run was cancelled. Open
+issues: #195 (the V7 umbrella, closed at the cut-over), #158, #159, #160,
+#163, #164, #166, #175. What comes next is the maintainer's call: a few
+more features on `next` before the cut-over (then an rc3), or the
+cut-over itself after 2026-12-13. Nothing is to be merged into `main`,
+published to PyPI or pointed at V7 before that date.
+
 ---
 
 **0.9.7 is released.** Two features and one sidebar change: the
@@ -1450,6 +1460,26 @@ Carried forward because each one bit during development:
 - Docs-only merges can skip CI with `[skip ci]` in the **merge commit** subject
   (`gh pr merge --subject`). It skips every workflow for that push, including
   the pdoc deploy.
+- **A script run from outside the repository imports the installed
+  `pm4py_ucm`, not the worktree's.** The editable install points at the
+  main checkout, which is on `main`. A render script in a scratch folder
+  drew the old colours until it was run with `PYTHONPATH` set to the
+  worktree; pytest and the V7 launcher put the right folder first by
+  themselves.
+- **Every `st.cache_data` takes `ttl=_CACHE_TTL`** (rc2). A test that
+  executes a slice of the app's source needs `_CACHE_TTL` in its
+  namespace, or the slice fails with a `NameError` at the first decorator.
+- **The app's theme colour comes from `.streamlit/config.toml` in the
+  folder Streamlit is started from.** Started elsewhere, the app runs but
+  keeps Streamlit's red.
+- **Scanning the app for accessibility**: axe-core injected through
+  Playwright with `channel="msedge"` (Playwright's own browsers are not
+  installed on the maintainer's machine), into the page *and every
+  frame*; the model viewer and the dashboards are frames, and a scan of
+  the page alone reports nothing about them.
+- **Windows may refuse to delete a removed worktree's folder**
+  ("Permission denied") although git has dropped it. The folder is left
+  empty; `rmdir` clears it later.
 - **This repository does not allow GitHub auto-merge** ("Auto merge is not
   allowed for this repository"). To merge once CI is green, chain it:
   `gh pr checks <n> --watch --fail-fast && gh pr merge <n> --merge
@@ -1511,11 +1541,29 @@ B. **One decision is the maintainer's.** `docs/ai_insights.md` §3 specifies
    *external* LLM fed an exported brief (`dashboard_suggestions.md` §3).
    The two documents now flag the conflict instead of hiding it.
 
+000. **Accessibility, next steps** (`docs/accessibility.md` §5; the
+   maintainer chose not to build the first two for rc2):
+   - **The model as a table or an outline**, beside the picture: the one
+     thing that would give the model a text alternative (WCAG 1.1.1), and
+     what the readable vendor reports name as missing in their own tools.
+   - **Activities and edges focusable in the viewer**, with their
+     explanation on focus, and the dynamic-stub picker from the keyboard.
+     Today only stub links take the focus.
+   - The heat-map palette in the BPMN file and the hand-over network, and
+     the dashboard palette in the session report and in the exported
+     script's `--check-targets` page.
+   - A screen-reader pass, the dark theme, Streamlit 1.68, and reordering
+     dashboard widgets without dragging: none was tested.
+   - Whether the hosted research app counts as a university website under
+     Ontario's AODA is a question for the university, not for the code.
+
 00. **Split model, next steps** (none built):
    - **Scenarios per value.** The Scenarios view and simulation assume one
      tree; on a mixed log they run on the unreadable whole-log model. The
      maintainer said "not now".
-   - **The cost screen and the replay estimate ignore the split.**
+   - ~~The cost screen and the replay estimate ignore the split.~~ Done
+     in 0.10.0rc1 (#167, PR #238): `complexity.screen_split` and
+     `estimate_replay_split`, used by the V7 gate and replay prompt.
    - **The decomposition cap is not hard.** `_enforce_cap` only cuts
      subtrees at or above `min_leaves_to_decompose`, and a wide operator
      with only leaf children has nothing to cut: on the mixed log "auto"
