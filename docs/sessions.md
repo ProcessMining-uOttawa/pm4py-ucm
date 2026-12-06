@@ -166,6 +166,15 @@ Example entries — **not a catalogue**; the registry is the list:
   columns as chosen (`null` in a project saved before the user touched
   them, which lets the detection run; `[]` is none) and the currency
   label. The exported script carries them as `COST_COLUMNS` / `CURRENCY`.
+- `cost_model` — the **Cost model…** window (#175 stage 1): `null`, or
+  `CostModel.to_dict()`: `source` (`"log"`, `"model"` or `"both"`),
+  `currency`, `role_column`, `resource_column`, `working_hours` (`null` =
+  24/7, else `days` 0–6, `start`, `end`, `timezone`) and `rows`, each
+  `[kind, name, rate_per_hour, fixed_cost, working_hours, valid_from]`,
+  the rate CSV's columns. The filter spec never carries it (the app adds
+  it to the spec it computes with, not to the one it saves). A bundle
+  with pseudonymised performers carries the model with their pseudonyms.
+  The exported script carries it as `COST_MODEL`.
 - `handover_mined` / `handover_colour` / `handover_min_count` — the
   **Organisation** view's hand-over network (the Model view's section before
   V7): whether the network was

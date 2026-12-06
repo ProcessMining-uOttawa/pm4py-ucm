@@ -97,6 +97,7 @@ Generated from `RULES` (`python tools/guide_journey_ucm.py --docs` prints this t
 | Mine | Split the map into sub-maps | one map > 60 elements | Custom decomposition | Model |
 | Mine | Show who does what | performers in the log, none on the map | Log columns & costs… | Model, Organisation |
 | Mine | Use the cost columns | cost-like columns, none used | Log columns & costs… | Model, Organisation, Dashboards |
+| Mine | Price the work with hourly rates | performers and durations, no cost | Cost model… | Model, Organisation, Dashboards |
 | Mine | See it in BPMN | a model is mined | Model |  |
 | Mine | See it as a Use Case Map | the model is shown in BPMN | Model |  |
 | Explain | Look at the cases that do not fit | fitness < 100% | Scenarios | Model |

@@ -30,6 +30,7 @@ Run locally:
 from __future__ import annotations
 
 import base64
+import datetime as _dt
 import hashlib
 import io
 import json as _json
@@ -87,6 +88,7 @@ from ucm_app import filterwin as _fw
 from ucm_app import guide as _guide
 from ucm_app import wide as _wide
 from ucm_app import tips as _tips
+from ucm_app import costwin as _costwin
 from pm4py_ucm.util.wide import (  # noqa: E402
     layout_missing_columns as _wide_missing,
     milestone_activity as _wide_activity,
@@ -2421,6 +2423,9 @@ def _apply_filter_spec_to_state(fspec, fh, pr):
     #190 no filter lives in a widget outside the window."""
     ss = st.session_state
     spec = {k: v for k, v in (tuple(pair) for pair in (fspec or []))}
+    # The cost model rides the spec only while computing (#175 stage 1);
+    # a project carries it as its own ``cost_model`` parameter.
+    spec.pop("cost_model", None)
     if "rename_map" in spec:
         ss["rename_map_applied"] = {
             str(a): str(b) for a, b in (tuple(p) for p in spec["rename_map"])}
@@ -3630,6 +3635,7 @@ def _guide_facts() -> Dict[str, Any]:
         "prune_on": bool(ss.get("cfg_prune_on")),
         "overlay_heat": bool(g.get("overlay_heatmap")),
         "cost_columns": tuple(g.get("cost_columns") or ()),
+        "cost_model": bool(_costwin.active(ss)),
         "views_seen": tuple(sorted(ss.get("_guide_views_seen") or ())),
         "dashboards": len(((snap.get("registry") or {}).get("dashboards"))
                           or ()),
@@ -4295,10 +4301,17 @@ def _columns_window(candidates):
     c2.text_input("Currency", max_chars=12,
                   key=_win.draft_key("columns", "cfg_currency"),
                   help="Shown after cost figures (e.g. CAD). Display only.")
-    st.caption(":material/lock: **Rates and business calendar** — hourly "
-               "rates per role or resource, a fixed cost per activity, working "
-               "hours and holidays. Planned in #175 (stages 1 and 2), as tabs "
-               "of a *Costs…* window of their own.")
+    m1, m2 = st.columns([3, 1], vertical_alignment="center")
+    m1.caption("**Rates instead?** Hourly rates per role or resource, a "
+               "fixed cost per activity and working hours price the events "
+               "in the *Cost model…* window. " + (
+                   "On: " + _costwin.describe(ss.get(_costwin.KEY)) + "."
+                   if _costwin.active(ss) else ""))
+    if m2.button("Cost model…", icon=":material/payments:",
+                 key="cols_to_cm", width="stretch"):
+        _win.close(ss, "columns", _COLS_WINDOW)
+        ss["_cm_requested"] = True
+        st.rerun()
 
     st.divider()
     b_gap, b_cancel, b_apply = st.columns([3, 1, 1.2])
@@ -4336,6 +4349,384 @@ def _cost_options_for_window() -> List[str]:
     except Exception:
         return []
 
+
+
+# ---- Cost model… window (#175 stage 1) ------------------------------------
+# Hourly rates per role and resource, fixed costs and working times per
+# activity, and how hours count (24/7 or a working-hours preset). The
+# committed model is a plain dict in ``cfg_cost_model`` (the registry's
+# ``cost_model``); the window keeps its draft in ``cm_*`` widget keys,
+# re-keyed by a generation counter whenever Suggest or a CSV load replaces
+# the tables.
+_CM_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+
+def _active_cost_model() -> Optional[Dict[str, Any]]:
+    return _costwin.active(st.session_state)
+
+
+def _cm_effective_columns(log_cols, model) -> Tuple[str, ...]:
+    return _costwin.effective_columns(tuple(log_cols), model)
+
+
+def _cm_in_spec(spec, model) -> Tuple:
+    return _costwin.in_spec(spec, model)
+
+
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _cm_inventory(log_bytes: bytes, log_kind: str, csv_columns,
+                  rename_spec: Tuple, role_col: str, res_col: str,
+                  _file_hash: str):
+    """Roles, resources and activities of the (unfiltered) log, with their
+    events: what the window's tables list."""
+    from pm4py_ucm.algo.cost_model import CostModel, rate_table
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    perf = rate_table(df, CostModel(role_column=role_col,
+                                    resource_column=res_col))
+    acts = _costwin.activity_inventory(df, dict(rename_spec))
+    return perf, acts, "start_timestamp" in df.columns
+
+
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _cm_check(log_bytes: bytes, log_kind: str, csv_columns, model_json: str,
+              rename_spec: Tuple, own_cols: Tuple, _file_hash: str):
+    """The model's total over the whole log and, with cost columns, the
+    check against them."""
+    from pm4py_ucm.algo.cost_model import CostModel, check_cost_model
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    model = CostModel.from_dict(_json.loads(model_json))
+    rm = dict(rename_spec)
+    total = float(model.event_costs(df, rename_map=rm).sum())
+    check = (check_cost_model(df, model, list(own_cols), rename_map=rm)
+             if own_cols else None)
+    return total, check
+
+
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _cm_suggest(log_bytes: bytes, log_kind: str, csv_columns, own_cols: Tuple,
+                working_json: str, role_col: str, res_col: str,
+                _file_hash: str):
+    """Rates read back from the log's own cost columns (as row lists)."""
+    from pm4py_ucm.algo.cost_model import suggest_rates
+    from pm4py_ucm.util.timing import WorkingHours
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    wh = _json.loads(working_json)
+    return [r.as_list() for r in suggest_rates(
+        df, list(own_cols),
+        working_hours=WorkingHours.from_dict(wh) if wh else None,
+        role_column=role_col, resource_column=res_col)]
+
+
+def _cm_seed(model: Optional[Dict[str, Any]]) -> None:
+    """Seed the window's widgets from ``model`` (the committed one when it
+    opens; a suggested or loaded one later) under a new generation."""
+    ss = st.session_state
+    m = dict(model or {})
+    # The model as last seeded: the window's draft of ``cfg_cost_model``.
+    ss[_win.draft_key("cm", "cfg_cost_model")] = m
+    ss["_cm_gen"] = int(ss.get("_cm_gen", 0)) + 1
+    ss["_cm_rows"] = [list(r) for r in m.get("rows") or ()]
+    g = ss["_cm_gen"]
+    ss[f"cm_source_{g}"] = _costwin.SOURCE_LABELS[m.get("source", "model")]
+    wh = m.get("working_hours")
+    ss[f"cm_hours_{g}"] = _costwin.HOURS_LABELS["working" if wh else "24/7"]
+    wh = wh or {"days": [0, 1, 2, 3, 4], "start": "09:00", "end": "17:00"}
+    ss[f"cm_days_{g}"] = [_CM_DAYS[d] for d in wh["days"]]
+    ss[f"cm_start_{g}"] = _dt.time.fromisoformat(wh["start"])
+    ss[f"cm_end_{g}"] = (_dt.time(23, 59) if wh["end"] == "24:00"
+                         else _dt.time.fromisoformat(wh["end"]))
+    ss[f"cm_tz_{g}"] = wh.get("timezone") or ""
+    ss[f"cm_rc_{g}"] = m.get("role_column") or "org:role"
+    ss[f"cm_sc_{g}"] = m.get("resource_column") or "org:resource"
+    ss[f"cm_default_{g}"] = next(
+        (float(r[2]) for r in ss["_cm_rows"] if r[0] == "default"
+         and r[2] is not None and not r[5]), 0.0)
+
+
+def _open_cost_model_window() -> None:
+    """Seed the window from the committed model (a new one is priced by
+    the model alone) and open it."""
+    ss = st.session_state
+    _cm_seed(ss.get(_costwin.KEY) or {"source": "model"})
+    ss["cm_currency"] = str(ss.get("cfg_currency", ""))
+    _cost_model_window()
+
+
+def _cm_draft(source_label, hours_label, g) -> Dict[str, Any]:
+    """The model the window's widgets describe (raises ValueError)."""
+    from pm4py_ucm.algo.cost_model import CostModel
+    from pm4py_ucm.util.timing import WorkingHours
+    ss = st.session_state
+    source = {v: k for k, v in _costwin.SOURCE_LABELS.items()}[source_label]
+    wh = None
+    if hours_label == _costwin.HOURS_LABELS["working"]:
+        days = [_CM_DAYS.index(d) for d in ss.get(f"cm_days_{g}") or ()]
+        if not days:
+            raise ValueError("Pick at least one working day.")
+        start, end = ss.get(f"cm_start_{g}"), ss.get(f"cm_end_{g}")
+        if start is None or end is None:
+            raise ValueError("Set when the working day starts and ends.")
+        wh = WorkingHours(days, start.strftime("%H:%M"),
+                          end.strftime("%H:%M"),
+                          (ss.get(f"cm_tz_{g}") or "").strip() or None)
+        if wh.timezone:
+            import zoneinfo
+            try:
+                zoneinfo.ZoneInfo(wh.timezone)
+            except Exception:
+                raise ValueError(f"Unknown time zone {wh.timezone!r}: use a "
+                                 "name such as Europe/Paris.") from None
+    rows = _costwin.rows_from_frames(
+        ss.get(f"cm_default_{g}"), ss.get(f"_cm_roles_df_{g}"),
+        ss.get(f"_cm_res_df_{g}"), ss.get(f"_cm_act_df_{g}"))
+    model = CostModel(rows=rows, working_hours=wh,
+                      currency=str(ss.get("cm_currency", "")).strip(),
+                      source=source,
+                      role_column=str(ss.get(f"cm_rc_{g}") or "org:role"),
+                      resource_column=str(ss.get(f"cm_sc_{g}")
+                                          or "org:resource"))
+    return model.to_dict()
+
+
+@st.dialog("Cost model", width="large")
+def _cost_model_window():
+    from pm4py_ucm.algo.cost_model import CostModel
+    ss = st.session_state
+    g = int(ss.get("_cm_gen", 1))
+    lb, lk, fh = ss["log_bytes"], ss["log_kind"], ss["log_hash"]
+    csvc = ss.get("applied_csv_columns")
+    own = tuple(ss.get("cfg_cost_cols") or ())
+    rename_spec = tuple(sorted((ss.get("rename_map_applied") or {}).items()))
+    try:
+        cols = [str(c) for c in _load_log_df(lb, lk, csvc, fh).columns]
+    except Exception:
+        cols = []
+    attr_opts = [c for c in cols if not c.startswith("case:")
+                 and c not in ("concept:name", "time:timestamp",
+                               "start_timestamp")]
+
+    st.caption("cost of an event = **fixed cost** of its activity + "
+               "**hourly rate** of its performer × its **hours**. Each "
+               "event is priced with its own performer, as the log records "
+               "it, not the one the map draws per activity.")
+    c1, c2 = st.columns([3, 1])
+    source_label = c1.segmented_control(
+        "Where costs come from", list(_costwin.SOURCE_LABELS.values()),
+        key=f"cm_source_{g}", required=True,
+        help="Log columns: the log's own cost columns only (this model is "
+             "kept, unused). Cost model: the rates below alone. Both, "
+             "added: the log's columns plus the model (e.g. fixed costs the "
+             "log lacks).")
+    c2.text_input("Currency", max_chars=12, key="cm_currency",
+                  help="Shown after cost figures (e.g. CAD). Display only.")
+    if source_label != _costwin.SOURCE_LABELS["model"] and not own:
+        st.caption(":material/info: No cost column is chosen for this log "
+                   "(Log columns & costs…), so only the model can price it.")
+
+    h1, h2 = st.columns([2, 3])
+    hours_label = h1.radio("Hours", list(_costwin.HOURS_LABELS.values()),
+                           key=f"cm_hours_{g}",
+                           help="How an event's time (end − start) is "
+                                "counted. Working hours skip nights, "
+                                "weekends and whatever lies outside the "
+                                "window; no holidays yet.")
+    # Always drawn (greyed at 24/7): Streamlit forgets the value of a
+    # widget a run does not draw, and the preset must survive a switch.
+    off = hours_label != _costwin.HOURS_LABELS["working"]
+    with h2:
+        st.pills("Working days", _CM_DAYS, selection_mode="multi",
+                 key=f"cm_days_{g}", disabled=off)
+        t1, t2, t3 = st.columns(3)
+        t1.time_input("From", key=f"cm_start_{g}", step=900, disabled=off)
+        t2.time_input("To", key=f"cm_end_{g}", step=900, disabled=off)
+        t3.text_input("Time zone", key=f"cm_tz_{g}", disabled=off,
+                      placeholder="log's clock",
+                      help="An IANA name such as Australia/Sydney: "
+                           "timestamps are converted to it first. Empty: "
+                           "the log's own clock (UTC for zoned times).")
+
+    with st.expander("Columns the rates are read from", expanded=False):
+        k1, k2 = st.columns(2)
+        k1.selectbox("Role column", attr_opts or ["org:role"],
+                     key=f"cm_rc_{g}", accept_new_options=True)
+        k2.selectbox("Resource column", attr_opts or ["org:resource"],
+                     key=f"cm_sc_{g}", accept_new_options=True)
+    rc = str(ss.get(f"cm_rc_{g}") or "org:role")
+    sc = str(ss.get(f"cm_sc_{g}") or "org:resource")
+    try:
+        perf, acts, interval = _cm_inventory(lb, lk, csvc, rename_spec, rc,
+                                             sc, fh)
+    except Exception as exc:
+        st.error(f"The log could not be read: {exc}")
+        return
+    rows = ss.get("_cm_rows") or []
+
+    tab_r, tab_a, tab_f = st.tabs([":material/badge: Hourly rates",
+                                   ":material/task_alt: Activities",
+                                   ":material/upload_file: CSV"])
+    with tab_r:
+        d1, d2 = st.columns([1, 3], vertical_alignment="bottom")
+        d1.number_input("Default rate /h", min_value=0.0, step=1.0,
+                        key=f"cm_default_{g}",
+                        help="For events whose resource and role have no "
+                             "rate.")
+        can_suggest = bool(own) and interval
+        if d2.button(f"Suggest from {', '.join(own)}" if own
+                     else "Suggest from the log's costs",
+                     icon=":material/auto_fix_high:", key=f"cm_suggest_{g}",
+                     disabled=not can_suggest,
+                     help="Reads each resource's hourly rate back from the "
+                          "log's cost columns (median cost ÷ hours, with the "
+                          "hours counted as chosen above); a role takes the "
+                          "rate most of its events have. Needs start "
+                          "timestamps and a cost column."):
+            try:
+                cur = _cm_draft(source_label, hours_label, g)
+            except ValueError as exc:
+                st.error(str(exc))
+            else:
+                got = _cm_suggest(lb, lk, csvc, own,
+                                  _json.dumps(cur.get("working_hours")),
+                                  rc, sc, fh)
+                if not got:
+                    st.warning("No rate could be read back: no event has "
+                               "both a cost and a duration.")
+                else:
+                    keep = [r for r in cur["rows"]
+                            if r[0] not in ("role", "resource", "default")]
+                    cur["rows"] = got + keep
+                    _cm_seed(cur)
+                    st.rerun(scope="fragment")
+        roles_in = _costwin.performer_frame("role", perf, rows)
+        res_in = _costwin.performer_frame("resource", perf, rows)
+        rate_col = st.column_config.NumberColumn("Rate /h", min_value=0.0,
+                                                 format="%.2f")
+        from_col = st.column_config.DateColumn(
+            "From", help="Optional: the rate applies to events from this "
+                         "date on. Add a row with the same name and a later "
+                         "date when a rate changes.")
+        events_col = st.column_config.NumberColumn("Events", disabled=True)
+        st.markdown(f"**Roles** · `{rc}`")
+        ss[f"_cm_roles_df_{g}"] = st.data_editor(
+            roles_in, key=f"cm_roles_{g}", num_rows="dynamic",
+            hide_index=True, width="stretch",
+            height=min(280, 38 + 35 * (len(roles_in) + 1)),
+            column_config={"Rate /h": rate_col, "From": from_col,
+                           "Events": events_col},
+            disabled=["Events"])
+        st.markdown(f"**Resources** · `{sc}` (a resource's own rate wins "
+                    "over its role's; leave it blank to use the role's)")
+        ss[f"_cm_res_df_{g}"] = st.data_editor(
+            res_in, key=f"cm_res_{g}", num_rows="dynamic", hide_index=True,
+            width="stretch",
+            height=min(280, 38 + 35 * (len(res_in) + 1)),
+            column_config={"Rate /h": rate_col, "From": from_col,
+                           "Events": events_col},
+            disabled=["Role", "Events"])
+    with tab_a:
+        st.caption("A **fixed cost** per execution, and a **working time** "
+                   "that replaces the measured hours of the activity's "
+                   "events (the time someone actually spends on it). "
+                   + ("Measured hours are end − start, around the clock."
+                      if interval else
+                      "This log has no start times: without a working time "
+                      "an activity costs its fixed part only."))
+        act_in = _costwin.activity_frame(acts, rows)
+        ss[f"_cm_act_df_{g}"] = st.data_editor(
+            act_in, key=f"cm_acts_{g}", num_rows="dynamic", hide_index=True,
+            width="stretch",
+            height=min(380, 38 + 35 * (len(act_in) + 1)),
+            column_config={
+                "Fixed cost": st.column_config.NumberColumn(min_value=0.0,
+                                                            format="%.2f"),
+                "Working time (h)": st.column_config.NumberColumn(
+                    min_value=0.0, format="%.2f"),
+                "From": from_col,
+                "Events": events_col,
+                "Measured (h, median)": st.column_config.NumberColumn(
+                    disabled=True, format="%.2f")},
+            disabled=["Events", "Measured (h, median)"])
+
+    problem = None
+    try:
+        draft = _cm_draft(source_label, hours_label, g)
+    except ValueError as exc:
+        draft, problem = None, str(exc)
+
+    with tab_f:
+        st.caption("One file for the whole rate table: a row per default, "
+                   "role, resource or activity entry (`kind,name,"
+                   "rate_per_hour,fixed_cost,working_hours,valid_from`). "
+                   "Where costs come from, the hours and the currency stay "
+                   "with the project.")
+        f1, f2 = st.columns(2)
+        if draft is not None:
+            f1.download_button(
+                "Save rates as CSV", CostModel.from_dict(draft).to_csv(),
+                file_name=_safe_download_name(
+                    f"{Path(str(ss.get('log_name', 'log'))).stem}_rates",
+                    "") + ".csv",
+                mime="text/csv", icon=":material/download:",
+                key=f"cm_dl_{g}", width="stretch")
+        up = f2.file_uploader("Load rates from CSV", type=["csv"],
+                              key=f"cm_up_{g}")
+        if up is not None:
+            try:
+                loaded = CostModel.rows_from_csv(up.getvalue())
+            except ValueError as exc:
+                st.error(f"That CSV could not be read: {exc}")
+            else:
+                base = dict(draft or {"source": "model"})
+                base["rows"] = [r.as_list() for r in loaded]
+                _cm_seed(base)
+                st.toast(f"Loaded {len(loaded)} rate entr"
+                         f"{'y' if len(loaded) == 1 else 'ies'}.",
+                         icon=":material/upload_file:")
+                st.rerun(scope="fragment")
+
+    # The check: what the model makes of the whole log, against the log's
+    # own costs when it has some.
+    if problem:
+        st.error(problem)
+    elif draft is not None:
+        cur = str(ss.get("cm_currency", "")).strip()
+        try:
+            total, check = _cm_check(lb, lk, csvc,
+                                     _json.dumps(draft, sort_keys=True),
+                                     rename_spec, own, fh)
+        except Exception as exc:
+            st.warning(f"The model could not be evaluated: {exc}")
+        else:
+            from pm4py_ucm.algo.cost import format_cost
+            msg = (f"The model prices the whole log at "
+                   f"**{format_cost(total, cur)}**.")
+            if check and check["events"]:
+                share = check["agree"] / check["events"]
+                gap = (check["model_total"] / check["log_total"] - 1
+                       if check["log_total"] else None)
+                msg += (f" Against {', '.join(check['columns'])}: "
+                        f"{check['agree']:,} of {check['events']:,} events "
+                        f"({share:.0%}) agree; total "
+                        f"{format_cost(check['model_total'], cur)} against "
+                        f"{format_cost(check['log_total'], cur)} in the log"
+                        + (f" ({gap:+.1%})." if gap is not None else "."))
+                (st.success if gap is not None and abs(gap) < 0.02
+                 else st.info)(msg, icon=":material/fact_check:")
+            else:
+                st.info(msg, icon=":material/calculate:")
+
+    st.divider()
+    b_gap, b_cancel, b_apply = st.columns([3, 1, 1.2])
+    if b_cancel.button("Cancel", width="stretch", key="cm_cancel"):
+        st.rerun()
+    if b_apply.button("Apply", type="primary", width="stretch",
+                      key="cm_apply", disabled=draft is None):
+        empty = not draft["rows"] and draft["source"] == "log"
+        ss[_win.draft_key("cm", "cfg_cost_model")] = draft
+        _win.commit(ss, _costwin.KEY, None if empty else draft)
+        ss.pop(_win.draft_key("cm", "cfg_cost_model"), None)
+        _win.commit(ss, "cfg_currency", str(ss.get("cm_currency", "")).strip())
+        st.rerun()
 
 
 # ---- Performance overlay… window (V7, #192) --------------------------------
@@ -5036,6 +5427,19 @@ with st.sidebar:
         on_click=lambda: st.session_state.update(_cols_requested=True),
         help="Which column holds what, who performs the activities (the "
              "map's components), and the cost columns.")
+    # Cost model… (#175 stage 1): rates, fixed costs, working hours. Drawn,
+    # like the columns window, once the log is read.
+    _cm_now = st.session_state.get(_costwin.KEY)
+    st.button(
+        "Cost model (on)…" if _costwin.active(st.session_state)
+        else "Cost model…", icon=":material/payments:",
+        width="stretch", key="cm_btn",
+        disabled="log_bytes" not in st.session_state,
+        on_click=lambda: st.session_state.update(_cm_requested=True),
+        help="Hourly rates per role and resource, fixed costs per activity "
+             "and working hours: what each event costs. "
+             + (_costwin.describe(_cm_now) + "." if _cm_now else
+                "None yet: costs come from the log's own columns."))
     # Slot for the two pre-mining transforms (activity rename + log
     # filters): log-level windows, so they sit under the card, in the order
     # they apply. They are *rendered* later — they need the loaded log,
@@ -5254,6 +5658,15 @@ with st.sidebar:
         cost_columns = tuple(_ss["cfg_cost_cols"])
     _ss.setdefault("cfg_currency", "")
     currency = str(_ss["cfg_currency"]).strip()
+    # ---- The cost model (stage 1, #175): rates the user enters, in the
+    # *Cost model…* window. When it prices the events, every cost consumer
+    # reads its column (alone, or after the log's own: "both"); the
+    # project still saves the log's own choice (``log_cost_columns``).
+    log_cost_columns = cost_columns
+    cost_model_dict = _active_cost_model()
+    if cost_model_dict:
+        cost_columns = _cm_effective_columns(log_cost_columns,
+                                             cost_model_dict)
 
     from pm4py_ucm.algo.performance import (
         COST_METRICS as _COST_METRICS,
@@ -5646,6 +6059,10 @@ if st.session_state.pop("_cols_requested", False):
     except Exception:
         _cands = []
     _open_columns_window(_cands)
+# The Cost model… window (#175 stage 1), when the rail, the columns window
+# or the Organisation view asked for it.
+elif st.session_state.pop("_cm_requested", False):
+    _open_cost_model_window()
 decomposition_spec = st.session_state["applied_decomp"]
 
 # ---- Log filters (applied before mining the model + scenarios) -------------
@@ -6959,6 +7376,12 @@ with _transforms_slot:
     filter_spec = _fw.build_spec(rename_map, _ss.get("_activity_cap"),
                                  _ss.get("_variant_cap"),
                                  _ss.get(_fw.COMMITTED))
+    # What a project saves; the computing spec below may also carry the
+    # cost model, which prices the events first (#175 stage 1) and so
+    # belongs in every cache key the filtered log goes through.
+    filter_spec_saved = filter_spec
+    if cost_model_dict:
+        filter_spec = _cm_in_spec(filter_spec, cost_model_dict)
     _n_flt = _fw.n_filters(filter_spec)
     _privacy = dict(filter_spec).get("pseudonymise") or ()
     try:
@@ -7729,7 +8152,7 @@ with st.sidebar:
             "handover_mined": bool(st.session_state.get(
                 _handover_flag(file_hash))),
             # The cost columns as chosen (an empty list is "none").
-            "cost_columns": list(cost_columns),
+            "cost_columns": list(log_cost_columns),
             # The picks, not the replay-off fallbacks — see the comment at
             # the opt-out checkbox.
             "overlay_nodes": list(overlay_nodes_picked),
@@ -7738,7 +8161,7 @@ with st.sidebar:
             "overlay_heatmap": bool(overlay_heatmap),
             "overlay_heatmap_scope": overlay_heat_scope,
             "overlay_heat_palette": _heat_palette_now(),
-            "filter_spec": filter_spec,
+            "filter_spec": filter_spec_saved,
             "csv_columns": list(csv_columns) if csv_columns else None,
             "family_attrs": list(st.session_state.get("cfg_family_attrs", [])),
             "family_include_values": st.session_state.get(
@@ -10107,15 +10530,49 @@ def _organisation_view() -> None:
                 mime="text/csv", key="org_dl_perf",
                 icon=":material/download:")
 
-    # ---- Rates & calendar (#175 stages 1-2) ---------------------------------
+    # ---- Rates & calendar (#175 stage 1; the calendar is stage 2) -----------
     with _org_tabs[2]:
-        st.info(
-            "**Coming with cost analysis stages 1 and 2 (#175):** hourly "
-            "rates per performer (so the cost of work follows the time it "
-            "takes) and a business calendar (working hours and holidays, "
-            "so durations count working time). Today, costs come from the "
-            "log's own cost columns, chosen in **Log columns & costs…**.",
-            icon=":material/schedule:")
+        _org_rates_tab()
+
+
+def _org_rates_tab() -> None:
+    """The cost model at a glance (read-only) and the way to edit it."""
+    ss = st.session_state
+    model = ss.get(_costwin.KEY)
+    on = _costwin.active(ss)
+    if on:
+        st.markdown(f"**Costs come from the cost model** "
+                    + ("added to the log's own columns"
+                       if on["source"] == "both" else "")
+                    + f" · {_costwin.describe(on)}")
+    elif model:
+        st.markdown("**A cost model is set but unused**: costs come from the "
+                    "log's own columns (its source is *Log columns*).")
+    else:
+        st.markdown("**No cost model yet.** " + (
+            "Costs come from the log's own columns: "
+            + ", ".join(f"`{c}`" for c in log_cost_columns) + "."
+            if log_cost_columns else "This log carries no cost column."))
+        st.caption("Enter hourly rates per role or resource, fixed costs per "
+                   "activity and working hours, and every cost figure in the "
+                   "app (the overlay, the dashboards, the families, the "
+                   "hand-over network) follows them.")
+    if model:
+        rows = [list(r) for r in model.get("rows") or ()]
+        if rows:
+            st.dataframe(pd.DataFrame([{
+                "Kind": r[0], "Name": r[1] or "(everybody else)",
+                "Rate /h": r[2], "Fixed cost": r[3],
+                "Working time (h)": r[4], "From": r[5] or ""}
+                for r in rows]), hide_index=True, width="stretch",
+                height=min(360, 38 + 35 * len(rows)))
+    st.button("Edit the cost model…" if model else "Set up a cost model…",
+              icon=":material/payments:", key="org_cm_btn",
+              type="primary" if not model else "secondary",
+              on_click=lambda: st.session_state.update(_cm_requested=True))
+    st.caption(":material/calendar_month: Holidays and per-role calendars "
+               "come later with the business calendar; the cost model's "
+               "working hours are its simple preset.")
 
 
 if _view == "Organisation":

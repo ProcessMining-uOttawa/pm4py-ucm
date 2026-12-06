@@ -56,6 +56,11 @@ from .api import (
 from .algo.handover import (  # noqa: E402
     HandoverNetwork, HandoverEdge, PerformerStats, performer_profile,
 )
+# The cost model (issue #175, stage 1): rates, fixed costs, working hours.
+from .algo.cost_model import (  # noqa: E402
+    CostModel, apply_cost_model, suggest_rates, check_cost_model,
+)
+from .util.timing import WorkingHours  # noqa: E402
 
 # Scenario simulation. Note the neighbouring ``compute_traversal_stats``
 # above: despite the shared word, the two are unrelated. That one replays
@@ -146,6 +151,11 @@ __all__ = [
     "view_handover",
     "save_vis_handover",
     "performer_profile",
+    "CostModel",
+    "apply_cost_model",
+    "suggest_rates",
+    "check_cost_model",
+    "WorkingHours",
     "HandoverNetwork",
     "HandoverEdge",
     "PerformerStats",
