@@ -1,6 +1,6 @@
 # pm4py-ucm demos
 
-Five tutorial notebooks, two sample logs and a command-line script. The
+Six tutorial notebooks, two sample logs and a command-line script. The
 notebooks are committed with their outputs, so they can be read on GitHub
 without running anything; to run one, start Jupyter from this directory
 (the main tutorial reads the logs by relative path) with `pm4py` installed
@@ -12,6 +12,7 @@ and the Graphviz `dot` binary on `PATH`.
 | `scenario_synthesis_tutorial.ipynb`     | **Scenario-synthesis tutorial** — the scenario layer end to end: concurrency-aware variants, the `LoopEntryGuard`, both OR-fork condition encodings (variant-driven and **data-driven / decision-mining**, with the per-fork accuracy report), decomposed UCMs, and a capstone running both encodings on `ClaimsPaymentLog`. |
 | `model_families_tutorial.ipynb`         | **Model-families + performance-overlays tutorial** — partitions `ClaimsPaymentLog` by case attributes, mines one model per combination, renders the stack/matrix grid, exports per-cell / combined / dynamic-stub-umbrella `.jucm` files, overlays frequencies and times on activities and edges (with the heat-map), and compares members via the family statistics + interactive HTML report. |
 | `dashboards_tutorial.ipynb`             | **Dashboards tutorial** — builds the per-case fact table, computes widgets (KPIs, segmented breakdowns, tables) from the metric catalog, adds filters / targets / a scorecard, writes custom metrics in the **ƒ formula language**, charts every activity at once (the **Activity axis**), segments by **behavioural variants**, puts the **hand-over of work** on the dashboard (its metrics, the `slowest hand-over` axis, the proposed dashboard), lets the log **suggest** whole dashboards, and exports a self-contained interactive HTML dashboard (plus an embedded mined model). |
+| `costs_tutorial.ipynb`                  | **Costs and business calendars tutorial** — the log's own cost columns, a **cost model** (rates read back from the log, checked, saved as CSV), a **business calendar** with public holidays and the **working clock**, **calendars per role and resource** (shifts), and what each **branch** of the model and each **scenario** costs. |
 | `sessions_tutorial.ipynb`               | **Sessions tutorial** — the web app's save / share / resume project files, driven from Python through the `web/sessions` API: the parameter registry, the settings file, the bundle, and loading either back. |
 | `IssueTracker.zip`                      | Synthetic issue-tracking log with a simple, readable process (100,008 events / 11,284 cases, 9 activities, 5 roles, 10 resources). Drives sections 1-5 of the main notebook. |
 | `ClaimsPaymentLog.zip`                  | Synthetic insurance claims-payment log with a denser process (78,126 events / 5,600 cases, 25 activities, 10 roles, 58 resources). Drives the main notebook from section 6, the scenario capstone, and the families / dashboards / sessions tutorials. |
@@ -24,22 +25,30 @@ notebook-aware editor. Its sections:
 
 1. Loading the event log, **filtering** it before mining (variants,
    activities, a time window) and **renaming / merging** activities — what
-   the web app's log filters and rename dialog do — and reading a log
-   that comes as a **Parquet file or an Excel workbook**.
-2. Discovering a first UCM, rendering it as PNG and writing the `.jucm`.
+   the web app's log filters and rename dialog do — the **case filters**
+   (endpoints, length, with / without activities), reading a log that
+   comes as a **Parquet file, an Excel workbook or a wide table** (one row
+   per case), **collapsing repeated events**, and **pseudonymising** a log
+   before sharing it.
+2. Discovering a first UCM, rendering it as PNG and writing the `.jucm`;
+   **pruning infrequent paths**, and checking the model is well-formed
+   (`validate_ucm`, `check_ucm`).
 3. Switching to the BPMN-flavoured rendering.
 4. Mining performers giving priority to roles vs individual
    resources, with both visualisations — and the **hand-over of work**
    between them (`discover_handover`, `save_vis_handover`): who hands
-   work to whom, how often, with what delay, counted along the model.
+   work to whom, how often, with what delay, counted along the model —
+   and the per-performer profile (`performer_profile`).
 5. Providing manual performer mappings — and watching the
    deterministic colour hashing follow the new team names.
 6. Hierarchical decomposition: the four boundary rules
    (`on_root_sequence`, `on_parallel`, `on_alternative`, `on_loop`) in
    isolation, the combined `"auto"` preset, filtering to a single map, and
-   rendering as **navigable SVG** (click a stub to reach its plug-in map).
+   rendering as **navigable SVG** (click a stub to reach its plug-in map),
+   and sizes fitted to the tree (`suggest_decomposition`).
 7. Round-tripping a model through `.jucm` (open in jUCMNav, read
-   it back here), and exporting it to standard **BPMN 2.0**.
+   it back here), and exporting it to standard **BPMN 2.0** (to a file or
+   a string).
 8. Programmatic construction — both directly against the `UCM`
    object model and from a hand-built process tree.
 9. Smaller helpers worth knowing: `discover_resources`,
@@ -73,7 +82,9 @@ real log:
    traversal semantics, then measuring **coverage** (elements and path
    segments, separately, against the whole model) and comparing two
    scenarios **A vs B** — including painting either highlight onto the
-   diagram as SVG.
+   diagram as SVG; checking a model before publishing it
+   (`check_traversal`, `required_max_hit_count`), running one scenario,
+   and cutting the log to chosen variants (`filter_log_by_variants`).
 
 Requires `pm4py` (for reading XES). The data-driven sections and the
 capstone use `scikit-learn`, which installs with the package. Outputs land
@@ -85,12 +96,14 @@ in `tutorial_output/`. The simulator's semantics are specified in
 **`model_families_tutorial.ipynb`** covers model families and performance
 overlays on `ClaimsPaymentLog`:
 
-1. Detecting the case-constant attributes usable as partition axes.
+1. Detecting the case-constant attributes usable as partition axes,
+   asking which one is worth a split (`suggest_splits`), and ranking them
+   for a family (`rank_partition_attributes`).
 2. Previewing the partition (a coverage table) *before* mining.
 3. Mining one UCM per combination and rendering the family as a
    stack / matrix grid with per-cell `n (%)` captions.
-4. Exporting: one `.jucm` per cell (zip) and the combined single-file
-   form with shared definitions.
+4. Exporting: one `.jucm` per cell (zip), the combined single-file
+   form with shared definitions, and the family as BPMN 2.0.
 5. Assembling the **umbrella** — the shared skeleton with dynamic
    stubs at the points of divergence, attribute-guarded plug-ins,
    resource variation as variation, and executable **path scenarios**
@@ -107,6 +120,30 @@ overlays on `ClaimsPaymentLog`:
 Outputs land in `output/families/`; every `.jucm` opens in jUCMNav.
 See [`docs/model_families.md`](../docs/model_families.md) for the full
 reference.
+
+## Costs notebook
+
+**`costs_tutorial.ipynb`** covers cost analysis on `ClaimsPaymentLog`
+(definitions in [`docs/metrics.md`](../docs/metrics.md) §11):
+
+1. the log's own **cost columns**, summed per event, per activity and per
+   role;
+2. a **cost model** — `suggest_rates` reads hourly rates back from
+   `ResourceCost`, `check_cost_model` compares, `to_csv` / `rows_from_csv`
+   round-trip the table, `apply_cost_model` writes `cost:model`;
+3. a **business calendar** — a preset with a lunch break, public holidays
+   for the log's years, case durations and service times on the
+   **working clock** (`work-h`);
+4. **calendars per role and resource** — an extended-hours role and a
+   system that never sleeps; an event's own time on its performer's
+   calendar, saved as one CSV;
+5. a cost model that charges only working hours;
+6. what each **branch** costs — choices, parallel branches and rework
+   loops priced on the model, with the cost heat-map;
+7. what each **scenario** costs, and where two scenarios differ;
+8. the dashboards on the working clock.
+
+Outputs land in `output/costs/`.
 
 ## Dashboards notebook
 

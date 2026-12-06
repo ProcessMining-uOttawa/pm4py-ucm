@@ -378,3 +378,11 @@ def test_the_exported_script_prices_with_the_model(tmp_path):
     ns["COST_MODEL"]["source"] = "log"
     assert MODEL_COST_COLUMN not in ns["apply_log_filters"](
         _log(), ns["FILTER_SPEC"]).columns
+
+
+def test_rows_from_csv_reads_a_pathlib_path(tmp_path):
+    """to_csv() writes to a Path; rows_from_csv() reads it back from one."""
+    from pm4py_ucm.algo.cost_model import CostModel, CostRow
+    m = CostModel(rows=[CostRow("role", "Clerk", 30.0)])
+    m.to_csv(tmp_path / "rates.csv")
+    assert CostModel.rows_from_csv(tmp_path / "rates.csv") == m.rows

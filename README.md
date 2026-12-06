@@ -41,6 +41,7 @@ pm4py_ucm.write_bpmn(ucm, "running-example.bpmn")  # opens in bpmn.io, Camunda
   - [`scenario_synthesis_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/scenario_synthesis_tutorial.ipynb) — concurrency-aware variants, loop counters, and both OR-fork condition encodings (variant-driven and data-driven).
   - [`model_families_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/model_families_tutorial.ipynb) — one model per attribute value, the dynamic-stub umbrella, performance overlays and heat-map, pairwise comparison, the family statistics report.
   - [`dashboards_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/dashboards_tutorial.ipynb) — the fact table, metric catalog, widgets, targets and scorecard, the ƒ formula language, suggested dashboards, the HTML export.
+  - [`costs_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/costs_tutorial.ipynb) — costs, cost models, business calendars and shifts, branch and scenario costs.
   - [`sessions_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/sessions_tutorial.ipynb) — saving, sharing and resuming a web-app project.
 - **[API reference](https://processmining-uottawa.github.io/pm4py-ucm/)** — every public helper and module, generated from the docstrings.
 - **[`docs/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/README.md)** — the narrative documents: metric definitions, design notes, measurements.
