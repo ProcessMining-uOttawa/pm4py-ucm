@@ -314,7 +314,12 @@ REGISTRY: Tuple[Param, ...] = (
               "= 'working',",
               "every duration (overlay, families, hand-over) counts only its "
               "working",
-              "time; a COST_MODEL with 'hours': 'calendar' charges only it."))),
+              "time; a COST_MODEL with 'hours': 'calendar' charges only it.",
+              "Optional 'shifts' (named weeks; 'holidays': False = worked "
+              "on them) and",
+              "'assign' ([role|resource, name, calendar]): an event's own "
+              "time (service",
+              "time, cost hours) counts on its performer's calendar."))),
     Param("clock", "cost", "wall", "cfg_clock", "key", _clock, _clock,
           export=Export(literal=lambda v: repr(_clock(v)))),
     # Performance overlay.

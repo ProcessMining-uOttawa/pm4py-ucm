@@ -70,9 +70,106 @@ def _blank(v) -> bool:
         return False
 
 
-def calendar_from_frames(week, holidays, timezone: str = "") -> Dict[str, Any]:
-    """The calendar dict the two tables describe (raises ``ValueError``
-    naming the day or holiday at fault)."""
+def has_assignments(state: Mapping[str, Any]) -> bool:
+    """Whether the committed calendar gives a role or resource a calendar
+    of its own."""
+    return bool(dict(state.get(KEY) or {}).get("assign"))
+
+
+#: The columns of the table of calendars for roles and resources.
+SHIFT_COLUMNS = ["Name", "Working time", "Off on holidays"]
+
+
+def shift_frame(calendar: Optional[Mapping[str, Any]]):
+    """The calendars for roles and resources as an editable table: a
+    name, the week as one line (``Mon–Fri 07:00–15:00``) and whether its
+    people are off on the holidays."""
+    import pandas as pd
+
+    from pm4py_ucm.util.timing import calendar_from, format_week
+    cal = calendar_from(calendar)
+    rows = [{"Name": n, "Working time": format_week(wk),
+             "Off on holidays": bool(obs)}
+            for n, (wk, obs) in (cal.shifts.items() if cal else ())]
+    return pd.DataFrame(rows, columns=SHIFT_COLUMNS).astype(
+        {"Off on holidays": bool})
+
+
+def assign_frame(kind: str, inventory, calendar: Optional[Mapping[str, Any]]):
+    """Who follows which calendar, for one kind (``"role"`` or
+    ``"resource"``): every value of the log (``inventory``, as
+    :func:`pm4py_ucm.algo.cost_model.rate_table` lists them, with its
+    events and a resource's usual role), then the assigned names the log
+    lacks. ``Calendar`` blank = the process calendar."""
+    import pandas as pd
+
+    from pm4py_ucm.util.timing import calendar_from
+    cal = calendar_from(calendar)
+    given = {w: c for k, w, c in (cal.assign if cal else ()) if k == kind}
+    rows = []
+    for item in inventory or ():
+        if item.get("kind") != kind:
+            continue
+        rows.append({"Name": item["name"], "Role": item.get("role", ""),
+                     "Events": int(item.get("events", 0)),
+                     "Calendar": given.pop(item["name"], None)})
+    for name, c in given.items():
+        rows.append({"Name": name, "Role": "", "Events": 0, "Calendar": c})
+    frame = pd.DataFrame(rows, columns=["Name", "Role", "Events",
+                                        "Calendar"])
+    if kind == "role":
+        frame = frame.drop(columns=["Role"])
+    return frame
+
+
+def shifts_from_frames(shifts, roles=None, resources=None):
+    """``(shifts, assign)`` the three tables describe, as
+    :class:`~pm4py_ucm.util.timing.BusinessCalendar` takes them (raises
+    ``ValueError`` naming the calendar at fault)."""
+    from pm4py_ucm.util.timing import parse_week
+    out: Dict[str, Dict[str, Any]] = {}
+    if shifts is not None:
+        for i, rec in enumerate(shifts.to_dict("records"), start=1):
+            name = "" if _blank(rec.get("Name")) else str(rec["Name"]).strip()
+            text = ("" if _blank(rec.get("Working time"))
+                    else str(rec["Working time"]))
+            if not name and not text.strip():
+                continue
+            if not name:
+                raise ValueError(f"calendar {i} needs a name")
+            if name in out:
+                raise ValueError(f"two calendars are named {name!r}")
+            try:
+                week = parse_week(text)
+            except ValueError as exc:
+                raise ValueError(f"{name}: {exc}") from None
+            if not week:
+                raise ValueError(f"{name}: give its working time, as in "
+                                 f"Mon–Fri 07:00-15:00")
+            off = rec.get("Off on holidays")
+            out[name] = {"week": week,
+                         "holidays": True if _blank(off) else bool(off)}
+    assign = []
+    for kind, frame in (("role", roles), ("resource", resources)):
+        if frame is None:
+            continue
+        for rec in frame.to_dict("records"):
+            c = rec.get("Calendar")
+            if _blank(c) or not str(c).strip() or _blank(rec.get("Name")):
+                continue
+            if str(c) not in out:
+                raise ValueError(f"the {kind} {rec['Name']} follows "
+                                 f"{c!r}, which is no longer a calendar")
+            assign.append((kind, str(rec["Name"]), str(c)))
+    return out, assign
+
+
+def calendar_from_frames(week, holidays, timezone: str = "", shifts=None,
+                         roles=None, resources=None,
+                         process_holidays: bool = True) -> Dict[str, Any]:
+    """The calendar dict the tables describe (raises ``ValueError``
+    naming the day, holiday or calendar at fault): the week, the holidays,
+    and the calendars for roles and resources with who follows which."""
     import pandas as pd
 
     from pm4py_ucm.util.timing import (BusinessCalendar, WEEKDAYS,
@@ -109,4 +206,6 @@ def calendar_from_frames(week, holidays, timezone: str = "") -> Dict[str, Any]:
         except Exception:
             raise ValueError(f"unknown time zone {tz!r}: use a name such "
                              f"as Europe/Paris") from None
-    return BusinessCalendar(w, hs, tz).to_dict()
+    sh, assign = shifts_from_frames(shifts, roles, resources)
+    return BusinessCalendar(w, hs, tz, shifts=sh or None, assign=assign,
+                            process_holidays=process_holidays).to_dict()

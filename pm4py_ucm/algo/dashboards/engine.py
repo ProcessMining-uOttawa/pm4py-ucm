@@ -360,6 +360,13 @@ def per_case_values(table: FactTable, metric: str,
         if sdt is None:
             return np.full(n, np.nan)
         code = _act_code(table, p.get("activity", ""))
+        if _working(table) and "wsvc" in table.buffers:
+            # Each event's own time on its performer's calendar.
+            raw = table.buffers["wsvc"]
+            svc = raw.astype(np.float64)
+            svc[raw == np.iinfo(raw.dtype).max] = np.nan
+            mask = (table.act_codes == code) & np.isfinite(svc)
+            return _per_case_mean(table, mask, svc / DAY)
         mask = (table.act_codes == code) & np.isfinite(sdt)
         return _per_case_mean(table, mask, (dt - sdt) / DAY)
 

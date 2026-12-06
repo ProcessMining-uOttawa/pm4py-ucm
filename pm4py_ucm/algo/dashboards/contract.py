@@ -692,7 +692,9 @@ def build_fact_table(
         A :class:`~pm4py_ucm.util.timing.BusinessCalendar` (or its dict):
         every duration metric is then measured in its working time, from
         the ``wdt`` / ``wsdt`` buffers, and :attr:`FactTable.clock` is
-        ``"working"``.
+        ``"working"``. When it gives roles or resources calendars of their
+        own, the ``wsvc`` buffer holds each event's service time on its
+        performer's calendar, which the service-time metric reads.
 
     Returns
     -------
@@ -838,6 +840,21 @@ def build_fact_table(
                                None).astype(np.uint32)
                 wsdt[bad] = np.iinfo(np.uint32).max
                 buffers["wsdt"] = wsdt
+                # Calendars per role and resource: an event's own time
+                # (its service time) on its performer's calendar, which a
+                # difference of two process clocks cannot give.
+                if getattr(cal, "assign", ()):
+                    def _ts(sec):
+                        return pd.to_datetime(
+                            pd.Series(np.asarray(sec, dtype=np.int64)),
+                            unit="s", utc=aware)
+                    own = np.rint(cal.event_seconds(
+                        _ts(np.where(bad, ts, sts)), _ts(ts),
+                        frame=df.reset_index(drop=True)))
+                    wsvc = np.clip(np.nan_to_num(own), 0, None).astype(
+                        np.uint32)
+                    wsvc[bad] = np.iinfo(np.uint32).max
+                    buffers["wsvc"] = wsvc
 
     has_cost = False
     if cost_columns:

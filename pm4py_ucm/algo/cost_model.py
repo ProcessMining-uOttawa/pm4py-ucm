@@ -290,7 +290,7 @@ class CostModel:
                                np.asarray(acts, dtype=object), when)
         if start_col in log_df.columns:
             secs = worked_seconds(log_df[start_col], log_df[timestamp_col],
-                                  self.working_hours)
+                                  self.working_hours, frame=log_df)
             measured = np.asarray(secs, dtype="float64") / 3600.0
         else:
             measured = np.full(n, np.nan)
@@ -451,7 +451,8 @@ def suggest_rates(log_df, cost_columns: Sequence[str], *,
         return []
     cost = event_costs(log_df, cols).to_numpy()
     hours = np.asarray(worked_seconds(log_df[start_col], log_df[timestamp_col],
-                                      working_hours), dtype="float64") / 3600
+                                      working_hours, frame=log_df),
+                       dtype="float64") / 3600
     ok = ~np.isnan(cost) & (hours > 1 / 60) & log_df[resource_column].notna() \
         .to_numpy()
     if not ok.any():

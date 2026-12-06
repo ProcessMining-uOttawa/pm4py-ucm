@@ -128,6 +128,11 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
             cfg["family_include_values"], mapping)
     if cfg.get("cost_model"):
         cfg["cost_model"] = _translate_cost_model(cfg["cost_model"], mapping)
+    if cfg.get("business_calendar"):
+        # Calendars per role and resource name real people too (#175).
+        from pm4py_ucm.util.privacy import translate_calendar
+        cfg["business_calendar"] = translate_calendar(
+            cfg["business_calendar"], mapping)
     new.config = cfg
     return write_bundle(dumps(new), name, data)
 

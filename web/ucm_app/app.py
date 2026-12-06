@@ -4397,6 +4397,159 @@ def _cal_seed(calendar) -> None:
     ss[f"_cal_week_in_{g}"] = _calwin.week_frame(calendar)
     ss[f"_cal_hol_in_{g}"] = _calwin.holiday_frame(calendar)
     ss[f"cal_tz_{g}"] = (dict(calendar or {}).get("timezone") or "")
+    ss[f"cal_ph_{g}"] = dict(calendar or {}).get("process_holidays",
+                                                 True) is not False
+    # Calendars per role and resource, and who follows which.
+    inventory = _cal_inventory()
+    ss[f"_cal_sh_in_{g}"] = _calwin.shift_frame(calendar)
+    ss[f"_cal_ro_in_{g}"] = _calwin.assign_frame("role", inventory, calendar)
+    ss[f"_cal_rs_in_{g}"] = _calwin.assign_frame("resource", inventory,
+                                                 calendar)
+
+
+def _cal_inventory():
+    """The log's roles and resources with their events (the cost model's
+    inventory), for the assignment tables; ``[]`` without a log."""
+    ss = st.session_state
+    if not ss.get("log_bytes"):
+        return []
+    try:
+        return _cm_inventory(ss["log_bytes"], ss.get("log_kind", ""),
+                             ss.get("applied_csv_columns"), (), "org:role",
+                             "org:resource", ss.get("log_hash", ""))[0]
+    except Exception:
+        return []
+
+
+def _cal_current(g: int) -> Dict[str, Any]:
+    """The calendar every table of the window describes, as last drawn
+    (raises ValueError)."""
+    ss = st.session_state
+    return _calwin.calendar_from_frames(
+        ss.get(f"_cal_week_df_{g}"), ss.get(f"_cal_hol_df_{g}"),
+        ss.get(f"cal_tz_{g}", ""),
+        shifts=ss.get(f"_cal_sh_df_{g}", ss.get(f"_cal_sh_in_{g}")),
+        roles=ss.get(f"_cal_ro_df_{g}", ss.get(f"_cal_ro_in_{g}")),
+        resources=ss.get(f"_cal_rs_df_{g}", ss.get(f"_cal_rs_in_{g}")),
+        process_holidays=bool(ss.get(f"cal_ph_{g}", True)))
+
+
+_SHIFT_KEYS = ("shifts", "assign", "role_column", "resource_column",
+               "process_holidays")
+
+
+def _cal_people(g: int) -> None:
+    """Calendars per role and resource (#175): named weekly patterns and
+    who follows which. An event's own time counts on its performer's."""
+    from pm4py_ucm.util.timing import shifts_from_csv, shifts_to_csv
+    ss = st.session_state
+    n_sh = len(ss.get(f"_cal_sh_in_{g}", ()))
+    with st.expander("Calendars per role and resource",
+                     expanded=bool(n_sh), icon=":material/badge:"):
+        st.caption(
+            "For people who work other hours than the process (shifts in "
+            "a hospital open around the clock, part-time staff). An "
+            "event's **own time** (its service time, and the hours a cost "
+            "model charges) counts on its resource's calendar, else its "
+            "role's, else the calendar above; **waiting and case "
+            "durations** stay on the calendar above.")
+        ss[f"_cal_sh_df_{g}"] = st.data_editor(
+            ss[f"_cal_sh_in_{g}"], key=f"cal_sh_{g}", hide_index=True,
+            width="stretch", num_rows="dynamic",
+            column_config={
+                "Name": st.column_config.TextColumn(
+                    help="What the role and resource tables below call "
+                         "it, such as Night shift."),
+                "Working time": st.column_config.TextColumn(
+                    width="large",
+                    help="Days then ranges, groups separated by ;  — "
+                         "Mon–Fri 07:00-15:00; Sat 08:00-12:00. Every "
+                         "day 19:00-24:00, 00:00-07:00 is a night shift; "
+                         "24/7 is all the time."),
+                "Off on holidays": st.column_config.CheckboxColumn(
+                    default=True,
+                    help="Untick for people who work on the holidays as "
+                         "on any other day.")})
+        names = sorted({str(n).strip()
+                        for n in ss[f"_cal_sh_df_{g}"]["Name"].tolist()
+                        if isinstance(n, str) and n.strip()})
+        pick = st.column_config.SelectboxColumn(
+            "Calendar", options=names,
+            help="Blank: the calendar above.")
+        r1, r2 = st.columns([2, 3])
+        with r1:
+            st.markdown("**Roles**")
+            ro = ss[f"_cal_ro_in_{g}"]
+            if len(ro):
+                ss[f"_cal_ro_df_{g}"] = st.data_editor(
+                    ro, key=f"cal_ro_{g}", hide_index=True,
+                    width="stretch", num_rows="fixed", height=240,
+                    disabled=["Name", "Events"],
+                    column_config={"Name": "Role", "Calendar": pick})
+            else:
+                st.caption("The log names no roles (org:role).")
+        with r2:
+            st.markdown("**Resources** (win over their role)")
+            rs = ss[f"_cal_rs_in_{g}"]
+            if len(rs):
+                ss[f"_cal_rs_df_{g}"] = st.data_editor(
+                    rs, key=f"cal_rs_{g}", hide_index=True,
+                    width="stretch", num_rows="fixed", height=240,
+                    disabled=["Name", "Role", "Events"],
+                    column_config={"Name": "Resource", "Calendar": pick})
+            else:
+                st.caption("The log names no resources (org:resource).")
+        c1, c2 = st.columns(2)
+        try:
+            cur = _cal_current(g)
+        except ValueError:
+            cur = None
+        if cur is not None and cur.get("shifts"):
+            c1.download_button(
+                "Save as CSV", shifts_to_csv(cur),
+                file_name="calendars.csv", mime="text/csv",
+                icon=":material/download:", key=f"cal_sh_dl_{g}",
+                width="stretch",
+                help="One row per calendar (kind calendar), then one per "
+                     "role or resource that follows one.")
+        up = c2.file_uploader("Load from CSV", type=["csv"],
+                              key=f"cal_sh_up_{g}",
+                              help="kind,name,calendar,working_time,"
+                                   "holidays: replaces the calendars and "
+                                   "who follows which.")
+        if up is not None:
+            try:
+                shifts, assign = shifts_from_csv(up.getvalue())
+                base = dict(_cal_current_base(g))
+                base.update({"shifts": shifts, "assign": assign})
+                from pm4py_ucm.util.timing import BusinessCalendar
+                base = BusinessCalendar.from_dict(base).to_dict()
+            except ValueError as exc:
+                st.error(f"That CSV could not be read: {exc}")
+            else:
+                _cal_seed(base)
+                st.toast(f"Loaded {len(shifts)} calendar"
+                         f"{'' if len(shifts) == 1 else 's'} for "
+                         f"{len(assign)} role"
+                         f"{'' if len(assign) == 1 else 's'} and "
+                         f"resource{'' if len(assign) == 1 else 's'}.",
+                         icon=":material/upload_file:")
+                st.rerun(scope="fragment")
+
+
+def _cal_current_base(g: int) -> Dict[str, Any]:
+    """The week, holidays and time zone the window shows, without the
+    calendars per role and resource (a default week when they do not
+    read)."""
+    from pm4py_ucm.util.timing import BusinessCalendar
+    ss = st.session_state
+    try:
+        return _calwin.calendar_from_frames(
+            ss.get(f"_cal_week_df_{g}"), ss.get(f"_cal_hol_df_{g}"),
+            ss.get(f"cal_tz_{g}", ""),
+            process_holidays=bool(ss.get(f"cal_ph_{g}", True)))
+    except ValueError:
+        return BusinessCalendar().to_dict()
 
 
 def _open_calendar_window() -> None:
@@ -4471,9 +4624,7 @@ def _cal_public_holidays(g: int) -> None:
                                   int(ss[f"cal_y2_{g}"])))
             try:
                 got = public_holidays(country, region, years=(first, last))
-                cur = _calwin.calendar_from_frames(
-                    ss.get(f"_cal_week_df_{g}"), ss.get(f"_cal_hol_df_{g}"),
-                    ss.get(f"cal_tz_{g}", ""))
+                cur = _cal_current(g)
             except Exception as exc:
                 st.error(f"The holidays could not be added: {exc}")
                 return
@@ -4511,15 +4662,14 @@ def _calendar_window():
                  help="Replaces the week below; holidays and the time zone "
                       "stay."):
         try:
-            cur = _calwin.calendar_from_frames(
-                ss.get(f"_cal_week_df_{g}"), ss.get(f"_cal_hol_df_{g}"),
-                ss.get(f"cal_tz_{g}", ""))
+            cur = _cal_current(g)
         except ValueError:
             cur = {}
         cal = BusinessCalendar.preset(
             preset, holidays=[tuple(h) for h in cur.get("holidays") or ()],
-            timezone=cur.get("timezone"))
-        _cal_seed(cal.to_dict())
+            timezone=cur.get("timezone")).to_dict()
+        cal.update({k: cur[k] for k in _SHIFT_KEYS if k in cur})
+        _cal_seed(cal)
         st.rerun(scope="fragment")
 
     w1, w2 = st.columns([3, 2])
@@ -4547,13 +4697,18 @@ def _calendar_window():
                 "To": st.column_config.DateColumn(
                     help="Optional: the last day of a closure."),
                 "Name": st.column_config.TextColumn()})
+        st.checkbox("The process stops on these days", key=f"cal_ph_{g}",
+                    help="Untick when the process runs through the "
+                         "holidays (a hospital) and only some people are "
+                         "off: their calendars, below, keep Off on "
+                         "holidays.")
         _cal_public_holidays(g)
+
+    _cal_people(g)
 
     problem = None
     try:
-        draft = _calwin.calendar_from_frames(
-            ss[f"_cal_week_df_{g}"], ss[f"_cal_hol_df_{g}"],
-            ss.get(f"cal_tz_{g}", ""))
+        draft = _cal_current(g)
     except ValueError as exc:
         draft, problem = None, str(exc)
 
@@ -4574,7 +4729,7 @@ def _calendar_window():
             except ValueError as exc:
                 st.error(f"That CSV could not be read: {exc}")
             else:
-                base = dict(draft or BusinessCalendar().to_dict())
+                base = dict(draft or _cal_current_base(g))
                 base["holidays"] = [list(h) for h in loaded]
                 _cal_seed(base)
                 st.toast(f"Loaded {len(loaded)} holiday"
@@ -4587,7 +4742,7 @@ def _calendar_window():
     elif draft is not None:
         cal = BusinessCalendar.from_dict(draft)
         msg = (f"**{cal.describe()}** · {cal.weekly_hours():g} working "
-               f"hours a week.")
+               f"hours a week" + (" for the process." if cal.shifts else "."))
         try:
             prev = _cal_preview(ss["log_bytes"], ss["log_kind"],
                                 ss.get("applied_csv_columns"),
@@ -5956,6 +6111,18 @@ with st.sidebar:
     # calendar the mining functions take on the working clock ("" = wall).
     clock = _calwin.clock(_ss)
     clock_calendar_json = _calwin.clock_json(_ss)
+    if clock_calendar_json and _calwin.has_assignments(_ss):
+        # Calendars per role and resource name the real people; behind the
+        # Privacy step the views see pseudonyms, so the calendar does too.
+        _priv = _fw.coerce_privacy(
+            dict(_ss.get(_fw.COMMITTED) or {}).get("pseudonymise"))
+        if _priv:
+            from pm4py_ucm.util.privacy import translate_calendar
+            _pmap = _privacy_mapping(
+                _ss["log_bytes"], _ss.get("log_kind", ""),
+                _ss.get("applied_csv_columns"), _priv, _ss.get("log_hash", ""))
+            clock_calendar_json = _json.dumps(translate_calendar(
+                _json.loads(clock_calendar_json), _pmap), sort_keys=True)
     cost_model_dict = _active_cost_model()
     if cost_model_dict:
         cost_columns = _cm_effective_columns(log_cost_columns,
