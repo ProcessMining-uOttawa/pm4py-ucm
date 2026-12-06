@@ -57,8 +57,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   heat-map. They need costs and the replay. In the Scenarios view the
   Simulation tab says what each scenario's cases cost, and *Compare A
   vs B* gives B against A per case and the activities that make the
-  difference. Library: `COST_EDGE_METRICS` (`cost_branch_case`,
-  `cost_branch_total`, `cost_branch_share`), `scenario_costs`,
+  difference; the exported script writes the same as
+  `scenario_costs.csv` and `simulation_compare_costs.csv`. Library:
+  `COST_EDGE_METRICS` (`cost_branch_case`, `cost_branch_total`,
+  `cost_branch_share`), `scenario_cases`, `scenario_costs`,
   `compare_scenario_costs`.
 
 - **Cost model** (issue #175, stage 1): hourly rates per role and per

@@ -906,8 +906,46 @@ _SIMULATION_FN = '''def run_simulation(ucm_s, clustering, log):
     except Exception as exc:  # noqa: BLE001 - graphviz may be absent
         print(f"[warn] simulation SVG skipped ({type(exc).__name__}: {exc})")
 
+    _write_scenario_costs(ucm_s, clustering, log, want)
     _write_variant_log(log, clustering, want)
     return report
+
+
+def _write_scenario_costs(ucm_s, clustering, log, names):
+    """What each scenario's cases cost, as the Simulation tab shows it:
+    ``scenario_costs.csv`` (every scenario), and with two scenarios
+    compared, ``simulation_compare_costs.csv`` (B − A per case and the
+    activities that make the difference). Nothing without costs."""
+    cols = cost_columns()
+    if not cols:
+        return
+    from pm4py_ucm.algo.cost import (compare_scenario_costs, scenario_cases,
+                                     scenario_costs)
+    costs = scenario_costs(scenario_cases(ucm_s, clustering), log, cols)
+    if not costs:
+        print("[costs] skipped: no scenario's cases carry costs")
+        return
+    pd.DataFrame([
+        {"scenario": n, "cases": c["cases"], "cost_per_case": c["per_case"],
+         "total": c["total"], "share": c["share"]}
+        for n, c in costs.items()
+    ]).to_csv(OUT_DIR / "scenario_costs.csv", index=False)
+    print(f"[costs] wrote {OUT_DIR / 'scenario_costs.csv'} "
+          f"({len(costs)} scenario(s))")
+    picked = [n for n in names if n in costs]
+    for n in picked:
+        print(f"[costs]   {n}: {costs[n]['per_case']:,.2f} {CURRENCY} per "
+              f"case over {costs[n]['cases']:,} case(s), "
+              f"{costs[n]['share'] * 100:.0f}% of all cost")
+    if SIMULATION_MODE == "compare" and len(picked) == 2             and picked[0] != picked[1]:
+        a, b = picked
+        cmp_ = compare_scenario_costs(costs[a], costs[b])
+        pd.DataFrame([{"activity": x, "where": w, "b_minus_a_per_case": d}
+                      for x, d, w in cmp_["rows"]]).to_csv(
+            OUT_DIR / "simulation_compare_costs.csv", index=False)
+        rel = cmp_["relative"]
+        print(f"[costs] {b} against {a}: {cmp_['delta']:+,.2f} {CURRENCY} "
+              f"per case" + (f" ({rel:+.0%})" if rel is not None else ""))
 
 
 def _write_variant_log(log, clustering, names):

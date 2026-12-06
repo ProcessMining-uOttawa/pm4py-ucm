@@ -689,9 +689,7 @@ converts currencies).
 
 ### 11.3 What this is not yet
 
-Every stage of issue #175 is done (§11.4–§11.7). Not done: a cost per
-scenario in the exported script, and costs on the arcs of a family's
-Compare grid beyond what the overlay already draws there.
+Every stage of issue #175 is done (§11.4–§11.7).
 
 ### 11.4 The cost model (stage 1)
 
@@ -848,5 +846,7 @@ case, share of the log's cost, and the cost per case of each activity.
 the activities that make the difference (only in A, only in B, or in
 both and cheaper in one), largest first, the rest folded into one row so
 the rows add up to the difference. The Scenarios view's Simulation tab
-shows both: a line per scenario in *Coverage*, A against B in *Compare*.
+shows both: a line per scenario in *Coverage*, A against B in *Compare*;
+the exported script writes them as `scenario_costs.csv` and, comparing
+two scenarios, `simulation_compare_costs.csv`.
 Checked by hand in `tests/test_cost_along_model.py`.

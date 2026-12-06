@@ -169,3 +169,53 @@ def test_scenario_costs_and_comparison():
 def test_scenario_costs_need_cost_columns():
     from pm4py_ucm.algo.cost import scenario_costs
     assert scenario_costs({"a": ["c0"]}, _log(), ["no such column"]) == {}
+
+
+@pytest.mark.parametrize("mode", ["compare", "coverage"])
+def test_exported_script_writes_scenario_costs(mode, tmp_path):
+    """The exported script prices the scenarios as the Simulation tab does:
+    scenario_costs.csv for every scenario, and in compare mode the B − A
+    breakdown, whose rows add up to the difference."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
+    from sessions import LogRef, ProjectDoc, generate_script
+    doc = ProjectDoc(log=LogRef(source="sample", name="S.zip", kind="zip",
+                                sha256=""),
+                     config={"cost_columns": ["cost:total"],
+                             "simulation_mode": mode, "noise_threshold": 0.0})
+    ns = {"__name__": "x"}
+    exec(compile(generate_script(doc, include_scenarios=True), "gen.py",
+                 "exec"), ns)  # noqa: S102
+    ns["OUT_DIR"] = tmp_path
+    log = ns["apply_log_filters"](_log(), ns["FILTER_SPEC"])
+    ucm_s, clustering = ns["run_scenarios"](log)
+    ns["run_simulation"](ucm_s, clustering, log)
+    costs = pd.read_csv(tmp_path / "scenario_costs.csv")
+    assert costs["cases"].sum() == 10
+    assert costs["total"].sum() == pytest.approx(1740)
+    assert sorted(costs["cost_per_case"].round(2)) == [55, 265, 440]
+    cmp_path = tmp_path / "simulation_compare_costs.csv"
+    assert cmp_path.exists() == (mode == "compare")
+    if mode == "compare":
+        per = dict(zip(costs["scenario"], costs["cost_per_case"]))
+        a, b = list(costs["scenario"])[:2]
+        rows = pd.read_csv(cmp_path)
+        assert rows["b_minus_a_per_case"].sum() == pytest.approx(per[b] - per[a])
+
+
+def test_exported_script_without_costs_writes_none(tmp_path):
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
+    from sessions import LogRef, ProjectDoc, generate_script
+    doc = ProjectDoc(log=LogRef(source="sample", name="S.zip", kind="zip",
+                                sha256=""), config={"noise_threshold": 0.0})
+    ns = {"__name__": "x"}
+    exec(compile(generate_script(doc, include_scenarios=True), "gen.py",
+                 "exec"), ns)  # noqa: S102
+    ns["OUT_DIR"] = tmp_path
+    log = _log()
+    ucm_s, clustering = ns["run_scenarios"](log)
+    ns["run_simulation"](ucm_s, clustering, log)
+    assert not (tmp_path / "scenario_costs.csv").exists()

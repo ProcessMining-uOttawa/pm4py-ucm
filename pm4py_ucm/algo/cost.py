@@ -158,6 +158,18 @@ def format_cost(value: Optional[float], currency: str = "") -> str:
 # cases.
 # ---------------------------------------------------------------------------
 
+def scenario_cases(ucm, clustering) -> Dict[str, List[str]]:
+    """``{scenario name: case ids}`` of synthesized scenarios: each
+    ScenarioDef stands for one variant of ``clustering``, in its order
+    (:func:`pm4py_ucm.discover_scenarios`)."""
+    variants = list(getattr(clustering, "variants", None) or ())
+    out: Dict[str, List[str]] = {}
+    for g in getattr(ucm, "scenario_groups", None) or ():
+        for sc, v in zip(g.scenarios, variants):
+            out[sc.name] = [str(c) for c in v.case_ids]
+    return out
+
+
 def scenario_costs(groups, log_df, cost_columns: Sequence[str], *,
                    case_id_col: str = "case:concept:name",
                    activity_col: str = "concept:name") -> Dict[str, Dict[str, Any]]:

@@ -463,18 +463,13 @@ def _scenario_cost_table(synth_fingerprint: str, log_bytes: bytes,
                          cost_columns: Tuple, _file_hash: str, _synth):
     """What each synthesized scenario's cases cost (#175): its variant's
     cases priced on the log the synthesis read. ``{}`` without costs."""
-    from pm4py_ucm.algo.cost import scenario_costs
+    from pm4py_ucm.algo.cost import scenario_cases, scenario_costs
     if not cost_columns:
         return {}
     df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
                           _file_hash)
-    variants = list(_synth["clustering"].variants)
-    groups: Dict[str, List[str]] = {}
-    for g in _synth["ucm"].scenario_groups:
-        # One ScenarioDef per variant, in the clustering's order.
-        for sc, v in zip(g.scenarios, variants):
-            groups[sc.name] = [str(c) for c in v.case_ids]
-    return scenario_costs(groups, df, list(cost_columns))
+    return scenario_costs(scenario_cases(_synth["ucm"], _synth["clustering"]),
+                          df, list(cost_columns))
 
 
 def _scenario_cost_panel(costs: Dict[str, Any], mode: str, picks,
