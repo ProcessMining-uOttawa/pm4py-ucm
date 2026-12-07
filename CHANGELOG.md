@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0rc3] — 2026-12-07 (release candidate)
+
 ### Added
 
 - **Business calendar** (issue #175, stage 2, first part): working ranges
@@ -105,6 +107,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `CostModel.rows_from_csv` reads a `pathlib.Path`, as `to_csv` writes
   one.
+- `tools/release_check.py` sorts pre-release tags in version order (`a` <
+  `b` < `rc` < the release); it reported `v0.10.0a4` as the latest tag
+  after `v0.10.0rc2` existed.
 
 ## [0.10.0rc2] — 2026-12-06 (release candidate)
 

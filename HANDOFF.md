@@ -1,4 +1,4 @@
-# Handoff — after 0.9.7, with web app V7 under way on `next`
+# Handoff — after 0.9.7, with web app V7 at 0.10.0rc3 on `next`
 
 ## On the `next` branch: web app V7 (read this first when working on V7)
 
@@ -371,15 +371,40 @@ the second deployment: the garnet buttons, the upload notice, the palette
 selects (dashboard header; *Performance overlay…*), and the foot of the
 rail.
 
-**State after rc2** (2026-12-06, session closed clean): `next` is at
-0.10.0rc2 with no open pull request and no work in flight; `main` is at
-0.9.7 and has not been touched since its release. PyPI has 0.9.7; every
-0.10 tag is a GitHub pre-release whose publish run was cancelled. Open
-issues: #195 (the V7 umbrella, closed at the cut-over), #158, #159, #160,
-#163, #164, #166, #175. What comes next is the maintainer's call: a few
-more features on `next` before the cut-over (then an rc3), or the
-cut-over itself after 2026-12-13. Nothing is to be merged into `main`,
-published to PyPI or pointed at V7 before that date.
+**0.10.0rc3** (2026-12-07): the third release candidate, a GitHub
+pre-release on `next`, **not on PyPI**. It completes **cost analysis**
+(issue #175, closed): the cost model (PR #244), the business calendar and
+the working clock (#245), the dashboards on it (#246), calendars per role
+and resource (#247), and what branches and scenarios cost (#248). And the
+**notebooks** (PR #249):
+
+- `demo/costs_tutorial.ipynb` is new; every public function of
+  `pm4py_ucm` is shown in some notebook except the three `view_*`
+  (desktop viewer), and all six notebooks were re-run on this version.
+- `tests/test_notebook_coverage.py` guards it: a public name no notebook's
+  code shows fails CI unless excused (the excuse list may only shrink), as
+  does a notebook missing from the READMEs, committed without outputs, or
+  carrying a local path in an output.
+- `tools/run_notebooks.py` executes them against the checkout (this
+  checkout first on the import path, outputs written back and scrubbed;
+  `--check`, `--scrub-only`). The release skill runs it before every
+  release and pre-release. The guard catches a missing *name*, not a
+  missing *feature*: read the changelog against the notebooks too.
+- Trap met while writing notebooks from shell heredocs: a `"\n"` inside
+  generated cell source became a real newline twice. Build cells in a
+  `.py` file (Write tool) or with `chr(92)`.
+
+`tools/release_check.py` now sorts pre-release tags properly (`a` < `b`
+< `rc` < the release); it used to call `v0.10.0a4` the latest tag.
+
+**State after rc3** (2026-12-07): `next` is at 0.10.0rc3 with no open
+pull request; `main` is at 0.9.7 and untouched since its release. PyPI
+has 0.9.7; every 0.10 tag is a GitHub pre-release whose publish run was
+cancelled. Open issues: #195 (the V7 umbrella, closed at the cut-over),
+#158, #159, #160, #163, #164, #166. Next: the cut-over after 2026-12-13
+(merge `next` into `main`, point the main app at V7, update both
+READMEs, deprecate V6, release 0.10.0 on PyPI). Nothing is to be merged
+into `main`, published to PyPI or pointed at V7 before that date.
 
 ---
 
