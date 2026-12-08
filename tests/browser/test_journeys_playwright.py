@@ -57,11 +57,18 @@ def _click_until(page, locator, appears, tries=6):
 def test_the_model_viewer_zooms_from_the_keyboard(page):
     """Open the claims sample; the model is an SVG with an accessible name,
     its region takes keyboard focus, + enlarges it and 0 restores it."""
-    page.locator(".st-key-start_open_ClaimsPaymentLog button").click(
-        timeout=120000)
+    sample = page.locator(".st-key-start_open_ClaimsPaymentLog button")
+    sample.first.wait_for(timeout=120000)
     deadline = time.monotonic() + 150
     stage = None
+    clicked = 0.0
     while stage is None:
+        # A click that lands while the app reruns is lost (seen in CI on
+        # Chromium): click again while the start page is still showing.
+        if time.monotonic() - clicked > 15 and sample.count() and \
+                sample.first.is_visible():
+            sample.first.click()
+            clicked = time.monotonic()
         for f in page.frames:
             if f == page.main_frame:
                 continue

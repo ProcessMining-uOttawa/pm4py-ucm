@@ -85,10 +85,17 @@ def test_the_model_viewer_zooms_from_the_keyboard(driver):
     from selenium.webdriver.common.action_chains import ActionChains
     from selenium.webdriver.common.by import By
     d = driver
-    _wait(lambda: _css(d, ".st-key-start_open_ClaimsPaymentLog button"),
-          120, "the start page")[0].click()
+    sample = ".st-key-start_open_ClaimsPaymentLog button"
+    _wait(lambda: _css(d, sample), 120, "the start page")
+    clicked = [0.0]
 
     def find_stage():
+        # A click that lands while the app reruns is lost: click again
+        # while the start page is still showing.
+        d.switch_to.default_content()
+        if time.monotonic() - clicked[0] > 15 and _css(d, sample):
+            _css(d, sample)[0].click()
+            clicked[0] = time.monotonic()
         for frame in d.find_elements(By.TAG_NAME, "iframe"):
             d.switch_to.default_content()
             d.switch_to.frame(frame)
@@ -112,14 +119,33 @@ def test_the_model_viewer_zooms_from_the_keyboard(driver):
     d.switch_to.default_content()
 
 
+def _page_text(d):
+    from selenium.webdriver.common.by import By
+    d.switch_to.default_content()
+    return d.find_element(By.TAG_NAME, "body").text[-2000:]
+
+
 def _open_project(d, path):
     from selenium.webdriver.common.by import By
     _click_until(d, ".st-key-open_btn_main button", "input[type=file]")
     d.find_elements(By.CSS_SELECTOR, "input[type=file]")[0].send_keys(
         str(path))
-    _wait(lambda: [b for b in d.find_elements(By.TAG_NAME, "button")
-                   if b.text.strip() == "Open project" and b.is_enabled()],
-          60, "the Open project button")[0].click()
+    # The uploader lists the file once it has it: tells a failed upload
+    # apart from a button that did not show.
+    try:
+        _wait(lambda: path.name in _page_text(d), 60, "the uploaded file")
+    except AssertionError:
+        raise AssertionError("the upload did not reach the app:\n"
+                             + _page_text(d)) from None
+    try:
+        button = _wait(lambda: [
+            b for b in d.find_elements(By.TAG_NAME, "button")
+            if "Open project" in b.text and b.is_enabled()
+            and b.is_displayed()], 60, "the Open project button")[0]
+    except AssertionError:
+        raise AssertionError("no Open project button:\n"
+                             + _page_text(d)) from None
+    button.click()
     _wait(lambda: not _css(d, "[role=dialog]"), 60, "the window to close")
 
 

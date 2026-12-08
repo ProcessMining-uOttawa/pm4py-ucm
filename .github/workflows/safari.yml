@@ -12,7 +12,9 @@ name: safari
 on:
   workflow_dispatch:
   pull_request:
-    types: [labeled, synchronize, opened, reopened]
+    # Not "opened": a PR opened with the label also fires "labeled", and
+    # the job would run twice.
+    types: [labeled, synchronize, reopened]
   release:
     types: [published]
 
