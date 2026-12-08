@@ -1570,6 +1570,15 @@ of jUCMNav 5.5 and later):
   contract the tests enforce (metrics, dashboards), a design note (BPMN
   export, scenario simulation, sessions, code export, model families), a
   dated measurement study (miner performance) or a proposal not yet built.
+- **Overviews** — two generated pages: the
+  [architecture](https://processmining-uottawa.github.io/pm4py-ucm/architecture/)
+  (six diagrams of the packages, the web app and the external systems, with a
+  status table) and the
+  [goal model](https://processmining-uottawa.github.io/pm4py-ucm/goals/)
+  (who wants what from the tool, as a GRL model that jUCMNav opens). Both
+  are served with the API reference and kept in
+  [`docs/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/tree/main/docs)
+  for offline reading.
 - **API reference** — every public helper and every module, rendered from
   the docstrings by [pdoc](https://pdoc.dev):
   **<https://processmining-uottawa.github.io/pm4py-ucm/>**. It is redeployed

@@ -1,6 +1,6 @@
 # Test suite
 
-**1656 tests** across **47 modules**, grouped by area below. Counts are pytest-collected items (parametrised cases counted individually), so they match `pytest` exactly.
+**2536 tests** across **96 modules**, grouped by area below. Counts are pytest-collected items (parametrised cases counted individually), so they match `pytest` exactly.
 
 > Regenerate this file with `python tests/gen_readme.py` after adding or removing tests. Purposes are the first sentence of each module's docstring; edit the docstring, not this table.
 
@@ -15,57 +15,107 @@
 | **Discovery & conversion** | [`test_boolean_detection.py`](test_boolean_detection.py) | Case-insensitive boolean type detection in decision mining (issue #6). | 12 |
 |  | [`test_choice_signature.py`](test_choice_signature.py) | Smoke tests for the concurrency-aware choice signature. | 20 |
 |  | [`test_conversion.py`](test_conversion.py) | Tests for the process tree → UCM converter. | 7 |
-|  | [`test_decomposition.py`](test_decomposition.py) | Tests for hierarchical decomposition of process trees into multi-map UCMs. | 39 |
+|  | [`test_decomposition.py`](test_decomposition.py) | Tests for hierarchical decomposition of process trees into multi-map UCMs. | 42 |
 |  | [`test_expression_minimizer.py`](test_expression_minimizer.py) | Unit tests for the boolean simplifier used on data-driven OR-fork conditions. | 17 |
 |  | [`test_numeric_string_typing.py`](test_numeric_string_typing.py) | Numeric attributes serialised as strings must type as integers. | 25 |
-| | _Discovery & conversion subtotal_ | | **120** |
+| | _Discovery & conversion subtotal_ | | **123** |
 | **Resources & performers** | [`test_resources.py`](test_resources.py) | Tests for resource mining and performer binding. | 22 |
-| **Scenario synthesis** | [`test_scenario_synthesis.py`](test_scenario_synthesis.py) | End-to-end smoke tests for variant clustering + scenario synthesis. | 61 |
+| **Scenario synthesis** | [`test_scenario_synthesis.py`](test_scenario_synthesis.py) | End-to-end smoke tests for variant clustering + scenario synthesis. | 64 |
 | **Scenario simulation & coverage** | [`test_scenario_coverage.py`](test_scenario_coverage.py) | Coverage over a set of scenarios, and the A/B comparison. | 29 |
-|  | [`test_scenario_traversal.py`](test_scenario_traversal.py) | Offline simulation of jUCMNav's scenario traversal. | 49 |
-| | _Scenario simulation & coverage subtotal_ | | **78** |
+|  | [`test_scenario_traversal.py`](test_scenario_traversal.py) | Offline simulation of jUCMNav's scenario traversal. | 56 |
+| | _Scenario simulation & coverage subtotal_ | | **85** |
 | **Model families** | [`test_family.py`](test_family.py) | Tests for attribute-based model families. | 53 |
-|  | [`test_family_stats.py`](test_family_stats.py) | Tests for the family statistics layer and the HTML report. | 32 |
+|  | [`test_family_stats.py`](test_family_stats.py) | Tests for the family statistics layer and the HTML report. | 35 |
 |  | [`test_partition_advisor.py`](test_partition_advisor.py) | Tests for the deterministic partition advisor (docs/ai_insights.md §4.1b). | 11 |
-| | _Model families subtotal_ | | **96** |
-| **Performance & metrics** | [`test_metric_validation.py`](test_metric_validation.py) | Metric-correctness validation suite. | 48 |
+| | _Model families subtotal_ | | **99** |
+| **Performance & metrics** | [`test_metric_validation.py`](test_metric_validation.py) | Metric-correctness validation suite. | 53 |
 |  | [`test_performance.py`](test_performance.py) | Tests for the performance overlay (frequencies / times on activities and edges): stats computation, segment-based annotation, visualizer output, and .jucm round-trip of the metadata. | 17 |
 |  | [`test_traversal.py`](test_traversal.py) | Tests for replay-based traversal counting. | 31 |
-| | _Performance & metrics subtotal_ | | **96** |
-| **Cost screening & log reduction** | [`test_complexity.py`](test_complexity.py) | Tests for the discovery/replay cost screening in ``algo.complexity``. | 12 |
+| | _Performance & metrics subtotal_ | | **101** |
+| **Cost screening & log reduction** | [`test_complexity.py`](test_complexity.py) | Tests for the discovery/replay cost screening in ``algo.complexity``. | 19 |
 |  | [`test_quick_reductions.py`](test_quick_reductions.py) | V6's one-click reductions record what they selected, and hold. | 12 |
 |  | [`test_replay_budget.py`](test_replay_budget.py) | Tests for telling a truncated replay apart from a trace that cannot fit. | 7 |
-| | _Cost screening & log reduction subtotal_ | | **31** |
+| | _Cost screening & log reduction subtotal_ | | **38** |
 | **Log import & filtering** | [`test_csv_timestamp_mapping.py`](test_csv_timestamp_mapping.py) | The CSV import must hand pm4py a real datetime timestamp column. | 8 |
-|  | [`test_upload_edge_cases.py`](test_upload_edge_cases.py) | Upload edge cases the readers used to crash or silently misread. | 38 |
+|  | [`test_upload_edge_cases.py`](test_upload_edge_cases.py) | Upload edge cases the readers used to crash or silently misread. | 64 |
 |  | [`test_variant_log_filter.py`](test_variant_log_filter.py) | Selecting an event log down to chosen behavioural variants. | 11 |
 |  | [`test_xes_gz_upload.py`](test_xes_gz_upload.py) | An uploaded ``.xes.gz`` (bare, or inside a zip) must reach pm4py inflated. | 6 |
-| | _Log import & filtering subtotal_ | | **63** |
+| | _Log import & filtering subtotal_ | | **89** |
 | **BPMN 2.0 export** | [`test_bpmn_export.py`](test_bpmn_export.py) | Tests for the BPMN 2.0 exporter (``docs/bpmn_export.md``). | 60 |
 | **Layout** | [`test_graphviz_layout.py`](test_graphviz_layout.py) | Tests for the graphviz-based layouter. | 8 |
 |  | [`test_layout.py`](test_layout.py) | Tests for the compact left-to-right auto-layouter. | 15 |
 |  | [`test_routing_points.py`](test_routing_points.py) | Tests for the routing-empty-points pass (issue 4). | 7 |
 | | _Layout subtotal_ | | **30** |
 | **Visualization** | [`test_heatmap.py`](test_heatmap.py) | Tests for the performance heat-map (render-time emphasis) in `pm4py_ucm.visualization.ucm.variants.classic`. | 19 |
-|  | [`test_svg_viewer_scroll.py`](test_svg_viewer_scroll.py) | The inline SVG viewer must not trap the mouse wheel. | 9 |
+|  | [`test_svg_viewer_scroll.py`](test_svg_viewer_scroll.py) | The inline SVG viewer must not trap the mouse wheel. | 11 |
 |  | [`test_ucm_svg.py`](test_ucm_svg.py) | Tests for inline-SVG rendering of UCM models (`pm4py_ucm.visualization.ucm.svg`). | 17 |
 |  | [`test_visualization.py`](test_visualization.py) | Tests for the graphviz-based UCM visualiser. | 35 |
-| | _Visualization subtotal_ | | **80** |
+| | _Visualization subtotal_ | | **82** |
 | **Dashboards** | [`test_dashboard_suggestions.py`](test_dashboard_suggestions.py) | Tests for dashboard suggestions (``docs/dashboard_suggestions.md`` §2). | 100 |
-|  | [`test_dashboards.py`](test_dashboards.py) | Tests for user-defined dashboards: the client contract, the metric engine, and the parity of the Python engine with its JS counterpart. | 559 |
-| | _Dashboards subtotal_ | | **659** |
-| **Sessions (save / share / resume)** | [`test_sessions.py`](test_sessions.py) | Tests for the project save/share/resume core (``web/sessions``). | 15 |
-|  | [`test_sessions_codegen.py`](test_sessions_codegen.py) | Tests for the Python code exporter (``web/sessions/codegen.py``). | 41 |
-|  | [`test_sessions_registry.py`](test_sessions_registry.py) | Tests for the Session Parameter Registry (``web/sessions/registry.py``). | 16 |
-| | _Sessions (save / share / resume) subtotal_ | | **72** |
-| **Progress / infrastructure** | [`test_progress.py`](test_progress.py) | Tests for the progress-reporting layer and the vectorized DataFrame resource miner. | 15 |
+|  | [`test_dashboards.py`](test_dashboards.py) | Tests for user-defined dashboards: the client contract, the metric engine, and the parity of the Python engine with its JS counterpart. | 598 |
+| | _Dashboards subtotal_ | | **698** |
+| **Sessions (save / share / resume)** | [`test_sessions.py`](test_sessions.py) | Tests for the project save/share/resume core (``web/sessions``). | 29 |
+|  | [`test_sessions_codegen.py`](test_sessions_codegen.py) | Tests for the Python code exporter (``web/sessions/codegen.py``). | 77 |
+|  | [`test_sessions_registry.py`](test_sessions_registry.py) | Tests for the Session Parameter Registry (``web/sessions/registry.py``). | 17 |
+| | _Sessions (save / share / resume) subtotal_ | | **123** |
+| **Browser journeys** | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 2 |
+|  | [`browser/test_journeys_safari.py`](browser/test_journeys_safari.py) | The browser journeys in the real Safari (macOS), through Selenium and ``safaridriver``. | 2 |
+| | _Browser journeys subtotal_ | | **4** |
+| **Progress / infrastructure** | [`test_architecture_layers.py`](test_architecture_layers.py) | The package's layering stays what ``docs/architecture/index.html`` says it is. | 2 |
+|  | [`test_docs_pages.py`](test_docs_pages.py) | The two generated overviews in ``docs/`` are well formed and up to date. | 3 |
+|  | [`test_progress.py`](test_progress.py) | Tests for the progress-reporting layer and the vectorized DataFrame resource miner. | 15 |
 |  | [`test_release_consistency.py`](test_release_consistency.py) | Drift guards for the things a release has to keep true. | 11 |
-| | _Progress / infrastructure subtotal_ | | **26** |
-| **Other** | [`test_bundled_csv_samples.py`](test_bundled_csv_samples.py) | The CSV logs bundled in ``web/samples`` must mine straight after *Load sample*: the column auto-detection has to land on the case, activity and timestamp columns without the user touching the mapping. | 3 |
+| | _Progress / infrastructure subtotal_ | | **31** |
+| **Other** | [`test_accessibility.py`](test_accessibility.py) | Accessibility changes that followed the audit (docs/accessibility.md). | 32 |
+|  | [`test_bundled_csv_samples.py`](test_bundled_csv_samples.py) | The CSV logs bundled in ``web/samples`` must mine straight after *Load sample*: the column auto-detection has to land on the case, activity and timestamp columns without the user touching the mapping. | 3 |
+|  | [`test_business_calendar.py`](test_business_calendar.py) | The business calendar — stage 2 of cost analysis (issue #175). | 45 |
+|  | [`test_case_filters.py`](test_case_filters.py) | Cleaning filters (#185): complete cases, trace length, cases with or without activities — public helpers, and the effect on a log cut by a window. | 6 |
+|  | [`test_cost.py`](test_cost.py) | Cost analysis, stage 0 (issue #175): costs the log already carries. | 17 |
+|  | [`test_cost_along_model.py`](test_cost_along_model.py) | Cost along the model and per scenario (issue #175). | 10 |
+|  | [`test_cost_details.py`](test_cost_details.py) | Edge cases of the cost module (docs/metrics.md §11) the main suite in ``test_cost.py`` does not reach: which columns are proposed as costs, the no-cost Series, and ``cost_by`` on events that lack a cost or an attribute. | 10 |
+|  | [`test_cost_model.py`](test_cost_model.py) | The cost model — stage 1 of cost analysis (issue #175). | 60 |
+|  | [`test_dashboards_working_clock.py`](test_dashboards_working_clock.py) | The dashboards on the working clock (issue #175, stage 2, part 2). | 8 |
+|  | [`test_decomp_window.py`](test_decomp_window.py) | The rail's Decomposition setting and its *Custom decomposition* window (``web/ucm_app/decomp.py``, #193): the spec each choice yields, the project restore (operator rules honoured though they left the app), and the preview. | 9 |
 |  | [`test_dot_fallback.py`](test_dot_fallback.py) | A map Graphviz cannot lay out with its component boxes is drawn without them, rather than not at all. | 6 |
+|  | [`test_endpoint_functions.py`](test_endpoint_functions.py) | ƒ ``starts_with`` / ``ends_with``: which activity a case starts or ends with, ties and interval logs included. | 12 |
+|  | [`test_filter_window.py`](test_filter_window.py) | The *Filter the log…* window (#190): its pure helpers, the five time-window modes, and the order the filters apply in. | 33 |
+|  | [`test_guide.py`](test_guide.py) | 🧭 Next steps (#194): the rule table, the ordering, and the rules on the bundled samples (ClaimsPaymentLog, CitizenJourneys, Procure-to-Pay). | 22 |
+|  | [`test_handover.py`](test_handover.py) | Hand-over of work between performers (issue #161). | 18 |
+|  | [`test_handover_replay_details.py`](test_handover_replay_details.py) | Hand-over replay internals: the partial order of a parse, the LCS alignment of a repaired path, reading the log, and the counters of `discover_handover` (docs/metrics.md §10). | 24 |
+|  | [`test_handover_tables.py`](test_handover_tables.py) | Hand-over network: the result objects and the tables built from them. | 30 |
+|  | [`test_hosted_privacy.py`](test_hosted_privacy.py) | What a shared deployment does with an uploaded log. | 23 |
+|  | [`test_hover_text.py`](test_hover_text.py) | The model's hover text (``svg.perf_tooltips``): what an activity, an arc, a fork, a component and a stub say on hover, built from the overlay's ``perf_*`` metadata. | 14 |
+|  | [`test_input_edge_cases.py`](test_input_edge_cases.py) | Ordinary inputs that gave silently wrong results (external review of 0.10.0a3). | 13 |
+|  | [`test_notebook_coverage.py`](test_notebook_coverage.py) | The demo notebooks keep up with the public API. | 6 |
+|  | [`test_open_window.py`](test_open_window.py) | The Open… window's data: sample tags and the Recent list (V7, #188). | 4 |
+|  | [`test_overlay_labels.py`](test_overlay_labels.py) | The overlay's display text: edge and node labels, the "x% of N" share, and the performer lines of the hover text. | 13 |
+|  | [`test_overlay_text_details.py`](test_overlay_text_details.py) | The overlay's display text, detail by detail: durations and costs, the node and edge labels, the ``perf_<metric>`` metadata values, the performer lines, and a component's lines in the hover text. | 42 |
+|  | [`test_overlay_window.py`](test_overlay_window.py) | The Performance overlay window's metric groups (V7, #192). | 3 |
+|  | [`test_performance_details.py`](test_performance_details.py) | Details of the performance statistics and their annotation on the model. | 45 |
+|  | [`test_performer_candidates.py`](test_performer_candidates.py) | The performer recommendation of the Log columns window (V7, #191). | 3 |
+|  | [`test_performer_default.py`](test_performer_default.py) | The performer a new log starts with (V7 audit, 2026-12-03): a built-in the log lacks gives way to the other built-in, and the log card ticks the performer only when the log carries it. | 5 |
+|  | [`test_prerelease.py`](test_prerelease.py) | The app labels itself a pre-release exactly while the version says so. | 10 |
+|  | [`test_privacy.py`](test_privacy.py) | Pseudonymisation (#186): the library function and the helpers that carry filters across the switch. | 15 |
+|  | [`test_privacy_leaks.py`](test_privacy_leaks.py) | No original case ID or resource name leaves a pseudonymised session (#186): every export made from it — the .jucm, BPMN, the family HTML report, the hand-over network, the variants report, the dashboards' payload (what the browser and an LLM brief see), the bundle and the Python script — is searched for them. | 6 |
 |  | [`test_pruning.py`](test_pruning.py) | Tests for pruning infrequent paths from a process tree. | 35 |
+|  | [`test_registry_binding.py`](test_registry_binding.py) | The registry's widget bindings and its generic gather / restore (#174). | 9 |
+|  | [`test_release_check.py`](test_release_check.py) | tools/release_check.py sorts tags in version order. | 1 |
+|  | [`test_repeats.py`](test_repeats.py) | Collapse repeated events (#184): the library function, its summary, the filter-window spec, and the app / exported-script pipelines. | 12 |
+|  | [`test_role_calendars.py`](test_role_calendars.py) | Calendars per role and resource (issue #175, after stage 2). | 30 |
+|  | [`test_session_param_drift.py`](test_session_param_drift.py) | Two drift guards for the app's project settings (``docs/sessions.md`` §17). | 6 |
+|  | [`test_split_advisor.py`](test_split_advisor.py) | The split advisor (issue #167): a union of unrelated processes is flagged with the attribute that separates them; a process with variants is not; a shared vocabulary routed differently is a family. | 8 |
 |  | [`test_split_assembly.py`](test_split_assembly.py) | One model split along a case attribute (#152). | 13 |
-| | _Other subtotal_ | | **57** |
-| | **Total** | | **1656** |
+|  | [`test_table_formats.py`](test_table_formats.py) | Event logs as Excel workbooks and Parquet files (issue #162). | 12 |
+|  | [`test_tips.py`](test_tips.py) | The start page's "Did you know?" line: tips drawn from the guide. | 4 |
+|  | [`test_traversal_details.py`](test_traversal_details.py) | Details of traversal counting the main suite (``test_traversal.py``) leaves open: the bounds on alignment repair (docs/metrics.md §9.4) on a clock that does not move, the order sequences are aligned in, the fallback to the Petri-net search, the reuse of parse tables and repair hints, the ``"auto"`` budget, and loops with one or three children. | 28 |
+|  | [`test_v7_launcher.py`](test_v7_launcher.py) | The V7 launcher's module refresh (web/streamlit_app_v7.py): a source change drops the cached helpers, but never while another session's run is importing or using them (the ``KeyError: 'ucm_app'`` race). | 7 |
+|  | [`test_v7_projects.py`](test_v7_projects.py) | Opening projects in the real V7 app (Streamlit's test harness). | 18 |
+|  | [`test_v7_smoke.py`](test_v7_smoke.py) | The V7 web app starts (web/streamlit_app_v7.py). | 5 |
+|  | [`test_views.py`](test_views.py) | The view registry behind the V7 view bar (``web/ucm_app/views.py``, #187). | 12 |
+|  | [`test_wide_logs.py`](test_wide_logs.py) | Wide logs (#183): one row per case, a timestamp column per milestone. | 18 |
+|  | [`test_wide_open.py`](test_wide_open.py) | The Open window's wide layout (#183): its pure helpers and the sample. | 6 |
+|  | [`test_windows.py`](test_windows.py) | The V7 window pattern (``web/ucm_app/windows.py``, #196): drafts seeded on open, committed on Apply, dropped on Cancel — tested on a plain dict, as the module is written to be. | 11 |
+| | _Other subtotal_ | | **782** |
+| | **Total** | | **2536** |
 
 See the repository [`README.md`](../README.md#testing) for how to run the suite, and [`docs/metrics.md`](../docs/metrics.md) for the metric definitions the validation tests enforce.

@@ -19,6 +19,9 @@ reading. Each says which it is under its title.
 - **Measurements** — a dated study. True for the versions and logs it names.
 - **Proposal** — direction for something not built yet, or built only in
   part; it says which part.
+- **Overview** — a dated picture of the whole, generated from a source the
+  tests keep it in step with: the architecture page from a diagram
+  specification, the goal model page from a GRL file.
 
 ## Where to look
 
@@ -38,6 +41,8 @@ reading. Each says which it is under its title.
 | how to share a log or project without its case IDs and people's names | [`privacy.md`](privacy.md) |
 | what 🧭 Next steps suggests, and how to change its rules | [`next_steps.md`](next_steps.md) |
 | how the Python object model fits together | [the class diagram](#the-ucm-class-diagram) |
+| how the packages, the web app and the external systems fit together, and where the design drifts | [`architecture/`](architecture/index.html) |
+| what the project is for, who wants what, and how each feature helps or hurts those goals | [`goals/`](goals/index.html) |
 | where the project is heading on AI and goal models | [`ai_insights.md`](ai_insights.md), [`goal_insights.md`](goal_insights.md) |
 
 ## The documents
@@ -87,6 +92,25 @@ app itself is described in [`web/README.md`](../web/README.md).
 |---|---|---|
 | [`ai_insights.md`](ai_insights.md) | Proposal, partly built | LLM-assisted analysis and recommendations, the grounding contract (the LLM never sources a number) and a provider-agnostic, local-first seam that the newer external-LLM route in `dashboard_suggestions.md` §3 has not been reconciled with. The two deterministic parts have shipped: the decomposition auto-tuner (`suggest_decomposition`, 0.7.7) and the partition advisor (`rank_partition_attributes`, 0.7.8). No LLM capability is built. |
 | [`goal_insights.md`](goal_insights.md) | Proposal, not built | Synthesising a GRL goal model from the mined UCM and its metrics — indicators, softgoals, contribution links, per-cohort strategies, traceable to the UCM — with optional LLM naming specified in `ai_insights.md`. |
+
+## Overviews
+
+Two generated HTML pages, dated, each with its figures as standalone SVG
+files. GitHub shows their source in a tree view; read them from the
+published site (<https://processmining-uottawa.github.io/pm4py-ucm/architecture/>
+and <https://processmining-uottawa.github.io/pm4py-ucm/goals/>, rebuilt
+with the API reference on each push to `main`) or open the files locally.
+
+| Page | Source | What it covers | Held to by |
+|---|---|---|---|
+| [`architecture/index.html`](architecture/index.html) | [`tools/architecture_page.py`](../tools/architecture_page.py), a diagram specification | Six diagrams: the system among its users and neighbours, the library's five layers, the flow of a log through them, the web app, the dashboards' two engines, and how the code is tested and shipped; a status table comparing the code with the recorded intent. | [`test_architecture_layers.py`](../tests/test_architecture_layers.py) freezes the imports that run against the layer order; [`test_docs_pages.py`](../tests/test_docs_pages.py) fails when the page is stale |
+| [`goals/index.html`](goals/index.html) | [`goals/PM4Py-UCM-goals.jucm`](goals/PM4Py-UCM-goals.jucm), a GRL model edited in jUCMNav, rendered by [`tools/goals_page.py`](../tools/goals_page.py) | The goals of the maintainer, the analysts, the developers, the development team and the system, decomposed AND/OR, with every feature and design choice rated for how it helps or hurts them; six GRL graphs, a contribution matrix, a catalogue with sources. | [`test_docs_pages.py`](../tests/test_docs_pages.py): the model is consistent for jUCMNav and the page is up to date |
+
+To update either, edit its source and run the generator (`python
+tools/architecture_page.py`, `python tools/goals_page.py`); `--check` says
+whether a regeneration is needed. The goal page draws its graphs from the
+coordinates stored in the `.jucm`, so rearranging a graph in jUCMNav is
+enough to change the figure.
 
 ## The UCM class diagram
 

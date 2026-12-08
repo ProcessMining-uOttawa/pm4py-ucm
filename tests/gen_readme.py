@@ -105,9 +105,15 @@ AREAS: dict[str, list[str]] = {
         "test_sessions_registry.py",
         "test_sessions_codegen.py",
     ],
+    "Browser journeys": [
+        "browser/test_journeys_playwright.py",
+        "browser/test_journeys_safari.py",
+    ],
     "Progress / infrastructure": [
         "test_progress.py",
         "test_release_consistency.py",
+        "test_architecture_layers.py",
+        "test_docs_pages.py",
     ],
 }
 
@@ -134,7 +140,7 @@ def collect_counts() -> Counter[str]:
         )
     counts: Counter[str] = Counter()
     for line in proc.stdout.splitlines():
-        m = re.match(r".*?(test_[\w-]+\.py)::", line.strip())
+        m = re.match(r"(?:.*?/)?((?:[\w-]+/)*test_[\w-]+\.py)::", line.strip().replace("\\", "/"))
         if m:
             counts[m.group(1)] += 1
     if not counts:
