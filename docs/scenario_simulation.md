@@ -93,8 +93,13 @@ be simulated, as jUCMNav does:
   plug-in resumed the parent path on its own, so the rest of the run
   executed once per plug-in. Family assembly emits dynamic stubs whose
   preconditions are exclusive, so exactly one plug-in runs there; several
-  at once arise only in hand-built or imported models, and that reading is
-  an assumption, not a match validated against jUCMNav.
+  at once arise only in hand-built or imported models. **jUCMNav does not
+  run them together:** checked headlessly on jUCMNav 10.0.8 (2026-12-08),
+  its traversal enters only the first plug-in whose precondition holds and
+  warns "Traversal has multiple alternatives at Stub … Taking first option
+  to remain deterministic" (a random one when not deterministic). So with
+  two true preconditions the two simulators disagree: here both plug-ins
+  run, there only the first.
 * Two ambiguities are reported rather than guessed, both impossible in a
   generated model: `ambiguous_plugin_return` (one end point bound by several
   stubs — the scheduler carries nodes rather than tokens, so which caller to

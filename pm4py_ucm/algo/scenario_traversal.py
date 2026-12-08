@@ -460,9 +460,11 @@ class _Traversal:
         """Which plug-ins this token enters.
 
         A **static** stub has exactly one plug-in. A **dynamic** stub
-        chooses by precondition, and jUCMNav may run several concurrently —
-        so every binding whose precondition holds is entered, and a
-        binding with no precondition counts as always true.
+        chooses by precondition: every binding whose precondition holds
+        is entered, and a binding with no precondition counts as always
+        true. This **differs from jUCMNav**, whose traversal enters only
+        the first such plug-in and warns "multiple alternatives at stub"
+        (checked on 10.0.8, 2026-12-08); see docs/scenario_simulation.md.
 
         Plug-ins entered together rejoin: the parent path resumes once,
         on each exit arc, when every plug-in leaving on it has returned
@@ -470,10 +472,9 @@ class _Traversal:
 
         Decomposition emits static stubs with a single binding; family
         assembly emits dynamic stubs whose preconditions are exclusive
-        (one partition value each), so exactly one plug-in runs. Several
-        at once arise only in hand-built or imported models, and that
-        reading is a documented assumption rather than something
-        validated against jUCMNav.
+        (one partition value each), so exactly one plug-in runs, as in
+        jUCMNav. Several at once arise only in hand-built or imported
+        models.
         """
         bindings = list(getattr(stub, "bindings", []))
         if not bindings:
