@@ -230,6 +230,17 @@ def _csv_read_options(csv_bytes: bytes) -> Dict[str, str]:
     return {"encoding": encoding, "sep": sep}
 
 
+def text_or_missing(column):
+    """A text column read with ``keep_default_na=False`` (every cell as
+    written, empty ones as ``""``), with only the empty cells made missing.
+
+    pandas reads ``NA``, ``null``, ``N/A`` … as missing even in a ``str``
+    column, and from pandas 3.1 before any converter sees the cell, so the
+    one version-proof way to keep a case named ``NA`` is to read that column
+    without the default tokens."""
+    return column.where(column.str.strip() != "", None)
+
+
 def _read_csv_bytes(csv_bytes: bytes, **kwargs):
     """``pd.read_csv`` over the uploaded bytes with the sniffed options."""
     opts = _csv_read_options(csv_bytes)
@@ -267,8 +278,10 @@ def _read_table_bytes(log_bytes: bytes, log_kind: str, sheet: str = "",
 
     ``text_cols`` names the columns a CSV must give back as written: the
     case id. Left to pandas, a column of ``001`` and ``1`` is read as the
-    integers 1 and 1, and two cases become one. The other kinds carry
-    their own types and are read as they are.
+    integers 1 and 1, and two cases become one; and ``NA``, ``null`` or
+    ``N/A`` are read as missing, so a case of that name is dropped. Only
+    an empty cell is a missing id (:func:`text_or_missing`). The other
+    kinds carry their own types and are read as they are.
     """
     if log_kind == "csv":
         kwargs = {}
@@ -279,7 +292,15 @@ def _read_table_bytes(log_bytes: bytes, log_kind: str, sheet: str = "",
             kwargs["nrows"] = nrows
         if usecols is not None:
             kwargs["usecols"] = usecols
-        return _read_csv_bytes(log_bytes, **kwargs)
+        df = _read_csv_bytes(log_bytes, **kwargs)
+        # The text columns again, as written (see text_or_missing).
+        text = [c for c in text if c in df.columns]
+        if text:
+            raw = _read_csv_bytes(log_bytes, usecols=text, dtype=str,
+                                  keep_default_na=False, nrows=nrows)
+            for c in text:
+                df[c] = text_or_missing(raw[c]).to_numpy()
+        return df
     try:
         if log_kind == "xlsx":
             kwargs = {"sheet_name": sheet or 0}

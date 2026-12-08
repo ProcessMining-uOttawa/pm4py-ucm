@@ -5,6 +5,7 @@ functions, tested headless (``tests/test_hosted_privacy.py``).
 """
 from __future__ import annotations
 
+import math
 import os
 
 
@@ -48,7 +49,7 @@ def _cache_ttl_minutes(environ=None, hosted=None):
         minutes = float(raw)
     except ValueError:
         return default
-    if minutes != minutes or minutes < 0:           # NaN, negative
+    if not math.isfinite(minutes) or minutes < 0:   # NaN, inf, negative
         return default
     return minutes or None
 

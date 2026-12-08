@@ -386,3 +386,80 @@ def test_rows_from_csv_reads_a_pathlib_path(tmp_path):
     m = CostModel(rows=[CostRow("role", "Clerk", 30.0)])
     m.to_csv(tmp_path / "rates.csv")
     assert CostModel.rows_from_csv(tmp_path / "rates.csv") == m.rows
+
+
+# ---------------------------------------------------------------------------
+# rc3 review (Codex): suggested rates must price their own log back.
+# One-hour events from Monday 2024-03-04 09:00, 24/7.
+# ---------------------------------------------------------------------------
+
+def _hourly(people, roles=None, seconds=3600, cost=None):
+    n = len(people)
+    start = T("2024-03-04 09:00")
+    df = pd.DataFrame({
+        "case:concept:name": [f"c{i}" for i in range(n)],
+        "concept:name": "A",
+        "org:resource": pd.Series(people, dtype=object),
+        "start_timestamp": [start] * n,
+        "time:timestamp": [start + pd.Timedelta(seconds=seconds)] * n,
+    })
+    if roles is not None:
+        df["org:role"] = roles
+    if cost is not None:
+        df["Cost"] = cost
+    return df
+
+
+@pytest.mark.parametrize("seconds,rates", [(59, []), (60, [60.0]),
+                                           (61, [60.0])])
+def test_suggest_rates_counts_an_event_of_exactly_one_minute(seconds, rates):
+    """metrics §11.4: events that took "at least a minute". At 60/h a
+    minute costs 1. The bound used to be strict, so 60 s was ignored."""
+    df = _hourly(["x"], seconds=seconds, cost=seconds / 60)
+    assert [r.rate_per_hour for r in suggest_rates(df, ["Cost"])] == rates
+
+
+def test_suggest_rates_reprices_a_resource_working_in_two_roles():
+    """x costs 10/h in three R1 and two R2 events; y 30/h in one R2 event.
+    Total 80. The role vote used x's usual role only (R1), so R2 went to
+    y's 30 and x's two R2 hours were charged 30 each: 120."""
+    df = _hourly(["x"] * 5 + ["y"], roles=["R1"] * 3 + ["R2"] * 3,
+                 cost=[10] * 5 + [30])
+    rows = suggest_rates(df, ["Cost"])
+    assert {(r.kind, r.name, r.rate_per_hour) for r in rows} == {
+        ("role", "R1", 10), ("role", "R2", 10), ("resource", "y", 30)}
+    assert list(CostModel(rows=rows).event_costs(df)) == [10] * 5 + [30]
+
+
+def test_a_resource_row_is_kept_when_one_of_its_roles_disagrees():
+    """z is the only R2 worker at 20/h, and also works in R1 (10/h, two
+    others). R2's rate is z's, but R1's is not: z needs its own row, or
+    its R1 hour would cost 10."""
+    df = _hourly(["a", "b", "z", "z"], roles=["R1", "R1", "R1", "R2"],
+                 cost=[10, 10, 20, 20])
+    rows = suggest_rates(df, ["Cost"])
+    assert ("resource", "z", 20) in {(r.kind, r.name, r.rate_per_hour)
+                                     for r in rows}
+    assert list(CostModel(rows=rows).event_costs(df)) == [10, 10, 20, 20]
+
+
+@pytest.mark.parametrize("people", [[42], [42.0, None], ["42"]],
+                         ids=["int", "float-with-gap", "text"])
+def test_a_numeric_performer_finds_its_suggested_rate(people):
+    """The row is written "42"; the lookup compared it with the integer 42
+    (or 42.0, a numeric column with a gap) and charged 0."""
+    df = _hourly(people, cost=[30] * len(people))
+    rows = suggest_rates(df, ["Cost"])
+    assert [(r.kind, r.name) for r in rows] == [("resource", "42")]
+    assert CostModel(rows=rows).event_costs(df).iloc[0] == 30
+    table = rate_table(df, CostModel(rows=rows))
+    assert [(r["name"], r["rate"]) for r in table] == [("42", 30.0)]
+
+
+def test_text_identifiers_that_look_alike_stay_apart():
+    """"001" and "1" are two people, whatever the numeric rule does."""
+    df = _hourly(["001", "1"], cost=[7, 11])
+    rows = suggest_rates(df, ["Cost"])
+    assert {(r.name, r.rate_per_hour) for r in rows} == {("001", 7),
+                                                         ("1", 11)}
+    assert list(CostModel(rows=rows).event_costs(df)) == [7, 11]

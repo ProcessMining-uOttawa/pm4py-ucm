@@ -24,10 +24,13 @@ which produced eight errors in a model that is in fact correct.
 """
 from __future__ import annotations
 
+from collections import Counter
+
 import pytest
 
 from pm4py_ucm.objects.ucm.obj import UCM
 from pm4py_ucm.algo import scenario_traversal as st
+from pm4py_ucm import validate_ucm
 
 
 def _kinds(problems):
@@ -574,6 +577,72 @@ class TestStubs:
         exit_conn = next(c for c in stub.succ_connections)
         assert result.visits[("NodeConnection", exit_conn.id)] == 1
         assert result.visits[("EndPoint", ep.id)] == 1
+        assert result.ok, result.problems
+
+    @staticmethod
+    def _two_exit_model(choices, exits_per_plugin=None):
+        """A dynamic stub with two exit arcs (to After0, After1), one
+        plug-in per entry of ``choices`` taking the exit it names. Each
+        plug-in is bound on ``exits_per_plugin[i]`` (default both exits)."""
+        u = UCM(name="two exits")
+        root = u.add_map(name="Main")
+        start = root.add_node(UCM.StartPoint(name="start"))
+        stub = root.add_node(UCM.Stub(name="Dispatch", dynamic=True))
+        entry = root.add_connection(start, stub)
+        sc = u.add_scenario_group(name="g").add_scenario(
+            UCM.ScenarioDef(name="Run"))
+        sc.add_start_point(start)
+        returns = []
+        for i in range(2):
+            task = root.add_node(UCM.RespRef(
+                resp_def=u.get_or_add_responsibility(f"After{i}")))
+            returns.append(root.add_connection(stub, task))
+            end = root.add_node(UCM.EndPoint(name=f"done{i}"))
+            root.add_connection(task, end)
+            if i in choices:
+                sc.add_end_point(end)
+        for i, chosen in enumerate(choices):
+            plug = u.add_map(name=f"Plugin{i}")
+            begin = plug.add_node(UCM.StartPoint(name=f"enter{i}"))
+            fork = plug.add_node(UCM.OrFork(name=f"Route{i}"))
+            plug.add_connection(begin, fork)
+            binding = UCM.PluginBinding(stub=stub, plugin=plug)
+            binding.add_in(entry, begin)
+            for j in (exits_per_plugin or {}).get(i, (0, 1)):
+                end = plug.add_node(UCM.EndPoint(name=f"exit{i}_{j}"))
+                plug.add_connection(fork, end, condition=UCM.Condition(
+                    expression="true" if chosen == j else "false"))
+                binding.add_out(end, returns[j])
+            stub.bindings.append(binding)
+        return u, sc, returns
+
+    @pytest.mark.parametrize("choices", [(0, 0), (0, 1), (1, 0), (0, 1, 1)],
+                             ids=["same", "different", "reversed", "three"])
+    def test_a_dynamic_stub_rejoins_on_the_exits_actually_taken(self, choices):
+        """rc3 review: each plug-in may return on either of two exits. The
+        parent path resumes once on every exit some plug-in took. The join
+        used to count, at entry, every plug-in *bound* to an exit, so with
+        different exits it waited for returns that could no longer come,
+        and neither continuation ran."""
+        u, sc, returns = self._two_exit_model(choices)
+        assert validate_ucm(u) == []
+        result = st.traverse_scenario(u, sc)
+        assert Counter(result.responsibilities) == Counter(
+            {f"After{i}": 1 for i in set(choices)}), result.problems
+        for i, conn in enumerate(returns):
+            assert result.visits.get(("NodeConnection", conn.id), 0) == (
+                1 if i in choices else 0)
+        assert result.ok, result.problems
+
+    def test_an_exit_only_waits_for_plugins_that_can_still_take_it(self):
+        """Plug-in 1 can only leave on exit 1. Once plug-in 0 is back on
+        exit 0, nothing still running can reach exit 0, so After0 runs
+        without waiting for plug-in 1; exit 1 still releases once."""
+        u, sc, returns = self._two_exit_model(
+            (0, 1), exits_per_plugin={0: (0, 1), 1: (1,)})
+        result = st.traverse_scenario(u, sc)
+        assert Counter(result.responsibilities) == Counter(
+            {"After0": 1, "After1": 1})
         assert result.ok, result.problems
 
     def test_a_dynamic_stub_with_one_true_precondition_does_not_wait(self):

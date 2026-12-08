@@ -122,6 +122,10 @@ SPECS = [
      "segment": {"rows": "resource"}},
     {"id": "i", "metric": "custom", "viz": "kpi", "agg": "avg",
      "params": {"formula": "duration() * 24"}},
+    # A goal of one hour (stored in days, 1/24): its sub-text must read on
+    # the widget's clock, the same in both engines.
+    {"id": "j", "metric": "duration", "viz": "kpi", "agg": "avg",
+     "target": {"on": True, "dir": "<=", "value": 1 / 24}},
 ]
 
 
@@ -138,7 +142,28 @@ def test_js_parity(calendar, tmp_path):
         py = compute_widget(spec, t)
         assert out["value"] == pytest.approx(py["value"]), spec["id"]
         assert out["text"] == py["text"], spec["id"]
+        # Every text a reader sees, not only the value's: the goal's
+        # sub-text drifted between the engines unnoticed (rc3 review).
+        assert out.get("sub") == py.get("sub"), spec["id"]
         if "series" in py:
             assert [(s["label"], s["value"]) for s in out["series"]] == \
                 [(s["label"], pytest.approx(s["value"]))
                  for s in py["series"]], spec["id"]
+
+
+@pytest.mark.parametrize("calendar,goal", [(None, "≤ 0.0416667 d"),
+                                           (WorkingHours(), "≤ 1 work-h")],
+                         ids=["wall", "working"])
+def test_a_goal_reads_on_the_clock_of_its_actual(calendar, goal):
+    """rc3 review: on the working clock the scorecard printed the actual
+    as "2.5 work-h" beside a goal of "≤ 0.0416667 d". The stored threshold
+    stays in days; only its text follows the clock."""
+    from pm4py_ucm.algo.dashboards.engine import scorecard
+    spec = {"id": "j", "metric": "duration", "viz": "kpi", "agg": "avg",
+            "target": {"on": True, "dir": "<=", "value": 1 / 24}}
+    t = build_fact_table(_log(), calendar=calendar)
+    row = scorecard([spec], t)[0]
+    assert row["goal"] == goal
+    assert compute_widget(spec, t)["sub"] == "target " + goal
+    assert row["state"] == "missed"
+    assert spec["target"]["value"] == 1 / 24

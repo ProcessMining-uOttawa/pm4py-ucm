@@ -60,6 +60,10 @@ def test_every_cache_of_the_app_expires_with_the_shared_ttl():
     ({"PM4PY_UCM_CACHE_TTL_MINUTES": "soon"}, True, 120),
     ({"PM4PY_UCM_CACHE_TTL_MINUTES": "-5"}, True, 120),
     ({"PM4PY_UCM_CACHE_TTL_MINUTES": "nan"}, True, 120),
+    # Infinity is "never" spelled as a number: refused like any nonsense
+    # (rc3 review; float() accepts both spellings).
+    ({"PM4PY_UCM_CACHE_TTL_MINUTES": "Infinity"}, True, 120),
+    ({"PM4PY_UCM_CACHE_TTL_MINUTES": "1e999"}, True, 120),
     ({"PM4PY_UCM_CACHE_TTL_MINUTES": "soon"}, False, None),
 ])
 def test_cache_expiry_by_deployment_and_setting(env, hosted, minutes):
