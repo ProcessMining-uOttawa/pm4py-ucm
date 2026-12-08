@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0rc4] — 2026-12-08 (release candidate)
+
+The fourth release candidate, a GitHub pre-release on `next`, **not on
+PyPI**. Fixes only (and browser tests): four rounds of external review
+(Codex) after rc3, every fix with a test that fails on the code before it.
+
+**Before upgrading**, behaviour a user may notice:
+
+- **Opening a project replaces the one before**: a setting the new project
+  leaves out or sets to null goes back to its default (it used to keep the
+  previous project's value).
+- **The working clock counts elapsed time** across daylight-saving changes
+  and keeps fractions of a second; behind the privacy step's date shift the
+  calendar's holidays move with the dates.
+- **Table logs**: the case id is kept as written (only an empty cell is
+  missing: a case named `NA` is a case), the activity, role and resource
+  are read as text (`007` and `7` are two performers), and the mapped
+  source columns of the case id, activity and timestamp are no longer kept
+  beside the standard columns (an ƒ condition naming such a source column
+  must name the standard one).
+- **Shared bundles with shifted dates ship their prices**
+  (`CostModel.priced_in_log`), computed on the original log;
+  `sessions.privacy.pseudonymised_bundle` then needs `original_log=`.
+- **Dynamic stubs** run every plug-in whose precondition holds and rejoin
+  them on the exits taken; jUCMNav runs only the first
+  (JUCMNAV/jUCMNavPlus#32).
+
 ### Added
 
 - **Browser journeys** (`tests/browser`, docs/browser_testing.md): the app in
@@ -17,71 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-A third external review (Codex), of `next` after PR #252. Each fix has a
-test that fails on 1bc4e49.
-
-- **A shared log carried the original case id beside its pseudonym**: a
-  mapped table kept its source column (`Ticket`). The loader (app and
-  exported pipeline) now drops the source columns of the case id, activity
-  and timestamp, in CSV, Excel and Parquet. (A first fix gave any column
-  whose values equalled an identifier the same pseudonyms: it missed
-  numeric ids from Excel and Parquet, brought a dropped attribute back and
-  rewrote a kept one that merely had equal values. It is gone.)
-- **A shared project kept the family's original labels**: the value
-  selection is a list per attribute, and it was looked up as one string.
-- **A second project on the same log restored the first one's
-  dashboards**: V7 never set the id the restore token is built from, so
-  both shared one token and the browser skipped the second write.
-- **Performers 007 and 7 shared one rate**: the activity, role and
-  resource columns of a CSV are read as text (app and exported reader).
-- **The umbrella option was lost on an immediate re-save.**
-- **The Cost model window re-priced a shared, date-shifted log** (showed
-  10 for 35), and Apply without an edit dropped the shipped prices.
-- **The exported reader rejected a zip holding a `.xes.gz`**, and picked a
-  Mac resource-fork entry listed before the log.
-- **The working clock cut each instant to whole seconds** (0.2 s read 1 s).
-- **Working time after the privacy step's date shift** was measured against
-  the calendar's holidays on their original dates, so a one-hour event on a
-  holiday read 0 before the shift and 1 work-h after. The holidays now move
-  with the whole-log shift (app, exported pipeline, shared bundle). Under a
-  per-case shift working time is a close approximation, since the holidays
-  cannot line up with every case; the Privacy tab says so.
-
-A second external review (Codex), of `next` after PR #251, on projects,
-shared bundles and the exported Python. Each fix has a test that fails on
-9ed3be2.
-
-- **Opening project B kept project A's settings.** A setting B left out or
-  set to null (cost model, calendar, renames, family, overlay picks, …)
-  kept A's value, and the next Save wrote it back. Opening a project now
-  resets what it does not set (docs/sessions.md §8).
-- **Family values lost on an immediate re-save:** saved before the Family
-  view was opened, the value selection became null.
-- **An upload named like a sample** (`RefundProcess.csv`) was saved as the
-  sample, so a settings-only resume attached the bundled file.
-- **A shared bundle named a real person** in the cost model's own copy of
-  the calendar.
-- **A shared bundle with shifted dates cost something else:** reopened,
-  the shifted events met other dated rates, holidays and clock changes
-  (35 became 10). The prices are now computed on the original log and
-  shipped with it (`CostModel.priced_in_log`; docs/privacy.md).
-- **Dated default rates** dropped by the Cost model window (two March
-  hours at 50/h priced 20 instead of 100); the rates CSV rounded numbers
-  to six digits (12345.67 → 12345.70).
-- **The calendar window reset a custom assignment column** (`employee_id`)
-  to `org:resource`, so the shifts matched nobody.
-- **Working clock:** the daylight-saving correction of 0.10.0rc3's fixes
-  depended on which instants were evaluated together; two open hours at New
-  Year read one when the spring change day was a holiday.
-- **Exported Python:** the replay opt-out still replayed the log when a
-  branch-cost metric was picked (the app too); a gzipped CSV was sniffed
-  compressed; a filter *value* spelled `attr:behavioural variant` made the
-  monitor mine a tree.
-- **Case ids that look like years** (`001`, `002` or `1999`, `2026`) were
-  parsed as dates by `pm4py.format_dataframe`, in the app and the exported
-  reader. The case, activity, role and resource columns now stay text.
-
-### Fixed
+#### Round 1: the rc3 review
 
 Found by an external review of 0.10.0rc3 (Codex: tests written from the
 docs, then probes from the code); each has a test that fails on rc3.
@@ -122,6 +85,82 @@ docs, then probes from the code); each has a test that fails on rc3.
   missing-value tokens). Only an empty cell is a missing case id now.
 - **Hosted expiry:** `PM4PY_UCM_CACHE_TTL_MINUTES=Infinity` (or `1e999`)
   was accepted as an infinite expiry; it now falls back to the default.
+
+#### Round 2: projects, shared bundles and exported Python (PR #252)
+
+A second external review (Codex), of `next` after PR #251, on projects,
+shared bundles and the exported Python. Each fix has a test that fails on
+9ed3be2.
+
+- **Opening project B kept project A's settings.** A setting B left out or
+  set to null (cost model, calendar, renames, family, overlay picks, …)
+  kept A's value, and the next Save wrote it back. Opening a project now
+  resets what it does not set (docs/sessions.md §8).
+- **Family values lost on an immediate re-save:** saved before the Family
+  view was opened, the value selection became null.
+- **An upload named like a sample** (`RefundProcess.csv`) was saved as the
+  sample, so a settings-only resume attached the bundled file.
+- **A shared bundle named a real person** in the cost model's own copy of
+  the calendar.
+- **A shared bundle with shifted dates cost something else:** reopened,
+  the shifted events met other dated rates, holidays and clock changes
+  (35 became 10). The prices are now computed on the original log and
+  shipped with it (`CostModel.priced_in_log`; docs/privacy.md).
+- **Dated default rates** dropped by the Cost model window (two March
+  hours at 50/h priced 20 instead of 100); the rates CSV rounded numbers
+  to six digits (12345.67 → 12345.70).
+- **The calendar window reset a custom assignment column** (`employee_id`)
+  to `org:resource`, so the shifts matched nobody.
+- **Working clock:** the daylight-saving correction of 0.10.0rc3's fixes
+  depended on which instants were evaluated together; two open hours at New
+  Year read one when the spring change day was a holiday.
+- **Exported Python:** the replay opt-out still replayed the log when a
+  branch-cost metric was picked (the app too); a gzipped CSV was sniffed
+  compressed; a filter *value* spelled `attr:behavioural variant` made the
+  monitor mine a tree.
+- **Case ids that look like years** (`001`, `002` or `1999`, `2026`) were
+  parsed as dates by `pm4py.format_dataframe`, in the app and the exported
+  reader. The case, activity, role and resource columns now stay text.
+
+#### Round 3: shared files, project switching and readers (PR #253)
+
+A third external review (Codex), of `next` after PR #252. Each fix has a
+test that fails on 1bc4e49.
+
+- **A shared log carried the original case id beside its pseudonym**: a
+  mapped table kept its source column (`Ticket`). The loader (app and
+  exported pipeline) now drops the source columns of the case id, activity
+  and timestamp, in CSV, Excel and Parquet. (A first fix gave any column
+  whose values equalled an identifier the same pseudonyms: it missed
+  numeric ids from Excel and Parquet, brought a dropped attribute back and
+  rewrote a kept one that merely had equal values. It is gone.)
+- **A shared project kept the family's original labels**: the value
+  selection is a list per attribute, and it was looked up as one string.
+- **A second project on the same log restored the first one's
+  dashboards**: V7 never set the id the restore token is built from, so
+  both shared one token and the browser skipped the second write.
+- **Performers 007 and 7 shared one rate**: the activity, role and
+  resource columns of a CSV are read as text (app and exported reader).
+- **The umbrella option was lost on an immediate re-save.**
+- **The Cost model window re-priced a shared, date-shifted log** (showed
+  10 for 35), and Apply without an edit dropped the shipped prices.
+- **The exported reader rejected a zip holding a `.xes.gz`**, and picked a
+  Mac resource-fork entry listed before the log.
+- **The working clock cut each instant to whole seconds** (0.2 s read 1 s).
+- **Working time after the privacy step's date shift** was measured against
+  the calendar's holidays on their original dates, so a one-hour event on a
+  holiday read 0 before the shift and 1 work-h after. The holidays now move
+  with the whole-log shift (app, exported pipeline, shared bundle). Under a
+  per-case shift working time is a close approximation, since the holidays
+  cannot line up with every case; the Privacy tab says so.
+
+#### Round 4: the release assessment (PR #255)
+
+- **Privacy decided by the mapping, not by equal values.** Round 3's rule
+  (a column whose values equal an identifier's is a copy of it) missed
+  numeric ids in Excel and Parquet, brought a dropped attribute back and
+  rewrote a kept one that merely had equal values. It is gone: the loader
+  drops the mapped source columns instead (see round 3's first item).
 
 ## [0.10.0rc3] — 2026-12-07 (release candidate)
 
