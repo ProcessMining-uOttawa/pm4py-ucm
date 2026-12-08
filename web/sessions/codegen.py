@@ -240,6 +240,16 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
             ts_col = renames.get(ts_col, ts_col)
         df = _format_keeping_ids(df, case_col, activity_col, ts_col,
                                  ("org:role", "org:resource"))
+        # The mapped source columns were COPIED into the canonical ones
+        # (pm4py.format_dataframe keeps its inputs). A copy of the case id
+        # under its own name (Ticket) outlived the privacy step, which
+        # replaces the canonical column only: drop the copies, by the
+        # mapping, not by comparing values.
+        for c in dict.fromkeys((case_col, activity_col, ts_col)):
+            if c and c in df.columns and c not in (
+                    "case:concept:name", "concept:name", "time:timestamp",
+                    "org:role", "org:resource", "start_timestamp"):
+                del df[c]
         if starts is None and "start_timestamp" in df.columns:
             del df["start_timestamp"]
         elif starts is not None:

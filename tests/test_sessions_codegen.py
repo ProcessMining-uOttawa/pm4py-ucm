@@ -1539,3 +1539,21 @@ def test_a_date_shift_keeps_the_working_time_verdict(tmp_path, clock,
         row = json.loads(report.read_text(encoding="utf-8"))["targets"][0]
         seen.append((status, round(row["value"] * 86400)))
     assert seen == [expected, expected]
+
+
+
+def test_the_exported_reader_keeps_no_copy_of_the_mapped_columns(tmp_path):
+    """Like the app's loader: Ticket, Action and Done were copied into the
+    canonical columns and kept, so a pseudonymised run still carried the
+    original ticket numbers."""
+    path = tmp_path / "events.csv"
+    path.write_text("Ticket,Action,Done,Amount\n804201,A,2026-03-02,12.5\n"
+                    "804202,B,2026-03-03,40\n", encoding="utf-8")
+    doc = ProjectDoc(LogRef("upload", "events.csv", "csv", "",
+                            ["Ticket", "Action", "Done", "", ""]), {})
+    ns = {"__name__": "pipeline"}
+    exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
+    df = ns["read_log"](path)
+    assert not {"Ticket", "Action", "Done"} & set(df.columns)
+    assert sorted(df["case:concept:name"]) == ["804201", "804202"]
+    assert sorted(df["Amount"]) == [12.5, 40.0]

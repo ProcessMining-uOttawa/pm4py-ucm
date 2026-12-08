@@ -20,9 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 A third external review (Codex), of `next` after PR #252. Each fix has a
 test that fails on 1bc4e49.
 
-- **A shared CSV carried the original case id beside its pseudonym**: a
-  mapped CSV keeps its source column (`ticket`). A column equal to the case
-  id, resource or role, row for row, now gets the same pseudonyms.
+- **A shared log carried the original case id beside its pseudonym**: a
+  mapped table kept its source column (`Ticket`). The loader (app and
+  exported pipeline) now drops the source columns of the case id, activity
+  and timestamp, in CSV, Excel and Parquet. (A first fix gave any column
+  whose values equalled an identifier the same pseudonyms: it missed
+  numeric ids from Excel and Parquet, brought a dropped attribute back and
+  rewrote a kept one that merely had equal values. It is gone.)
 - **A shared project kept the family's original labels**: the value
   selection is a list per attribute, and it was looked up as one string.
 - **A second project on the same log restored the first one's

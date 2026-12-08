@@ -84,10 +84,13 @@ work when it is reopened) and a project whose filters no longer contain the
 privacy step, never the original log. A settings-only project keeps the
 privacy step, to be reapplied to your own copy of the log.
 
-A column that holds an identifier under another name gets the same
-pseudonyms: a mapped CSV keeps its source column (`ticket` beside
-`case:concept:name`), and any column equal to the case id, the resource or
-the role, row for row, is treated as a copy of it. A family's value
+A table's mapped columns are not kept twice: the case id, activity and
+timestamp are read into the standard columns and their source columns
+(`Ticket`, `Action`, `Done`) are dropped, in CSV, Excel and Parquet alike,
+by the app and the exported pipeline. So the original case id never
+travels beside its pseudonym. Every other column follows its own action:
+two attributes that happen to hold the same values are still two (a
+dropped one stays dropped, a kept one is not rewritten). A family's value
 selection is stored in pseudonyms, label by label.
 
 A **cost model and business calendar** in the bundle name the pseudonyms
