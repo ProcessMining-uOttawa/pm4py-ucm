@@ -108,10 +108,6 @@ def app_url(tmp_path_factory):
     log_path = tmp_path_factory.mktemp("app") / "streamlit.log"
     SERVER_LOG[:] = [log_path]
     extra = []
-    if os.environ.get("PM4PY_UCM_XSRF") == "off":
-        # Diagnosis only (safari.yml): tells an XSRF-cookie rejection of an
-        # upload apart from any other.
-        extra.append("--server.enableXsrfProtection=false")
     with log_path.open("w") as log:
         proc = subprocess.Popen(
             [sys.executable, "-m", "streamlit", "run",

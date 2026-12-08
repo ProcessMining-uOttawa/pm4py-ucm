@@ -198,37 +198,36 @@ def _note(text):
 
 
 def _open_project(d, path):
+    """Upload ``path`` in the Open window and open it.
+
+    Not with ``send_keys`` on the file input: a file attached that way by
+    safaridriver reaches the page (a ``File`` of the right size) but Safari
+    sends the upload without it, and Streamlit answers 400 "Expected 1
+    file, but got 0" (found in CI, Safari 27.2, December 2026). The same
+    bytes dropped on the uploader from the page are accepted, as a user's
+    drag-and-drop or file choice is: the refusal belongs to the automation.
+    The request watcher stays, so a refusal of the drop names its reason."""
     import base64
-    from selenium.webdriver.common.by import By
     _click_until(d, ".st-key-open_btn_main button", "input[type=file]")
     d.execute_script(WATCH_UPLOADS)
-    d.find_elements(By.CSS_SELECTOR, "input[type=file]")[0].send_keys(
-        str(path))
-    got = _upload_outcome(d, path)
+    seen = d.execute_script("return window.__pmUploads || []")
+    before = len(seen)
+    dropped = d.execute_script(
+        DROP_FILE, base64.b64encode(path.read_bytes()).decode(),
+        path.name)
+    # Judged by the upload request's own reply, which names a refusal.
+    if dropped == "dropped":
+        seen = _wait(lambda: (lambda u: u if len(u) > before else None)(
+            d.execute_script("return window.__pmUploads || []")), 60,
+            "the dropped file's upload")
+        last = seen[-1]
+        got = "ok" if last.get("status") in (200, 204) else (
+            f"refused: {last.get('status')} {last.get('body')}")
+    else:
+        got = dropped
     if got != "ok":
-        # The driver's file attach was refused: record the request, then
-        # upload the same bytes the way a user drops a file. If that is
-        # accepted, the refusal belongs to the automation, not to Safari.
-        seen = d.execute_script("return window.__pmUploads || []")
-        _note(f"driver file attach {got}; requests: {seen}")
-        before = len(seen)
-        dropped = d.execute_script(
-            DROP_FILE, base64.b64encode(path.read_bytes()).decode(),
-            path.name)
-        # Judged by the new request's reply: the uploader still shows the
-        # earlier refusal.
-        if dropped == "dropped":
-            seen = _wait(lambda: (lambda u: u if len(u) > before else None)(
-                d.execute_script("return window.__pmUploads || []")), 60,
-                "the dropped file's upload")
-            last = seen[-1]
-            got = "ok" if last.get("status") in (200, 204) else (
-                f"refused: {last.get('status')} {last.get('body')}")
-        else:
-            got = dropped
-        _note(f"same file dropped in the page: {got}; requests: {seen}")
-        assert got == "ok", ("Safari refuses the upload however it is "
-                             f"made: {got}; requests: {seen}")
+        _note(f"dropped file {got}; requests: {seen}")
+    assert got == "ok", f"Safari refused the upload: {got}; {seen}"
     try:
         button = _wait(lambda: _open_button(d), 60,
                        "the Open project button")[0]

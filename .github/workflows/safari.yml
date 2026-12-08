@@ -56,18 +56,6 @@ jobs:
           BROWSER_ARTIFACTS: browser-artifacts
         run: pytest -v -rA --tb=short tests/browser
 
-      - name: Diagnose an upload refusal (XSRF protection off)
-        # Only after a failure, and it never fails the job: if the project
-        # journey passes here, Safari's upload was refused over the XSRF
-        # cookie, not anything else.
-        if: failure()
-        continue-on-error: true
-        env:
-          PM4PY_UCM_BROWSER_TESTS: "1"
-          BROWSER: safari
-          PM4PY_UCM_XSRF: "off"
-          BROWSER_ARTIFACTS: browser-artifacts/xsrf-off
-        run: pytest -v --tb=short tests/browser -k dashboards
 
       - name: Keep screenshots and the server log of a failure
         if: failure()

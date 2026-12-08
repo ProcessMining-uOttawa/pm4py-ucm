@@ -45,6 +45,13 @@ download handling, and Playwright cannot drive Safari itself. That is
 Streamlit clicks and fetched in the page, which gives the same bytes
 without Safari's "allow downloads?" prompt.
 
+**Uploads in Safari's automation.** A file attached to the upload field
+by `safaridriver` reaches the page but is left out of the request Safari
+sends: Streamlit answers 400 "Expected 1 file, but got 0". The same file
+dropped on the uploader from the page is accepted, so the Safari test
+uploads that way. This is an automation limit, not something Safari users
+meet (found in CI on Safari 27.2, December 2026).
+
 **iOS.** Every browser on an iPhone or iPad uses WebKit, so iOS users are
 Safari users whatever icon they tap. No job covers iOS; check the app on a
 real device (or a device cloud) before a release.
