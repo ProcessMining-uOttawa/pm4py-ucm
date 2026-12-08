@@ -1361,6 +1361,24 @@ def _costed_doc(**cfg):
         config={"cost_model": model, "currency": "CAD", **cfg})
 
 
+def _stub_ipython(monkeypatch):
+    """The notebook's cells import IPython.display for inline previews;
+    CI's test job does not install IPython. A stand-in whose previews do
+    nothing lets the cells run there too (the real one is used if found)."""
+    import importlib.util
+    import types
+    if importlib.util.find_spec("IPython") is not None:
+        return
+    display = types.ModuleType("IPython.display")
+    for name in ("Image", "SVG", "IFrame", "HTML", "Markdown"):
+        setattr(display, name, lambda *a, **k: None)
+    display.display = lambda *a, **k: None
+    ipython = types.ModuleType("IPython")
+    ipython.display = display
+    monkeypatch.setitem(sys.modules, "IPython", ipython)
+    monkeypatch.setitem(sys.modules, "IPython.display", display)
+
+
 @pytest.mark.parametrize("kind", ["script", "notebook"])
 def test_a_replay_opt_out_runs_no_replay(tmp_path, monkeypatch, kind):
     """The opt-out with a branch-cost metric picked still replayed the log:
@@ -1378,6 +1396,8 @@ def test_a_replay_opt_out_runs_no_replay(tmp_path, monkeypatch, kind):
     real = pm4py_ucm.compute_traversal_stats
     monkeypatch.setattr(pm4py_ucm, "compute_traversal_stats",
                         lambda *a, **k: calls.append(1) or real(*a, **k))
+    if kind == "notebook":
+        _stub_ipython(monkeypatch)
     ns = {"__name__": "pipeline"}
     if kind == "script":
         exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
