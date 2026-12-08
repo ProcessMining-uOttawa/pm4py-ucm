@@ -625,7 +625,6 @@ class BusinessCalendar:
         So an always-open calendar measures exactly ``end − start`` in every
         zone, and no interval comes out negative. Naive timestamps are
         already wall-clock readings and are taken as they are."""
-        import numpy as np
         import pandas as pd
 
         t = pd.to_datetime(pd.Series(ts) if not isinstance(ts, pd.Series)
@@ -650,7 +649,14 @@ class BusinessCalendar:
         ok = ~np.isnat(utc_ns)
         if not ok.any():
             return None
-        changes = _offset_changes(zone, utc_ns[ok].min(), utc_ns[ok].max())
+        # Counted from a FIXED instant, never from the first instant of this
+        # call: worked_seconds evaluates start and end in separate calls, and
+        # a baseline that moved with the batch gave them different origins
+        # (two open hours at New Year read one when March was closed).
+        anchor = np.datetime64(_DST_ANCHOR, "ns")
+        lo = min(utc_ns[ok].min(), anchor)
+        hi = max(utc_ns[ok].max(), anchor)
+        changes = _offset_changes(zone, lo, hi)
         if not changes:
             return None
         at = np.array([c[0] for c in changes], dtype="datetime64[ns]")
@@ -659,8 +665,9 @@ class BusinessCalendar:
                 - self._wall_clock(np.array([c[1] for c in changes],
                                             dtype="datetime64[ns]")))
         cum = np.concatenate([[0.0], np.cumsum(jump)])
-        k = np.searchsorted(at, np.where(ok, utc_ns, at[0]), side="right")
-        return np.where(ok, cum[k], 0.0)
+        base = cum[np.searchsorted(at, anchor, side="right")]
+        k = np.searchsorted(at, np.where(ok, utc_ns, anchor), side="right")
+        return np.where(ok, cum[k] - base, 0.0)
 
     def _wall_clock(self, ns):
         """:meth:`clock` on naive wall-clock instants (``datetime64[ns]``)."""
@@ -715,6 +722,9 @@ class BusinessCalendar:
 
 
 _OFFSET_CHANGES: Dict[Tuple[str, int], list] = {}
+#: The instant the daylight-saving corrections are counted from (any fixed
+#: instant would do; one near the logs keeps the years to scan few).
+_DST_ANCHOR = "2000-01-01T00:00:00"
 
 
 def _offset_changes(zone: str, lo, hi) -> list:

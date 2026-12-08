@@ -19,6 +19,7 @@ from ucm_app.constants import (
 )
 
 
+
 def _coerce_str_object(df):
     """Coerce pandas ``string`` (arrow-backed) columns to plain ``object``.
 
@@ -125,9 +126,32 @@ def _format_csv_df(df, case_col, activity_col, ts_col, role_col, resource_col,
             not pd.api.types.is_datetime64_any_dtype(df[ts_col]):
         df = df.copy()
         df[ts_col] = _parse_stamps(df[ts_col], dayfirst=True)
-    df = pm4py.format_dataframe(
-        df, case_id=case_col, activity_key=activity_col, timestamp_key=ts_col,
-    )
+    # Defined here, not at module level: tests rebuild the loader from
+    # slices of the app's source cut between two def names.
+    def _format_keeping_ids(df, case_col, activity_col, ts_col, ids=()):
+        """``pm4py.format_dataframe``, with the identifier columns kept as text.
+
+        pm4py parses every text column it can as timestamps, so case ids 001,
+        002 (or an activity named 2026) came back as dates in year 1. The case,
+        activity and ``ids`` columns are handed over as categories, which it
+        leaves alone, and turned back into text after."""
+        keep = [c for c in dict.fromkeys((case_col, activity_col, *ids))
+                if c and c in df.columns and c != ts_col
+                and not pd.api.types.is_datetime64_any_dtype(df[c])
+                and not pd.api.types.is_numeric_dtype(df[c])]
+        if keep:
+            df = df.copy()
+            for c in keep:
+                df[c] = df[c].astype("category")
+        df = pm4py.format_dataframe(
+            df, case_id=case_col, activity_key=activity_col, timestamp_key=ts_col)
+        for c in df.columns:
+            if isinstance(df[c].dtype, pd.CategoricalDtype):
+                df[c] = df[c].astype(object)
+        return df
+
+    df = _format_keeping_ids(df, case_col, activity_col, ts_col,
+                             ("org:role", "org:resource"))
     df = _ensure_datetime_timestamp(df, ts_col, dayfirst)
     if start_col:
         df = _check_start_timestamp(df, start_col, ts_col)

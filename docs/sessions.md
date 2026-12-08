@@ -352,6 +352,19 @@ Anything only partially applied is reported as a note under **Resume a saved
 project**. Loading a different log afterwards retires the resumed project
 (its notes and the uploader's selection).
 
+**Opening a project replaces the one before.** Every setting the new file
+leaves out, or sets to `null`, goes back to its default: the bound
+parameters (`sessions.restore_bound` clears their keys), the filters, the
+renames and the one-click reductions, the overlay picks, the family
+attributes and their value selection, and the hand-over flag. Before the
+PR #251 follow-up these were skipped, so a project without a cost model
+opened after one with a model kept that model, and the next Save wrote it
+back. `cost_columns` keeps its two meanings: `null` runs the detection
+again, `[]` is an explicit "none". The family value selection is also
+seeded where Save reads it (`cfg_family_include_values`), so saving before
+the Family view is opened keeps it. `tests/test_v7_projects.py` opens two
+projects in a row in the real app and reads what Save would write.
+
 ## 9. File formats & schema
 
 Two artifacts, one schema:
@@ -386,8 +399,11 @@ Two artifacts, one schema:
 ```
 
 `log.source` says whether the log is one of the app's bundled samples (which
-a settings file can then re-attach by name) or an upload. `sha256` lets a
-settings file recognise the right log.
+a settings file can then re-attach by name) or an upload. A log is saved as
+a sample only when it has a sample's name **and** its bytes: an upload that
+happens to be called `RefundProcess.csv` stays an upload, or a settings-only
+resume would attach the bundled sample instead of asking for the user's
+file. `sha256` lets a settings file recognise the right log.
 
 ## 10. Versioning, migration & compatibility
 

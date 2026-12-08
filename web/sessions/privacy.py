@@ -96,14 +96,71 @@ def _translate_cost_model(model, mapping) -> Any:
             r[1] = table.get(cols[r[0]], {}).get(str(r[1]), r[1])
         rows.append(r)
     out["rows"] = rows
+    if out.get("working_hours"):
+        # The model's own copy of the calendar names people too.
+        from pm4py_ucm.util.privacy import translate_calendar
+        out["working_hours"] = translate_calendar(out["working_hours"],
+                                                  mapping)
     return out
 
 
+def _dates_moved(mapping) -> bool:
+    """Whether the privacy step shifted the dates (the whole log, or each
+    case on its own)."""
+    attrs = dict(getattr(mapping, "attrs", None) or {})
+    return bool(attrs.get("weeks")) or bool(attrs.get("case_jitter"))
+
+
+def _freeze_prices(cfg, log_df, original_log):
+    """``log_df`` with the cost model's prices, computed on
+    ``original_log`` (the log before the privacy step, row for row), in
+    the model's column, and the model marked ``priced_in_log``. Pricing
+    precedes privacy (docs/metrics.md §11.4): once the dates are shifted,
+    pricing the shared log again would read other rates, holidays and
+    clock changes, so the shared project keeps the prices instead."""
+    import json
+
+    from pm4py_ucm.algo.cost_model import (MODEL_COST_COLUMN, CostModel,
+                                           apply_cost_model)
+    model = dict(cfg["cost_model"])
+    calendar = cfg.get("business_calendar")
+    if model.get("hours") == "calendar" and calendar:
+        model["working_hours"] = calendar
+    elif model.get("hours") == "24/7":
+        model["working_hours"] = None
+    rename = dict(cfg.get("filter_spec") or ()).get("rename_map")
+    priced = apply_cost_model(original_log, CostModel.from_dict(model),
+                              rename_map=rename)[MODEL_COST_COLUMN]
+    out = log_df.copy()
+    out[MODEL_COST_COLUMN] = priced.to_numpy()
+    frozen = dict(cfg["cost_model"])
+    frozen["priced_in_log"] = True
+    json.dumps(frozen)  # stays plain data
+    return out, frozen
+
+
 def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
-                         log_name: str) -> bytes:
+                         log_name: str, original_log=None) -> bytes:
     """The bundle bytes: ``log_df`` (the log after the privacy step only)
     as CSV, with ``doc`` pointed at it. ``mapping`` translates the values
-    the project names (family values); it is not written."""
+    the project names (family values, rates, calendars); it is not written.
+
+    When the privacy step shifted the dates and a cost model prices the
+    events, pass ``original_log`` (the log before the privacy step, row for
+    row): the prices are computed on it and shipped in the log, so the
+    shared project costs what the original did (see :func:`_freeze_prices`).
+    Without it such a bundle refuses, rather than share other prices."""
+    cfg0 = dict(doc.config or {})
+    model0 = cfg0.get("cost_model") or {}
+    freeze = (bool(model0) and model0.get("source", "model") != "log"
+              and _dates_moved(mapping))
+    if freeze:
+        if original_log is None:
+            raise ValueError(
+                "the privacy step shifts the dates and a cost model prices "
+                "the events: pass original_log so the prices are computed "
+                "before the shift")
+        log_df, frozen_model = _freeze_prices(cfg0, log_df, original_log)
     cols = list(log_df.columns)
     role = "org:role" if "org:role" in cols else ""
     res = "org:resource" if "org:resource" in cols else ""
@@ -127,7 +184,8 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
         cfg["family_include_values"] = _translate_family_values(
             cfg["family_include_values"], mapping)
     if cfg.get("cost_model"):
-        cfg["cost_model"] = _translate_cost_model(cfg["cost_model"], mapping)
+        cfg["cost_model"] = _translate_cost_model(
+            frozen_model if freeze else cfg["cost_model"], mapping)
     if cfg.get("business_calendar"):
         # Calendars per role and resource name real people too (#175).
         from pm4py_ucm.util.privacy import translate_calendar

@@ -478,22 +478,26 @@ def gather_bound(state: Mapping[str, Any],
 
 def restore_bound(cfg: Mapping[str, Any], state: MutableMapping[str, Any],
                   slot: MutableMapping[str, Any]) -> None:
-    """Seed every bound parameter present in a project's ``cfg`` into
-    ``state`` (or the restore ``slot``), the way its ``bind`` says. A
-    parameter absent from the file, or one whose value its ``to_widget``
-    rejects, keeps the widget's default."""
+    """Seed every bound parameter of a project's ``cfg`` into ``state``
+    (or the restore ``slot``), the way its ``bind`` says. A parameter absent
+    from the file, ``None`` in it, or one whose value its ``to_widget``
+    rejects goes back to its **default**: its keys are cleared, so whatever
+    the previous project left there cannot outlive the switch. (They used
+    to be skipped, so opening project B kept project A's cost model,
+    calendar, … whenever B had none.)"""
     for p in bound():
-        if p.id not in cfg:
-            continue
-        v = cfg[p.id]
-        if p.to_widget:
+        k = p.widget
+        v = cfg.get(p.id)
+        if p.id in cfg and p.to_widget:
             try:
                 v = p.to_widget(v)
             except (TypeError, ValueError):
-                continue
+                v = None
         if v is None:
+            state.pop(k, None)
+            state.pop(f"_keep::{k}", None)
+            slot.pop(k, None)
             continue
-        k = p.widget
         if p.bind == "key":
             state[k] = v
         elif p.bind == "sticky":

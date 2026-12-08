@@ -201,12 +201,32 @@ def _date(v) -> Optional[str]:
     return pd.Timestamp(v).strftime("%Y-%m-%d")
 
 
-def rows_from_frames(default_rate, roles, resources, activities) -> List[list]:
+def dated_defaults(rows: Sequence[Sequence[Any]]) -> List[list]:
+    """The default-rate rows with a start date. The window edits only the
+    undated default (one number); these come from a rates CSV and are
+    carried through unchanged, so opening the window and pressing Apply
+    does not drop them."""
+    return [list(r) for r in rows or () if r[0] == "default" and r[5]]
+
+
+def dated_defaults_text(rows: Sequence[Sequence[Any]]) -> str:
+    """``"also 50/h from 2026-01-01"`` for the dated defaults, or ``""``."""
+    parts = [f"{float(r[2]):g}/h from {r[5]}"
+             for r in sorted(dated_defaults(rows), key=lambda r: r[5])
+             if r[2] is not None]
+    return ("Also " + ", ".join(parts) + " (from a rates CSV; edit them "
+            "there).") if parts else ""
+
+
+def rows_from_frames(default_rate, roles, resources, activities,
+                     keep: Sequence[Sequence[Any]] = ()) -> List[list]:
     """The model's rows from the window's tables: a row per rate / fixed
-    cost / working time actually entered (blank cells fall back)."""
+    cost / working time actually entered (blank cells fall back), then the
+    rows in ``keep`` that the tables cannot show (:func:`dated_defaults`)."""
     rows: List[list] = []
     if not _blank(default_rate) and float(default_rate) > 0:
         rows.append(["default", "", float(default_rate), None, None, None])
+    rows.extend(list(r) for r in keep or ())
     for kind, frame in (("role", roles), ("resource", resources)):
         if frame is None:
             continue

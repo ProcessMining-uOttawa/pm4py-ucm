@@ -331,7 +331,7 @@ def test_dashboards_script_supplies_behavioural_variants():
     # behaviour is held by test_only_a_variant_axis_makes_the_monitor_mine).
     ns = {"__name__": "gen"}
     exec(compile(src, "gen.py", "exec"), ns)  # noqa: S102
-    assert ns["_names_field"](ns["DASHBOARDS"], "attr:behavioural variant")
+    assert ns["_reads_attribute"](ns["DASHBOARDS"], "behavioural variant")
 
 
 def test_dashboards_emitted_when_the_project_carries_them():
@@ -1230,8 +1230,10 @@ def test_the_target_check_is_emitted_only_with_dashboards():
 
 @pytest.mark.parametrize("where,mines", [
     ("title", False),        # a widget merely called "... variant"
+    ("value", False),        # a filter VALUE that spells the field
     ("segment", True),       # a widget segmented by behavioural variant
     ("filter", True),        # a dashboard filtered on one
+    ("formula", True),       # a formula reading attr("behavioural variant")
 ])
 def test_only_a_variant_axis_makes_the_monitor_mine(tmp_path, monkeypatch,
                                                     where, mines):
@@ -1247,6 +1249,12 @@ def test_only_a_variant_axis_makes_the_monitor_mine(tmp_path, monkeypatch,
         spec["title"] = "Duration, independent of behavioural variant"
     elif where == "segment":
         spec["segment"] = {"rows": "attr:behavioural variant"}
+    elif where == "value":
+        filters = [{"field": "attr:case:region", "op": "in",
+                    "value": ["attr:behavioural variant"]}]
+    elif where == "formula":
+        spec.update(metric="custom", params={
+            "formula": 'attr("behavioural variant") == "v1"'})
     else:
         filters = [{"field": "attr:behavioural variant", "op": "in",
                     "value": ["v1"]}]
@@ -1328,3 +1336,95 @@ def test_the_app_reader_keeps_case_ids_that_look_missing():
                                  text_cols=["case"])
     assert list(df["case"][:4]) == ["NA", "null", "001", "1"]
     assert df["case"].isna().tolist() == [False] * 4 + [True]
+
+
+
+# ---------------------------------------------------------------------------
+# Second review (PR #251 follow-up)
+# ---------------------------------------------------------------------------
+
+_COSTED = (b"case,step,end,worker,start\n"
+           b"001,A,2026-03-02 12:00,River,2026-03-02 10:00\n"
+           b"001,B,2026-03-02 14:00,River,2026-03-02 13:00\n"
+           b"002,A,2026-03-03 12:00,Sky,2026-03-03 10:00\n"
+           b"002,C,2026-03-03 14:00,Sky,2026-03-03 13:00\n")
+
+
+def _costed_doc(**cfg):
+    from pm4py_ucm.algo.cost_model import CostModel
+    model = CostModel(rows=[["default", "", 10]], source="model").to_dict()
+    model["hours"] = "24/7"
+    return ProjectDoc(
+        log=LogRef("upload", "cases.csv", "csv", "",
+                   csv_columns=["case", "step", "end", "", "worker", False,
+                                "start"]),
+        config={"cost_model": model, "currency": "CAD", **cfg})
+
+
+@pytest.mark.parametrize("kind", ["script", "notebook"])
+def test_a_replay_opt_out_runs_no_replay(tmp_path, monkeypatch, kind):
+    """The opt-out with a branch-cost metric picked still replayed the log:
+    the fallback swapped the two counts and kept the branch costs, which
+    need the replay. Count the replays of the real pipeline."""
+    import pm4py_ucm
+    from sessions import generate_notebook
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "cases.csv").write_bytes(_COSTED)
+    doc = _costed_doc(overlay_nodes=["frequency"],
+                      overlay_edges=["traversal_frequency",
+                                     "cost_branch_total"],
+                      overlay_replay=False)
+    calls = []
+    real = pm4py_ucm.compute_traversal_stats
+    monkeypatch.setattr(pm4py_ucm, "compute_traversal_stats",
+                        lambda *a, **k: calls.append(1) or real(*a, **k))
+    ns = {"__name__": "pipeline"}
+    if kind == "script":
+        exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
+        ns["run"]("cases.csv")
+    else:
+        for cell in json.loads(generate_notebook(doc))["cells"]:
+            if cell["cell_type"] == "code":
+                exec(compile("".join(cell["source"]), "cell",  # noqa: S102
+                             "exec"), ns)
+    assert (ns["OUT_DIR"] / "model.jucm").is_file()
+    assert ns["EDGE_METRICS"] == ["frequency"]
+    assert calls == []
+    # Back on, the same project replays.
+    doc.config["overlay_replay"] = True
+    on = {"__name__": "pipeline"}
+    exec(compile(generate_script(doc), "g.py", "exec"), on)  # noqa: S102
+    assert on["wants_traversal"]()
+
+
+def test_the_exported_reader_inflates_a_gzipped_table(tmp_path):
+    """The app inflates a .csv.gz before sniffing it; the exported reader
+    sniffed the compressed bytes and read a ';' file as one column."""
+    import gzip
+    data = _COSTED.replace(b",", b";").replace(b"River",
+                                               "Rivière".encode())
+    path = tmp_path / "cases.csv.gz"
+    path.write_bytes(gzip.compress(data))
+    ns = {"__name__": "pipeline"}
+    exec(compile(generate_script(_costed_doc()), "g.py", "exec"),  # noqa: S102
+         ns)
+    df = ns["read_log"](path)
+    assert sorted(df["case:concept:name"].unique()) == ["001", "002"]
+    assert "Rivière" in set(df["org:resource"])
+
+
+@pytest.mark.parametrize("ids", [["001", "002"], ["1999", "2026"]])
+def test_case_ids_that_look_like_years_stay_case_ids(tmp_path, ids):
+    """pm4py.format_dataframe parses every text column it can as dates:
+    a log whose case ids are all 001, 002 … (or 1999, 2026) came back with
+    dates in year 1 for ids, in the exported reader and in the app."""
+    rows = ["case,step,end"] + [f"{c},A,2026-03-0{i + 1} 12:00"
+                                for i, c in enumerate(ids)]
+    path = tmp_path / "cases.csv"
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    doc = ProjectDoc(log=LogRef("upload", "cases.csv", "csv", "",
+                                csv_columns=["case", "step", "end", "", ""]),
+                     config={})
+    ns = {"__name__": "pipeline"}
+    exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
+    assert sorted(ns["read_log"](path)["case:concept:name"]) == ids

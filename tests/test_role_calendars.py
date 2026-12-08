@@ -361,3 +361,34 @@ def test_a_numeric_resource_matches_its_text_assignment(who):
     cal = _cover_calendar("42")
     assert list(cal.event_seconds(df["start_timestamp"],
                                   df["time:timestamp"], frame=df)) == [3600]
+
+
+
+# ---------------------------------------------------------------------------
+# Second review (PR #251 follow-up): the calendar window rebuilds a calendar
+# from its tables; the columns its assignments read must survive that.
+# ---------------------------------------------------------------------------
+
+def test_the_calendar_window_keeps_the_assignment_columns():
+    from pm4py_ucm.util.timing import BusinessCalendar
+    from ucm_app import calwin
+    cal = BusinessCalendar(
+        shifts={"Short": {"week": "Mon 11:00-12:00", "holidays": False}},
+        assign=[("resource", "River", "Short")],
+        resource_column="employee_id", role_column="team").to_dict()
+
+    def rebuild(**kw):
+        return calwin.calendar_from_frames(
+            calwin.week_frame(cal), calwin.holiday_frame(cal), "",
+            calwin.shift_frame(cal), calwin.assign_frame("role", [], cal),
+            calwin.assign_frame("resource", [], cal), **kw)
+
+    out = rebuild()
+    assert (out["role_column"], out["resource_column"]) == ("team",
+                                                           "employee_id")
+    assert out["assign"] == cal["assign"]
+    # The window passes them explicitly (its data editors return new
+    # frames, without the attrs).
+    assert rebuild(resource_column="badge")["resource_column"] == "badge"
+    plain = BusinessCalendar().to_dict()
+    assert calwin.assign_column("resource", plain) == "org:resource"

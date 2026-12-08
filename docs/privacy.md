@@ -72,6 +72,21 @@ work when it is reopened) and a project whose filters no longer contain the
 privacy step, never the original log. A settings-only project keeps the
 privacy step, to be reapplied to your own copy of the log.
 
+A **cost model and business calendar** in the bundle name the pseudonyms
+too: the rates, the calendars per role and resource, and the model's own
+copy of the calendar. When the step **shifts the dates**, the model's
+prices are computed on the original log and shipped in the shared log (its
+`cost:model` column, the model marked `priced_in_log`): pricing the shifted
+events again would read other dated rates, holidays and daylight-saving
+changes, and the same event would cost something else. The recipient sees
+the rates; editing them prices the shared log afresh.
+
+The **exported Python pipeline** is for whoever holds the original log: it
+reads that log and pseudonymises it itself, and it prices the events first,
+so a cost model or calendar naming people appears in it with their **real
+names** (and rates). Share the bundle, not the script, with anyone who
+should not see them.
+
 The pseudonyms are deterministic for a given log and settings, so a project
 reopened on the same log gets the same names. They are numbered, never
 derived from the original value: a short hash of a claim number or a name
@@ -98,7 +113,8 @@ exported Python pipeline applies the same step from its `FILTER_SPEC`.
 A test (`tests/test_privacy_leaks.py`) pseudonymises the claims sample and
 searches every export for an original case ID or resource name: the
 `.jucm`, BPMN, family report, hand-over network, dashboards payload, bundle
-and Python script.
+(with a cost model and calendar naming people) and Python script (without
+them: see above).
 
 Idea credited to the authors of logprep4pm (`anonymizeCaseIDs`, inspired in
 their words by Disco).

@@ -2482,6 +2482,14 @@ def _normalise_log(name: str, payload: bytes):
     return name, payload, kind, hashlib.sha256(payload).hexdigest()[:16]
 
 
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _sample_fingerprint(path: str, mtime: float) -> str:
+    """The ``log_hash`` of a bundled sample (cached on its path and
+    modification time)."""
+    p = Path(path)
+    return _log_fingerprint(p.name, p.read_bytes())
+
+
 def _log_fingerprint(name: str, payload: bytes) -> str:
     """The ``log_hash`` :func:`_accept_log_bytes` gives this file. The Open
     window compares it with the fingerprint a settings-only project was
@@ -2502,6 +2510,10 @@ def _apply_filter_spec_to_state(fspec, fh, pr):
     # The cost model rides the spec only while computing (#175 stage 1);
     # a project carries it as its own ``cost_model`` parameter.
     spec.pop("cost_model", None)
+    # What this spec does not carry is cleared: these entries outlive a
+    # project switch otherwise (the previous project's renames, caps).
+    for _k in ("rename_map_applied", "_activity_cap", "_variant_cap"):
+        ss.pop(_k, None)
     if "rename_map" in spec:
         ss["rename_map_applied"] = {
             str(a): str(b) for a, b in (tuple(p) for p in spec["rename_map"])}
@@ -2568,6 +2580,8 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     # mirrors, since the Model view may not be the one rendering now).
     if cfg.get("handover_mined"):
         ss[_handover_flag(fh)] = True
+    else:
+        ss.pop(_handover_flag(fh), None)
     if "handover_colour" not in cfg and cfg.get("handover_heatmap"):
         # A project saved by the boolean heat-map switch this replaced.
         _sticky_seed("ho_colour", "delay")
@@ -2576,9 +2590,17 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     if cfg.get("cost_columns") is not None:
         ss["cfg_cost_cols"] = [str(c) for c in cfg["cost_columns"]]
         ss[f"cost_cols_seeded::{fh}"] = True
+    else:
+        # None: not chosen yet, so the detection runs again (an empty list
+        # is an explicit "none" and is kept, above).
+        ss.pop("cfg_cost_cols", None)
+        ss.pop(f"cost_cols_seeded::{fh}", None)
     if "decomposition" in cfg:
         # applied_decomp, the operator rules and the Custom values (#193).
         ss["cfg_decomp_preset"] = _decomp.restore(ss, cfg["decomposition"])
+    if "resource_attribute" not in cfg:
+        # Let the per-log performer seeding choose again.
+        ss.pop(f"performer_seeded::{fh}", None)
     if "resource_attribute" in cfg:
         _ra = cfg["resource_attribute"]
         # The project's choice stands: no per-log performer seeding.
@@ -2593,6 +2615,15 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     # Seed both the staged multiselect and the applied value (the metrics go
     # through an Apply button now), so a resumed project's overlay takes effect
     # immediately instead of showing as an unapplied change.
+    # Overlay settings the project does not carry fall back to the
+    # defaults, not to the previous project's (same log, same keys).
+    for _ok, _keys in (("overlay_nodes", ("overlay_nodes", "overlay_nodes_applied")),
+                       ("overlay_edges", ("overlay_edges", "overlay_edges_applied")),
+                       ("overlay_replay", ("overlay_replay",)),
+                       ("overlay_heatmap", ("overlay_heatmap",))):
+        if _ok not in cfg:
+            for _key in _keys:
+                ss.pop(f"{_key}::{fh}", None)
     if "overlay_nodes" in cfg:
         ss[f"overlay_nodes::{fh}"] = list(cfg["overlay_nodes"])
         ss[f"overlay_nodes_applied::{fh}"] = list(cfg["overlay_nodes"])
@@ -2642,9 +2673,20 @@ def _apply_project_config(cfg, fh, csv_columns=None):
         # one-shot auto-mine so opening the Family tab reproduces the family
         # (and therefore Compare) the way the other views already reproduce.
         ss["_family_auto_mine"] = True
+    else:
+        _sticky_seed("family_attr1", _NONE_OPT)
+        _sticky_seed("family_attr2", _NONE_OPT)
+        ss["cfg_family_attrs"] = []
+        ss.pop("_family_auto_mine", None)
+    _fiv = []
     for pair in (cfg.get("family_include_values") or []):
         _attr, _labels = tuple(pair)
         _sticky_seed(f"family_values_{_attr}", list(_labels))
+        _fiv.append((str(_attr), tuple(str(x) for x in _labels)))
+    # What Save reads before the Family view renders (it fills this itself
+    # once open): without it an immediate re-save lost the selection.
+    ss["cfg_family_include_values"] = tuple(sorted(_fiv)) or None
+    ss.pop("_pending_family_dedup", None)
     if "family_dedup" in cfg:
         # The de-dup checkbox is keyed by the family fingerprint, which is not
         # known until the family is mined — stash the value for the checkbox to
@@ -4107,7 +4149,12 @@ def _save_window(doc, dash_snapshot):
                                     (("pseudonymise", priv),), log_args[3])
             pmap = _privacy_mapping(log_args[0], log_args[1], log_args[2],
                                     priv, log_args[3])
-            bundle = pseudonymised_bundle(doc, plog, pmap, log_name)
+            # The log before the privacy step, row for row: a cost model is
+            # priced on it when the step shifts the dates.
+            raw = _filtered_log_df(log_args[0], log_args[1], log_args[2],
+                                   (), log_args[3])
+            bundle = pseudonymised_bundle(doc, plog, pmap, log_name,
+                                          original_log=raw)
         else:
             bundle = _sessions.save_bundle(doc, log_name, ss["log_bytes"])
         st.caption(f"`{stem}.ucmproj.zip` · {_bytes_text(len(bundle))}")
@@ -4464,24 +4511,29 @@ def _cal_seed(calendar) -> None:
     ss[f"cal_tz_{g}"] = (dict(calendar or {}).get("timezone") or "")
     ss[f"cal_ph_{g}"] = dict(calendar or {}).get("process_holidays",
                                                  True) is not False
-    # Calendars per role and resource, and who follows which.
-    inventory = _cal_inventory()
+    # Calendars per role and resource, and who follows which, read from
+    # the columns the calendar names (kept when the window rebuilds it).
+    ss[f"_cal_cols_{g}"] = (_calwin.assign_column("role", calendar),
+                            _calwin.assign_column("resource", calendar))
+    inventory = _cal_inventory(*ss[f"_cal_cols_{g}"])
     ss[f"_cal_sh_in_{g}"] = _calwin.shift_frame(calendar)
     ss[f"_cal_ro_in_{g}"] = _calwin.assign_frame("role", inventory, calendar)
     ss[f"_cal_rs_in_{g}"] = _calwin.assign_frame("resource", inventory,
                                                  calendar)
 
 
-def _cal_inventory():
+def _cal_inventory(role_column: str = "org:role",
+                   resource_column: str = "org:resource"):
     """The log's roles and resources with their events (the cost model's
-    inventory), for the assignment tables; ``[]`` without a log."""
+    inventory), for the assignment tables; ``[]`` without a log. Read from
+    the columns the calendar assigns by."""
     ss = st.session_state
     if not ss.get("log_bytes"):
         return []
     try:
         return _cm_inventory(ss["log_bytes"], ss.get("log_kind", ""),
-                             ss.get("applied_csv_columns"), (), "org:role",
-                             "org:resource", ss.get("log_hash", ""))[0]
+                             ss.get("applied_csv_columns"), (), role_column,
+                             resource_column, ss.get("log_hash", ""))[0]
     except Exception:
         return []
 
@@ -4496,7 +4548,9 @@ def _cal_current(g: int) -> Dict[str, Any]:
         shifts=ss.get(f"_cal_sh_df_{g}", ss.get(f"_cal_sh_in_{g}")),
         roles=ss.get(f"_cal_ro_df_{g}", ss.get(f"_cal_ro_in_{g}")),
         resources=ss.get(f"_cal_rs_df_{g}", ss.get(f"_cal_rs_in_{g}")),
-        process_holidays=bool(ss.get(f"cal_ph_{g}", True)))
+        process_holidays=bool(ss.get(f"cal_ph_{g}", True)),
+        role_column=(ss.get(f"_cal_cols_{g}") or (None, None))[0],
+        resource_column=(ss.get(f"_cal_cols_{g}") or (None, None))[1])
 
 
 _SHIFT_KEYS = ("shifts", "assign", "role_column", "resource_column",
@@ -4961,7 +5015,8 @@ def _cm_draft(source_label, hours_label, g) -> Dict[str, Any]:
                              "clock.")
     rows = _costwin.rows_from_frames(
         ss.get(f"cm_default_{g}"), ss.get(f"_cm_roles_df_{g}"),
-        ss.get(f"_cm_res_df_{g}"), ss.get(f"_cm_act_df_{g}"))
+        ss.get(f"_cm_res_df_{g}"), ss.get(f"_cm_act_df_{g}"),
+        keep=_costwin.dated_defaults(ss.get("_cm_rows") or ()))
     model = CostModel(rows=rows, working_hours=wh,
                       currency=str(ss.get("cm_currency", "")).strip(),
                       source=source,
@@ -5052,6 +5107,8 @@ def _cost_model_window():
                         key=f"cm_default_{g}",
                         help="For events whose resource and role have no "
                              "rate.")
+        if _costwin.dated_defaults_text(rows):
+            d1.caption(_costwin.dated_defaults_text(rows))
         can_suggest = bool(own) and interval
         if d2.button(f"Suggest from {', '.join(own)}" if own
                      else "Suggest from the log's costs",
@@ -5075,7 +5132,8 @@ def _cost_model_window():
                                "both a cost and a duration.")
                 else:
                     keep = [r for r in cur["rows"]
-                            if r[0] not in ("role", "resource", "default")]
+                            if r[0] not in ("role", "resource")
+                            and not (r[0] == "default" and not r[5])]
                     cur["rows"] = got + keep
                     _cm_seed(cur)
                     st.rerun(scope="fragment")
@@ -6293,14 +6351,12 @@ with st.sidebar:
     # with event-based counts.
     overlay_nodes_picked, overlay_edges_picked = overlay_nodes, overlay_edges
     if not replay_enabled:
-        # Swap each traversal metric for its event-based counterpart so
-        # the overlay still says something, rather than going blank.
-        _fallback = {"traversal_frequency": "frequency",
-                     "traversal_percentage": "percentage"}
-        overlay_nodes = tuple(dict.fromkeys(
-            _fallback.get(m, m) for m in overlay_nodes))
-        overlay_edges = tuple(dict.fromkeys(
-            _fallback.get(m, m) for m in overlay_edges))
+        # Swap each replay count for its event-based counterpart so the
+        # overlay still says something, and leave out the replay metrics
+        # that have none (branch costs): the opt-out means no replay.
+        from pm4py_ucm.algo.performance import without_replay
+        overlay_nodes = tuple(without_replay(overlay_nodes))
+        overlay_edges = tuple(without_replay(overlay_edges))
 
     # Heat-map emphasis: colour + thickness on activities/edges by the FIRST
     # applied metric of each layer (①). One-shot: the first time an overlay
@@ -8711,8 +8767,14 @@ with st.sidebar:
             "family_dedup": bool(st.session_state.get(
                 "cfg_family_dedup", False)),
         }
+        # A sample only if it IS the sample: same name and same bytes. An
+        # upload that happens to share a sample's file name stays an upload
+        # (a settings-only resume would otherwise attach the sample).
         _proj_source = ("sample"
-                        if log_name in {p.name for p in samples}
+                        if any(p.name == log_name
+                               and _sample_fingerprint(
+                                   str(p), p.stat().st_mtime) == file_hash
+                               for p in samples)
                         else "upload")
         _proj_doc = _sessions.ProjectDoc(
             log=_sessions.LogRef(
