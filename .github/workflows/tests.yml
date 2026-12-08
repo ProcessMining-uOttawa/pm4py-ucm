@@ -85,3 +85,52 @@ jobs:
         run: >-
           pytest -v --tb=short tests/test_v7_smoke.py tests/test_v7_launcher.py tests/test_v7_projects.py
           tests/test_sessions_codegen.py::test_the_app_reader_keeps_case_ids_that_look_missing
+
+  browsers:
+    # The app in three browser engines through Playwright (tests/browser):
+    # the model viewer from the keyboard, and two projects through the
+    # browser's storage, a reload, an upload and a download. WebKit here is
+    # Playwright's build of the engine, not Safari: safari.yml runs the
+    # same journeys in the real Safari before a release.
+    name: Browser journeys (${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Graphviz binary
+        run: sudo apt-get update && sudo apt-get install -y graphviz
+
+      - name: Install the deployment's requirements and Playwright
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r web/requirements.txt pytest playwright
+          python -m playwright install --with-deps ${{ matrix.engine }}
+
+      - name: Run the journeys
+        env:
+          PM4PY_UCM_BROWSER_TESTS: "1"
+          BROWSER: ${{ matrix.engine }}
+          # Chromium in its new headless mode, closer to Chrome than the
+          # default "headless shell" build.
+          BROWSER_CHANNEL: ${{ matrix.engine == 'chromium' && 'chromium' || '' }}
+          BROWSER_ARTIFACTS: browser-artifacts
+        run: pytest -v --tb=short tests/browser
+
+      - name: Keep screenshots and the server log of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-journeys-${{ matrix.engine }}
+          path: browser-artifacts
+          if-no-files-found: ignore

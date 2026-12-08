@@ -1,0 +1,66 @@
+name: safari
+
+# The browser journeys (tests/browser) in the real Safari, on a macOS
+# runner through safaridriver: Safari's storage rules, fonts and downloads,
+# which Playwright's WebKit build does not have. Slower than the Linux
+# jobs, so it runs before a release rather than on every push:
+#   - by hand (Actions > safari > Run workflow, or `gh workflow run
+#     safari.yml --ref <branch>` once the file is on the default branch);
+#   - on a pull request labelled `safari`;
+#   - when a release (or pre-release) is published.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    # Not "opened": a PR opened with the label also fires "labeled", and
+    # the job would run twice.
+    types: [labeled, synchronize, reopened]
+  release:
+    types: [published]
+
+jobs:
+  safari:
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'safari')
+    name: Browser journeys (Safari)
+    runs-on: macos-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Graphviz binary
+        run: brew install graphviz
+
+      - name: Install the deployment's requirements and Selenium
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r web/requirements.txt pytest selenium
+
+      - name: Allow Safari to be automated
+        run: |
+          sudo safaridriver --enable
+          safaridriver --version
+          defaults read /Applications/Safari.app/Contents/Info CFBundleShortVersionString
+
+      - name: Run the journeys in Safari
+        env:
+          PM4PY_UCM_BROWSER_TESTS: "1"
+          BROWSER: safari
+          BROWSER_ARTIFACTS: browser-artifacts
+        run: pytest -v -rA --tb=short tests/browser
+
+
+      - name: Keep screenshots and the server log of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-journeys-safari
+          path: browser-artifacts
+          if-no-files-found: ignore

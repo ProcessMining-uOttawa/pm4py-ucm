@@ -30,6 +30,11 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `draft_key(...)` calls, so a window's settings stay guarded.
 - Project schema **v2**; v1 (V6) files are refused with a message
   (`sessions.schema.UNSUPPORTED`) — the maintainer's decision, no migration.
+- Browser journeys (`tests/browser`, docs/browser_testing.md): CI job
+  `browsers` runs Chromium, Firefox and WebKit on every PR; `safari.yml`
+  runs the real Safari (label a PR `safari`, or on a published release).
+  Locally: `PM4PY_UCM_BROWSER_TESTS=1 BROWSER=chromium
+  BROWSER_CHANNEL=msedge pytest tests/browser`.
 - `tools/layout_check.py <url> --channel msedge` captures every view at
   1440 / 1024 / 390 px. Playwright's bundled Chromium is not installed on
   the maintainer's machine; use `--channel msedge`.

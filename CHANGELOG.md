@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Browser journeys** (`tests/browser`, docs/browser_testing.md): the app in
+  Chromium, Firefox and WebKit on every PR (CI job `browsers`), and in the
+  real Safari on a macOS runner before a release (`safari.yml`): the model
+  viewer from the keyboard, and two projects through the browser's storage,
+  a reload, an upload and a download.
+
 ### Fixed
 
 A third external review (Codex), of `next` after PR #252. Each fix has a
