@@ -63,6 +63,14 @@ jobs:
           pdoc $MODULES -o docs/api --docformat numpy \
             --logo "$LOGO_URL" --favicon "$LOGO_URL"
 
+      - name: Add the HTML overviews
+        # docs/architecture and docs/goals are generated pages kept in the
+        # repository (tools/architecture_page.py, tools/goals_page.py); GitHub
+        # does not render HTML in a tree view, so Pages serves them.
+        run: |
+          cp -r docs/architecture docs/api/architecture
+          cp -r docs/goals docs/api/goals
+
       - name: Configure Pages
         # enablement: true turns the repository's Pages on (source =
         # GitHub Actions) if it is not already, so no manual repo setting
