@@ -301,26 +301,52 @@ def test_an_unshifted_bundle_prices_again():
 # Third review (after PR #252): what a shared bundle can still give away.
 # ---------------------------------------------------------------------------
 
-def test_a_mapped_csv_bundle_holds_no_original_case_id():
-    """Upload a CSV whose case column is ``ticket``: every member of the
-    shared bundle must be free of the original ids."""
+@pytest.mark.parametrize("kind", ["csv", "xlsx", "parquet"])
+@pytest.mark.parametrize("ids", [[804201, 804202], ["T-804201", "T-804202"]],
+                         ids=["numeric", "text"])
+def test_a_mapped_table_bundle_holds_no_original_case_id(kind, ids):
+    """Map a column called Ticket to the case id: every member of the
+    shared bundle is free of the original ids, in every table format
+    (Excel and Parquet keep numbers as numbers), and an unrelated measure
+    survives. The loader used to keep Ticket beside case:concept:name."""
     import zipfile
     import pandas as pd
+    if kind == "xlsx":
+        pytest.importorskip("openpyxl")
+    if kind == "parquet":
+        pytest.importorskip("pyarrow")
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "web"))
+    pytest.importorskip("streamlit")
+    from ucm_app.logdata import _load_log_df
     from pm4py_ucm.util.privacy import pseudonymise
     from sessions.privacy import pseudonymised_bundle
-    df = pd.DataFrame({
-        "case:concept:name": ["OriginalTicket"], "ticket": ["OriginalTicket"],
-        "concept:name": ["A"], "step": ["A"],
-        "time:timestamp": pd.to_datetime(["2026-03-02 12:00"])})
-    doc = ProjectDoc(LogRef("upload", "events.csv", "csv", "",
-                            ["ticket", "step", "time:timestamp", "", ""]),
-                     {"filter_spec": [["pseudonymise", [["cases", True]]]]})
+    frame = pd.DataFrame({"Ticket": ids, "Action": ["A", "B"],
+                          "Done": ["2026-03-02", "2026-03-03"],
+                          "Amount": [12.5, 40.0]})
+    stream = io.BytesIO()
+    if kind == "xlsx":
+        frame.to_excel(stream, index=False)
+    elif kind == "parquet":
+        frame.to_parquet(stream, index=False)
+    else:
+        stream.write(frame.to_csv(index=False).encode())
+    cols = ("Ticket", "Action", "Done", "", "")
+    df = _load_log_df(stream.getvalue(), kind, cols, f"{kind}-{ids[0]}")
+    assert "Ticket" not in df.columns and "Action" not in df.columns
     anon, mapping = pseudonymise(df)
-    data = pseudonymised_bundle(doc, anon, mapping, "events.csv",
+    doc = ProjectDoc(LogRef("upload", "intake." + kind, kind, "",
+                            list(cols)), {})
+    data = pseudonymised_bundle(doc, anon, mapping, doc.log.name,
                                 original_log=df)
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         for member in zf.namelist():
-            assert b"OriginalTicket" not in zf.read(member), member
+            body = zf.read(member)
+            assert str(ids[0]).encode() not in body, member
+            assert str(ids[1]).encode() not in body, member
+    _, (_, log) = load(data)
+    shared = pd.read_csv(io.BytesIO(log))
+    assert sorted(shared["case:concept:name"]) == ["Case 1", "Case 2"]
+    assert sorted(shared["Amount"]) == [12.5, 40.0]
 
 
 @pytest.mark.parametrize("selected", [["North Team"],

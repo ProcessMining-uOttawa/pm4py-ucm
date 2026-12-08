@@ -157,7 +157,21 @@ def _format_csv_df(df, case_col, activity_col, ts_col, role_col, resource_col,
         df = _check_start_timestamp(df, start_col, ts_col)
     elif _START_KEY in df.columns:
         df = df.drop(columns=[_START_KEY])
+    # The mapped source columns were COPIED into the canonical ones
+    # (pm4py.format_dataframe keeps its inputs). A copy of the case id under
+    # its own name (Ticket) outlived the privacy step, which replaces the
+    # canonical column only: drop the copies, by the mapping, not by
+    # comparing values.
+    copies = [c for c in dict.fromkeys((case_col, activity_col, ts_col))
+              if c and c in df.columns and c not in _CANONICAL]
+    if copies:
+        df = df.drop(columns=copies)
     return _coerce_str_object(df)
+
+
+#: The columns the loader writes; a source column of the same name IS it.
+_CANONICAL = ("case:concept:name", "concept:name", "time:timestamp",
+              "org:role", "org:resource", "start_timestamp")
 
 
 _START_KEY = "start_timestamp"

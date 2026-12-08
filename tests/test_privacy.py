@@ -201,29 +201,31 @@ def test_the_spec_keeps_the_seed_only_with_a_case_shift():
 # Third review (after PR #252): an identifier under another name.
 # ---------------------------------------------------------------------------
 
-def test_a_copy_of_the_case_column_gets_the_same_pseudonyms():
-    """A mapped CSV keeps its source column: pm4py copies ``ticket`` into
-    ``case:concept:name``. The copy carried the original beside the
-    pseudonym in a shared log."""
+@pytest.mark.parametrize("order", ["drop first", "pseudonymise first"])
+def test_attributes_with_equal_values_keep_their_own_actions(order):
+    """Two attributes that happen to hold the same values are still two
+    attributes: dropped stays dropped, kept stays as it was, whatever order
+    the actions come in. (PR #253 treated equal columns as copies of each
+    other: a dropped column came back in pseudonyms, a kept one was
+    rewritten.) Copies of the case id are dropped by the loader, which knows
+    the mapping."""
     import pandas as pd
-    from pm4py_ucm.util.privacy import pseudonymise
     df = pd.DataFrame({
-        "case:concept:name": ["T-1", "T-1", "T-2"],
-        "ticket": ["T-1", "T-1", "T-2"],
-        "concept:name": ["A", "B", "A"],
-        "org:resource": ["Ann", "Bob", "Ann"],
-        "worker": ["Ann", "Bob", "Ann"],
-        "note": ["T-1", "other", "T-2"],          # not a copy: kept
-        "time:timestamp": pd.to_datetime(["2026-03-02 10:00",
-                                          "2026-03-02 11:00",
-                                          "2026-03-03 10:00"])})
-    out, _ = pseudonymise(df)
-    assert out["ticket"].tolist() == out["case:concept:name"].tolist()
-    assert out["worker"].tolist() == out["org:resource"].tolist()
-    assert out["note"].tolist() == ["T-1", "other", "T-2"]
-    text = out.to_csv(index=False)
-    assert "Ann" not in text and "Bob" not in text
-
+        "case:concept:name": ["c1", "c2"], "concept:name": ["A", "A"],
+        "time:timestamp": pd.to_datetime(["2026-03-02", "2026-03-03"]),
+        "RemoveMe": ["North", "South"], "Team": ["North", "South"],
+        "Sending": ["North", "South"], "Receiving": ["North", "South"],
+        "CaseCopy": ["c1", "c2"]})
+    actions = [("RemoveMe", "drop"), ("Team", "pseudonymise"),
+               ("Sending", "pseudonymise"), ("Receiving", "keep")]
+    if order == "pseudonymise first":
+        actions.reverse()
+    out, _ = pseudonymise(df, attributes=dict(actions))
+    assert "RemoveMe" not in out
+    assert out["Team"].tolist() == ["Team 1", "Team 2"]
+    assert out["Sending"].tolist() == ["Sending 1", "Sending 2"]
+    assert out["Receiving"].tolist() == ["North", "South"]
+    assert out["CaseCopy"].tolist() == ["c1", "c2"]     # not the case column
 
 
 def test_a_calendar_follows_the_shifted_dates():

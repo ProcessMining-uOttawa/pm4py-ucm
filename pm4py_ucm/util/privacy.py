@@ -146,26 +146,6 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
     def _apply(col, table):
         df[col] = log_df[col].map(table).where(log_df[col].notna(), None)
         rows.extend((col, str(o), p) for o, p in table.items())
-        # A column that holds the same values row for row is the same
-        # identifier under another name: the source column of a mapped CSV
-        # (pm4py copies ``ticket`` into ``case:concept:name`` and keeps it),
-        # and it gets the same pseudonyms, or the shared log carries the
-        # original beside its pseudonym.
-        key = log_df[col].astype(str).where(log_df[col].notna())
-        for other in log_df.columns:
-            if other == col or other in aliased or other in core_columns(
-                    log_df):
-                continue
-            o = log_df[other]
-            if o.dtype.kind in "biufcmM":
-                continue
-            same = o.astype(str).where(o.notna())
-            if len(o) and (same.isna() == key.isna()).all() and \
-                    (same.dropna() == key.dropna()).all():
-                df[other] = df[col]
-                aliased.add(other)
-
-    aliased: set = set()
 
     jitter: Dict = {}
     if (cases or case_jitter) and case_id_col in df.columns:
