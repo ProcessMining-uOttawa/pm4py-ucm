@@ -324,9 +324,14 @@ def test_dashboards_script_supplies_behavioural_variants():
         dashboards=wrap_registry(reg)))
     compile(src, "gen.py", "exec")
     body = src.split("def run_dashboards", 1)[1]
-    assert '"behavioural variant" in repr(DASHBOARDS)' in body
     assert "noise_threshold=NOISE_THRESHOLD" in body
     assert "behaviour=behaviour" in body
+    # Whether the clustering runs is decided from the fields, not the text
+    # (this test used to assert the text search itself was emitted; the
+    # behaviour is held by test_only_a_variant_axis_makes_the_monitor_mine).
+    ns = {"__name__": "gen"}
+    exec(compile(src, "gen.py", "exec"), ns)  # noqa: S102
+    assert ns["_names_field"](ns["DASHBOARDS"], "attr:behavioural variant")
 
 
 def test_dashboards_emitted_when_the_project_carries_them():
@@ -1109,7 +1114,7 @@ def _target_widget(wid, value, warn=None):
             "viz": "kpi", "target": target}
 
 
-def _monitor(tmp_path, specs, **doc_kw):
+def _monitor(tmp_path, specs, reg=None, **doc_kw):
     """A generated script with one dashboard of ``specs`` and its log: four
     cases lasting 3 and 4 days (January) and 6 and 8 days (February), mean
     5.25. Returns ``run(*args) -> CompletedProcess``."""
@@ -1124,7 +1129,7 @@ def _monitor(tmp_path, specs, **doc_kw):
         rows += [f"{cid},A,{t0}", f"{cid},B,{t0 + pd.Timedelta(days=days)}"]
     log = tmp_path / "log.csv"
     log.write_text("\n".join(rows) + "\n", encoding="utf-8")
-    reg = {"active": "d1", "dashboards": [
+    reg = reg or {"active": "d1", "dashboards": [
         {"id": "d1", "name": "Service", "filters": [], "specs": specs}]}
     doc = ProjectDoc(
         log=LogRef("upload", "log.csv", "csv", "",
@@ -1141,6 +1146,8 @@ def _monitor(tmp_path, specs, **doc_kw):
             capture_output=True, text=True, encoding="utf-8", env=env,
             cwd=str(tmp_path))
     run.out = out
+    run.script = script
+    run.log = log
     return run
 
 
@@ -1215,3 +1222,107 @@ def test_the_target_check_is_emitted_only_with_dashboards():
     assert "--check-targets" not in plain
     assert "def run_check_targets" not in plain
     assert plain.rstrip().endswith("run(args.log)")
+
+
+# ---------------------------------------------------------------------------
+# rc3 review (Codex): what the exported pipeline carries over
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("where,mines", [
+    ("title", False),        # a widget merely called "... variant"
+    ("segment", True),       # a widget segmented by behavioural variant
+    ("filter", True),        # a dashboard filtered on one
+])
+def test_only_a_variant_axis_makes_the_monitor_mine(tmp_path, monkeypatch,
+                                                    where, mines):
+    """A scheduled check needs a process tree only when a dashboard reads
+    behavioural variants. The script searched the text of every dashboard,
+    titles included, so renaming a widget made each run mine a tree. The
+    old CLI test saw no model file, which cannot see mining in memory: count
+    the miner's calls instead."""
+    pm4py = pytest.importorskip("pm4py")
+    spec = _target_widget("w", 6)
+    filters = []
+    if where == "title":
+        spec["title"] = "Duration, independent of behavioural variant"
+    elif where == "segment":
+        spec["segment"] = {"rows": "attr:behavioural variant"}
+    else:
+        filters = [{"field": "attr:behavioural variant", "op": "in",
+                    "value": ["v1"]}]
+    reg = {"active": "d1", "dashboards": [
+        {"id": "d1", "name": "Service", "filters": filters, "specs": [spec]}]}
+    run = _monitor(tmp_path, [spec], reg=reg)
+    ns = {"__name__": "monitor"}
+    exec(compile(run.script.read_text(encoding="utf-8"),  # noqa: S102
+                 str(run.script), "exec"), ns)
+    calls = []
+    real = pm4py.discover_process_tree_inductive
+
+    def counting(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(pm4py, "discover_process_tree_inductive", counting)
+    ns["run_check_targets"](str(run.log))
+    assert bool(calls) is mines
+
+
+def test_the_exported_page_opens_where_the_project_was_left(tmp_path):
+    """The saved registry's active dashboard and reader palette reach the
+    standalone page, as the app's own export does (dash-ui.js). The script
+    kept only the list: it opened the first dashboard and dropped the
+    palette (#241)."""
+    pytest.importorskip("pm4py")
+    w = _target_widget("w", 6)
+    reg = {"active": "d2", "palette": "contrast", "dashboards": [
+        {"id": "d1", "name": "Overview", "filters": [], "specs": [w]},
+        {"id": "d2", "name": "Detail", "filters": [], "specs": [w]}]}
+    run = _monitor(tmp_path, [w], reg=reg)
+    assert run("--check-targets").returncode == 0
+    page = (run.out / "dashboards.html").read_text(encoding="utf-8")
+    m = re.search(r'<script type="application/json" id="pm-data">(.*?)'
+                  r'</script>', page, re.S)
+    cfg = json.loads(m.group(1))
+    assert (cfg["active"], cfg["palette"], cfg["name"]) == (
+        "d2", "contrast", "Detail")
+    assert [d["id"] for d in cfg["dashboards"]] == ["d1", "d2"]
+
+
+def test_a_project_without_a_palette_exports_the_default(tmp_path):
+    pytest.importorskip("pm4py")
+    w = _target_widget("w", 6)
+    run = _monitor(tmp_path, [w])
+    assert run("--check-targets").returncode == 0
+    page = (run.out / "dashboards.html").read_text(encoding="utf-8")
+    m = re.search(r'id="pm-data">(.*?)</script>', page, re.S)
+    cfg = json.loads(m.group(1))
+    assert (cfg["active"], cfg["palette"]) == ("d1", None)
+
+
+_NAMED_CASES = ("case,act,ts\nNA,A,2026-03-02 09:00:00\n"
+                "null,A,2026-03-02 09:00:00\n001,A,2026-03-02 09:00:00\n"
+                "1,A,2026-03-02 09:00:00\n,A,2026-03-02 09:00:00\n")
+
+
+def test_the_exported_reader_keeps_case_ids_that_look_missing(tmp_path):
+    """#234 promises textual case ids. pandas reads NA, null, N/A as
+    missing even in a str column, so a case named NA was dropped. Only an
+    empty cell is a missing id now."""
+    pytest.importorskip("pm4py")
+    run = _monitor(tmp_path, [_target_widget("w", 6)])
+    run.log.write_text(_NAMED_CASES, encoding="utf-8")
+    ns = {"__name__": "monitor"}
+    exec(compile(run.script.read_text(encoding="utf-8"),  # noqa: S102
+                 str(run.script), "exec"), ns)
+    ids = ns["read_log"](str(run.log))["case:concept:name"]
+    assert sorted(ids) == ["001", "1", "NA", "null"]
+
+
+def test_the_app_reader_keeps_case_ids_that_look_missing():
+    """The app's table reader follows the same rule as the export."""
+    from ucm_app import logio
+    df = logio._read_table_bytes(_NAMED_CASES.encode(), "csv",
+                                 text_cols=["case"])
+    assert list(df["case"][:4]) == ["NA", "null", "001", "1"]
+    assert df["case"].isna().tolist() == [False] * 4 + [True]

@@ -44,6 +44,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from ..util.names import name_keys
 from ..util.timing import BusinessCalendar, WorkingHours, worked_seconds
 
 #: The column :func:`apply_cost_model` writes: the model's cost per event.
@@ -268,8 +269,12 @@ class CostModel:
                 and getattr(r, attr) is not None]
         if not rows:
             return out
-        keys = pd.Series(keys).astype(object).where(pd.Series(keys).notna(),
-                                                    None).to_numpy()
+        # The row names are text; the log's column may hold numbers or
+        # nullable strings. Compare one spelling of each (name_key), the
+        # same one suggest_rates writes, or a worker 42 never meets "42".
+        keys = (name_keys(keys) if kind in ("resource", "role")
+                else pd.Series(keys).astype(object)
+                .where(pd.Series(keys).notna(), None).to_numpy())
         # Oldest first, undated first: a later row overwrites an earlier one.
         rows.sort(key=lambda r: r.valid_from or "")
         for r in rows:
@@ -412,16 +417,22 @@ def rate_table(log_df, model: Optional[CostModel] = None, *,
     undated = {(r.kind, r.name): r.rate_per_hour for r in model.rows
                if r.valid_from is None and r.kind in ("role", "resource")}
     out: List[Dict[str, Any]] = []
+    import pandas as pd
+
+    def keyed(col):  # the spelling CostModel looks up (name_key)
+        return pd.Series(name_keys(log_df[col].to_numpy(dtype=object)),
+                         index=log_df.index, dtype=object)
+
     if rc in log_df.columns:
-        for name, n in log_df[rc].dropna().astype(str).value_counts().items():
+        for name, n in keyed(rc).dropna().value_counts().items():
             out.append({"kind": "role", "name": name, "events": int(n),
                         "role": "", "rate": undated.get(("role", name))})
     if sc in log_df.columns:
-        res = log_df[sc].dropna().astype(str)
+        res = keyed(sc).dropna()
         counts = res.value_counts()
         roles = {}
         if rc in log_df.columns:
-            pairs = log_df[[sc, rc]].dropna().astype(str)
+            pairs = pd.DataFrame({sc: keyed(sc), rc: keyed(rc)}).dropna()
             roles = pairs.groupby(sc)[rc].agg(
                 lambda s: s.value_counts().index[0]).to_dict()
         for name, n in counts.items():
@@ -457,37 +468,47 @@ def suggest_rates(log_df, cost_columns: Sequence[str], *,
     hours = np.asarray(worked_seconds(log_df[start_col], log_df[timestamp_col],
                                       working_hours, frame=log_df),
                        dtype="float64") / 3600
-    ok = ~np.isnan(cost) & (hours > 1 / 60) & log_df[resource_column].notna() \
-        .to_numpy()
+    # One spelling per performer and role (name_key), the one CostModel
+    # looks up: a numeric worker 42 gets the row "42" and is found again.
+    res_all = name_keys(log_df[resource_column].to_numpy(dtype=object))
+    has_role = role_column in log_df.columns
+    role_all = (name_keys(log_df[role_column].to_numpy(dtype=object))
+                if has_role else np.full(len(log_df), None, dtype=object))
+    # "At least a minute" includes the minute itself; compare seconds, as
+    # 60 / 3600 and 1 / 60 need not be the same float.
+    ok = (~np.isnan(cost) & (hours * 3600 >= 60 - 1e-6)
+          & np.array([r is not None for r in res_all], dtype=bool))
     if not ok.any():
         return []
-    frame = pd.DataFrame({
-        "res": log_df[resource_column].astype(str).to_numpy()[ok],
-        "role": (log_df[role_column].astype(str).to_numpy()[ok]
-                 if role_column in log_df.columns else ""),
-        "rate": cost[ok] / hours[ok]})
+    frame = pd.DataFrame({"res": res_all[ok], "rate": cost[ok] / hours[ok]})
     per_res = frame.groupby("res")["rate"].median().round(decimals)
-    # A role's rate is the one most of its events' resources have, counting
-    # every event of a resource (timed or not), then the lower rate on a tie.
-    n_res = log_df[resource_column].astype(str).value_counts()
+    if not has_role:
+        return [CostRow("resource", r, float(v)) for r, v in per_res.items()]
+    # A role's rate is the one most of its events have, each event (timed
+    # or not) voting its resource's rate in the role it was performed in,
+    # then the lower rate on a tie. Voting per event and role, rather than
+    # per resource's usual role, matters when someone works in two roles.
+    weights: Dict[Tuple[str, float], int] = {}
+    roles_of: Dict[str, set] = {}
+    for res, role in zip(res_all, role_all):
+        if res is None or res not in per_res.index:
+            continue
+        roles_of.setdefault(res, set()).add(role)
+        if role is not None:
+            key = (role, float(per_res[res]))
+            weights[key] = weights.get(key, 0) + 1
     rows: List[CostRow] = []
     role_rate: Dict[str, float] = {}
-    if role_column in log_df.columns:
-        res_role = frame.groupby("res")["role"].agg(
-            lambda s: s.value_counts().index[0])
-        weights: Dict[Tuple[str, float], int] = {}
-        for res, role in res_role.items():
-            key = (role, float(per_res[res]))
-            weights[key] = weights.get(key, 0) + int(n_res[res])
-        for role in sorted(set(res_role)):
-            cands = [(w, r) for (ro, r), w in weights.items() if ro == role]
-            role_rate[role] = max(cands, key=lambda c: (c[0], -c[1]))[1]
-            rows.append(CostRow("role", role, role_rate[role]))
-        for res in sorted(per_res.index):
-            if float(per_res[res]) != role_rate.get(res_role[res]):
-                rows.append(CostRow("resource", res, float(per_res[res])))
-    else:
-        rows = [CostRow("resource", r, float(v)) for r, v in per_res.items()]
+    for role in sorted({ro for ro, _ in weights}):
+        cands = [(w, r) for (ro, r), w in weights.items() if ro == role]
+        role_rate[role] = max(cands, key=lambda c: (c[0], -c[1]))[1]
+        rows.append(CostRow("role", role, role_rate[role]))
+    # A resource row overrides every role, so it is needed as soon as one
+    # role the resource works in (or a missing role) would misprice it.
+    for res in sorted(per_res.index):
+        rate = float(per_res[res])
+        if any(role_rate.get(ro) != rate for ro in roles_of.get(res, {None})):
+            rows.append(CostRow("resource", res, rate))
     return rows
 
 

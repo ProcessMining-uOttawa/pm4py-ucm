@@ -133,7 +133,9 @@ What the expiry does and does not do:
 
 Set `PM4PY_UCM_CACHE_TTL_MINUTES` to choose the expiry on any deployment
 (`0` = never). Without it: 120 minutes on Streamlit Community Cloud,
-never elsewhere.
+never elsewhere. A value that is not a finite, non-negative number
+(`soon`, `-5`, `nan`, `Infinity`, `1e999`) is ignored: the deployment
+keeps its default, so a typo never keeps logs forever on the public app.
 
 **For personal or confidential data, do not use the public app.** Run the
 app locally, or pseudonymise with `pm4py_ucm.pseudonymise` (below, under

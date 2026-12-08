@@ -30,6 +30,8 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from .names import name_key
+
 __all__ = ["case_durations", "case_bounds", "filter_time_window", "TIME_MODES",
            "endpoint_activities"]
 
@@ -538,9 +540,12 @@ class BusinessCalendar:
             table = {w: c for k, w, c in self.assign if k == kind}
             if not table or col not in getattr(frame, "columns", ()):
                 continue
+            # pd.isna, not ``v == v``: a nullable column holds pd.NA,
+            # whose comparison is NA itself and cannot be a bool.
+            missing = frame[col].isna().to_numpy()
             vals = frame[col].astype(object).to_numpy()
-            got = np.array([table.get(str(v), "") if v == v and v is not None
-                            else "" for v in vals], dtype=object)
+            got = np.array(["" if gone else table.get(name_key(v) or "", "")
+                            for v, gone in zip(vals, missing)], dtype=object)
             # Resource last: it wins over the role.
             out = np.where(got != "", got, out)
         return out
@@ -610,15 +615,57 @@ class BusinessCalendar:
         """Working seconds from the calendar's origin (a Monday, 1970-01-05)
         to each instant of ``ts`` (a datetime Series, array or list):
         a float array, ``NaN`` where an instant is missing. The difference
-        of two instants' clocks is the working time between them."""
+        of two instants' clocks is the working time between them.
+
+        The clock counts **elapsed** seconds spent inside working time. An
+        aware instant is placed on the calendar's local wall clock, and at
+        each daylight-saving change of the time zone the wall-clock working
+        time that did not elapse is taken back out: the hour skipped in
+        spring is not worked, the hour repeated in autumn is worked twice.
+        So an always-open calendar measures exactly ``end − start`` in every
+        zone, and no interval comes out negative. Naive timestamps are
+        already wall-clock readings and are taken as they are."""
         import numpy as np
         import pandas as pd
 
         t = pd.to_datetime(pd.Series(ts) if not isinstance(ts, pd.Series)
                            else ts, errors="coerce")
+        shift = None
         if getattr(t.dt, "tz", None) is not None:
-            t = t.dt.tz_convert(self.timezone or "UTC").dt.tz_localize(None)
-        ns = t.to_numpy(dtype="datetime64[ns]")
+            zone = self.timezone or "UTC"
+            utc = t.dt.tz_convert("UTC").dt.tz_localize(None) \
+                .to_numpy(dtype="datetime64[ns]")
+            t = t.dt.tz_convert(zone).dt.tz_localize(None)
+            shift = self._dst_shift(utc, zone)
+        out = self._wall_clock(t.to_numpy(dtype="datetime64[ns]"))
+        return out if shift is None else out - shift
+
+    def _dst_shift(self, utc_ns, zone):
+        """Per instant, the wall-clock working time gained (spring) or lost
+        (autumn) at the time zone's offset changes up to that instant: what
+        :meth:`clock` subtracts to count elapsed time (``None`` when the
+        span crosses no change)."""
+        import numpy as np
+
+        ok = ~np.isnat(utc_ns)
+        if not ok.any():
+            return None
+        changes = _offset_changes(zone, utc_ns[ok].min(), utc_ns[ok].max())
+        if not changes:
+            return None
+        at = np.array([c[0] for c in changes], dtype="datetime64[ns]")
+        jump = (self._wall_clock(np.array([c[2] for c in changes],
+                                          dtype="datetime64[ns]"))
+                - self._wall_clock(np.array([c[1] for c in changes],
+                                            dtype="datetime64[ns]")))
+        cum = np.concatenate([[0.0], np.cumsum(jump)])
+        k = np.searchsorted(at, np.where(ok, utc_ns, at[0]), side="right")
+        return np.where(ok, cum[k], 0.0)
+
+    def _wall_clock(self, ns):
+        """:meth:`clock` on naive wall-clock instants (``datetime64[ns]``)."""
+        import numpy as np
+
         missing = np.isnat(ns)
         sec = (ns - np.datetime64(_ORIGIN, "ns")) \
             .astype("timedelta64[s]").astype("float64")
@@ -665,6 +712,60 @@ class BusinessCalendar:
             - self.clock(s.reset_index(drop=True))
         out = np.where(np.isnan(out), np.nan, np.maximum(out, 0.0))
         return float(out[0]) if scalar else out
+
+
+_OFFSET_CHANGES: Dict[Tuple[str, int], list] = {}
+
+
+def _offset_changes(zone: str, lo, hi) -> list:
+    """The UTC-offset changes of ``zone`` between two UTC instants
+    (``datetime64``), as ``(instant, wall before, wall after)`` triples of
+    naive ``datetime64[ns]``: at ``instant`` the local wall clock jumps from
+    ``wall before`` to ``wall after`` (forward in spring, back in autumn).
+    Found by sampling each day and bisecting to the second; cached per
+    zone and year."""
+    import numpy as np
+    import pandas as pd
+
+    if str(zone).upper() in ("UTC", "Z", "GMT", "ETC/UTC"):
+        return []
+    y0 = int(str(np.datetime64(lo, "Y")))
+    y1 = int(str(np.datetime64(hi, "Y")))
+    out: list = []
+    for year in range(max(y0, 1900), min(y1, 2200) + 1):
+        key = (str(zone), year)
+        if key not in _OFFSET_CHANGES:
+            _OFFSET_CHANGES[key] = _offset_changes_in(zone, year, np, pd)
+        out.extend(_OFFSET_CHANGES[key])
+    return out
+
+
+def _offset_changes_in(zone, year, np, pd) -> list:
+    days = pd.date_range(f"{year}-01-01", f"{year + 1}-01-01", freq="D",
+                         tz="UTC")
+    local = days.tz_convert(zone)
+    off = (local.tz_localize(None) - days.tz_localize(None)).total_seconds()
+    off = np.asarray(off, dtype="float64")
+
+    def offset(sec):
+        t = pd.Timestamp(int(sec), unit="s", tz="UTC").tz_convert(zone)
+        return t.utcoffset().total_seconds()
+
+    found = []
+    for i in np.nonzero(off[1:] != off[:-1])[0]:
+        a = int(days[i].timestamp())
+        b = int(days[i + 1].timestamp())
+        while b - a > 1:              # offset(a) is the old one, b the new
+            mid = (a + b) // 2
+            if offset(mid) == off[i]:
+                a = mid
+            else:
+                b = mid
+        at = np.datetime64(b, "s").astype("datetime64[ns]")
+        found.append((at,
+                      at + np.timedelta64(int(off[i]), "s"),
+                      at + np.timedelta64(int(off[i + 1]), "s")))
+    return found
 
 
 def holidays_to_csv(holidays) -> str:

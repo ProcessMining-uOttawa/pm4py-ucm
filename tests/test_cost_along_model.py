@@ -110,6 +110,33 @@ def test_heat_map_reads_branch_costs(annotated):
     assert values == [20.0, 100.0, 300.0]
 
 
+def test_a_log_that_cost_nothing_still_prices_its_branches():
+    """metrics §11.1: zero is an observed cost. Every branch has a total
+    and a per-case cost of 0; only the share (0 of 0) is undefined, so
+    only it is left out. All three used to vanish together (rc3 review)."""
+    import pm4py
+    import pm4py_ucm
+    from pm4py_ucm.algo.performance import annotate_performance
+    from pm4py_ucm.algo.traversal import compute_traversal_stats
+    df = _log().assign(**{"cost:total": 0})
+    tree = pm4py.discover_process_tree_inductive(df)
+    ucm = pm4py_ucm.discover_ucm_inductive(
+        df, parameters={"process_tree": tree, "resource_attribute": False})
+    annotate_performance(
+        ucm, df, node_metrics=(),
+        edge_metrics=("cost_branch_case", "cost_branch_total",
+                      "cost_branch_share"),
+        parameters={"cost_columns": ["cost:total"]},
+        traversal=compute_traversal_stats(tree, df), tree=tree)
+    got = _branches(ucm)
+    assert got, "every branch still carries its cost"
+    for text, md in got.values():
+        assert md["cost_branch_case"] == "0.00"
+        assert md["cost_branch_total"] == "0.00"
+        assert "cost_branch_share" not in md
+        assert "% of cost" not in text
+
+
 def test_absent_without_costs_or_replay():
     import pm4py
     import pm4py_ucm

@@ -230,6 +230,13 @@ def _csv_read_options(csv_bytes: bytes) -> Dict[str, str]:
     return {"encoding": encoding, "sep": sep}
 
 
+def text_or_missing(cell: str):
+    """A CSV cell of a text column (the case id) as written; ``None``
+    only when it is empty. Used as a ``read_csv`` converter, which sees the
+    raw text before pandas' NA tokens (``NA``, ``null``, ``N/A`` …) apply."""
+    return cell if cell.strip() else None
+
+
 def _read_csv_bytes(csv_bytes: bytes, **kwargs):
     """``pd.read_csv`` over the uploaded bytes with the sniffed options."""
     opts = _csv_read_options(csv_bytes)
@@ -267,14 +274,16 @@ def _read_table_bytes(log_bytes: bytes, log_kind: str, sheet: str = "",
 
     ``text_cols`` names the columns a CSV must give back as written: the
     case id. Left to pandas, a column of ``001`` and ``1`` is read as the
-    integers 1 and 1, and two cases become one. The other kinds carry
-    their own types and are read as they are.
+    integers 1 and 1, and two cases become one; and ``NA``, ``null`` or
+    ``N/A`` are read as missing, so a case of that name is dropped. Only
+    an empty cell is a missing id (:func:`text_or_missing`). The other
+    kinds carry their own types and are read as they are.
     """
     if log_kind == "csv":
         kwargs = {}
         text = [c for c in text_cols if c]
         if text:
-            kwargs["dtype"] = {c: str for c in text}
+            kwargs["converters"] = {c: text_or_missing for c in text}
         if nrows is not None:
             kwargs["nrows"] = nrows
         if usecols is not None:

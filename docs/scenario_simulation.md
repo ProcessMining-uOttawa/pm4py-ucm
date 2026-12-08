@@ -82,10 +82,14 @@ be simulated, as jUCMNav does:
   (`multiple_plugins_enabled`) rather than silently picked.
 * **Dynamic** stub: every binding whose precondition holds is entered, a
   binding without a precondition counting as true; none holding is reported
-  (`no_plugin_selected`). Plug-ins entered together **rejoin**: the path
-  resumes once on each exit arc, when every plug-in leaving on it has
-  returned (Z.151; the inclusive join of the BPMN export,
-  [`bpmn_export.md`](bpmn_export.md) §3.3). Before 0.10.0 each returning
+  (`no_plugin_selected`). Plug-ins entered together **rejoin**: each
+  returns on the exit its own path reaches, and the path resumes **once on
+  each exit some plug-in took**, as soon as no plug-in still running could
+  also return there (Z.151; the inclusive join of the BPMN export,
+  [`bpmn_export.md`](bpmn_export.md) §3.3). Two plug-ins that both leave on
+  exit 0 continue once on exit 0; one on exit 0 and one on exit 1 continue
+  once on each. (rc3 counted, at entry, every plug-in *bound* to an exit,
+  so with different exits it waited for returns that never came.) Before 0.10.0 each returning
   plug-in resumed the parent path on its own, so the rest of the run
   executed once per plug-in. Family assembly emits dynamic stubs whose
   preconditions are exclusive, so exactly one plug-in runs there; several

@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+Found by an external review of 0.10.0rc3 (Codex: tests written from the
+docs, then probes from the code); each has a test that fails on rc3.
+
+- **Simulator, dynamic stubs with several exits.** Plug-ins entered
+  together that left on *different* exit arcs stalled the run: the join
+  counted every plug-in bound to an exit, not the exit each one took, so
+  neither continuation ran and both end points were reported unreached.
+  The join now follows the exits actually taken.
+- **Cost model, suggested rates.** A worker who works in two roles was
+  charged another worker's rate in their second role (the role vote used
+  each person's usual role only); a numeric performer (42) never found the
+  row `"42"` suggested for it and cost 0; an event of exactly one minute
+  was left out although the rule says "at least a minute". One spelling of
+  a performer's name (`util.names.name_key`) is now shared by the rate
+  table, the suggestions, the rate editor and the calendars.
+- **Calendars per role and resource:** a missing performer in a nullable
+  text column (`pd.NA`) raised "boolean value of NA is ambiguous" instead
+  of falling back to the role's calendar.
+- **Working clock across daylight saving.** Durations on a calendar with a
+  time zone dropped the UTC offset: a 24/7 calendar in Paris measured the
+  spring-change hour as two hours and the autumn one as none (and an
+  interval inside the repeated hour as negative). The clock now counts
+  elapsed working seconds (docs/metrics.md §11.5).
+- **Branch costs on a log that cost nothing:** the total and per-case cost
+  (both 0) were dropped with the undefined share; only the share is.
+- **Exported pipeline.** A dashboard widget whose *title* mentioned
+  "behavioural variant" made every scheduled `--check-targets` run mine a
+  process tree; only an axis or filter on the variants does now. The
+  exported dashboards page opens on the project's active dashboard and in
+  its saved colour palette (it opened the first one, in the default
+  palette).
+- **Targets on the working clock:** the goal read "≤ 0.0416667 d" beside
+  an actual of "2.0 work-h"; it is written in working hours too, in the
+  scheduled check and in the browser, which also printed it with 17 digits.
+- **Case ids that look missing:** a CSV case named `NA`, `null` or `N/A`
+  was dropped by the app and by the exported reader (pandas' default
+  missing-value tokens). Only an empty cell is a missing case id now.
+- **Hosted expiry:** `PM4PY_UCM_CACHE_TTL_MINUTES=Infinity` (or `1e999`)
+  was accepted as an infinite expiry; it now falls back to the default.
+
 ## [0.10.0rc3] — 2026-12-07 (release candidate)
 
 ### Added

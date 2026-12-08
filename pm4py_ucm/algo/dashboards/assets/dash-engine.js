@@ -1668,7 +1668,9 @@ function score(values, aggKind, target) {
   return [dist.met, state, dist];
 }
 
-const g = (x) => (Number.isInteger(x) ? String(x) : String(x));
+// Python's {:g}: six significant digits (String(x) printed all seventeen,
+// so a goal read differently in the browser and in a scheduled check).
+const g = (x) => (Number.isInteger(x) ? String(x) : String(+(+x).toPrecision(6)));
 
 function kpi(values, aggKind, unit, target, nCases) {
   const perCase = shareMode(target); // computeWidget already set the unit
@@ -1683,8 +1685,7 @@ function kpi(values, aggKind, unit, target, nCases) {
         ? `goal ≥ ${g(target.shareGoal)}%`
         : `per case ${arrow} ${g(target.value)}`;
     } else {
-      out.sub = `target ${arrow} ${g(target.value)}` +
-        (u === "d" ? " d" : u === "%" ? "%" : "");
+      out.sub = `target ${arrow} ${goalAmount(target.value, u)}`;
     }
   } else {
     out.sub = `${aggKind} over ${nCases.toLocaleString("en-US")} cases`;
@@ -1869,14 +1870,22 @@ export function targetGoalText(spec, catalog) {
   let metric;
   try { metric = resolveMetric(spec, catalog || {}); } catch (e) { metric = null; }
   const unit = metric ? UNIT_BY_TYPE[metric.resultType] : "";
-  const suffix = unit === "d" ? " d" : unit === "%" ? "%" : "";
   const arrow = target.dir === ">=" ? "≥" : "≤";
 
   if (target.mode === "per_case") {
     if (target.shareGoal != null) return `≥ ${g(target.shareGoal)}% of cases`;
-    return `per case ${arrow} ${g(target.value)}${suffix}`;
+    return `per case ${arrow} ${goalAmount(target.value, unit)}`;
   }
-  return `${arrow} ${g(target.value)}${suffix}`;
+  return `${arrow} ${goalAmount(target.value, unit)}`;
+}
+
+/**
+ * A target's threshold with its unit; durations on the working clock in
+ * working hours, like the widget's value. Mirrors engine.goal_amount.
+ */
+export function goalAmount(value, unit) {
+  if (unit === "d") return WORKING ? `${g(value * 24)} work-h` : `${g(value)} d`;
+  return `${g(value)}` + (unit === "%" ? "%" : "");
 }
 
 /** The number targetGoalText describes — what a bar measures against. */

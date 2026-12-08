@@ -153,9 +153,15 @@ emits `run_dashboards(log, ucm)` that builds the fact table over the same
 filtered log and calls `write_dashboard(...)` **once** with the whole registry
 (`dashboards=` / `active=`) → **one** self-contained interactive
 `dashboards.html` whose read-only header switcher moves between the
-dashboards. When a dashboard segments or filters by behavioural variant, the
-script first clusters the log on the same noise-thresholded tree, so its
-`v1`, `v2`, … are the app's. The mined UCM is rendered to SVG for both
+dashboards. The page opens on the dashboard the project left active, in the
+reader's colour palette it saved (`DASHBOARDS_ACTIVE`, `DASHBOARDS_PALETTE`),
+as the app's own *Export* does. When a dashboard segments or filters by
+behavioural variant (an axis or a filter field equal to
+`attr:behavioural variant`; titles do not count), the script first clusters
+the log on the same noise-thresholded tree, so its `v1`, `v2`, … are the
+app's. That and a pruning that drops cases are the only reasons the
+dashboards, and so `--check-targets`, mine a tree; a pinned hand-over network
+mines its own. The mined UCM is rendered to SVG for both
 notations (with the heat-map) and passed as `renders` / `model_svg` **only
 when a dashboard actually pins the model**, so a pinned-model widget shows the
 model instead of a grey box and nothing is embedded for dashboards that don't

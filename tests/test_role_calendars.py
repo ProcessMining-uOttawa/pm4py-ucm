@@ -315,3 +315,49 @@ def test_exported_script_translates_under_privacy():
     own = event_seconds(out["start_timestamp"], out["time:timestamp"], cal,
                         frame=out) / H
     assert sorted(own) == pytest.approx(sorted([8, 12, 2, 2]))
+
+
+# ---------------------------------------------------------------------------
+# rc3 review (Codex): missing and numeric performers.
+# ---------------------------------------------------------------------------
+
+def _one_hour(resource, dtype=None):
+    start = pd.Timestamp("2026-03-02 09:00")          # a Monday, a holiday
+    df = pd.DataFrame({"org:resource": pd.Series([resource], dtype=dtype),
+                       "org:role": ["Team"],
+                       "start_timestamp": [start],
+                       "time:timestamp": [start + pd.Timedelta(hours=1)]})
+    return df
+
+
+def _cover_calendar(resource="x"):
+    from pm4py_ucm.util.timing import BusinessCalendar
+    return BusinessCalendar(
+        holidays=["2026-03-02"],
+        shifts={"cover": {"week": "24/7", "holidays": False}},
+        assign=[("role", "Team", "cover"), ("resource", resource, "cover")])
+
+
+@pytest.mark.parametrize("missing,dtype", [(pd.NA, "string"), (None, object),
+                                           (float("nan"), object)],
+                         ids=["pd.NA", "None", "NaN"])
+def test_a_missing_resource_falls_back_to_its_role(missing, dtype):
+    """metrics §11.6. A nullable string column holds pd.NA, and the old
+    ``v == v`` test raised "boolean value of NA is ambiguous". The event
+    follows Team's holiday-working calendar: one hour."""
+    df = _one_hour(missing, dtype)
+    cal = _cover_calendar()
+    assert list(cal.event_seconds(df["start_timestamp"],
+                                  df["time:timestamp"], frame=df)) == [3600]
+
+
+@pytest.mark.parametrize("who", [42, 42.0], ids=["int", "float"])
+def test_a_numeric_resource_matches_its_text_assignment(who):
+    """The calendar CSV stores "42"; a numeric column holds 42, or 42.0
+    when it has a gap (str() gave "42.0" and missed). The process calendar
+    is closed on the holiday, so only a match gives 3600."""
+    df = _one_hour(who)
+    df["org:role"] = "Other"
+    cal = _cover_calendar("42")
+    assert list(cal.event_seconds(df["start_timestamp"],
+                                  df["time:timestamp"], frame=df)) == [3600]

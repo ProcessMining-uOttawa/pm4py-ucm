@@ -728,10 +728,19 @@ changes what an event cost; a merged repeat (`collapse_repeats` with
 `merge`) costs the sum of its parts.
 
 `suggest_rates` reads rates back from a cost column: per resource, the
-median of cost ÷ hours over its events that took at least a minute
-(hours counted as the model will count them); per role, the rate held by
-most of its events' resources (the lower one on a tie), and a resource
-row only where its rate differs from its role's. `check_cost_model`
+median of cost ÷ hours over its events that took at least a minute (60 s
+included; hours counted as the model will count them); per role, the rate
+most of the role's events carry, each event voting its resource's rate
+(the lower one on a tie); and a resource row wherever one role the
+resource works in, or a missing role, would price it differently. So
+someone who works in two roles keeps their own rate in both, and the
+suggested table prices the log it came from back. Names are matched in
+one spelling (`pm4py_ucm.util.names.name_key`), the same in the rate
+table, the suggested rates and the calendars per role and resource: a
+whole number is its digits (42, `42.0` and `"42"` are one person), text
+is kept as written (`"001"` and `"1"` are two), and a missing value
+(`None`, `NaN`, `pd.NA`) names nobody, so the event falls back to its
+role or the default. `check_cost_model`
 compares the model with the log's columns: the events that agree within
 0.01 or 1 % (whichever is larger), and the two totals. On the claims
 sample, rates read back at 24/7 overstate the logged total about four
@@ -759,6 +768,17 @@ is the difference of two instants, so on the **working clock** it is the
 difference of their `clock` values, sign included (an edge's wait can be
 negative where branches overlap, on either clock). Checked against a
 minute-by-minute count in `tests/test_business_calendar.py`.
+
+The working clock counts **elapsed** seconds spent inside working time.
+Across a daylight-saving change of the calendar's time zone, the hour
+skipped in spring is not worked and the hour repeated in autumn is worked
+twice, so a calendar open every day 24 h measures exactly `end − start`
+in any zone, and a night shift that spans the change is charged the hours
+that really passed. (Before 0.10.0 the offset was dropped after the
+conversion: in Paris the spring hour measured two and the autumn hour
+none.) Naive timestamps carry no offset and are taken as wall-clock
+readings, as before; zoned ones are the way to get exact hours across a
+change. The minute-by-minute checks cover both changes.
 
 Passing `calendar=` (or `parameters={"calendar": …}`) measures in working
 time: the overlay's service, waiting and sojourn times
@@ -827,7 +847,9 @@ at several leaves is shared out by their traversal counts. The cases that
 took the branch and a loop's rounds come from the replay
 (`node_cases` / `node_counts`), so the metrics need the replay and costs,
 and are absent without either (`COST_EDGE_METRICS`, a subset of
-`TRAVERSAL_METRICS`).
+`TRAVERSAL_METRICS`). A cost of zero is a cost (§11.1): on a log whose
+costs are all 0, every branch has a total and a per-case cost of 0, and
+only the share, 0 of 0, is left out.
 
 Only the work **on** the branch counts, not what its cases did elsewhere:
 the branches of one choice can then be compared fairly, and they add up

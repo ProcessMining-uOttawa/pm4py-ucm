@@ -328,3 +328,78 @@ def test_public_holidays_make_a_working_calendar():
     # Mon 2024-07-01 is Canada Day: Mon–Tue is one working day, not two.
     assert cal.worked_seconds(T("2024-07-01 00:00"),
                               T("2024-07-03 00:00")) == 8 * 3600
+
+
+# ---------------------------------------------------------------------------
+# Daylight saving (rc3 review). The working clock counts elapsed seconds
+# spent inside working time: brute force walks real UTC minutes and reads
+# each one's local wall time, so the skipped spring hour is never worked
+# and the repeated autumn hour is worked twice.
+# ---------------------------------------------------------------------------
+
+NIGHT = BusinessCalendar({d: "00:00-06:00, 22:00-24:00" for d in range(7)},
+                         timezone="Europe/Paris")
+
+
+def _brute_elapsed(cal, a, b):
+    """Working seconds from aware ``a`` to ``b``, one real minute at a time."""
+    n, t = 0, a
+    while t < b:
+        local = t.tz_convert(cal.timezone).tz_localize(None)
+        if local.date() not in {pd.Timestamp(h[0]).date()
+                                for h in cal.holidays}:
+            m = local.hour * 60 + local.minute
+            for s, e in cal.week.get(local.weekday(), ()):
+                hs, ms = map(int, s.split(":"))
+                he, me = map(int, e.split(":"))
+                if hs * 60 + ms <= m < he * 60 + me:
+                    n += 1
+                    break
+        t += pd.Timedelta(minutes=1)
+    return n * 60
+
+
+@pytest.mark.parametrize("zone", ["UTC", "Europe/Paris", "America/Toronto"])
+@pytest.mark.parametrize("a,b", [
+    ("2026-03-29 00:30Z", "2026-03-29 01:30Z"),     # Paris spring change
+    ("2026-10-25 00:30Z", "2026-10-25 01:30Z"),     # Paris autumn change
+    ("2026-10-25 00:45Z", "2026-10-25 01:15Z"),     # inside the overlap
+    ("2026-03-08 06:30Z", "2026-03-08 07:30Z"),     # Toronto spring
+    ("2026-11-01 05:30Z", "2026-11-01 06:30Z"),     # Toronto autumn
+    ("2025-01-01 00:00Z", "2027-01-01 00:00Z"),     # four changes
+])
+def test_an_always_open_calendar_measures_elapsed_time(zone, a, b):
+    """metrics §11.5. The clock used to drop the UTC offset, so in Paris
+    the spring hour measured 7200 s, the autumn one 0, and an interval
+    inside the overlap came out negative."""
+    cal = BusinessCalendar.preset("Every day 24 h", timezone=zone)
+    a, b = T(a), T(b)
+    assert cal.worked_seconds(a, b) == (b - a).total_seconds()
+    assert cal.clock(pd.Series([a]))[0] <= cal.clock(pd.Series([b]))[0]
+
+
+@pytest.mark.parametrize("cal", [
+    NIGHT,
+    BusinessCalendar({d: "01:00-04:00" for d in range(7)},
+                     timezone="Europe/Paris"),
+    BusinessCalendar(WorkingHours().week, timezone="Europe/Paris",
+                     holidays=[("2026-10-26", None, "")]),
+], ids=["night", "small-hours", "nine-to-five"])
+def test_shifts_across_both_changes_match_a_brute_force_count(cal):
+    rng = random.Random(11)
+    cases = [(T("2026-03-28 18:00Z"), T("2026-03-29 08:00Z")),
+             (T("2026-10-24 18:00Z"), T("2026-10-25 08:00Z"))]
+    for _ in range(12):
+        a = T("2026-10-23 00:00Z") + pd.Timedelta(
+            minutes=rng.randrange(0, 60 * 24 * 4))
+        cases.append((a, a + pd.Timedelta(minutes=rng.randrange(0, 60 * 50))))
+    for a, b in cases:
+        assert cal.worked_seconds(a, b) == _brute_elapsed(cal, a, b), (a, b)
+
+
+def test_naive_timestamps_stay_wall_clock_readings():
+    """Without an offset there is nothing to correct: a naive log is read
+    as the calendar's wall clock, as before."""
+    cal = BusinessCalendar.preset("Every day 24 h", timezone="Europe/Paris")
+    assert cal.worked_seconds(T("2026-03-29 01:30"),
+                              T("2026-03-29 03:30")) == 7200

@@ -93,8 +93,11 @@ def _read_table(log_path, kind, sheet="", case_col=""):
                 delimiters="," + ";" + chr(9) + "|").delimiter
         except _csv.Error:
             sep = ","
+        # The case id as written, so 001 and 1 stay two cases and a case
+        # named NA or null is kept: only an empty cell is a missing id.
         df = pd.read_csv(log_path, low_memory=False, encoding=encoding, sep=sep,
-                         dtype={case_col: str} if case_col else None)
+                         converters=({case_col: lambda v: v if v.strip() else None}
+                                     if case_col else None))
     df.columns = [str(c) for c in df.columns]
     return df
 
@@ -725,6 +728,10 @@ def _config(
             "",
             "# Saved dashboards: [{id, name, specs, filters}, ...].",
             f"DASHBOARDS = {dashboards!r}",
+            "# The dashboard the page opens on, and the reader's colour",
+            "# palette (None = the page's default), as the project saved them.",
+            f"DASHBOARDS_ACTIVE = {_project_registry(doc).get('active')!r}",
+            f"DASHBOARDS_PALETTE = {_registry_palette(doc)!r}",
         ]
     return "\n".join(lines)
 
@@ -1037,6 +1044,23 @@ def _family_fn() -> str:
 
 def _dashboards_fn() -> str:
     return (
+        "def _names_field(node, value):\n"
+        '    """True when a field of the dashboards (an axis, a filter) is\n'
+        "    exactly ``value``; titles and descriptions never are.\"\"\"\n"
+        "    if isinstance(node, dict):\n"
+        "        return any(_names_field(v, value) for k, v in node.items()\n"
+        '                   if k not in ("title", "name", "why", "note"))\n'
+        "    if isinstance(node, (list, tuple)):\n"
+        "        return any(_names_field(v, value) for v in node)\n"
+        "    return node == value\n"
+        "\n"
+        "\n"
+        "def _active_dashboard():\n"
+        '    """The saved active dashboard, else the first."""\n'
+        "    return next((d for d in DASHBOARDS\n"
+        '                 if d.get("id") == DASHBOARDS_ACTIVE), DASHBOARDS[0])\n'
+        "\n"
+        "\n"
         "def run_dashboards(log, ucm=None):\n"
         '    """Render ALL saved dashboards to ONE self-contained interactive '
         'HTML\n'
@@ -1051,7 +1075,7 @@ def _dashboards_fn() -> str:
         "        return None\n"
         "    import base64\n"
         "    from pm4py_ucm.algo.dashboards import (\n"
-        "        build_fact_table, write_dashboard)\n"
+        "        BEHAVIOUR_ATTRIBUTE, build_fact_table, write_dashboard)\n"
         "    df = log\n"
         "    if not isinstance(df, pd.DataFrame):\n"
         "        df = pm4py.convert_to_dataframe(df)\n"
@@ -1065,7 +1089,11 @@ def _dashboards_fn() -> str:
         "dashboards\n"
         "    # then measure the same remaining cases as the model.\n"
         "    behaviour = None\n"
-        '    wants_variants = "behavioural variant" in repr(DASHBOARDS)\n'
+        "    # Read from the fields that name an axis or a filter, never from\n"
+        "    # titles: a widget merely *called* '... behavioural variant' must\n"
+        "    # not make a scheduled check mine a tree.\n"
+        "    wants_variants = _names_field(DASHBOARDS, "
+        '"attr:" + BEHAVIOUR_ATTRIBUTE)\n'
         "    if wants_variants or (PRUNE_DROP_CASES and prune_arg()):\n"
         "        tree = pm4py.discover_process_tree_inductive(\n"
         "            df, noise_threshold=NOISE_THRESHOLD)\n"
@@ -1131,8 +1159,9 @@ def _dashboards_fn() -> str:
         '    out = OUT_DIR / "dashboards.html"\n'
         "    write_dashboard(\n"
         "        str(out), table, dashboards=DASHBOARDS,\n"
-        '        active=DASHBOARDS[0].get("id"),\n'
-        '        name=DASHBOARDS[0].get("name") or "Dashboards",\n'
+        '        active=_active_dashboard().get("id"),\n'
+        '        name=_active_dashboard().get("name") or "Dashboards",\n'
+        "        palette=DASHBOARDS_PALETTE,\n"
         "        read_only=True, renders=renders or None,\n"
         "        model_svg=model_svg or None, handover_svg=handover_svg)\n"
         '    print(f"[dashboards] wrote {out} ({len(DASHBOARDS)} dashboard(s), "\n'
@@ -1377,6 +1406,17 @@ def _wants_family(doc: ProjectDoc, include_family: Optional[bool]) -> bool:
     if include_family is not None:
         return include_family
     return bool(_resolved_config(doc).get("family_attrs"))
+
+
+def _project_registry(doc: ProjectDoc) -> Dict[str, Any]:
+    """The project's dashboard registry, unwrapped (``{}`` when none)."""
+    return dict(unwrap_registry(getattr(doc, "dashboards", None)) or {})
+
+
+def _registry_palette(doc: ProjectDoc) -> Optional[str]:
+    """The reader's palette the project saved, or ``None``."""
+    pal = _project_registry(doc).get("palette")
+    return pal if isinstance(pal, str) and pal else None
 
 
 def _project_dashboards(doc: ProjectDoc) -> List[Dict[str, Any]]:

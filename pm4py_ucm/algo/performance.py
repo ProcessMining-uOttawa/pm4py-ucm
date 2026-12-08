@@ -978,7 +978,10 @@ class _BranchCostIndex:
                 self._leaf_cost[id(n)] = (
                     total * c / denom if denom else total / len(nodes))
         self._total = float(sum(costs.values()))
-        self._ok = self._total > 0
+        # Zero is an observed cost (metrics §11.1): a free branch still has
+        # a total and a per-case cost of 0. Only the share needs a positive
+        # whole, so only it is left out of a log that cost nothing.
+        self._ok = True
         self._cache: Dict[int, float] = {}
 
     def _cost(self, node) -> float:
@@ -1009,8 +1012,9 @@ class _BranchCostIndex:
         cases = self._t.node_cases.get(nid) or 0
         walks = self._t.node_counts.get(nid) or 0
         cost = self._cost(node)
-        out: Dict[str, Any] = {"cost_branch_total": cost,
-                               "cost_branch_share": cost / self._total}
+        out: Dict[str, Any] = {"cost_branch_total": cost}
+        if self._total > 0:
+            out["cost_branch_share"] = cost / self._total
         if op == "*":
             if kids.index(node) != 1 or not walks:
                 return None

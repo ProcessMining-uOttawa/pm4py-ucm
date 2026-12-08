@@ -1417,8 +1417,8 @@ def _kpi(values, agg_kind, unit, target, n_cases,
             out["sub"] = (f"goal ≥ {goal:g}%" if goal is not None
                           else f"per case {arrow} {target['value']:g}")
         else:
-            out["sub"] = f"target {arrow} {target['value']:g}" + (
-                " d" if unit == "d" else unit if unit == "%" else "")
+            out["sub"] = (f"target {arrow} "
+                          f"{goal_amount(target['value'], unit, working)}")
     else:
         out["sub"] = f"{agg_kind} over {n_cases:,} cases"
     return out
@@ -1590,7 +1590,7 @@ def scorecard(specs: Sequence[Dict[str, Any]], table: FactTable, *,
         rows.append({
             "id": spec.get("id"),
             "title": w["title"],
-            "goal": target_goal_text(spec),
+            "goal": target_goal_text(spec, working=_working(table)),
             "actual": w.get("text", "—"),
             "value": w.get("value"),
             "state": w.get("state"),
@@ -1599,8 +1599,22 @@ def scorecard(specs: Sequence[Dict[str, Any]], table: FactTable, *,
     return rows
 
 
-def target_goal_text(spec: Dict[str, Any]) -> str:
-    """The goal a widget is scored against, in words.
+def goal_amount(value: float, unit: str, working: bool = False) -> str:
+    """A target's threshold with its unit. A duration target is stored in
+    days; on the working clock it reads in working hours, the unit the
+    widget's own value is written in (``1/24`` → ``"1 work-h"``, not
+    ``"0.0416667 d"`` beside an actual of ``"2.0 work-h"``). Exact, not
+    rounded like a measured value: it is what the user typed."""
+    if unit == "d":
+        if working:
+            return f"{value * 24:g} {WORKING_UNIT}"
+        return f"{value:g} d"
+    return f"{value:g}" + ("%" if unit == "%" else "")
+
+
+def target_goal_text(spec: Dict[str, Any], working: bool = False) -> str:
+    """The goal a widget is scored against, in words, on the table's
+    clock (``working``: durations in working hours, see :func:`goal_amount`).
 
     In ``per_case`` mode the widget's value is a *share*, so its goal is
     the share goal — not the per-case threshold. Reading the threshold
@@ -1614,15 +1628,14 @@ def target_goal_text(spec: Dict[str, Any]) -> str:
     except ValueError:
         metric = None
     unit = UNIT_BY_TYPE[metric.result_type] if metric else ""
-    suffix = " d" if unit == "d" else ("%" if unit == "%" else "")
     arrow = "≥" if target.get("dir") == ">=" else "≤"
 
     if target.get("mode") == "per_case":
         share = target.get("shareGoal")
         if share is not None:
             return f"≥ {share:g}% of cases"
-        return f"per case {arrow} {target['value']:g}{suffix}"
-    return f"{arrow} {target['value']:g}{suffix}"
+        return f"per case {arrow} {goal_amount(target['value'], unit, working)}"
+    return f"{arrow} {goal_amount(target['value'], unit, working)}"
 
 
 def target_goal_value(spec: Dict[str, Any]) -> Optional[float]:

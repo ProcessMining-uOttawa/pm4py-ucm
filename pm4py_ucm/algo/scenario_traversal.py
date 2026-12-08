@@ -318,6 +318,50 @@ class _InfiniteLoop(Exception):
         self.element = element
 
 
+class _Join:
+    """The rejoin of a dynamic stub that entered several plug-ins at once.
+
+    Each plug-in returns on whichever exit arc its own path reaches. A
+    return is held while another plug-in that is still running could
+    return on the same arc; once none can, the parent path resumes on that
+    arc **once**, however many plug-ins arrived there. So two plug-ins that
+    both leave on exit 0 continue once on exit 0, and two that leave on
+    exits 0 and 1 continue once on each. A plug-in that returns a second
+    time (a fork inside it) is no longer awaited, and its extra return
+    resumes as soon as nothing still running can join it.
+    """
+
+    def __init__(self) -> None:
+        self.running: Dict[int, int] = {}
+        self.exits: Dict[int, set] = {}
+        self.held: Dict[int, Any] = {}
+
+    def enter(self, bindings) -> None:
+        for b in bindings:
+            self.running[id(b)] = self.running.get(id(b), 0) + 1
+            self.exits[id(b)] = {id(ob.stub_exit) for ob in b.out_bindings
+                                 if getattr(ob, "stub_exit", None) is not None}
+
+    def arrive(self, binding, exit_conn) -> List[Any]:
+        left = self.running.get(id(binding), 0)
+        if left > 1:
+            self.running[id(binding)] = left - 1
+        elif left == 1:
+            del self.running[id(binding)]
+        self.held.setdefault(id(exit_conn), exit_conn)
+        awaited = set()
+        for b in self.running:
+            awaited |= self.exits.get(b, set())
+        released = [c for k, c in self.held.items() if k not in awaited]
+        for c in released:
+            del self.held[id(c)]
+        return released
+
+    @property
+    def closed(self) -> bool:
+        return not self.running and not self.held
+
+
 class _Traversal:
     """A port of jUCMNav's ``DefaultScenarioTraversal`` scheduler.
 
@@ -374,9 +418,12 @@ class _Traversal:
         #: several in-bindings needs it to know which plug-in start point
         #: the arriving token maps to.
         self.entry_conn: Dict[int, Any] = {}
-        #: ``id(stub exit connection) -> plug-ins still to return on it``,
-        #: set when a dynamic stub enters several plug-ins at once.
-        self.pending_returns: Dict[int, int] = {}
+        #: ``id(binding) -> id(stub)``: which stub a returning plug-in
+        #: belongs to, so its return can be counted against that stub's join.
+        self.binding_stub: Dict[int, int] = {}
+        #: ``id(stub) -> _Join``, open while a dynamic stub that entered
+        #: several plug-ins at once is waiting for them to return.
+        self.joins: Dict[int, "_Join"] = {}
         self._build_stub_index()
         self.to_visit: List[Any] = []        # stack of PathNode
         self.wait_list: List[Any] = []       # queue of PathNode
@@ -400,6 +447,7 @@ class _Traversal:
                 if not isinstance(node, UCM.Stub):
                     continue
                 for binding in node.bindings:
+                    self.binding_stub[id(binding)] = id(node)
                     for ob in binding.out_bindings:
                         ep = getattr(ob, "end_point", None)
                         exit_conn = getattr(ob, "stub_exit", None)
@@ -560,15 +608,15 @@ class _Traversal:
                              "cannot tell which one to return to")
                 return
             if returns:
-                exit_conn = returns[0][1]
-                waiting = self.pending_returns.get(id(exit_conn), 0)
-                if waiting > 1:
-                    # A dynamic stub entered several plug-ins that leave
-                    # on this arc: continue once, when the last returns.
-                    self.pending_returns[id(exit_conn)] = waiting - 1
+                binding, exit_conn = returns[0]
+                join = self.joins.get(self.binding_stub.get(id(binding)))
+                if join is None:
+                    self.visit_connection(exit_conn)
                     return
-                self.pending_returns.pop(id(exit_conn), None)
-                self.visit_connection(exit_conn)
+                for conn in join.arrive(binding, exit_conn):
+                    self.visit_connection(conn)
+                if join.closed:
+                    del self.joins[self.binding_stub[id(binding)]]
             return
 
         if isinstance(node, UCM.Stub):
@@ -598,20 +646,14 @@ class _Traversal:
                 # there is no connection between the two maps to walk.
                 self.to_visit.append(start)
                 entered_plugins.append(binding)
-            # The plug-ins entered together rejoin per exit arc (Z.151's
-            # dynamic stub; the BPMN export's inclusive join): count how
-            # many will return on each, so the parent path resumes once.
-            # Only those actually entered count, or the join would wait for
-            # a plug-in that never started.
-            exits: Dict[int, int] = {}
-            for binding in entered_plugins:
-                for conn_id in {id(ob.stub_exit) for ob in binding.out_bindings
-                                if getattr(ob, "stub_exit", None) is not None}:
-                    exits[conn_id] = exits.get(conn_id, 0) + 1
-            for conn_id, n in exits.items():
-                if n > 1:
-                    self.pending_returns[conn_id] = (
-                        self.pending_returns.get(conn_id, 0) + n)
+            # The plug-ins entered together rejoin (Z.151's dynamic stub;
+            # the BPMN export's inclusive join). Which exit each one takes
+            # is only known when it returns, so the join tracks the
+            # plug-ins still running rather than the exits they *could*
+            # take: counting configured exits up front waited for returns
+            # that could no longer happen (rc3 review).
+            if len(entered_plugins) > 1:
+                self.joins.setdefault(id(node), _Join()).enter(entered_plugins)
             return
 
         if isinstance(node, UCM.RespRef):
