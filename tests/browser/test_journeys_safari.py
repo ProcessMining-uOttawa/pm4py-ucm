@@ -30,6 +30,49 @@ if (!window.__pmHooked) {
   };
 }
 """
+#: Records each upload request: its form parts and the server's reply
+#: (a 400 names its reason in the body).
+WATCH_UPLOADS = """
+window.__pmUploads = window.__pmUploads || [];
+if (!window.__pmXhr) {
+  window.__pmXhr = true;
+  const open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.open = function (m, u) {
+    this.__pm = {method: m, url: String(u)}; return open.apply(this, arguments);
+  };
+  XMLHttpRequest.prototype.send = function (body) {
+    const x = this, info = x.__pm || {};
+    if (body instanceof FormData) {
+      info.parts = [];
+      for (const [k, v] of body.entries())
+        info.parts.push([k, v instanceof File ? "File " + v.name + " " + v.size
+                         + " bytes " + v.type : String(v).slice(0, 40)]);
+    }
+    x.addEventListener("loadend", () => {
+      info.status = x.status; info.body = String(x.responseText).slice(0, 300);
+      if (String(info.url).indexOf("upload_file") >= 0) window.__pmUploads.push(info);
+    });
+    return send.apply(this, arguments);
+  };
+}
+"""
+
+#: Drops a file on the uploader the way a user drags one in: the bytes
+#: become a File in the page, so Safari's own networking sends it, without
+#: the driver's file-attach path.
+DROP_FILE = """
+const [b64, name] = arguments;
+const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+const file = new File([bytes], name, {type: "application/zip"});
+const dt = new DataTransfer(); dt.items.add(file);
+const zone = document.querySelector('[data-testid="stFileUploaderDropzone"]');
+if (!zone) return "no dropzone";
+for (const type of ["dragenter", "dragover", "drop"])
+  zone.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true,
+                                          dataTransfer: dt}));
+return "dropped";
+"""
+
 FETCH_DOWNLOAD = """
 const done = arguments[arguments.length - 1];
 fetch(window.__pmDownload).then(r => r.text()).then(done, e => done("ERR " + e));
