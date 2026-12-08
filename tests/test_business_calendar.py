@@ -440,3 +440,16 @@ def test_spans_across_years_match_a_brute_force_count():
                  (T("2026-03-28T18:00Z"), T("2026-03-30T08:00Z")),
                  (T("2025-12-31T21:00Z"), T("2026-01-01T03:00Z"))]:
         assert cal.worked_seconds(a, b) == _brute_elapsed(cal, a, b), (a, b)
+
+
+
+def test_fractions_of_a_second_are_kept():
+    """10:00:00.900 to 10:00:01.100 is 0.2 s. Each instant was cut to a
+    whole second before the subtraction, giving 1.0."""
+    cal = BusinessCalendar({d: "00:00-24:00" for d in range(7)},
+                           timezone="Europe/Paris")
+    a, b = T("2026-03-02T10:00:00.900Z"), T("2026-03-02T10:00:01.100Z")
+    assert cal.worked_seconds(a, b) == pytest.approx(0.2, abs=1e-6)
+    assert WorkingHours().worked_seconds(T("2026-03-02 09:00:00.250"),
+                                         T("2026-03-02 09:00:00.750")) \
+        == pytest.approx(0.5, abs=1e-6)

@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+A third external review (Codex), of `next` after PR #252. Each fix has a
+test that fails on 1bc4e49.
+
+- **A shared CSV carried the original case id beside its pseudonym**: a
+  mapped CSV keeps its source column (`ticket`). A column equal to the case
+  id, resource or role, row for row, now gets the same pseudonyms.
+- **A shared project kept the family's original labels**: the value
+  selection is a list per attribute, and it was looked up as one string.
+- **A second project on the same log restored the first one's
+  dashboards**: V7 never set the id the restore token is built from, so
+  both shared one token and the browser skipped the second write.
+- **Performers 007 and 7 shared one rate**: the activity, role and
+  resource columns of a CSV are read as text (app and exported reader).
+- **The umbrella option was lost on an immediate re-save.**
+- **The Cost model window re-priced a shared, date-shifted log** (showed
+  10 for 35), and Apply without an edit dropped the shipped prices.
+- **The exported reader rejected a zip holding a `.xes.gz`**, and picked a
+  Mac resource-fork entry listed before the log.
+- **The working clock cut each instant to whole seconds** (0.2 s read 1 s).
+
 A second external review (Codex), of `next` after PR #251, on projects,
 shared bundles and the exported Python. Each fix has a test that fails on
 9ed3be2.

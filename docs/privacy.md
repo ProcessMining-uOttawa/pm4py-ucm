@@ -72,6 +72,12 @@ work when it is reopened) and a project whose filters no longer contain the
 privacy step, never the original log. A settings-only project keeps the
 privacy step, to be reapplied to your own copy of the log.
 
+A column that holds an identifier under another name gets the same
+pseudonyms: a mapped CSV keeps its source column (`ticket` beside
+`case:concept:name`), and any column equal to the case id, the resource or
+the role, row for row, is treated as a copy of it. A family's value
+selection is stored in pseudonyms, label by label.
+
 A **cost model and business calendar** in the bundle name the pseudonyms
 too: the rates, the calendars per role and resource, and the model's own
 copy of the calendar. When the step **shifts the dates**, the model's
@@ -79,7 +85,9 @@ prices are computed on the original log and shipped in the shared log (its
 `cost:model` column, the model marked `priced_in_log`): pricing the shifted
 events again would read other dated rates, holidays and daylight-saving
 changes, and the same event would cost something else. The recipient sees
-the rates; editing them prices the shared log afresh.
+the rates, and the **Cost model…** window shows the shipped total; Apply
+without a change keeps those prices, and a change re-prices the shared log
+on its shifted dates (the window says so, with both totals).
 
 The **exported Python pipeline** is for whoever holds the original log: it
 reads that log and pseudonymises it itself, and it prices the events first,

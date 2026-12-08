@@ -194,3 +194,32 @@ def test_the_spec_keeps_the_seed_only_with_a_case_shift():
     assert only_jitter is not None
     kw = fw.privacy_kwargs(only_jitter)
     assert kw["case_jitter"] == 1 and kw["seed"] == 1
+
+
+
+# ---------------------------------------------------------------------------
+# Third review (after PR #252): an identifier under another name.
+# ---------------------------------------------------------------------------
+
+def test_a_copy_of_the_case_column_gets_the_same_pseudonyms():
+    """A mapped CSV keeps its source column: pm4py copies ``ticket`` into
+    ``case:concept:name``. The copy carried the original beside the
+    pseudonym in a shared log."""
+    import pandas as pd
+    from pm4py_ucm.util.privacy import pseudonymise
+    df = pd.DataFrame({
+        "case:concept:name": ["T-1", "T-1", "T-2"],
+        "ticket": ["T-1", "T-1", "T-2"],
+        "concept:name": ["A", "B", "A"],
+        "org:resource": ["Ann", "Bob", "Ann"],
+        "worker": ["Ann", "Bob", "Ann"],
+        "note": ["T-1", "other", "T-2"],          # not a copy: kept
+        "time:timestamp": pd.to_datetime(["2026-03-02 10:00",
+                                          "2026-03-02 11:00",
+                                          "2026-03-03 10:00"])})
+    out, _ = pseudonymise(df)
+    assert out["ticket"].tolist() == out["case:concept:name"].tolist()
+    assert out["worker"].tolist() == out["org:resource"].tolist()
+    assert out["note"].tolist() == ["T-1", "other", "T-2"]
+    text = out.to_csv(index=False)
+    assert "Ann" not in text and "Bob" not in text

@@ -156,3 +156,98 @@ def test_the_app_keeps_case_ids_that_look_like_years(ids):
                               f"years-{ids[0]}")
     assert sorted(df["case:concept:name"].astype(str)) == ids
 
+
+
+# ---------------------------------------------------------------------------
+# Third review (after PR #252)
+# ---------------------------------------------------------------------------
+
+def test_every_value_save_reads_directly_is_seeded_on_restore():
+    """Save reads a few values straight from session state (the family's);
+    each must be set when a project is opened, or an immediate re-save
+    writes the default over the project's value. This guard lists them."""
+    import re
+    src = APP.read_text(encoding="utf-8")
+    gather = src[src.index("_proj_values = {"):]
+    gather = gather[:gather.index("_proj_doc = _sessions.ProjectDoc(")]
+    read = set(re.findall(r'session_state\.get\(\s*"(cfg_[a-z_]+)"',
+                          gather))
+    restore = src[src.index("def _apply_project_config("):]
+    restore = restore[:restore.index("\ndef ", 10)]
+    seeded = set(re.findall(r'ss\["(cfg_[a-z_]+)"\]\s*=', restore))
+    assert read, "the guard found nothing to check"
+    assert read <= seeded, read - seeded
+
+
+def test_an_immediate_resave_keeps_the_umbrella_option():
+    doc = _rich()
+    doc.config["family_dedup"] = True
+    saved = _open(_harness(), doc, CSV)
+    assert saved["config"]["family_dedup"] is True
+
+
+def test_each_open_restores_its_own_dashboards():
+    """Two projects on the same log: each open action gets its own id,
+    which the dashboards' restore token is built from
+    (``restore:<log>:<id>``). V7 never set it, so both shared one token
+    and the browser bridge skipped the second write as already applied:
+    the first project's dashboards were saved into the second. (The
+    bridge itself needs a browser; this checks the token's input.)"""
+    at = _harness()
+    ids = []
+    for currency in ("CAD", "EUR"):
+        doc = _rich()
+        doc.config["currency"] = currency
+        _open(at, doc, CSV)
+        ids.append(at.session_state["project_loaded_id"])
+        at.run()                       # a plain rerun keeps the same id
+        assert at.session_state["project_loaded_id"] == ids[-1]
+    assert all(ids) and ids[0] != ids[1]
+    src = APP.read_text(encoding="utf-8")
+    assert "restore:{fh}:{st.session_state.get('project_loaded_id'" in src
+
+
+def test_the_rates_window_shows_and_keeps_the_shipped_prices(tmp_path):
+    """A shared bundle whose dates were shifted ships its prices (35). The
+    window showed the shifted log re-priced (10), and Apply without an
+    edit dropped the shipped prices."""
+    import pandas as pd
+    from pm4py_ucm.algo.cost_model import CostModel
+    from pm4py_ucm.util.privacy import pseudonymise
+    from sessions.privacy import pseudonymised_bundle
+    from ucm_app import costwin
+    df = pd.DataFrame({
+        "case:concept:name": ["001"], "concept:name": ["A"],
+        "org:resource": ["River"], "org:role": ["Team"],
+        "start_timestamp": pd.to_datetime(["2026-03-02 11:00"]),
+        "time:timestamp": pd.to_datetime(["2026-03-02 12:00"])})
+    doc = ProjectDoc(LogRef("upload", "events.csv", "csv", "", COLS), {
+        "currency": "CAD", "cost_model": CostModel(rows=[
+            ["default", "", 10],
+            ["resource", "River", 35, None, None, "2026-01-01"]]).to_dict()})
+    anon, mapping = pseudonymise(df, time_shift=True)
+    reopened, (name, data) = load(pseudonymised_bundle(
+        doc, anon, mapping, "events.csv", original_log=df))
+    at = AppTest.from_file(str(APP), default_timeout=120)
+    at.session_state["pending_project"] = dict(
+        config=reopened.config, log_bytes=data, log_name=name,
+        log_source="upload", csv_columns=reopened.log.csv_columns)
+    at.run()
+    at.session_state["_cm_requested"] = True
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    checks = [e.value for e in at.info
+              if "model prices the whole log" in e.value]
+    assert len(checks) == 1 and "35.00" in checks[0], checks
+    at.button(key="cm_apply").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state[costwin.KEY].get("priced_in_log") is True
+
+
+def test_the_app_keeps_performer_codes_apart():
+    from ucm_app import logdata
+    csv = (b"case,step,end,worker\n"
+           b"a,A,2026-03-02 12:00,007\nb,A,2026-03-02 12:00,7\n")
+    df = logdata._load_log_df(csv, "csv", ("case", "step", "end", "",
+                                           "worker"), "codes-007")
+    assert sorted(df["org:resource"].astype(str)) == ["007", "7"]

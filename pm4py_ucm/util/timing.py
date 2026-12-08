@@ -674,8 +674,9 @@ class BusinessCalendar:
         import numpy as np
 
         missing = np.isnat(ns)
-        sec = (ns - np.datetime64(_ORIGIN, "ns")) \
-            .astype("timedelta64[s]").astype("float64")
+        # Seconds with their fraction: truncating each instant to a whole
+        # second first made 10:00:00.900 to 10:00:01.100 one second long.
+        sec = (ns - np.datetime64(_ORIGIN, "ns")).astype("int64") / 1e9
         day = np.floor(sec / _DAY_S)
         into = sec - day * _DAY_S
         weekday = np.mod(day, 7).astype("int64")

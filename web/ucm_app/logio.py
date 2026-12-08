@@ -264,7 +264,7 @@ def _engine_missing(log_kind: str, exc: Exception) -> ImportError:
 
 def _read_table_bytes(log_bytes: bytes, log_kind: str, sheet: str = "",
                       nrows: "Optional[int]" = None, usecols=None,
-                      text_cols=()):
+                      text_cols=(), label_cols=()):
     """The uploaded table as a raw DataFrame, whatever its format.
 
     One reader for the three table kinds, so the mapping panel, the mapping
@@ -282,12 +282,18 @@ def _read_table_bytes(log_bytes: bytes, log_kind: str, sheet: str = "",
     ``N/A`` are read as missing, so a case of that name is dropped. Only
     an empty cell is a missing id (:func:`text_or_missing`). The other
     kinds carry their own types and are read as they are.
+
+    ``label_cols`` (the activity, role and resource) are read as text too,
+    so performers ``007`` and ``7`` stay two people with two rates; unlike
+    the case id they keep pandas' missing-value words (an export's ``N/A``
+    performer is nobody).
     """
     if log_kind == "csv":
         kwargs = {}
         text = [c for c in text_cols if c]
-        if text:
-            kwargs["dtype"] = {c: str for c in text}
+        labels = [c for c in label_cols if c and c not in text]
+        if text or labels:
+            kwargs["dtype"] = {c: str for c in text + labels}
         if nrows is not None:
             kwargs["nrows"] = nrows
         if usecols is not None:

@@ -84,7 +84,9 @@ def _log_and_tree(
                 )
             _phase(f"Reading {_TABLE_LABELS[log_kind]}...")
             df = _read_table_bytes(log_bytes, log_kind, _csv_sheet(csv_columns),
-                                   text_cols=(case_col,))
+                                   text_cols=(case_col,),
+                               label_cols=(activity_col, role_col,
+                                           resource_col))
             _phase(f"Formatting {len(df):,} events...")
             log = _format_csv_df(
                 df, case_col, activity_col, ts_col, role_col, resource_col,
