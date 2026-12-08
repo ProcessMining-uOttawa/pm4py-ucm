@@ -137,6 +137,14 @@ def _open_project(d, path):
     except AssertionError:
         raise AssertionError("the upload did not reach the app:\n"
                              + _page_text(d)) from None
+    if "AxiosError" in _page_text(d):
+        # The server refused the upload. Say whether the XSRF cookie the
+        # upload must echo exists in this browser at all.
+        cookies = d.execute_script("return document.cookie") or "(none)"
+        raise AssertionError(
+            "the server refused the upload (" + _page_text(d).split(
+                "Error:")[-1][:80].strip() + "); cookies visible to the "
+            "page: " + cookies[:200])
     try:
         button = _wait(lambda: [
             b for b in d.find_elements(By.TAG_NAME, "button")

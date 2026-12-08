@@ -121,4 +121,16 @@ jobs:
         env:
           PM4PY_UCM_BROWSER_TESTS: "1"
           BROWSER: ${{ matrix.engine }}
+          # Chromium in its new headless mode, closer to Chrome than the
+          # default "headless shell" build.
+          BROWSER_CHANNEL: ${{ matrix.engine == 'chromium' && 'chromium' || '' }}
+          BROWSER_ARTIFACTS: browser-artifacts
         run: pytest -v --tb=short tests/browser
+
+      - name: Keep screenshots and the server log of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-journeys-${{ matrix.engine }}
+          path: browser-artifacts
+          if-no-files-found: ignore
