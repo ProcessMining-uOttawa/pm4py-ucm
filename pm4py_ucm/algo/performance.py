@@ -133,6 +133,20 @@ COST_EDGE_METRICS = frozenset(
 TRAVERSAL_METRICS = frozenset(
     {"traversal_frequency", "traversal_percentage"}) | COST_EDGE_METRICS
 
+#: The event-based counterpart of a replay metric, where one exists.
+REPLAY_FALLBACK = {"traversal_frequency": "frequency",
+                   "traversal_percentage": "percentage"}
+
+
+def without_replay(metrics):
+    """``metrics`` as they can be shown with the replay switched off: each
+    replay count becomes its event-based counterpart
+    (:data:`REPLAY_FALLBACK`), and a replay metric without one (the branch
+    costs) is left out, order kept, duplicates dropped. The web app and the
+    exported pipeline both use it, so an opt-out means no replay at all."""
+    out = (REPLAY_FALLBACK.get(m, m) for m in metrics or ())
+    return list(dict.fromkeys(m for m in out if m not in TRAVERSAL_METRICS))
+
 
 @dataclass
 class PerformanceStats:

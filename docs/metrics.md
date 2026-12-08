@@ -747,6 +747,13 @@ sample, rates read back at 24/7 overstate the logged total about four
 times (the simulator charged working hours only); with Monday to Friday
 09:00–17:00 the totals agree within 0.1 %.
 
+Every row may carry a start date, the default rate too. The **Cost
+model…** window edits one undated default; dated defaults (from a rates
+CSV) are shown under it and carried through Apply and *Save rates as CSV*
+unchanged. The CSV writes every number exactly (the shortest text that
+reads back as the same value; six significant digits had turned a fixed
+cost of 12345.67 into 12345.70).
+
 ### 11.5 The business calendar and the working clock (stage 2)
 
 `pm4py_ucm.util.timing.BusinessCalendar` says when work happens: working
@@ -778,7 +785,9 @@ that really passed. (Before 0.10.0 the offset was dropped after the
 conversion: in Paris the spring hour measured two and the autumn hour
 none.) Naive timestamps carry no offset and are taken as wall-clock
 readings, as before; zoned ones are the way to get exact hours across a
-change. The minute-by-minute checks cover both changes.
+change. The minute-by-minute checks cover both changes. The correction is
+counted from a fixed instant, so an instant's clock is the same alone or
+in a batch (the start and the end of a duration are read separately).
 
 Passing `calendar=` (or `parameters={"calendar": …}`) measures in working
 time: the overlay's service, waiting and sojourn times

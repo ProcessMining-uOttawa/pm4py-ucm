@@ -156,8 +156,10 @@ filtered log and calls `write_dashboard(...)` **once** with the whole registry
 dashboards. The page opens on the dashboard the project left active, in the
 reader's colour palette it saved (`DASHBOARDS_ACTIVE`, `DASHBOARDS_PALETTE`),
 as the app's own *Export* does. When a dashboard segments or filters by
-behavioural variant (an axis or a filter field equal to
-`attr:behavioural variant`; titles do not count), the script first clusters
+behavioural variant (a segment axis, the *field* of a widget or dashboard
+filter equal to `attr:behavioural variant`, or a formula's
+`attr("behavioural variant")`; titles and filter values do not count), the
+script first clusters
 the log on the same noise-thresholded tree, so its `v1`, `v2`, … are the
 app's. That and a pruning that drops cases are the only reasons the
 dashboards, and so `--check-targets`, mine a tree; a pinned hand-over network

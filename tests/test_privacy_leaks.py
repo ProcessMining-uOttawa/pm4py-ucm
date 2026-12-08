@@ -128,13 +128,27 @@ def test_bundle_and_script_hold_no_original(session, tmp_path):
     from sessions.privacy import pseudonymised_bundle
     from tests.test_filter_window import _pipelines
     raw, spec = session["raw"], session["spec"]
+    # A cost model and a calendar naming real performers, in every place a
+    # project keeps them (the rates, the calendar, and the model's own copy
+    # of the calendar, which leaked before the PR #251 follow-up).
+    from pm4py_ucm.algo.cost_model import CostModel
+    from pm4py_ucm.util.timing import BusinessCalendar
+    who = str(raw["org:resource"].dropna().iloc[0])
+    cal = BusinessCalendar(
+        shifts={"Short": {"week": "Mon 11:00-12:00", "holidays": False}},
+        assign=[("resource", who, "Short")]).to_dict()
+    model = CostModel(rows=[["default", "", 10], ["resource", who, 35]],
+                      working_hours=BusinessCalendar.from_dict(cal)).to_dict()
+    model["hours"] = "calendar"
     doc = ProjectDoc(log=LogRef(source="upload", name="claims.xes",
                                 kind="xes", sha256="abc"),
                      config={"filter_spec": [list(p) for p in spec],
-                             "family_include_values": [["Broker", "Direct"]]})
+                             "family_include_values": [["Broker", "Direct"]],
+                             "cost_model": model, "business_calendar": cal})
     plog = _pipelines()[0](raw, (("pseudonymise",
                                   dict(spec)["pseudonymise"]),))
-    data = pseudonymised_bundle(doc, plog, session["mapping"], "claims.xes")
+    data = pseudonymised_bundle(doc, plog, session["mapping"], "claims.xes",
+                                original_log=raw)
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
         for member in zf.namelist():
             _assert_clean(zf.read(member).decode("utf-8", "replace"), raw,
@@ -147,6 +161,9 @@ def test_bundle_and_script_hold_no_original(session, tmp_path):
     assert saved["attr_expr"] == session["filters"]["attr_expr"]
     assert reopened.config["family_include_values"][0][1].startswith(
         "Broker ")
+    assert reopened.config["cost_model"]["priced_in_log"]     # dates moved
+    assert reopened.config["cost_model"]["working_hours"]["assign"][0][1] \
+        .startswith("Resource ")
     # Reopened, the bundle's log and its filters give the session's log.
     back = pd.read_csv(io.BytesIO(log_bytes))
     back["time:timestamp"] = pd.to_datetime(back["time:timestamp"],
@@ -158,7 +175,13 @@ def test_bundle_and_script_hold_no_original(session, tmp_path):
     assert sorted(again["case:concept:name"].unique()) == sorted(
         session["log"]["case:concept:name"].unique())
 
-    script = generate_script(doc, out_dir=str(tmp_path / "o"))
+    # The script prices the ORIGINAL log, so a cost model or calendar naming
+    # people is written into it with their real names (docs/privacy.md, In
+    # the app). Everything else in it is checked: the project without them.
+    plain = ProjectDoc(log=doc.log, config={
+        k: v for k, v in doc.config.items()
+        if k not in ("cost_model", "business_calendar")})
+    script = generate_script(plain, out_dir=str(tmp_path / "o"))
     _assert_clean(script, raw, "the Python script")
     assert "Direct" not in script.split("FILTER_SPEC", 1)[1][:4000]
 

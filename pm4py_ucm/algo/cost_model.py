@@ -94,6 +94,15 @@ def _date(v) -> Optional[str]:
     return t.strftime("%Y-%m-%d")
 
 
+def _csv_number(v: float) -> str:
+    """A number as the data file writes it: the shortest text that reads
+    back as the same float (``repr``), without a trailing ``.0``. Six
+    significant digits (``{:g}``) turned a fixed cost of 12345.67 into
+    12345.7."""
+    text = repr(float(v))
+    return text[:-2] if text.endswith(".0") else text
+
+
 @dataclass(frozen=True)
 class CostRow:
     """One entry of the rate table (see the module docstring)."""
@@ -135,6 +144,13 @@ class CostModel:
     (:data:`SOURCES`); the library functions here ignore it, the web app
     and the exported script read it. ``role_column`` / ``resource_column``
     name the event attributes a rate is looked up by.
+
+    ``priced_in_log`` says the log's :data:`MODEL_COST_COLUMN` already holds
+    this model's prices, computed before the log was changed in a way the
+    model cannot follow (a shared bundle whose privacy step shifted the
+    dates: dated rates, holidays and daylight-saving changes no longer line
+    up). :func:`apply_cost_model` then keeps that column instead of pricing
+    again. Editing the model in the app clears it.
     """
 
     rows: List[CostRow] = field(default_factory=list)
@@ -143,6 +159,7 @@ class CostModel:
     source: str = "model"
     role_column: str = "org:role"
     resource_column: str = "org:resource"
+    priced_in_log: bool = False
 
     def __post_init__(self):
         if self.source not in SOURCES:
@@ -163,12 +180,15 @@ class CostModel:
 
     # -- plain data (projects, the exported script) -------------------------
     def to_dict(self) -> Dict[str, Any]:
-        return {"source": self.source, "currency": self.currency,
-                "role_column": self.role_column,
-                "resource_column": self.resource_column,
-                "working_hours": (self.working_hours.to_dict()
-                                  if self.working_hours else None),
-                "rows": [r.as_list() for r in self.rows]}
+        out = {"source": self.source, "currency": self.currency,
+               "role_column": self.role_column,
+               "resource_column": self.resource_column,
+               "working_hours": (self.working_hours.to_dict()
+                                 if self.working_hours else None),
+               "rows": [r.as_list() for r in self.rows]}
+        if self.priced_in_log:
+            out["priced_in_log"] = True
+        return out
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "CostModel":
@@ -181,7 +201,8 @@ class CostModel:
                    source=str(d.get("source") or "model"),
                    role_column=str(d.get("role_column") or "org:role"),
                    resource_column=str(d.get("resource_column")
-                                       or "org:resource"))
+                                       or "org:resource"),
+                   priced_in_log=bool(d.get("priced_in_log", False)))
 
     # -- CSV ------------------------------------------------------------------
     def to_csv(self, path=None) -> str:
@@ -195,7 +216,7 @@ class CostModel:
         for r in sorted(self.rows, key=lambda r: (order[r.kind], r.name,
                                                   r.valid_from or "")):
             w.writerow(["" if v is None else
-                        (f"{v:g}" if isinstance(v, float) else v)
+                        (_csv_number(v) if isinstance(v, float) else v)
                         for v in r.as_list()])
         text = buf.getvalue()
         if path is not None:
@@ -383,8 +404,18 @@ def apply_cost_model(log_df, model: CostModel, *, rename_map=None,
     ``cost_columns`` to use it: alone for ``source="model"``, after the
     log's own cost columns for ``source="both"``."""
     out = log_df.copy()
+    if model.priced_in_log and column in out.columns:
+        # Priced before the log was shared (see CostModel.priced_in_log).
+        out[column] = pd_numeric(out[column])
+        return out
     out[column] = model.event_costs(log_df, rename_map=rename_map, **cols)
     return out
+
+
+def pd_numeric(series):
+    """A cost column read back from a CSV as numbers."""
+    import pandas as pd
+    return pd.to_numeric(series, errors="coerce")
 
 
 def effective_cost_columns(cost_columns: Optional[Sequence[str]],

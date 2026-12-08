@@ -463,3 +463,63 @@ def test_text_identifiers_that_look_alike_stay_apart():
     assert {(r.name, r.rate_per_hour) for r in rows} == {("001", 7),
                                                          ("1", 11)}
     assert list(CostModel(rows=rows).event_costs(df)) == [7, 11]
+
+
+# ---------------------------------------------------------------------------
+# Second review (PR #251 follow-up)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("value", [12345.67, 0.1, 1 / 3, 1e-7, 123456789.123,
+                                   20.0, 0.0])
+def test_the_rates_csv_writes_every_number_back_exactly(value, tmp_path):
+    """Six significant digits turned a fixed cost of 12345.67 into
+    12345.70: three cents per execution."""
+    model = CostModel(rows=[CostRow("activity", "A", fixed_cost=value),
+                            CostRow("role", "R", rate_per_hour=value)])
+    path = tmp_path / "rates.csv"
+    model.to_csv(path)
+    back = CostModel.from_csv(path)
+    assert sorted(back.rows, key=lambda r: r.kind) == sorted(
+        model.rows, key=lambda r: r.kind)
+    assert "20.0" not in CostModel(rows=[CostRow("role", "R", 20)]).to_csv()
+
+
+def test_a_model_priced_in_the_log_keeps_the_logs_prices():
+    """A shared bundle whose dates were shifted carries its prices; the
+    model must not price the shifted events again."""
+    df = _hourly(["x"])
+    df[MODEL_COST_COLUMN] = ["35"]                 # read back from a CSV
+    model = CostModel(rows=[CostRow("default", "", 10)], priced_in_log=True)
+    assert apply_cost_model(df, model)[MODEL_COST_COLUMN].tolist() == [35]
+    fresh = CostModel(rows=[CostRow("default", "", 10)])
+    assert apply_cost_model(df, fresh)[MODEL_COST_COLUMN].tolist() == [10]
+    assert CostModel.from_dict(model.to_dict()).priced_in_log
+    assert "priced_in_log" not in fresh.to_dict()
+
+
+def test_the_rate_window_keeps_dated_default_rates():
+    """The window edits one undated default; dated defaults (from a CSV)
+    are carried through, so opening it and pressing Apply keeps them."""
+    from ucm_app import costwin
+    rows = [["default", "", 10.0, None, None, None],
+            ["default", "", 50.0, None, None, "2026-01-01"]]
+    kept = costwin.rows_from_frames(10.0, None, None, None,
+                                    keep=costwin.dated_defaults(rows))
+    assert kept == rows
+    assert costwin.dated_defaults_text(rows) == (
+        "Also 50/h from 2026-01-01 (from a rates CSV; edit them there).")
+    df = _hourly(["x"], seconds=7200)
+    df["start_timestamp"] = T("2026-03-02 09:00")
+    df["time:timestamp"] = T("2026-03-02 11:00")
+    assert CostModel(rows=kept).event_costs(df).tolist() == [100]
+
+
+def test_without_replay_leaves_no_replay_metric():
+    """The opt-out falls back to event counts and drops the branch costs,
+    which have no event-based counterpart (they need the replay)."""
+    from pm4py_ucm.algo.performance import TRAVERSAL_METRICS, without_replay
+    got = without_replay(["traversal_frequency", "frequency",
+                          "cost_branch_total", "traversal_percentage",
+                          "median_time"])
+    assert got == ["frequency", "percentage", "median_time"]
+    assert not set(got) & TRAVERSAL_METRICS

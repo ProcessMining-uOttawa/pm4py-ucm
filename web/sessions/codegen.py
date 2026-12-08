@@ -108,6 +108,29 @@ def _read_table(log_path, kind, sheet="", case_col=""):
     return df
 
 
+def _format_keeping_ids(df, case_col, activity_col, ts_col, ids=()):
+    """``pm4py.format_dataframe``, with the identifier columns kept as text.
+
+    pm4py parses every text column it can as timestamps, so case ids 001,
+    002 (or an activity named 2026) came back as dates in year 1. The case,
+    activity and ``ids`` columns are handed over as categories, which it
+    leaves alone, and turned back into text after."""
+    keep = [c for c in dict.fromkeys((case_col, activity_col, *ids))
+            if c and c in df.columns and c != ts_col
+            and not pd.api.types.is_datetime64_any_dtype(df[c])
+            and not pd.api.types.is_numeric_dtype(df[c])]
+    if keep:
+        df = df.copy()
+        for c in keep:
+            df[c] = df[c].astype("category")
+    df = pm4py.format_dataframe(
+        df, case_id=case_col, activity_key=activity_col, timestamp_key=ts_col)
+    for c in df.columns:
+        if isinstance(df[c].dtype, pd.CategoricalDtype):
+            df[c] = df[c].astype(object)
+    return df
+
+
 def _numeric_stamps(raw):
     """A numeric column as timestamps: Excel serial days below 300000
     (the app's rule), else an epoch with the unit guessed from its size."""
@@ -144,6 +167,16 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
                     target = Path(td) / Path(names[0]).name
                     target.write_bytes(zf.read(names[0]))
                     df = _read_table(str(target), kind, sheet, case_col)
+        elif log_path.lower().endswith(".gz"):
+            # The app inflates a gzipped table before sniffing it; do the
+            # same, or the encoding and delimiter are guessed from the
+            # compressed bytes (a ';' file then reads as one column).
+            import gzip
+            with tempfile.TemporaryDirectory() as td:
+                target = Path(td) / Path(log_path[:-3]).name
+                with gzip.open(log_path, "rb") as src:
+                    target.write_bytes(src.read())
+                df = _read_table(str(target), kind, sheet, case_col)
         else:
             df = _read_table(log_path, kind, sheet, case_col)
         def _stamps(raw):
@@ -199,9 +232,8 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
             case_col = renames.get(case_col, case_col)
             activity_col = renames.get(activity_col, activity_col)
             ts_col = renames.get(ts_col, ts_col)
-        df = pm4py.format_dataframe(
-            df, case_id=case_col, activity_key=activity_col,
-            timestamp_key=ts_col)
+        df = _format_keeping_ids(df, case_col, activity_col, ts_col,
+                                 ("org:role", "org:resource"))
         if starts is None and "start_timestamp" in df.columns:
             del df["start_timestamp"]
         elif starts is not None:
@@ -485,13 +517,10 @@ def _effective_overlays():
     """
     if OVERLAY_REPLAY:
         return list(OVERLAY_NODES), list(OVERLAY_EDGES)
-    fallback = {"traversal_frequency": "frequency",
-                "traversal_percentage": "percentage"}
-
-    def swap(metrics):
-        return list(dict.fromkeys(fallback.get(m, m) for m in metrics))
-
-    return swap(OVERLAY_NODES), swap(OVERLAY_EDGES)
+    # Counts fall back to event counts; a replay metric without such a
+    # counterpart (the branch costs) is left out, so no replay runs.
+    from pm4py_ucm.algo.performance import without_replay
+    return without_replay(OVERLAY_NODES), without_replay(OVERLAY_EDGES)
 
 
 NODE_METRICS, EDGE_METRICS = _effective_overlays()
@@ -1050,15 +1079,28 @@ def _family_fn() -> str:
 
 def _dashboards_fn() -> str:
     return (
-        "def _names_field(node, value):\n"
-        '    """True when a field of the dashboards (an axis, a filter) is\n'
-        "    exactly ``value``; titles and descriptions never are.\"\"\"\n"
-        "    if isinstance(node, dict):\n"
-        "        return any(_names_field(v, value) for k, v in node.items()\n"
-        '                   if k not in ("title", "name", "why", "note"))\n'
-        "    if isinstance(node, (list, tuple)):\n"
-        "        return any(_names_field(v, value) for v in node)\n"
-        "    return node == value\n"
+        "def _reads_attribute(dashboards, name):\n"
+        '    """Whether a dashboard reads the case attribute ``name``: a\n'
+        "    widget segmented by it, a widget or dashboard filter ON it (the\n"
+        "    filter's field, not its values), or a formula's attr(name). Titles\n"
+        "    and filter values are data, whatever they spell.\"\"\"\n"
+        "    import re\n"
+        '    axis = "attr:" + name\n'
+        "    call = re.compile(r\"attr\\(\\s*([\\\"'])\" + re.escape(name)\n"
+        "                      + r\"\\1\\s*\\)\")\n"
+        "    for d in dashboards or ():\n"
+        '        if any(f.get("field") == axis for f in d.get("filters") or ()):\n'
+        "            return True\n"
+        '        for w in d.get("specs") or ():\n'
+        '            seg = w.get("segment") or {}\n'
+        '            if axis in (seg.get("rows"), seg.get("cols")):\n'
+        "                return True\n"
+        '            if any(f.get("field") == axis for f in w.get("filter") or ()):\n'
+        "                return True\n"
+        '            if call.search(str((w.get("params") or {}).get("formula")\n'
+        '                               or "")):\n'
+        "                return True\n"
+        "    return False\n"
         "\n"
         "\n"
         "def _active_dashboard():\n"
@@ -1098,8 +1140,7 @@ def _dashboards_fn() -> str:
         "    # Read from the fields that name an axis or a filter, never from\n"
         "    # titles: a widget merely *called* '... behavioural variant' must\n"
         "    # not make a scheduled check mine a tree.\n"
-        "    wants_variants = _names_field(DASHBOARDS, "
-        '"attr:" + BEHAVIOUR_ATTRIBUTE)\n'
+        "    wants_variants = _reads_attribute(DASHBOARDS, BEHAVIOUR_ATTRIBUTE)\n"
         "    if wants_variants or (PRUNE_DROP_CASES and prune_arg()):\n"
         "        tree = pm4py.discover_process_tree_inductive(\n"
         "            df, noise_threshold=NOISE_THRESHOLD)\n"

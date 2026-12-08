@@ -9,6 +9,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+A second external review (Codex), of `next` after PR #251, on projects,
+shared bundles and the exported Python. Each fix has a test that fails on
+9ed3be2.
+
+- **Opening project B kept project A's settings.** A setting B left out or
+  set to null (cost model, calendar, renames, family, overlay picks, …)
+  kept A's value, and the next Save wrote it back. Opening a project now
+  resets what it does not set (docs/sessions.md §8).
+- **Family values lost on an immediate re-save:** saved before the Family
+  view was opened, the value selection became null.
+- **An upload named like a sample** (`RefundProcess.csv`) was saved as the
+  sample, so a settings-only resume attached the bundled file.
+- **A shared bundle named a real person** in the cost model's own copy of
+  the calendar.
+- **A shared bundle with shifted dates cost something else:** reopened,
+  the shifted events met other dated rates, holidays and clock changes
+  (35 became 10). The prices are now computed on the original log and
+  shipped with it (`CostModel.priced_in_log`; docs/privacy.md).
+- **Dated default rates** dropped by the Cost model window (two March
+  hours at 50/h priced 20 instead of 100); the rates CSV rounded numbers
+  to six digits (12345.67 → 12345.70).
+- **The calendar window reset a custom assignment column** (`employee_id`)
+  to `org:resource`, so the shifts matched nobody.
+- **Working clock:** the daylight-saving correction of 0.10.0rc3's fixes
+  depended on which instants were evaluated together; two open hours at New
+  Year read one when the spring change day was a holiday.
+- **Exported Python:** the replay opt-out still replayed the log when a
+  branch-cost metric was picked (the app too); a gzipped CSV was sniffed
+  compressed; a filter *value* spelled `attr:behavioural variant` made the
+  monitor mine a tree.
+- **Case ids that look like years** (`001`, `002` or `1999`, `2026`) were
+  parsed as dates by `pm4py.format_dataframe`, in the app and the exported
+  reader. The case, activity, role and resource columns now stay text.
+
+### Fixed
+
 Found by an external review of 0.10.0rc3 (Codex: tests written from the
 docs, then probes from the code); each has a test that fails on rc3.
 

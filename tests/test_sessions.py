@@ -212,3 +212,85 @@ def test_v6_projects_are_refused_with_a_message():
     # app after 0.10.0, and would send the reader back to where they are.
     assert "streamlit.app" not in UNSUPPORTED[1]
     assert "http" not in UNSUPPORTED[1]
+
+
+
+# ---------------------------------------------------------------------------
+# A shared bundle with shifted dates costs what the original did (PR #251
+# follow-up). Pricing precedes privacy (metrics §11.4); once the dates are
+# shifted, pricing again reads other dated rates, holidays and clock
+# changes, so the bundle ships the prices.
+# ---------------------------------------------------------------------------
+
+def _priced_project():
+    from pm4py_ucm.algo.cost_model import CostModel
+    from pm4py_ucm.util.timing import BusinessCalendar
+    cal = BusinessCalendar(
+        week={0: "09:00-17:00"}, timezone="Europe/Paris",
+        shifts={"Short": {"week": "Mon 11:00-12:00", "holidays": False}},
+        assign=[("resource", "River", "Short")]).to_dict()
+    model = CostModel(rows=[["default", "", 10],
+                            ["resource", "River", 35, None, None,
+                             "2026-01-01"]]).to_dict()
+    model["hours"] = "calendar"
+    return ProjectDoc(
+        LogRef("upload", "cases.csv", "csv", "",
+               ["case", "step", "end", "", "worker", False, "start"]),
+        {"cost_model": model, "business_calendar": cal, "clock": "working",
+         "filter_spec": [["rename_map", [["A", "Reviewed"]]]]})
+
+
+def _one_event():
+    import pandas as pd
+    return pd.DataFrame({
+        "case:concept:name": ["001"], "concept:name": ["A"],
+        "org:resource": ["River"],
+        "start_timestamp": pd.to_datetime(["2026-03-02 10:00"], utc=True),
+        "time:timestamp": pd.to_datetime(["2026-03-02 12:00"], utc=True)})
+
+
+@pytest.mark.parametrize("jitter", [0, 3])
+def test_a_shared_bundle_with_shifted_dates_keeps_its_prices(tmp_path,
+                                                             jitter):
+    """10:00-12:00 UTC is 11:00-13:00 in Paris; River's shift covers one
+    hour at 35 from 2026. Shifted by whole weeks (into another year) the
+    same event read 10 when the bundle was reopened and run."""
+    from pm4py_ucm.util.privacy import pseudonymise
+    from sessions import generate_script
+    from sessions.privacy import pseudonymised_bundle
+    doc, df = _priced_project(), _one_event()
+    anon, mapping = pseudonymise(df, time_shift=True, case_jitter=jitter,
+                                 seed=1)
+    assert anon["time:timestamp"].iloc[0].year != 2026 or jitter
+    reopened, (name, payload) = load(pseudonymised_bundle(
+        doc, anon, mapping, "cases.csv", original_log=df))
+    path = tmp_path / name
+    path.write_bytes(payload)
+    ns = {"__name__": "pipeline"}
+    exec(compile(generate_script(reopened), "g.py", "exec"), ns)  # noqa: S102
+    out = ns["apply_log_filters"](ns["read_log"](path), ns["FILTER_SPEC"])
+    assert out["cost:model"].tolist() == [35]
+    assert out["concept:name"].tolist() == ["Reviewed"]
+    assert "River" not in payload.decode("utf-8")
+    assert "River" not in json.dumps(reopened.config)
+
+
+def test_a_shifted_bundle_without_the_original_log_refuses():
+    from pm4py_ucm.util.privacy import pseudonymise
+    from sessions.privacy import pseudonymised_bundle
+    anon, mapping = pseudonymise(_one_event(), time_shift=True)
+    with pytest.raises(ValueError, match="original_log"):
+        pseudonymised_bundle(_priced_project(), anon, mapping, "cases.csv")
+
+
+def test_an_unshifted_bundle_prices_again():
+    """Without a date shift nothing moves: the model prices the shared log
+    itself (in pseudonyms), so editing its rates still works."""
+    from pm4py_ucm.util.privacy import pseudonymise
+    from sessions.privacy import pseudonymised_bundle
+    anon, mapping = pseudonymise(_one_event())
+    reopened, _ = load(pseudonymised_bundle(_priced_project(), anon,
+                                            mapping, "cases.csv"))
+    model = reopened.config["cost_model"]
+    assert "priced_in_log" not in model
+    assert model["rows"][1][1] == "Resource 1"

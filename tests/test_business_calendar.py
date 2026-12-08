@@ -403,3 +403,40 @@ def test_naive_timestamps_stay_wall_clock_readings():
     cal = BusinessCalendar.preset("Every day 24 h", timezone="Europe/Paris")
     assert cal.worked_seconds(T("2026-03-29 01:30"),
                               T("2026-03-29 03:30")) == 7200
+
+
+# ---------------------------------------------------------------------------
+# Second review (PR #251 follow-up): the daylight-saving correction must not
+# depend on which instants are evaluated together. worked_seconds reads the
+# start and the end in two calls; the correction used to be counted from
+# the first year of each call, so two open hours at New Year read one when
+# the spring change day was a holiday.
+# ---------------------------------------------------------------------------
+
+PARIS_OPEN = BusinessCalendar({d: "00:00-24:00" for d in range(7)},
+                              timezone="Europe/Paris",
+                              holidays=[("2026-03-29",), ("2027-10-31",)])
+
+
+def test_two_open_hours_at_new_year_are_two_hours():
+    a, b = T("2026-12-31T23:00Z"), T("2027-01-01T01:00Z")
+    assert PARIS_OPEN.worked_seconds(a, b) == 7200
+
+
+def test_an_instant_reads_the_same_alone_or_in_a_batch():
+    rng = random.Random(5)
+    stamps = [T("2024-01-01T00:00Z") + pd.Timedelta(
+        minutes=rng.randrange(0, 60 * 24 * 365 * 5)) for _ in range(40)]
+    batch = PARIS_OPEN.clock(pd.Series(stamps))
+    alone = [PARIS_OPEN.clock(pd.Series([t]))[0] for t in stamps]
+    assert list(batch) == alone
+
+
+def test_spans_across_years_match_a_brute_force_count():
+    cal = BusinessCalendar({d: "00:00-06:00, 22:00-24:00" for d in range(7)},
+                           timezone="Europe/Paris",
+                           holidays=[("2026-03-29",)])
+    for a, b in [(T("2026-12-31T20:00Z"), T("2027-01-01T08:00Z")),
+                 (T("2026-03-28T18:00Z"), T("2026-03-30T08:00Z")),
+                 (T("2025-12-31T21:00Z"), T("2026-01-01T03:00Z"))]:
+        assert cal.worked_seconds(a, b) == _brute_elapsed(cal, a, b), (a, b)

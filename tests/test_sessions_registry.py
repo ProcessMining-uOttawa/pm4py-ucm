@@ -486,3 +486,21 @@ def test_cache_audit_finds_nothing_in_the_deployed_app():
     assert proc.returncode == 0, (
         "tools/cache_audit.py reported a cache hazard:\n" + proc.stdout
         + proc.stderr)
+
+
+
+def test_restoring_a_project_resets_what_it_does_not_set():
+    """Opening project B after A: a bound parameter B leaves out or sets to
+    null goes back to its default, rather than keeping A's value (A's cost
+    model and calendar survived into B's next save)."""
+    from sessions.registry import bound, gather_bound, restore_bound
+    p = next(p for p in bound() if p.id == "cost_model")
+    state, slot = {}, {}
+    restore_bound({"cost_model": {"rows": [["default", "", 10]]}}, state,
+                  slot)
+    assert gather_bound(state, slot)["cost_model"]
+    restore_bound({"cost_model": None}, state, slot)
+    assert gather_bound(state, slot)["cost_model"] is None
+    restore_bound({"cost_model": {"rows": []}}, state, slot)
+    restore_bound({}, state, slot)                      # absent: default
+    assert gather_bound(state, slot)["cost_model"] == p.default

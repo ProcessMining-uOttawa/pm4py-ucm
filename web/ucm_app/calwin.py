@@ -119,7 +119,20 @@ def assign_frame(kind: str, inventory, calendar: Optional[Mapping[str, Any]]):
                                         "Calendar"])
     if kind == "role":
         frame = frame.drop(columns=["Role"])
+    # The log column these names are read from, so that rebuilding the
+    # calendar from the tables keeps it (calendar_from_frames).
+    frame.attrs["column"] = assign_column(kind, calendar)
     return frame
+
+
+def assign_column(kind: str, calendar: Optional[Mapping[str, Any]]) -> str:
+    """The log column a calendar reads its ``kind`` names from
+    (``org:role`` / ``org:resource`` unless the calendar names another)."""
+    from pm4py_ucm.util.timing import calendar_from
+    cal = calendar_from(calendar)
+    if cal is None:
+        return "org:role" if kind == "role" else "org:resource"
+    return cal.role_column if kind == "role" else cal.resource_column
 
 
 def shifts_from_frames(shifts, roles=None, resources=None):
@@ -166,10 +179,19 @@ def shifts_from_frames(shifts, roles=None, resources=None):
 
 def calendar_from_frames(week, holidays, timezone: str = "", shifts=None,
                          roles=None, resources=None,
-                         process_holidays: bool = True) -> Dict[str, Any]:
+                         process_holidays: bool = True,
+                         role_column: Optional[str] = None,
+                         resource_column: Optional[str] = None
+                         ) -> Dict[str, Any]:
     """The calendar dict the tables describe (raises ``ValueError``
     naming the day, holiday or calendar at fault): the week, the holidays,
-    and the calendars for roles and resources with who follows which."""
+    and the calendars for roles and resources with who follows which.
+
+    The log columns the assignments read (``role_column``,
+    ``resource_column``) are kept: given, else carried by the assignment
+    tables (:func:`assign_frame`), else the defaults. Rebuilding used to
+    reset a calendar on ``employee_id`` to ``org:resource``, so its shifts
+    no longer matched anybody."""
     import pandas as pd
 
     from pm4py_ucm.util.timing import (BusinessCalendar, WEEKDAYS,
@@ -207,5 +229,14 @@ def calendar_from_frames(week, holidays, timezone: str = "", shifts=None,
             raise ValueError(f"unknown time zone {tz!r}: use a name such "
                              f"as Europe/Paris") from None
     sh, assign = shifts_from_frames(shifts, roles, resources)
-    return BusinessCalendar(w, hs, tz, shifts=sh or None, assign=assign,
-                            process_holidays=process_holidays).to_dict()
+
+    def column(given, frame):
+        if given:
+            return given
+        return dict(getattr(frame, "attrs", None) or {}).get("column")
+
+    return BusinessCalendar(
+        w, hs, tz, shifts=sh or None, assign=assign,
+        process_holidays=process_holidays,
+        role_column=column(role_column, roles),
+        resource_column=column(resource_column, resources)).to_dict()
