@@ -168,31 +168,70 @@ def _page_text(d):
     return d.find_element(By.TAG_NAME, "body").text[-2000:]
 
 
+def _open_button(d):
+    from selenium.webdriver.common.by import By
+    return [b for b in d.find_elements(By.TAG_NAME, "button")
+            if "Open project" in b.text and b.is_enabled()
+            and b.is_displayed()]
+
+
+def _upload_outcome(d, path):
+    """Wait until the upload is accepted (the Open project button shows)
+    or refused (the uploader's error): "ok" or the error text."""
+    def outcome():
+        text = _page_text(d)
+        if "AxiosError" in text:
+            return "refused: " + text.split("Error:")[-1][:60].strip()
+        return "ok" if _open_button(d) else None
+    return _wait(outcome, 60, "the upload's outcome")
+
+
+def _note(text):
+    """A finding for the CI log and the artifacts folder."""
+    import warnings
+    from tests.browser.conftest import ARTIFACTS
+    warnings.warn(text)
+    print("SAFARI-NOTE " + text)
+    ARTIFACTS.mkdir(parents=True, exist_ok=True)
+    with (ARTIFACTS / "safari-upload-notes.txt").open("a") as fh:
+        fh.write(text + "\n")
+
+
 def _open_project(d, path):
+    import base64
     from selenium.webdriver.common.by import By
     _click_until(d, ".st-key-open_btn_main button", "input[type=file]")
+    d.execute_script(WATCH_UPLOADS)
     d.find_elements(By.CSS_SELECTOR, "input[type=file]")[0].send_keys(
         str(path))
-    # The uploader lists the file once it has it: tells a failed upload
-    # apart from a button that did not show.
+    got = _upload_outcome(d, path)
+    if got != "ok":
+        # The driver's file attach was refused: record the request, then
+        # upload the same bytes the way a user drops a file. If that is
+        # accepted, the refusal belongs to the automation, not to Safari.
+        seen = d.execute_script("return window.__pmUploads || []")
+        _note(f"driver file attach {got}; requests: {seen}")
+        before = len(seen)
+        dropped = d.execute_script(
+            DROP_FILE, base64.b64encode(path.read_bytes()).decode(),
+            path.name)
+        # Judged by the new request's reply: the uploader still shows the
+        # earlier refusal.
+        if dropped == "dropped":
+            seen = _wait(lambda: (lambda u: u if len(u) > before else None)(
+                d.execute_script("return window.__pmUploads || []")), 60,
+                "the dropped file's upload")
+            last = seen[-1]
+            got = "ok" if last.get("status") in (200, 204) else (
+                f"refused: {last.get('status')} {last.get('body')}")
+        else:
+            got = dropped
+        _note(f"same file dropped in the page: {got}; requests: {seen}")
+        assert got == "ok", ("Safari refuses the upload however it is "
+                             f"made: {got}; requests: {seen}")
     try:
-        _wait(lambda: path.name in _page_text(d), 60, "the uploaded file")
-    except AssertionError:
-        raise AssertionError("the upload did not reach the app:\n"
-                             + _page_text(d)) from None
-    if "AxiosError" in _page_text(d):
-        # The server refused the upload. Say whether the XSRF cookie the
-        # upload must echo exists in this browser at all.
-        cookies = d.execute_script("return document.cookie") or "(none)"
-        raise AssertionError(
-            "the server refused the upload (" + _page_text(d).split(
-                "Error:")[-1][:80].strip() + "); cookies visible to the "
-            "page: " + cookies[:200])
-    try:
-        button = _wait(lambda: [
-            b for b in d.find_elements(By.TAG_NAME, "button")
-            if "Open project" in b.text and b.is_enabled()
-            and b.is_displayed()], 60, "the Open project button")[0]
+        button = _wait(lambda: _open_button(d), 60,
+                       "the Open project button")[0]
     except AssertionError:
         raise AssertionError("no Open project button:\n"
                              + _page_text(d)) from None

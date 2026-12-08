@@ -54,7 +54,7 @@ jobs:
           PM4PY_UCM_BROWSER_TESTS: "1"
           BROWSER: safari
           BROWSER_ARTIFACTS: browser-artifacts
-        run: pytest -v --tb=short tests/browser
+        run: pytest -v -rA --tb=short tests/browser
 
       - name: Diagnose an upload refusal (XSRF protection off)
         # Only after a failure, and it never fails the job: if the project
