@@ -1320,7 +1320,9 @@ def test_the_exported_reader_keeps_case_ids_that_look_missing(tmp_path):
 
 
 def test_the_app_reader_keeps_case_ids_that_look_missing():
-    """The app's table reader follows the same rule as the export."""
+    """The app's table reader follows the same rule as the export. (Needs
+    streamlit: CI's v7-app job runs it.)"""
+    pytest.importorskip("streamlit")
     from ucm_app import logio
     df = logio._read_table_bytes(_NAMED_CASES.encode(), "csv",
                                  text_cols=["case"])

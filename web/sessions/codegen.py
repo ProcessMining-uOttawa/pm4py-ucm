@@ -93,11 +93,17 @@ def _read_table(log_path, kind, sheet="", case_col=""):
                 delimiters="," + ";" + chr(9) + "|").delimiter
         except _csv.Error:
             sep = ","
-        # The case id as written, so 001 and 1 stay two cases and a case
-        # named NA or null is kept: only an empty cell is a missing id.
         df = pd.read_csv(log_path, low_memory=False, encoding=encoding, sep=sep,
-                         converters=({case_col: lambda v: v if v.strip() else None}
-                                     if case_col else None))
+                         dtype={case_col: str} if case_col else None)
+        if case_col and case_col in df.columns:
+            # The case id as written, so 001 and 1 stay two cases and a
+            # case named NA or null is kept: only an empty cell is missing.
+            # Read again without pandas' NA tokens, which apply even to a
+            # str column (and, from pandas 3.1, before any converter).
+            ids = pd.read_csv(log_path, encoding=encoding, sep=sep,
+                              usecols=[case_col], dtype=str,
+                              keep_default_na=False)[case_col]
+            df[case_col] = ids.where(ids.str.strip() != "", None).to_numpy()
     df.columns = [str(c) for c in df.columns]
     return df
 

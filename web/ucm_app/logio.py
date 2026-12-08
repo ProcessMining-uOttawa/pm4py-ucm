@@ -230,11 +230,15 @@ def _csv_read_options(csv_bytes: bytes) -> Dict[str, str]:
     return {"encoding": encoding, "sep": sep}
 
 
-def text_or_missing(cell: str):
-    """A CSV cell of a text column (the case id) as written; ``None``
-    only when it is empty. Used as a ``read_csv`` converter, which sees the
-    raw text before pandas' NA tokens (``NA``, ``null``, ``N/A`` …) apply."""
-    return cell if cell.strip() else None
+def text_or_missing(column):
+    """A text column read with ``keep_default_na=False`` (every cell as
+    written, empty ones as ``""``), with only the empty cells made missing.
+
+    pandas reads ``NA``, ``null``, ``N/A`` … as missing even in a ``str``
+    column, and from pandas 3.1 before any converter sees the cell, so the
+    one version-proof way to keep a case named ``NA`` is to read that column
+    without the default tokens."""
+    return column.where(column.str.strip() != "", None)
 
 
 def _read_csv_bytes(csv_bytes: bytes, **kwargs):
@@ -283,12 +287,20 @@ def _read_table_bytes(log_bytes: bytes, log_kind: str, sheet: str = "",
         kwargs = {}
         text = [c for c in text_cols if c]
         if text:
-            kwargs["converters"] = {c: text_or_missing for c in text}
+            kwargs["dtype"] = {c: str for c in text}
         if nrows is not None:
             kwargs["nrows"] = nrows
         if usecols is not None:
             kwargs["usecols"] = usecols
-        return _read_csv_bytes(log_bytes, **kwargs)
+        df = _read_csv_bytes(log_bytes, **kwargs)
+        # The text columns again, as written (see text_or_missing).
+        text = [c for c in text if c in df.columns]
+        if text:
+            raw = _read_csv_bytes(log_bytes, usecols=text, dtype=str,
+                                  keep_default_na=False, nrows=nrows)
+            for c in text:
+                df[c] = text_or_missing(raw[c]).to_numpy()
+        return df
     try:
         if log_kind == "xlsx":
             kwargs = {"sheet_name": sheet or 0}
