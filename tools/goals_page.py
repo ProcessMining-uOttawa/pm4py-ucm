@@ -360,10 +360,13 @@ def build_page(path: Path = JUCM):
         st = f' <span class="st st-{e.status}">{e.status}</span>' if e.status and e.status != "built" else ""
         mat_rows += f'<tr><td><span class="kind {e.type.lower()}">{e.type[0]}</span> {escape(e.name)}{st}</td>{cells}</tr>'
 
+    def status_cell(e):
+        return f'<span class="st st-{e.status}">{e.status}</span>' if e.status else ""
+
     catalogue_rows = "".join(
         f'<tr><td><code>{e.id}</code></td><td><strong>{escape(e.name)}</strong><div class="desc">{escape(e.desc)}</div></td><td>{e.type}</td>'
         f'<td>{escape(actor_name(e))}</td><td>{"explicit" if e.evidence == "E" else "implicit"}</td>'
-        f'<td>{(f"<span class=\"st st-{e.status}\">{e.status}</span>") if e.status else ""}</td><td class="src">{escape(e.source)}</td></tr>'
+        f'<td>{status_cell(e)}</td><td class="src">{escape(e.source)}</td></tr>'
         for e in elements)
 
     figs = ""
