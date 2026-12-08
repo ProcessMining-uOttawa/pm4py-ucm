@@ -99,7 +99,9 @@ be simulated, as jUCMNav does:
   warns "Traversal has multiple alternatives at Stub … Taking first option
   to remain deterministic" (a random one when not deterministic). So with
   two true preconditions the two simulators disagree: here both plug-ins
-  run, there only the first.
+  run, there only the first. This simulator's reading is the intended one;
+  jUCMNav is to follow it
+  ([JUCMNAV/jUCMNavPlus#32](https://github.com/JUCMNAV/jUCMNavPlus/issues/32)).
 * Two ambiguities are reported rather than guessed, both impossible in a
   generated model: `ambiguous_plugin_return` (one end point bound by several
   stubs — the scheduler carries nodes rather than tokens, so which caller to
