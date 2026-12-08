@@ -1,4 +1,4 @@
-# Handoff — after 0.9.7, with web app V7 at 0.10.0rc3 on `next`
+# Handoff — after 0.9.7, with web app V7 at 0.10.0rc4 on `next`
 
 ## On the `next` branch: web app V7 (read this first when working on V7)
 
@@ -402,15 +402,69 @@ and resource (#247), and what branches and scenarios cost (#248). And the
 `tools/release_check.py` now sorts pre-release tags properly (`a` < `b`
 < `rc` < the release); it used to call `v0.10.0a4` the latest tag.
 
-**State after rc3** (2026-12-07): `next` is at 0.10.0rc3 with no open
+**0.10.0rc4** (2026-12-08): the fourth release candidate, a GitHub
+pre-release on `next`, **not on PyPI**. Fixes and browser tests only, from
+four rounds of external review (Codex) after rc3: PRs #251, #252, #253,
+#255, and the browser journeys (#254). The reports and the reviewers'
+hand-offs are untracked in the main checkout's `qa-reports/`. What changed
+for a user is at the top of the changelog section. Things to know:
+
+- **Opening a project resets what it does not set** (`restore_bound` and
+  `_apply_project_config`): a setting absent or null in the file goes back
+  to its default. `tests/test_v7_projects.py` (Streamlit's AppTest, run in
+  the `v7-app` CI job) opens projects in a row in the real app and reads
+  what Save would write; a guard there lists every value the Save gather
+  reads straight from session state and checks the restore seeds it.
+- **Each open action gets its own `project_loaded_id`**, the input of the
+  dashboards' restore token; V7 never set it before, and two projects on
+  one log shared a token (the second one's dashboards were never written).
+- **Table logs**: `_format_keeping_ids` (nested inside
+  `tables._format_csv_df`, because tests rebuild the loader from slices
+  cut between `def` names) hands the identifier columns to pm4py as
+  categories so `001` / `2026` are not parsed as dates; the case column is
+  re-read with `keep_default_na=False` (pandas 3.1 applies NA tokens
+  before converters); activity, role and resource are read as text; the
+  mapped source columns of case, activity and timestamp are dropped. The
+  exported reader mirrors all of it.
+- **Privacy**: identify identifiers by the mapping, never by equal values
+  (round 3's equality rule leaked numeric ids and broke drop/keep; round 4
+  removed it). A date-shifted bundle with a cost model ships its prices
+  (`CostModel.priced_in_log`) and needs `original_log=`; the calendar's
+  holidays move with the whole-log shift (`translate_calendar`), per-case
+  jitter makes working time a close approximation (the Privacy tab says
+  so).
+- **Working clock**: elapsed seconds across DST, counted from a fixed
+  anchor (`_DST_ANCHOR`), fractions of a second kept.
+- **Simulator**: dynamic stubs run every plug-in whose precondition holds
+  and rejoin on the exits taken (`_Join`); jUCMNav 10.0.8 runs only the
+  first, and is to follow (JUCMNAV/jUCMNavPlus#32). The headless jUCMNav
+  run is in `jUCMNav2026/jUCMNavPlus` (`mvn -B -o verify -pl
+  seg.jUCMNav,seg.jUCMNav.tests -Dtest=X -DfailIfNoTests=false`).
+- **Browser journeys** (`tests/browser`, docs/browser_testing.md): job
+  `browsers` (Chromium in new headless mode, Firefox, WebKit) on every PR;
+  `safari.yml` runs the real Safari on a macOS runner (by hand, on a PR
+  labelled `safari`, on a published release). Safari's driver cannot
+  upload through a file input (the request leaves the file out: 400
+  "Expected 1 file, but got 0"), so the test drops the file from the page.
+  The maintainer has no Mac or iOS device: CI is the only Safari.
+- `tests/conftest.py`: in CI, a test skipped for want of node fails.
+- Traps met: `pyflakes` is the linter installed here (flake8 and ruff are
+  not, and a `flake8 && ...` guard skipped the check silently); patch
+  scripts with backslashes must be written with the Write tool, not shell
+  heredocs; every `st.cache_data` needs `ttl=_CACHE_TTL`; the generated
+  script's helpers are a non-raw string (escape `\\x1f`).
+
+**State after rc4** (2026-12-08): `next` is at 0.10.0rc4 with no open
 pull request; `main` is at 0.9.7 and untouched since its release. PyPI
 has 0.9.7; every 0.10 tag is a GitHub pre-release whose publish run was
-cancelled. Open issues: #195 (the V7 umbrella, closed at the cut-over),
-#158, #159, #160, #163, #164, #166. Next: the cut-over after 2026-12-13
-(merge `next` into `main`, point the main app at V7, update both
-READMEs, deprecate V6, release 0.10.0 on PyPI). Nothing is to be merged
-into `main`, published to PyPI or pointed at V7 before that date.
-
+cancelled. The non-functional items of the last assessment (security
+reporting route, accessibility of the narrow screen and of diagrams,
+tutorials, benchmarks, small-cohort policy, parity corpus) are for a
+separate session (the reviewer's `issues.csv`, 26 candidates). Open
+issues as after rc3. Next: the cut-over after 2026-12-13 (merge `next`
+into `main`, point the main app at V7, update both READMEs, deprecate V6,
+release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
+to PyPI or pointed at V7 before that date.
 ---
 
 **0.9.7 is released.** Two features and one sidebar change: the
