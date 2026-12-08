@@ -465,6 +465,63 @@ issues as after rc3. Next: the cut-over after 2026-12-13 (merge `next`
 into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
+
+**Two overviews in `docs/`, and two guards** (2026-12-09, PR #257, merged
+into `next` as f09e952; the maintainer asked for HTML pages, not Markdown,
+and kept the GRL figures drawn by the generator rather than jUCMNav's
+image export, whose layout he finds worse):
+
+- `docs/architecture/index.html` is a dated overview of the whole system in
+  six diagrams (context, the library's five layers, the flow of a log
+  through them, the V7 app, the dashboards' two engines, delivery) plus a
+  status table that compares the code with the recorded intent.
+  `tools/architecture_page.py` generates it from a diagram specification
+  (boxes, groups and labelled edges on a grid, in the script itself) and
+  writes each figure as a standalone SVG under `figures/`. A refactoring is
+  reflected by editing the specification and re-running; `--check` says
+  whether a regeneration is needed. The page names the commits it
+  describes in `STATE` at the top of the script: update them, and the
+  status table, when the picture changes, in particular at the cut-over.
+- `docs/goals/PM4Py-UCM-goals.jucm` is a GRL model of the project's goals:
+  five actors (maintainer and researcher, process analyst, developer and
+  modeller, development team, the system), 104 intentional elements
+  decomposed AND/OR, 193 links, six GRL graphs, one evaluation strategy
+  for the status at 0.10.0rc4 (built 100, partial 50, planned 0, tabled
+  -25). **The `.jucm` is the source of truth**: edit it in jUCMNav (it
+  loads in jUCMNav 10; checked headless), then run `tools/goals_page.py`,
+  which renders `docs/goals/index.html` and the figures from the
+  coordinates stored in the file, so moving nodes in jUCMNav moves them on
+  the page. The generator relies on two conventions inside the file: an
+  element's `description` ends with `(Explicit goal.)` or `(Implicit
+  goal.)`, preceded by `Source: ...` and, for a task, `Status: built |
+  partial | planned | tabled.`; and the first strategy is the status
+  strategy. Keep them when adding an element. The pm4py-ucm importer does
+  not read the GRL part; the script parses the XML itself.
+- `tests/test_architecture_layers.py` computes the package's import graph
+  with `ast` and freezes the **ten imports that run against the layer
+  order** facade > algo > visualization > objects > util, in three groups:
+  layout and the BPMN exporter borrowing from rendering (by design),
+  rendering reading analysis results (`svg` and `handover` import
+  `algo.performance`, `algo.cost`, `algo.handover`), and three modules
+  importing the facade from below (`families.report`, the BPMN exporter,
+  `complexity`). A new upward import fails the suite until it is removed
+  or added to the list and explained on the architecture page.
+- `tests/test_docs_pages.py` checks the goal model the way jUCMNav reads it
+  (unique ids, `nextGlobalID` = max + 1, every `//@...` reference
+  resolving, each link listed on both of its elements) and runs both
+  generators with `--check`, so a stale page fails CI. Trap met on the way:
+  an escaped quote inside an f-string expression is a syntax error on
+  Python 3.10 and 3.11 and only fails in those CI jobs.
+- `docs.yml` copies both folders into the Pages artifact beside the pdoc
+  output, so they are served at `/architecture/` and `/goals/` under the
+  documentation site; GitHub shows HTML files as source in a tree view,
+  which is why the READMEs link to the Pages addresses. Those addresses
+  resolve only once this reaches `main`, since `docs.yml` builds from
+  `main`. `docs/README.md` gained the "Overview" kind and an Overviews
+  section; `CONTRIBUTING.md` has the two new rules.
+- `tests/gen_readme.py` now handles tests in subfolders (`tests/browser`
+  had broken it, so `tests/README.md` had not been regenerated since PR
+  #254); run it after adding a test, as before.
 ---
 
 **0.9.7 is released.** Two features and one sidebar change: the
