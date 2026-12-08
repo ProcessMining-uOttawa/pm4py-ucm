@@ -28,6 +28,12 @@ test that fails on 1bc4e49.
 - **The exported reader rejected a zip holding a `.xes.gz`**, and picked a
   Mac resource-fork entry listed before the log.
 - **The working clock cut each instant to whole seconds** (0.2 s read 1 s).
+- **Working time after the privacy step's date shift** was measured against
+  the calendar's holidays on their original dates, so a one-hour event on a
+  holiday read 0 before the shift and 1 work-h after. The holidays now move
+  with the whole-log shift (app, exported pipeline, shared bundle). Under a
+  per-case shift working time is a close approximation, since the holidays
+  cannot line up with every case; the Privacy tab says so.
 
 A second external review (Codex), of `next` after PR #251, on projects,
 shared bundles and the exported Python. Each fix has a test that fails on

@@ -6277,9 +6277,10 @@ with st.sidebar:
     # calendar the mining functions take on the working clock ("" = wall).
     clock = _calwin.clock(_ss)
     clock_calendar_json = _calwin.clock_json(_ss)
-    if clock_calendar_json and _calwin.has_assignments(_ss):
-        # Calendars per role and resource name the real people; behind the
-        # Privacy step the views see pseudonyms, so the calendar does too.
+    if clock_calendar_json:
+        # Behind the Privacy step the views see pseudonyms and shifted
+        # dates: calendars per role and resource name the pseudonyms, and
+        # the holidays move with the dates (translate_calendar).
         _priv = _fw.coerce_privacy(
             dict(_ss.get(_fw.COMMITTED) or {}).get("pseudonymise"))
         if _priv:
@@ -7448,6 +7449,10 @@ def _fw_privacy_tab(ctx, dspec) -> None:
     if mapping.attrs.get("case_jitter"):
         parts.append(f"each case moved within ±{mapping.attrs['case_jitter']}"
                      " weeks")
+    _note = _calwin.shift_note(ss.get(_CAL_KEY), mapping.attrs.get("weeks"),
+                               mapping.attrs.get("case_jitter"))
+    if _note:
+        st.caption(":material/event_busy: " + _note)
     if mapping.attrs.get("case_jitter") and (
             d["filters"].get("time_from") or d["filters"].get("time_to")):
         st.caption(":material/date_range: The time window keeps its dates: "

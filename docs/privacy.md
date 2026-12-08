@@ -55,6 +55,18 @@ view, export and bundle shows only pseudonyms. Shifting dates keeps every
 duration, ordering and weekday: the whole-log shift changes no metric,
 and the per-case shift only those that compare cases over calendar time.
 
+**Working time and the business calendar.** On the working clock, the
+calendar's holidays move with the dates, by the whole-log shift (in the
+app, the exported pipeline and a shared bundle's calendar), so a holiday
+still closes the days it closed and working time is measured as before.
+The only difference left is daylight saving: its changes fall on other
+dates in the shifted year, which can move an hour of working time around
+a change. **With a per-case shift**, each case moves further by its own
+weeks, which one calendar cannot follow: working-time measures are then a
+close approximation, because the holidays no longer line up exactly with
+every case (the Privacy tab says so). Turn the per-case shift off for exact
+working time. Costs are not affected: they are priced before the shift.
+
 The values the other filters name are restated when the step is switched
 on, changed or off: an ƒ condition comparing a pseudonymised attribute
 (`attr("Channel") == "Web"` → `attr("Channel") == "Channel 2"`) and the time

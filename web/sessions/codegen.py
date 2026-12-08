@@ -473,7 +473,10 @@ def calendar():
     cal = globals().get("BUSINESS_CALENDAR")
     if not cal or globals().get("CLOCK") != "working":
         return None
-    if cal.get("assign") and globals().get("PRIVACY_MAPPING") is not None:
+    if globals().get("PRIVACY_MAPPING") is not None:
+        # The log is pseudonymised: the calendar names the pseudonyms, and
+        # its holidays move with the shifted dates (a close approximation
+        # under a per-case shift: see translate_calendar).
         from pm4py_ucm.util.privacy import translate_calendar
         cal = translate_calendar(cal, PRIVACY_MAPPING)
     return cal

@@ -177,6 +177,28 @@ def shifts_from_frames(shifts, roles=None, resources=None):
     return out, assign
 
 
+def shift_note(calendar: Optional[Mapping[str, Any]], weeks: int,
+               case_jitter: int) -> str:
+    """What shifting the dates does to working time, for the Privacy tab
+    (``""`` when the dates do not move or the calendar has no holidays).
+
+    The holidays move with the whole-log shift, so a holiday still closes
+    the same days. A per-case shift moves each case further on its own,
+    which one calendar cannot follow."""
+    if not calendar or not dict(calendar).get("holidays") or not (
+            weeks or case_jitter):
+        return ""
+    if case_jitter:
+        return ("The business calendar's holidays move with the dates, but "
+                "each case also moves by its own weeks: working-time "
+                "measures are a close approximation, since the holidays no "
+                "longer line up exactly with every case. Turn off the "
+                "per-case shift for exact working time.")
+    return ("The business calendar's holidays move with the dates, so "
+            "working time is measured as before (apart from daylight-saving "
+            "changes, which fall on other dates in the shifted year).")
+
+
 def calendar_from_frames(week, holidays, timezone: str = "", shifts=None,
                          roles=None, resources=None,
                          process_holidays: bool = True,

@@ -1499,3 +1499,43 @@ def test_performer_codes_007_and_7_keep_their_own_rates(tmp_path):
     assert sorted(df["concept:name"]) == ["010", "10"]
     model = CostModel(rows=[["resource", "007", 35], ["resource", "7", 10]])
     assert sorted(model.event_costs(df)) == [10, 35]
+
+
+
+@pytest.mark.parametrize("clock,expected", [("wall", (1, 3600)),
+                                            ("working", (0, 0))])
+def test_a_date_shift_keeps_the_working_time_verdict(tmp_path, clock,
+                                                     expected):
+    """One hour on a holiday: 0 working seconds, target met. With the
+    privacy step shifting the dates, the holiday stayed on its original
+    date and the shifted hour counted (3600, missed). The calendar now
+    moves with the dates."""
+    from pm4py_ucm.util.timing import BusinessCalendar
+    from sessions.dashboards import wrap_registry
+    path = tmp_path / "events.csv"
+    path.write_text("ticket,step,end,start\n"
+                    "T1,A,2026-03-02 12:00,2026-03-02 11:00\n",
+                    encoding="utf-8")
+    doc = ProjectDoc(
+        LogRef("upload", "events.csv", "csv", "",
+               ["ticket", "step", "end", "", "", False, "start"]),
+        {"business_calendar": BusinessCalendar(
+            holidays=[("2026-03-02",)]).to_dict(), "clock": clock},
+        dashboards=wrap_registry({"active": "d", "dashboards": [
+            {"id": "d", "name": "Board", "filters": [], "specs": [
+                {"id": "t", "title": "Time", "viz": "kpi", "agg": "avg",
+                 "metric": "duration",
+                 "target": {"on": True, "dir": "<=",
+                            "value": 0.5 / 24}}]}]}))
+    seen = []
+    for shift in (False, True):
+        doc.config["filter_spec"] = [["pseudonymise",
+                                      [["time_shift", shift]]]]
+        ns = {"__name__": "pipeline"}
+        exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
+        ns["OUT_DIR"] = tmp_path
+        report = tmp_path / "targets.json"
+        status = ns["run_check_targets"](str(path), json_path=str(report))
+        row = json.loads(report.read_text(encoding="utf-8"))["targets"][0]
+        seen.append((status, round(row["value"] * 86400)))
+    assert seen == [expected, expected]
