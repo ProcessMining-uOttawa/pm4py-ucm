@@ -361,8 +361,13 @@ PR #251 follow-up these were skipped, so a project without a cost model
 opened after one with a model kept that model, and the next Save wrote it
 back. `cost_columns` keeps its two meanings: `null` runs the detection
 again, `[]` is an explicit "none". The family value selection is also
-seeded where Save reads it (`cfg_family_include_values`), so saving before
-the Family view is opened keeps it. `tests/test_v7_projects.py` opens two
+seeded where Save reads it (`cfg_family_include_values`, and the umbrella
+option `cfg_family_dedup`), so saving before the Family view is opened
+keeps them; a test lists every value Save reads straight from the session
+and checks the restore sets it. Each open action gets its own
+`project_loaded_id`, which the dashboards' restore token is built from
+(§11): two projects on the same log used to share one token, and the
+browser bridge skipped the second one's dashboards as already written. `tests/test_v7_projects.py` opens two
 projects in a row in the real app and reads what Save would write.
 
 ## 9. File formats & schema

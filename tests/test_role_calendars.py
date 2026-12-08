@@ -392,3 +392,14 @@ def test_the_calendar_window_keeps_the_assignment_columns():
     assert rebuild(resource_column="badge")["resource_column"] == "badge"
     plain = BusinessCalendar().to_dict()
     assert calwin.assign_column("resource", plain) == "org:resource"
+
+
+
+def test_the_privacy_tab_says_what_a_date_shift_does_to_working_time():
+    from ucm_app import calwin
+    cal = {"holidays": [["2026-03-02", None, ""]]}
+    assert calwin.shift_note(cal, 0, 0) == ""
+    assert calwin.shift_note({}, 5, 0) == ""
+    assert "measured as before" in calwin.shift_note(cal, 5, 0)
+    jit = calwin.shift_note(cal, 5, 2)
+    assert "close approximation" in jit and "line up" in jit

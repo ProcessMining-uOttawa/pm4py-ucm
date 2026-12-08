@@ -201,6 +201,17 @@ def _date(v) -> Optional[str]:
     return pd.Timestamp(v).strftime("%Y-%m-%d")
 
 
+def same_pricing(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Whether two cost models price the same way: the same rows, hours,
+    source and columns (the currency and the calendar's copy aside)."""
+    def key(m):
+        return (sorted([list(r) for r in m.get("rows") or ()], key=repr),
+                hours_of(dict(m)), m.get("source", "model"),
+                m.get("role_column") or "org:role",
+                m.get("resource_column") or "org:resource")
+    return key(a) == key(b)
+
+
 def dated_defaults(rows: Sequence[Sequence[Any]]) -> List[list]:
     """The default-rate rows with a start date. The window edits only the
     undated default (one number); these come from a rates CSV and are

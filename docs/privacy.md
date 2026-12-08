@@ -55,6 +55,18 @@ view, export and bundle shows only pseudonyms. Shifting dates keeps every
 duration, ordering and weekday: the whole-log shift changes no metric,
 and the per-case shift only those that compare cases over calendar time.
 
+**Working time and the business calendar.** On the working clock, the
+calendar's holidays move with the dates, by the whole-log shift (in the
+app, the exported pipeline and a shared bundle's calendar), so a holiday
+still closes the days it closed and working time is measured as before.
+The only difference left is daylight saving: its changes fall on other
+dates in the shifted year, which can move an hour of working time around
+a change. **With a per-case shift**, each case moves further by its own
+weeks, which one calendar cannot follow: working-time measures are then a
+close approximation, because the holidays no longer line up exactly with
+every case (the Privacy tab says so). Turn the per-case shift off for exact
+working time. Costs are not affected: they are priced before the shift.
+
 The values the other filters name are restated when the step is switched
 on, changed or off: an ƒ condition comparing a pseudonymised attribute
 (`attr("Channel") == "Web"` → `attr("Channel") == "Channel 2"`) and the time
@@ -72,6 +84,12 @@ work when it is reopened) and a project whose filters no longer contain the
 privacy step, never the original log. A settings-only project keeps the
 privacy step, to be reapplied to your own copy of the log.
 
+A column that holds an identifier under another name gets the same
+pseudonyms: a mapped CSV keeps its source column (`ticket` beside
+`case:concept:name`), and any column equal to the case id, the resource or
+the role, row for row, is treated as a copy of it. A family's value
+selection is stored in pseudonyms, label by label.
+
 A **cost model and business calendar** in the bundle name the pseudonyms
 too: the rates, the calendars per role and resource, and the model's own
 copy of the calendar. When the step **shifts the dates**, the model's
@@ -79,7 +97,9 @@ prices are computed on the original log and shipped in the shared log (its
 `cost:model` column, the model marked `priced_in_log`): pricing the shifted
 events again would read other dated rates, holidays and daylight-saving
 changes, and the same event would cost something else. The recipient sees
-the rates; editing them prices the shared log afresh.
+the rates, and the **Cost model…** window shows the shipped total; Apply
+without a change keeps those prices, and a change re-prices the shared log
+on its shifted dates (the window says so, with both totals).
 
 The **exported Python pipeline** is for whoever holds the original log: it
 reads that log and pseudonymises it itself, and it prices the events first,

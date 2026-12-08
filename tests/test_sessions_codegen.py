@@ -1448,3 +1448,94 @@ def test_case_ids_that_look_like_years_stay_case_ids(tmp_path, ids):
     ns = {"__name__": "pipeline"}
     exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
     assert sorted(ns["read_log"](path)["case:concept:name"]) == ids
+
+
+
+# ---------------------------------------------------------------------------
+# Third review (after PR #252)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("member", ["tiny.xes", "tiny.xes.gz"])
+def test_the_exported_reader_opens_a_zipped_xes_as_the_app_does(tmp_path,
+                                                                member):
+    import gzip
+    import zipfile
+    import pandas as pd
+    import pm4py
+    xes = tmp_path / "tiny.xes"
+    pm4py.write_xes(pd.DataFrame({
+        "case:concept:name": ["1"], "concept:name": ["A"],
+        "time:timestamp": pd.to_datetime(["2026-03-02 12:00"], utc=True)}),
+        str(xes))
+    raw = xes.read_bytes()
+    path = tmp_path / "events.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("__MACOSX/._" + member, b"not xml")
+        zf.writestr(member, gzip.compress(raw) if member.endswith(".gz")
+                    else raw)
+    ns = {"__name__": "pipeline"}
+    exec(compile(generate_script(ProjectDoc(  # noqa: S102
+        LogRef("upload", "events.zip", "zip", ""), {})), "g.py", "exec"), ns)
+    assert list(ns["read_log"](path)["concept:name"]) == ["A"]
+
+
+def test_performer_codes_007_and_7_keep_their_own_rates(tmp_path):
+    """Read as numbers, both became 7 and shared one rate (20 instead of
+    45). The case, activity, role and resource columns are read as text."""
+    from pm4py_ucm.algo.cost_model import CostModel
+    path = tmp_path / "events.csv"
+    path.write_text("case,step,end,team,worker,start\n"
+                    "a,010,2026-03-02 12:00,01,007,2026-03-02 11:00\n"
+                    "b,10,2026-03-02 12:00,1,7,2026-03-02 11:00\n",
+                    encoding="utf-8")
+    doc = ProjectDoc(LogRef("upload", "events.csv", "csv", "",
+                            ["case", "step", "end", "team", "worker", False,
+                             "start"]), {})
+    ns = {"__name__": "pipeline"}
+    exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
+    df = ns["read_log"](path)
+    assert sorted(df["org:resource"]) == ["007", "7"]
+    assert sorted(df["org:role"]) == ["01", "1"]
+    assert sorted(df["concept:name"]) == ["010", "10"]
+    model = CostModel(rows=[["resource", "007", 35], ["resource", "7", 10]])
+    assert sorted(model.event_costs(df)) == [10, 35]
+
+
+
+@pytest.mark.parametrize("clock,expected", [("wall", (1, 3600)),
+                                            ("working", (0, 0))])
+def test_a_date_shift_keeps_the_working_time_verdict(tmp_path, clock,
+                                                     expected):
+    """One hour on a holiday: 0 working seconds, target met. With the
+    privacy step shifting the dates, the holiday stayed on its original
+    date and the shifted hour counted (3600, missed). The calendar now
+    moves with the dates."""
+    from pm4py_ucm.util.timing import BusinessCalendar
+    from sessions.dashboards import wrap_registry
+    path = tmp_path / "events.csv"
+    path.write_text("ticket,step,end,start\n"
+                    "T1,A,2026-03-02 12:00,2026-03-02 11:00\n",
+                    encoding="utf-8")
+    doc = ProjectDoc(
+        LogRef("upload", "events.csv", "csv", "",
+               ["ticket", "step", "end", "", "", False, "start"]),
+        {"business_calendar": BusinessCalendar(
+            holidays=[("2026-03-02",)]).to_dict(), "clock": clock},
+        dashboards=wrap_registry({"active": "d", "dashboards": [
+            {"id": "d", "name": "Board", "filters": [], "specs": [
+                {"id": "t", "title": "Time", "viz": "kpi", "agg": "avg",
+                 "metric": "duration",
+                 "target": {"on": True, "dir": "<=",
+                            "value": 0.5 / 24}}]}]}))
+    seen = []
+    for shift in (False, True):
+        doc.config["filter_spec"] = [["pseudonymise",
+                                      [["time_shift", shift]]]]
+        ns = {"__name__": "pipeline"}
+        exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
+        ns["OUT_DIR"] = tmp_path
+        report = tmp_path / "targets.json"
+        status = ns["run_check_targets"](str(path), json_path=str(report))
+        row = json.loads(report.read_text(encoding="utf-8"))["targets"][0]
+        seen.append((status, round(row["value"] * 86400)))
+    assert seen == [expected, expected]

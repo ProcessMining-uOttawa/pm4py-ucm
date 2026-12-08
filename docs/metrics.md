@@ -788,6 +788,11 @@ readings, as before; zoned ones are the way to get exact hours across a
 change. The minute-by-minute checks cover both changes. The correction is
 counted from a fixed instant, so an instant's clock is the same alone or
 in a batch (the start and the end of a duration are read separately).
+Fractions of a second are kept: an always-open calendar measures exactly
+`end − start`, 0.2 s included. Behind the privacy step's date shift the
+calendar's holidays move with the dates (`util.privacy.translate_calendar`):
+exact for the whole-log shift, a close approximation under a per-case
+shift (docs/privacy.md).
 
 Passing `calendar=` (or `parameters={"calendar": …}`) measures in working
 time: the overlay's service, waiting and sojourn times

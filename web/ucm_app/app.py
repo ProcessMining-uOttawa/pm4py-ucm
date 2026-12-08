@@ -2687,6 +2687,9 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     # once open): without it an immediate re-save lost the selection.
     ss["cfg_family_include_values"] = tuple(sorted(_fiv)) or None
     ss.pop("_pending_family_dedup", None)
+    # What Save reads too (the checkbox fills it once the Family view
+    # renders): an immediate re-save wrote False over the project's True.
+    ss["cfg_family_dedup"] = bool(cfg.get("family_dedup", False))
     if "family_dedup" in cfg:
         # The de-dup checkbox is keyed by the family fingerprint, which is not
         # known until the family is mined — stash the value for the checkbox to
@@ -2785,6 +2788,13 @@ if "pending_project" in st.session_state:
         if _pp.get("newer_schema"):
             _notes.insert(0, _NEWER_PROJECT_NOTE)
         st.session_state["project_notes"] = _notes
+        # One id per open action, kept while its reruns follow: the
+        # dashboards' restore token is built from it, and the bridge skips a
+        # token it has applied before. V7 never set it, so every project on
+        # the same log shared one token and the second one's dashboards were
+        # never written (the first project's were saved into it).
+        import uuid as _uuid
+        st.session_state["project_loaded_id"] = _uuid.uuid4().hex
         _stash_pending_dashboards(
             _pp.get("dashboards"), st.session_state["log_hash"])
         st.session_state.pop("pending_project", None)
@@ -4942,11 +4952,15 @@ def _cm_check(log_bytes: bytes, log_kind: str, csv_columns, model_json: str,
               rename_spec: Tuple, own_cols: Tuple, _file_hash: str):
     """The model's total over the whole log and, with cost columns, the
     check against them."""
-    from pm4py_ucm.algo.cost_model import CostModel, check_cost_model
+    from pm4py_ucm.algo.cost_model import (MODEL_COST_COLUMN, CostModel,
+                                           apply_cost_model, check_cost_model)
     df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
     model = CostModel.from_dict(_json.loads(model_json))
     rm = dict(rename_spec)
-    total = float(model.event_costs(df, rename_map=rm).sum())
+    # As the app will price: a model priced in the log keeps the log's
+    # prices (a shared bundle whose dates were shifted).
+    total = float(apply_cost_model(df, model, rename_map=rm)[
+        MODEL_COST_COLUMN].sum())
     check = (check_cost_model(df, model, list(own_cols), rename_map=rm)
              if own_cols else None)
     return total, check
@@ -5025,6 +5039,12 @@ def _cm_draft(source_label, hours_label, g) -> Dict[str, Any]:
                                           or "org:resource"))
     out = model.to_dict()
     out["hours"] = hours
+    # A shared bundle's model keeps its shipped prices as long as nothing
+    # that prices is changed; opening the window and pressing Apply used to
+    # drop the flag and re-price the shifted log.
+    seeded = ss.get(_win.draft_key("cm", "cfg_cost_model")) or {}
+    if seeded.get("priced_in_log") and _costwin.same_pricing(seeded, out):
+        out["priced_in_log"] = True
     return out
 
 
@@ -5240,6 +5260,24 @@ def _cost_model_window():
             from pm4py_ucm.algo.cost import format_cost
             msg = (f"The model prices the whole log at "
                    f"**{format_cost(total, cur)}**.")
+            if draft.get("priced_in_log"):
+                msg += (" These prices came with the shared log: they were "
+                        "computed before its dates were shifted.")
+            else:
+                _shipped = ss.get(_win.draft_key("cm", "cfg_cost_model")) \
+                    or {}
+                if _shipped.get("priced_in_log"):
+                    try:
+                        _was, _ = _cm_check(
+                            lb, lk, csvc, _json.dumps(_shipped,
+                                                      sort_keys=True),
+                            rename_spec, (), fh)
+                    except Exception:
+                        _was = None
+                    if _was is not None:
+                        msg += (" Applying re-prices the shared log on its "
+                                "shifted dates; the prices it came with "
+                                f"total **{format_cost(_was, cur)}**.")
             if check and check["events"]:
                 share = check["agree"] / check["events"]
                 gap = (check["model_total"] / check["log_total"] - 1
@@ -6239,9 +6277,10 @@ with st.sidebar:
     # calendar the mining functions take on the working clock ("" = wall).
     clock = _calwin.clock(_ss)
     clock_calendar_json = _calwin.clock_json(_ss)
-    if clock_calendar_json and _calwin.has_assignments(_ss):
-        # Calendars per role and resource name the real people; behind the
-        # Privacy step the views see pseudonyms, so the calendar does too.
+    if clock_calendar_json:
+        # Behind the Privacy step the views see pseudonyms and shifted
+        # dates: calendars per role and resource name the pseudonyms, and
+        # the holidays move with the dates (translate_calendar).
         _priv = _fw.coerce_privacy(
             dict(_ss.get(_fw.COMMITTED) or {}).get("pseudonymise"))
         if _priv:
@@ -7410,6 +7449,10 @@ def _fw_privacy_tab(ctx, dspec) -> None:
     if mapping.attrs.get("case_jitter"):
         parts.append(f"each case moved within ±{mapping.attrs['case_jitter']}"
                      " weeks")
+    _note = _calwin.shift_note(ss.get(_CAL_KEY), mapping.attrs.get("weeks"),
+                               mapping.attrs.get("case_jitter"))
+    if _note:
+        st.caption(":material/event_busy: " + _note)
     if mapping.attrs.get("case_jitter") and (
             d["filters"].get("time_from") or d["filters"].get("time_to")):
         st.caption(":material/date_range: The time window keeps its dates: "

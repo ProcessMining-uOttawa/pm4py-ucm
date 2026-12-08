@@ -294,3 +294,57 @@ def test_an_unshifted_bundle_prices_again():
     model = reopened.config["cost_model"]
     assert "priced_in_log" not in model
     assert model["rows"][1][1] == "Resource 1"
+
+
+
+# ---------------------------------------------------------------------------
+# Third review (after PR #252): what a shared bundle can still give away.
+# ---------------------------------------------------------------------------
+
+def test_a_mapped_csv_bundle_holds_no_original_case_id():
+    """Upload a CSV whose case column is ``ticket``: every member of the
+    shared bundle must be free of the original ids."""
+    import zipfile
+    import pandas as pd
+    from pm4py_ucm.util.privacy import pseudonymise
+    from sessions.privacy import pseudonymised_bundle
+    df = pd.DataFrame({
+        "case:concept:name": ["OriginalTicket"], "ticket": ["OriginalTicket"],
+        "concept:name": ["A"], "step": ["A"],
+        "time:timestamp": pd.to_datetime(["2026-03-02 12:00"])})
+    doc = ProjectDoc(LogRef("upload", "events.csv", "csv", "",
+                            ["ticket", "step", "time:timestamp", "", ""]),
+                     {"filter_spec": [["pseudonymise", [["cases", True]]]]})
+    anon, mapping = pseudonymise(df)
+    data = pseudonymised_bundle(doc, anon, mapping, "events.csv",
+                                original_log=df)
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        for member in zf.namelist():
+            assert b"OriginalTicket" not in zf.read(member), member
+
+
+@pytest.mark.parametrize("selected", [["North Team"],
+                                      ["North Team", "South Team"],
+                                      "North Team"])
+def test_a_family_selection_is_shared_in_pseudonyms(selected):
+    """The app saves a list of labels per family axis; the translation
+    looked the whole list up as one string and shipped the originals."""
+    import pandas as pd
+    from pm4py_ucm.util.privacy import pseudonymise
+    from sessions.privacy import pseudonymised_bundle
+    df = pd.DataFrame({
+        "case:concept:name": ["1", "2"], "concept:name": ["A", "A"],
+        "case:AgentTeam": ["North Team", "South Team"],
+        "time:timestamp": pd.to_datetime(["2026-03-02", "2026-03-03"])})
+    anon, mapping = pseudonymise(
+        df, attributes={"case:AgentTeam": "pseudonymise"})
+    doc = ProjectDoc(LogRef("upload", "e.csv", "csv", ""),
+                     {"family_include_values": [["case:AgentTeam",
+                                                 selected]]})
+    saved, _ = load(pseudonymised_bundle(doc, anon, mapping, "e.csv"))
+    got = saved.config["family_include_values"][0][1]
+    names = dict(zip(df["case:AgentTeam"], anon["case:AgentTeam"]))
+    want = ([names[v] for v in selected] if isinstance(selected, list)
+            else names[selected])
+    assert got == want
+    assert "North" not in json.dumps(saved.config)

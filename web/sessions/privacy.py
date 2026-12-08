@@ -71,7 +71,13 @@ def _translate_family_values(values, mapping) -> Any:
             out.append(pair)
             continue
         t = table.get(str(attr), {})
-        out.append([attr, t.get(str(val), val)])
+        # The app saves a LIST of labels per attribute; translate each one
+        # (a single label, from older files, too). Looking the whole list
+        # up as one string found nothing and shipped the original labels.
+        if isinstance(val, (list, tuple)):
+            out.append([attr, [t.get(str(v), v) for v in val]])
+        else:
+            out.append([attr, t.get(str(val), val)])
     return out
 
 

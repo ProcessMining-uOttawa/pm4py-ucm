@@ -146,6 +146,26 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
     def _apply(col, table):
         df[col] = log_df[col].map(table).where(log_df[col].notna(), None)
         rows.extend((col, str(o), p) for o, p in table.items())
+        # A column that holds the same values row for row is the same
+        # identifier under another name: the source column of a mapped CSV
+        # (pm4py copies ``ticket`` into ``case:concept:name`` and keeps it),
+        # and it gets the same pseudonyms, or the shared log carries the
+        # original beside its pseudonym.
+        key = log_df[col].astype(str).where(log_df[col].notna())
+        for other in log_df.columns:
+            if other == col or other in aliased or other in core_columns(
+                    log_df):
+                continue
+            o = log_df[other]
+            if o.dtype.kind in "biufcmM":
+                continue
+            same = o.astype(str).where(o.notna())
+            if len(o) and (same.isna() == key.isna()).all() and \
+                    (same.dropna() == key.dropna()).all():
+                df[other] = df[col]
+                aliased.add(other)
+
+    aliased: set = set()
 
     jitter: Dict = {}
     if (cases or case_jitter) and case_id_col in df.columns:
@@ -257,19 +277,33 @@ def shift_time_text(text: Optional[str], weeks: int) -> Optional[str]:
 
 def translate_calendar(calendar, mapping):
     """A business calendar (its dict, :meth:`~pm4py_ucm.util.timing.\
-BusinessCalendar.to_dict`) whose role and resource assignments name the
-    pseudonyms of ``mapping`` (the second result of :func:`pseudonymise`):
-    the calendars are assigned to the real names, which a pseudonymised log
-    no longer has. Names without a pseudonym (roles kept as they are)
-    stay; a calendar without assignments is returned as it is."""
-    if not calendar or not dict(calendar).get("assign") or mapping is None \
-            or len(mapping) == 0:
+BusinessCalendar.to_dict`) for the log :func:`pseudonymise` returned with
+    ``mapping``: its role and resource assignments name the pseudonyms (the
+    calendars are assigned to the real names, which that log no longer
+    has; names without a pseudonym stay), and its **holidays move with the
+    dates**, by the whole-log shift (``mapping.attrs["weeks"]``), so a
+    holiday still falls on the days it closed.
+
+    That is exact for the whole-log shift, apart from daylight-saving
+    changes, which fall on other dates in the shifted year. A per-case
+    shift moves each case further by its own weeks, which one calendar
+    cannot follow: working-time measures are then a close approximation,
+    since the holidays no longer line up exactly with every case."""
+    if not calendar or mapping is None:
         return calendar
+    weeks = int(dict(getattr(mapping, "attrs", None) or {}).get("weeks") or 0)
+    if not (weeks and dict(calendar).get("holidays")) and not (
+            dict(calendar).get("assign") and len(mapping)):
+        return calendar                      # nothing to change
+    out = dict(calendar)
+    if weeks and out.get("holidays"):
+        out["holidays"] = shift_holidays(out["holidays"], weeks)
+    if not out.get("assign") or len(mapping) == 0:
+        return out
     table = {}
     for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
             index=False):
         table.setdefault(str(col), {})[str(o)] = str(p)
-    out = dict(calendar)
     cols = {"role": out.get("role_column") or "org:role",
             "resource": out.get("resource_column") or "org:resource"}
     out["assign"] = [[k, table.get(cols.get(k, ""), {}).get(str(w), w), c]
@@ -277,4 +311,20 @@ BusinessCalendar.to_dict`) whose role and resource assignments name the
     return out
 
 
-__all__ += ["translate_calendar"]
+def shift_holidays(holidays, weeks: int):
+    """Holidays (``[first, last, name]`` rows, ISO dates) moved by whole
+    weeks, so each keeps its weekday."""
+    import pandas as pd
+    delta = pd.Timedelta(weeks=int(weeks))
+
+    def move(day):
+        return (pd.Timestamp(day) + delta).strftime("%Y-%m-%d") if day \
+            else day
+    out = []
+    for h in holidays or ():
+        h = list(h) + [None] * (3 - len(list(h)))
+        out.append([move(h[0]), move(h[1]), h[2]])
+    return out
+
+
+__all__ += ["translate_calendar", "shift_holidays"]

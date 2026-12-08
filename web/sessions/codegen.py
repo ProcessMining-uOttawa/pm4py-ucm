@@ -61,9 +61,11 @@ _TABLE_SUFFIXES = {".csv": "csv", ".tsv": "csv", ".txt": "csv",
                    ".parquet": "parquet", ".pq": "parquet"}
 
 
-def _read_table(log_path, kind, sheet="", case_col=""):
+def _read_table(log_path, kind, sheet="", case_col="", label_cols=()):
     """The raw table of a CSV, Excel or Parquet log, as the web app reads it.
-    A CSV's case column is read as text, so ids 001 and 1 stay two cases."""
+    A CSV's case column is read as text, so ids 001 and 1 stay two cases;
+    so are the activity, role and resource (performers 007 and 7 are two
+    people with two rates), which keep pandas' missing-value words."""
     if kind == "xlsx":
         # openpyxl (pm4py-ucm[excel]); a workbook with several sheets names
         # the one the app read as the eighth csv_columns element.
@@ -93,8 +95,9 @@ def _read_table(log_path, kind, sheet="", case_col=""):
                 delimiters="," + ";" + chr(9) + "|").delimiter
         except _csv.Error:
             sep = ","
+        text = {c: str for c in (case_col, *label_cols) if c}
         df = pd.read_csv(log_path, low_memory=False, encoding=encoding, sep=sep,
-                         dtype={case_col: str} if case_col else None)
+                         dtype=text or None)
         if case_col and case_col in df.columns:
             # The case id as written, so 001 and 1 stay two cases and a
             # case named NA or null is kept: only an empty cell is missing.
@@ -166,7 +169,8 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
                 with tempfile.TemporaryDirectory() as td:
                     target = Path(td) / Path(names[0]).name
                     target.write_bytes(zf.read(names[0]))
-                    df = _read_table(str(target), kind, sheet, case_col)
+                    df = _read_table(str(target), kind, sheet, case_col,
+                             (activity_col, role_col, resource_col))
         elif log_path.lower().endswith(".gz"):
             # The app inflates a gzipped table before sniffing it; do the
             # same, or the encoding and delimiter are guessed from the
@@ -176,9 +180,11 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
                 target = Path(td) / Path(log_path[:-3]).name
                 with gzip.open(log_path, "rb") as src:
                     target.write_bytes(src.read())
-                df = _read_table(str(target), kind, sheet, case_col)
+                df = _read_table(str(target), kind, sheet, case_col,
+                             (activity_col, role_col, resource_col))
         else:
-            df = _read_table(log_path, kind, sheet, case_col)
+            df = _read_table(log_path, kind, sheet, case_col,
+                             (activity_col, role_col, resource_col))
         def _stamps(raw):
             if pd.api.types.is_datetime64_any_dtype(raw):
                 return pd.to_datetime(raw, utc=True, errors="coerce")
@@ -248,13 +254,23 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
     if kind == "zip" or (len(data) >= 2 and data[:2] == b"PK"):
         import zipfile
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            names = [n for n in zf.namelist() if n.lower().endswith(".xes")]
+            # As the app picks it: the first .xes or .xes.gz member, past
+            # the resource-fork twins a Mac zip lists first.
+            names = [n for n in zf.namelist()
+                     if n.lower().endswith((".xes", ".xes.gz"))
+                     and "__MACOSX" not in n
+                     and not n.split("/")[-1].startswith("._")]
             if not names:
-                raise ValueError("No .xes member found inside the zip log.")
-            with tempfile.TemporaryDirectory() as td:
-                target = Path(td) / "log.xes"
-                target.write_bytes(zf.read(names[0]))
-                return pm4py.read_xes(str(target))
+                raise ValueError("No .xes or .xes.gz member found inside "
+                                 "the zip log.")
+            member = zf.read(names[0])
+        if member[:2] == b"\\x1f\\x8b":         # gzip, by its magic bytes
+            import gzip
+            member = gzip.decompress(member)
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / "log.xes"
+            target.write_bytes(member)
+            return pm4py.read_xes(str(target))
     return pm4py.read_xes(log_path)
 
 
@@ -457,7 +473,10 @@ def calendar():
     cal = globals().get("BUSINESS_CALENDAR")
     if not cal or globals().get("CLOCK") != "working":
         return None
-    if cal.get("assign") and globals().get("PRIVACY_MAPPING") is not None:
+    if globals().get("PRIVACY_MAPPING") is not None:
+        # The log is pseudonymised: the calendar names the pseudonyms, and
+        # its holidays move with the shifted dates (a close approximation
+        # under a per-case shift: see translate_calendar).
         from pm4py_ucm.util.privacy import translate_calendar
         cal = translate_calendar(cal, PRIVACY_MAPPING)
     return cal
