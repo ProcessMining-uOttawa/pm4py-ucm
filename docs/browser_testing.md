@@ -1,0 +1,62 @@
+# Testing the web app in browsers
+
+The app runs in the browser, and browsers differ: the JavaScript engine,
+CSS and SVG layout, storage rules (what an iframe may keep in
+`localStorage`), fonts and downloads. The dashboards and recent projects
+live in `localStorage`, written from Streamlit component iframes, so the
+storage rules matter most.
+
+## The journeys
+
+`tests/browser` drives the real app (started on a free local port) through
+two journeys:
+
+1. **The model viewer from the keyboard**: open the claims sample; the
+   model is an SVG with an accessible name, its region takes focus, `+`
+   enlarges it and `0` restores it.
+2. **Two projects through storage, a reload, an upload and a download**:
+   open project A (its dashboards reach `localStorage`), Save, reload the
+   page (they are still there), open project B on the same log, Save: the
+   downloaded settings carry B's dashboard, not A's.
+
+They are off by default. To run them:
+
+```powershell
+$env:PM4PY_UCM_BROWSER_TESTS = "1"; $env:BROWSER = "chromium"; $env:BROWSER_CHANNEL = "msedge"; python -m pytest tests/browser -v
+```
+
+`BROWSER` is `chromium`, `firefox` or `webkit` (Playwright's builds,
+`python -m playwright install <engine>`) or `safari`. `BROWSER_CHANNEL`
+(`msedge`, `chrome`) uses an installed browser instead of Playwright's
+Chromium.
+
+## In CI
+
+| Where | Engines | When |
+|---|---|---|
+| `tests.yml`, job `browsers` | Chromium, Firefox, WebKit (Playwright, Ubuntu) | every push and PR to `main` / `next` |
+| `safari.yml` | the real Safari (Selenium + `safaridriver`, macOS) | by hand, on a PR labelled `safari`, and when a release is published |
+
+**WebKit is not Safari.** Playwright's WebKit is a build of the engine: it
+catches engine differences in JavaScript, CSS and SVG, cheaply, on every
+PR. It does not have Safari's storage partitioning, its fonts or its
+download handling, and Playwright cannot drive Safari itself. That is
+`safari.yml`'s job. In Safari the download is caught as the `<a download>`
+Streamlit clicks and fetched in the page, which gives the same bytes
+without Safari's "allow downloads?" prompt.
+
+**iOS.** Every browser on an iPhone or iPad uses WebKit, so iOS users are
+Safari users whatever icon they tap. No job covers iOS; check the app on a
+real device (or a device cloud) before a release.
+
+**Edge and Chrome** share the engine; a difference between them is
+usually a setting: Edge's tracking prevention (it can block storage in
+iframes), an extension, the page zoom or default fonts, the theme, or an
+older version.
+
+## Before a release
+
+1. The `browsers` job is green on the release PR.
+2. Label the release PR `safari` (or run `safari.yml` by hand) and check
+   it is green.
+3. Open the app on an iPhone or iPad: a sample, the model, a dashboard.

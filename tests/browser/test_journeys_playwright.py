@@ -1,0 +1,135 @@
+"""The browser journeys in Playwright's engines: Chromium, Firefox, WebKit.
+
+WebKit here is Playwright's build of the engine, not Safari: it catches
+engine differences in JavaScript, CSS and SVG, not Safari's storage rules,
+fonts or downloads (``test_journeys_safari.py`` runs in the real Safari).
+"""
+import json
+import os
+import time
+
+import pytest
+
+from tests.browser.conftest import ENGINE, LOG_KEY, project_bundle
+
+pytestmark = pytest.mark.skipif(ENGINE == "safari",
+                                reason="Safari runs test_journeys_safari.py")
+
+
+@pytest.fixture(scope="module")
+def browser():
+    pw_api = pytest.importorskip("playwright.sync_api")
+    with pw_api.sync_playwright() as pw:
+        kind = getattr(pw, ENGINE)
+        opts = {}
+        if os.environ.get("BROWSER_CHANNEL"):
+            opts["channel"] = os.environ["BROWSER_CHANNEL"]
+        b = kind.launch(**opts)
+        yield b
+        b.close()
+
+
+@pytest.fixture
+def page(browser, app_url):
+    ctx = browser.new_context(viewport={"width": 1440, "height": 1000},
+                              accept_downloads=True)
+    p = ctx.new_page()
+    p.goto(app_url)
+    yield p
+    ctx.close()
+
+
+def _click_until(page, locator, appears, tries=6):
+    """Click ``locator`` until ``appears`` shows up. A click can land while
+    the app reruns (the dashboards bridge acknowledges a write with one),
+    which swallows it; retrying is the user's remedy too."""
+    from playwright.sync_api import TimeoutError as Timeout
+    for _ in range(tries):
+        try:
+            locator.first.click(timeout=30000)
+            appears.first.wait_for(state="attached", timeout=4000)
+            return
+        except Timeout:
+            continue
+    raise AssertionError(page.locator("body").inner_text()[-1500:])
+
+
+def test_the_model_viewer_zooms_from_the_keyboard(page):
+    """Open the claims sample; the model is an SVG with an accessible name,
+    its region takes keyboard focus, + enlarges it and 0 restores it."""
+    page.locator(".st-key-start_open_ClaimsPaymentLog button").click(
+        timeout=120000)
+    deadline = time.monotonic() + 150
+    stage = None
+    while stage is None:
+        for f in page.frames:
+            if f == page.main_frame:
+                continue
+            r = f.get_by_role("region", name="Arrow keys scroll", exact=False)
+            if r.count():
+                stage = r
+                break
+        assert time.monotonic() < deadline, page.locator(
+            "body").inner_text()[-1500:]
+        page.wait_for_timeout(250)
+    svg = stage.locator("svg").first
+    assert svg.get_attribute("aria-label")
+    stage.focus()
+    assert stage.evaluate("n => n === n.ownerDocument.activeElement")
+    width = svg.bounding_box()["width"]
+    page.keyboard.press("+")
+    page.wait_for_timeout(200)
+    assert svg.bounding_box()["width"] > width
+    page.keyboard.press("0")
+    page.wait_for_timeout(200)
+    assert abs(svg.bounding_box()["width"] - width) < 1
+
+
+def _open_project(page, path):
+    opener = page.locator(".st-key-open_btn_main button:visible")
+    _click_until(page, opener, page.locator("input[type=file]"))
+    page.locator("input[type=file]").first.set_input_files(str(path))
+    page.get_by_role("button", name="Open project", exact=True).click(
+        timeout=60000)
+    page.get_by_role("dialog").wait_for(state="hidden", timeout=60000)
+
+
+def _saved_settings(page, currency):
+    """The settings file Save downloads, once it is the open project's."""
+    deadline = time.monotonic() + 90
+    while True:
+        dl = page.locator(".st-key-save_settings_dl button:visible, "
+                          ".st-key-save_settings_dl a:visible")
+        _click_until(page, page.locator(".st-key-save_btn button:visible"),
+                     dl)
+        with page.expect_download(timeout=30000) as got:
+            dl.first.click()
+        saved = json.loads(got.value.path().read_text(encoding="utf-8"))
+        if saved["config"].get("currency") == currency:
+            return saved
+        assert time.monotonic() < deadline, saved
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(500)
+
+
+def test_projects_keep_their_dashboards_through_storage_and_reload(
+        page, tmp_path):
+    """Open A (CAD, "First board"): its dashboards reach the browser's
+    storage and survive a reload. Then open B (EUR, "Second board") on
+    the same log: the settings Save downloads carry B's board, not A's
+    (they did not before PR #253)."""
+    _open_project(page, project_bundle(tmp_path, "CAD", "First board"))
+    page.wait_for_function("k => localStorage.getItem(k) !== null",
+                           arg=LOG_KEY, timeout=60000)
+    a = _saved_settings(page, "CAD")
+    assert a["dashboards"]["registry"]["dashboards"][0]["name"] == \
+        "First board"
+    page.keyboard.press("Escape")
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    stored = page.evaluate("k => localStorage.getItem(k)", LOG_KEY)
+    assert stored and "First board" in stored, "storage lost on reload"
+    _open_project(page, project_bundle(tmp_path, "EUR", "Second board"))
+    b = _saved_settings(page, "EUR")
+    assert b["dashboards"]["registry"]["dashboards"][0]["name"] == \
+        "Second board"
