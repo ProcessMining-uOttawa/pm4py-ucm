@@ -66,14 +66,30 @@ def _open_claims(page):
     region, once the model is drawn."""
     sample = page.locator(".st-key-start_open_ClaimsPaymentLog button")
     sample.first.wait_for(timeout=120000)
-    deadline = time.monotonic() + 150
+    deadline = time.monotonic() + 240
     stage = None
     clicked = 0.0
+    clicks = 0
+    idle = page.locator(
+        '[data-testid="stApp"][data-test-script-state="notRunning"]')
     while stage is None:
         # A click that lands while the app reruns is lost (seen in CI on
-        # Chromium): click again while the start page is still showing.
-        if time.monotonic() - clicked > 15 and sample.count() and                 sample.first.is_visible():
+        # Chromium): wait for the app to be idle, and click again while
+        # the start page is still showing. In WebKit a click lost while
+        # the page was still connecting left the session deaf to every
+        # later one (CI, 2026-12-09, three times): after three clicks
+        # with no effect, load the page again.
+        if (time.monotonic() - clicked > 15 and sample.count()
+                and sample.first.is_visible()):
+            if clicks and clicks % 3 == 0:
+                page.reload()
+                sample.first.wait_for(timeout=120000)
+            try:
+                idle.first.wait_for(state="attached", timeout=10000)
+            except Exception:   # noqa: BLE001 - an older Streamlit: go on
+                pass
             sample.first.click()
+            clicks += 1
             clicked = time.monotonic()
         for f in page.frames:
             if f == page.main_frame:
@@ -143,6 +159,28 @@ def test_toolbar_buttons_keep_a_name_and_one_line_at_every_width(page):
             assert label[1] <= 1.5 * label[2], (width, name, label)
     assert page.locator('[data-testid="stMain"] img').evaluate_all(
         _NO_ALT) == 0
+
+
+def test_the_diagram_starts_in_the_first_screen(page):
+    """#269. On the claims sample the model's diagram begins inside the
+    window at a desktop, a laptop and a phone size: the view's paragraph,
+    the finished status box and a stacked toolbar once pushed it below
+    (952 px down on a 768 px laptop screen)."""
+    _open_claims(page)
+    for width, height in ((1440, 900), (1024, 768), (390, 844)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(1500)
+        page.evaluate("() => { const m = document.querySelector("
+                      "'[data-testid=stMain]'); if (m) m.scrollTo(0, 0); "
+                      "window.scrollTo(0, 0); }")
+        page.wait_for_timeout(300)
+        tops = page.locator('[data-testid="stMain"] iframe').evaluate_all(
+            "els => els.map(e => e.getBoundingClientRect())"
+            ".filter(r => r.height > 200).map(r => Math.round(r.top))")
+        assert tops, (width, "no diagram frame")
+        assert tops[0] < height, (width, height, tops[0])
+        bar = page.locator(".st-key-model_toolbar").bounding_box()
+        assert bar["y"] + bar["height"] <= tops[0] + 4, (width, bar, tops[0])
 
 
 def _open_project(page, path):

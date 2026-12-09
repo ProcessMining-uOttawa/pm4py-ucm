@@ -2214,7 +2214,7 @@ st.markdown(
       .pm-pre-strip {
         font-size:13px; color:var(--pm-pre-fg); background:var(--pm-pre-bg);
         border:1px solid var(--pm-pre-bd); border-radius:8px;
-        padding:6px 12px; margin:0 0 10px;
+        padding:4px 12px; margin:0 0 6px;
       }
       .pm-pre-strip a { color:var(--pm-pre-fg); font-weight:600;
                         text-decoration:underline; }
@@ -2242,6 +2242,24 @@ st.markdown(
       .pm-log__chip--flt { background:#fde8e8; color:#b42318; }
       /* The table-mapping fallback panel, while a mapping is applied (#191). */
       .st-key-csv_panel_hidden { display: none !important; }
+      /* On a phone Streamlit stacks a row's columns, and the toolbar became
+         four full-width rows above the diagram (#269). Its buttons are
+         icons at that width: they fit on one row. */
+      @media (max-width: 640px) {
+        .st-key-model_toolbar [data-testid="stHorizontalBlock"] {
+          flex-wrap: nowrap !important; gap: 6px;
+        }
+        .st-key-model_toolbar [data-testid="stColumn"] {
+          min-width: 0 !important; width: auto !important;
+          flex: 0 1 auto !important;
+        }
+        .st-key-model_toolbar [data-testid="stColumn"]:first-child {
+          flex: 1 1 auto !important;
+        }
+        .st-key-model_toolbar [data-testid="stColumn"]:nth-child(3) {
+          display: none;
+        }
+      }
       /* The Model toolbar (#197): when it is narrow (a narrow window, or the
          rail open on a laptop), its buttons keep their icons and drop their
          words, which would otherwise wrap one letter per line. The words
@@ -6637,10 +6655,10 @@ with st.sidebar:
 # stable app.
 if _PRERELEASE:
     st.markdown(
-        f'<div class="pm-pre-strip"><b>Pre-release</b> — pm4py-ucm '
-        f'{_html_escape_min(_version)} ({_PRERELEASE}), the new interface '
-        f'under development. Features and saved projects may still change. '
-        f'The stable version: <a href="{_STABLE_APP_URL}" target="_blank" '
+        f'<div class="pm-pre-strip"><b>Pre-release</b> pm4py-ucm '
+        f'{_html_escape_min(_version)} ({_PRERELEASE}): features and '
+        f'saved projects may still change. Stable version: '
+        f'<a href="{_STABLE_APP_URL}" target="_blank" '
         f'rel="noopener">pm4py-ucm.streamlit.app</a>.</div>',
         unsafe_allow_html=True)
 _viewbar_slot = st.container()
@@ -8826,8 +8844,12 @@ if st.session_state.pop("_decomp_requested", False):
     _decomp_window(_decomp_tree, bool(split_attribute))
 
 # ---- Mine UCM (for Model tab) ----------------------------------------------
+# The status box shows the phases while they run. Once mining is done it
+# says only "Done." and costs a line above every view (#269): it is
+# cleared. A failure leaves it, with the error below.
+_mine_status_slot = st.empty()
 try:
-    with st.status("Mining UCM...", expanded=True) as status:
+    with _mine_status_slot.status("Mining UCM...", expanded=True) as status:
         if (prune_spec and not split_attribute
                 and st.session_state.get("_prune_warm_fp") != _replay_fp):
             # The unpruned tree's replay, with progress: _pruned_tree needs
@@ -8885,6 +8907,7 @@ try:
                 calendar_json=clock_calendar_json,
             )
         status.update(label="Done.", state="complete")
+    _mine_status_slot.empty()
 except Exception as exc:
     st.error(f"Mining failed: {type(exc).__name__}: {exc}")
     with st.expander("Show technical details"):
@@ -9067,6 +9090,19 @@ with st.sidebar:
         _guide_dialog(_guide_facts(), _view)
 
 # ---- Views -----------------------------------------------------------------
+# What a view is for sits behind the "?" of its first line (#269): as a
+# paragraph under the heading it pushed the Model view's diagram off the
+# first screen.
+_VIEW_ABOUT = {
+    "Model": (
+        "Inductive-mine a Use Case Map (UCM) from the loaded event log, "
+        "preview it in UCM or BPMN notation (click a stub to navigate its "
+        "sub-maps), and download the vector SVG, a raster PNG, or the "
+        "jUCMNav `.jucm`. Synthesize executable scenarios and mine "
+        "attribute-partitioned model families in the other views. "
+        f"{_version_text} — by [Daniel Amyot](https://damyot.github.io/), "
+        "University of Ottawa, Canada."),
+}
 st.markdown(
     f'<div class="pm-viewhead">{_view}</div>', unsafe_allow_html=True,
 )
@@ -9081,16 +9117,6 @@ _guide_inline(_view, here=_view)
 
 # ===== Model view ==========================================================
 if _view == "Model":
-    st.subheader("Mine a Use Case Map model")
-    st.caption(
-        "Inductive-mine a Use Case Map (UCM) from the loaded event log, "
-        "preview it in UCM or BPMN notation (click a stub to navigate its "
-        "sub-maps), and download the vector SVG, a raster PNG, or the "
-        "jUCMNav `.jucm`. Synthesize executable scenarios and mine "
-        "attribute-partitioned model families in the other views. "
-        f"{_version_text} — by [Daniel Amyot](https://damyot.github.io/), "
-        "University of Ottawa, Canada."
-    )
     # Activities / cases / events read "selected / total" when a log filter
     # is active (so the effect of a filter is visible at a glance), and just
     # the count otherwise. Notation and decomposition are in the diagram
@@ -9118,9 +9144,11 @@ if _view == "Model":
         f"**{_post_profile.seq_variants:,}** variants · "
         f"**{mined['n_maps']}** map{'s' if mined['n_maps'] != 1 else ''} · "
         f"**{mined['n_nodes']}** nodes",
-        help="Selected / total when a log filter is active. Variants are "
-             "the distinct activity sequences in the log being mined — what "
-             "drives mining cost; filter the log to bring them down.")
+        help=_VIEW_ABOUT["Model"] + "\n\n"
+             "**The counts.** Selected / total when a log filter is active. "
+             "Variants are the distinct activity sequences in the log being "
+             "mined — what drives mining cost; filter the log to bring them "
+             "down.")
 
     # Every count above is only as good as the column mapping, and a wrong
     # mapping yields plausible numbers rather than an error — so keep the

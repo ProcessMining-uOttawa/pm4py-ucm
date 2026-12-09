@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — the diagram in the first screen (#269)
+
+- **The Model view's diagram starts higher.** On the claims sample its top
+  edge moved from 772 to 520 px on a 1440 × 900 window, from 952 to 677 px
+  on a 1024 × 768 laptop (it was below the fold) and from 1,321 to 762 px
+  on a 390 × 844 phone (also below). Four things made room:
+  - the view's title and introductory paragraph are behind the **?** of
+    the counts line, with the explanation of the counts;
+  - the mining status box is cleared once mining is done (it said only
+    "Done."); it stays while mining runs and when it fails;
+  - the sentence on how many cases fit the model keeps its first two
+    statements on one line, the consequence behind its **?** (the longer
+    forms, when cases are not counted or the fit is low, are unchanged);
+  - on a phone the Model toolbar stays on one row (its buttons are icons
+    at that width) instead of four stacked rows.
+- The pre-release notice is shorter.
+- A browser journey holds it: at the three sizes the diagram begins inside
+  the window.
+
 ### Added — what to read beside a comparison (#263)
 
 - **Compare** names a side that has few cases: when a member has fewer
