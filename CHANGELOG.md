@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — what to read beside a comparison (#263)
+
+- **Compare** names a side that has few cases: when a member has fewer
+  cases than the project's *Smallest group* (5 unless changed), one line
+  under the figures says which side, with its number of cases, and that a
+  mean over so few moves a lot with one case. It says nothing when both
+  sides are large enough. With durations on the working clock, one line
+  names the clock.
+- Where case counts already were, for the record: the *Cases* card and
+  `n=` under each picture in Compare, the *Cases* column of the
+  Organisation tables, `n_cases` in the family report, and the tooltip of
+  each bar or cell of a segmented dashboard widget.
+
 ### Changed — reproducible builds (#270)
 
 - Every action in the CI workflows is named by commit, with its tag in a
