@@ -67,8 +67,12 @@ computed from it expires.
 - The expiry, the upload limit, and how much memory the server has for
   the largest log you expect (the app has no guard beyond the upload size).
 - Whether the process's output is kept, where, and for how long.
-- The version you run, and when you update it. Each release carries the
-  versions its tests ran with, when the release has them attached.
+- The version you run, and when you update it. From 0.10.0rc5 on, each
+  release carries `constraints-<version>.txt`, the exact package versions
+  its app was tested with: `pip install -c constraints-<version>.txt -r
+  web/requirements.txt` installs that set rather than whatever the ranges
+  in `web/requirements.txt` resolve to that day. Graphviz is a system
+  package; the file's header names the version of the build.
 - Whether personal data may be processed there at all: that is a decision
   for your institution's privacy and security officers, on your
   deployment, not something this page or the app can settle. Until it is
