@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — running your own instance (#271)
+
+- `docs/deployment.md`: for whoever installs the web app for a team. What
+  the app does not provide (sign-in, separation between users or teams,
+  TLS, quotas, an audit log, storage), what it keeps and where (the
+  session, the cache shared by the process, the visitor's browser), the
+  settings an operator has (`PM4PY_UCM_CACHE_TTL_MINUTES`, the upload
+  size) and their defaults on a private server (no expiry, 1 GB), and what
+  is the operator's to decide. Linked from `docs/privacy.md`,
+  `docs/README.md` and `web/README.md`.
+
 ### Added — exercises in the tutorials (#267)
 
 - Seventeen exercises across the six demo notebooks: seven in the main

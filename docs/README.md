@@ -40,6 +40,7 @@ reading. Each says which it is under its title.
 | what a saved project contains, or how to add a setting to the app | [`sessions.md`](sessions.md) |
 | how the app turns a session into a Python script or notebook | [`code_export.md`](code_export.md) |
 | how to share a log or project without its case IDs and people's names | [`privacy.md`](privacy.md) |
+| what to provide yourself when you install the app for a team | [`deployment.md`](deployment.md) |
 | what 🧭 Next steps suggests, and how to change its rules | [`next_steps.md`](next_steps.md) |
 | how the Python object model fits together | [the class diagram](#the-ucm-class-diagram) |
 | how the packages, the web app and the external systems fit together, and where the design drifts | [`architecture/`](architecture/index.html) |
@@ -80,6 +81,7 @@ Notebooks: [`pm4py_ucm_tutorial.ipynb`](../demo/pm4py_ucm_tutorial.ipynb),
 |---|---|---|---|
 | [`sessions.md`](sessions.md) | Design note (built in 0.7.1) | Saving, sharing and resuming a project: the session parameter registry, the drift guard that stops a new setting being silently dropped, file formats, migration, and the dashboards bridge. §17 is the checklist for adding a setting. | [`test_sessions.py`](../tests/test_sessions.py), [`test_sessions_registry.py`](../tests/test_sessions_registry.py) |
 | [`privacy.md`](privacy.md) | Guide (V7, #186) | Pseudonymising case IDs, resources, roles and attributes, and shifting dates, before sharing: what is numbered how, the order it applies in, what a bundle ships, why it is not anonymisation. | [`test_privacy.py`](../tests/test_privacy.py), [`test_privacy_leaks.py`](../tests/test_privacy_leaks.py) |
+| [`deployment.md`](deployment.md) | Guide (V7, #271) | Running the web app on a server of your own: what it does not provide (sign-in, separation between users, TLS, quotas, an audit log), what it keeps and where (the session, the shared cache, the browser), the settings an operator has (cache expiry, upload size), and what is the operator's to decide. | None: a statement of limits, checked by reading `web/ucm_app/hosting.py` and `.streamlit/config.toml` |
 | [`accessibility.md`](accessibility.md) | Audit and statement (V7) | The web app against WCAG 2.1 AA: what an axe-core scan and a keyboard pass found, what is ours and what is Streamlit's, a comparison with commercial tools, the first fixes, and a draft statement. | [`test_v7_smoke.py`](../tests/test_v7_smoke.py) (the rail's link) |
 | [`next_steps.md`](next_steps.md) | Guide (V7, #194) | The 🧭 Next steps window: the journey, the rule table (stages, conditions, evidence, actions), how to change order, wording, thresholds and granularity, and the journey drawn as a Use Case Map from the same table. | [`test_guide.py`](../tests/test_guide.py) |
 | [`code_export.md`](code_export.md) | Design note (built in 0.7.3; the optional LLM comment pass is not) | Exporting a session as a runnable Python script or notebook: the registry → code mapping and the property that the script reproduces what the app showed. | [`test_sessions_codegen.py`](../tests/test_sessions_codegen.py) |

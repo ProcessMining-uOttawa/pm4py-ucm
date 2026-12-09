@@ -237,7 +237,7 @@ already received the original log. So where the app runs matters.
 |---|---|
 | **Your own machine** (`streamlit run web/streamlit_app_v7.py`) | It never leaves the machine. Results stay cached until the app stops. |
 | **The public app** (Streamlit Community Cloud) | It is sent to a server in the United States, run by Streamlit (Snowflake), not by the authors. It is held in memory, and in temporary files deleted as soon as they are read. It is not stored, logged or sent anywhere else, and the app has no usage tracking. What is computed from it **expires after 2 hours**. |
-| **A server of your own** | As the public app, on your server; you set the expiry (below). |
+| **A server of your own** | As the public app, on your server; you set the expiry (below). The app has no sign-in and does not separate users: [`deployment.md`](deployment.md) says what is yours to provide. |
 
 The window that takes a log says which of the three applies.
 
