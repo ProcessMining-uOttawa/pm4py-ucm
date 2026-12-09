@@ -466,6 +466,18 @@ into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
 
+**The Save… window stays open** (2026-12-09, PR #274). `_SAVE_OPEN`
+(`_save_open`) is set by `_save_dialog` and cleared by Close, by
+`_save_dismissed` (the dialog's `on_dismiss`) and by a guide button that
+leaves the window (`_guide_inline`); the draw site reopens the window
+while it is set. If another window was already opened in that run,
+Streamlit raises on the second one: `_save_dialog(requested=False)` drops
+the flag and swallows that one error. The other windows are still drawn
+only in the run that asks for them. Trap: after a button whose handler
+calls `st.rerun()` inside a dialog, AppTest keeps a stale copy of the
+dialog and the next `run()` raises on its widgets: check session state
+and end the test there.
+
 **Non-functional assessment, triaged** (2026-12-09). The 27 candidates
 became issues #259–#271; the institutional ones (deployment profile,
 retention rehearsal, concurrency, governance) and the studies with people

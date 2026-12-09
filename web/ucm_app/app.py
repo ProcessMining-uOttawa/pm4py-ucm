@@ -3691,9 +3691,32 @@ def _recent_list() -> None:
 # event log, under one name. Opened from the rail's Save… button; drawn at the
 # end of the rail, where the session's settings have been gathered.
 
-def _save_dialog(doc, dash_snapshot):
-    """Open the Save… window for the project ``doc`` (built by the gather)."""
-    _save_window(doc, dash_snapshot)
+#: Set while the Save… window is open. A window is drawn only in a run
+#: that calls it, and the app starts runs by itself (the dashboards bridge
+#: acknowledging a write, just after a project is opened): without this the
+#: window closed under the user's hand. Cleared by Close, by Escape or ✕
+#: (``_save_dismissed``) and by a guide button that leaves the window.
+_SAVE_OPEN = "_save_open"
+
+
+def _save_dismissed() -> None:
+    st.session_state.pop(_SAVE_OPEN, None)
+
+
+def _save_dialog(doc, dash_snapshot, requested: bool = True):
+    """Open the Save… window for the project ``doc`` (built by the gather).
+    ``requested`` is False when it is only kept open across a run that did
+    not ask for it: if that run opened another window, this one gives way
+    (Streamlit shows one window at a time)."""
+    from streamlit.errors import StreamlitAPIException
+    ss = st.session_state
+    ss[_SAVE_OPEN] = True
+    try:
+        _save_window(doc, dash_snapshot)
+    except StreamlitAPIException as exc:
+        ss.pop(_SAVE_OPEN, None)
+        if requested or "dialog" not in str(exc).lower():
+            raise
 
 
 def _bytes_text(n: int) -> str:
@@ -3832,6 +3855,7 @@ def _guide_inline(ctx: str, here: Optional[str] = None) -> None:
                 elif c2.button(a.label, key=key, width="stretch",
                                type="tertiary" if status != "now"
                                else "secondary"):
+                    ss.pop(_SAVE_OPEN, None)     # the button leaves Save…
                     _guide_do(r.id, facts)
                     st.rerun()
             if here and here in _guide.WINDOWS:
@@ -4140,7 +4164,7 @@ def _start_page() -> None:
         f'<div class="pm-start-journey">{chips}</div>')
 
 
-@st.dialog("Save or export", width="large")
+@st.dialog("Save or export", width="large", on_dismiss=_save_dismissed)
 def _save_window(doc, dash_snapshot):
     ss = st.session_state
     log_name, file_hash = doc.log.name, doc.log.sha256
@@ -4303,6 +4327,7 @@ def _save_window(doc, dash_snapshot):
             ss["_save_requested"] = True      # come back to this window
             st.rerun()
     if f_close.button("Close", width="stretch", key="save_close"):
+        ss.pop(_SAVE_OPEN, None)
         st.rerun()
     _guide_inline("save", here="save")
 
@@ -9020,11 +9045,13 @@ with st.sidebar:
         _proj_error = _proj_exc
     _save_ctx.update(filter_spec=filter_spec, csv_columns=csv_columns,
                      dropped=tuple(mined.get("dropped_case_ids") or ()))
-    if st.session_state.pop("_save_requested", False):
+    _save_asked = st.session_state.pop("_save_requested", False)
+    if _save_asked or st.session_state.get(_SAVE_OPEN):
         if _proj_doc is None:
+            st.session_state.pop(_SAVE_OPEN, None)
             st.warning(f"Project save unavailable: {_proj_error}")
         else:
-            _save_dialog(_proj_doc, _dash_snapshot)
+            _save_dialog(_proj_doc, _dash_snapshot, requested=_save_asked)
     # 🧭 Next steps (#194): the project's fingerprint says what is unsaved.
     try:
         st.session_state["_guide_cfg_fp"] = _arg_fingerprint(
