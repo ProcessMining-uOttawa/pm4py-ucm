@@ -45,9 +45,16 @@ def _click_until(page, locator, appears, tries=6):
     which swallows it; retrying is the user's remedy too."""
     from playwright.sync_api import TimeoutError as Timeout
     for _ in range(tries):
+        # A window that opened late (a cold server) covers the button: the
+        # next click then never lands, so look before clicking again.
+        if appears.count():
+            return
         try:
-            locator.first.click(timeout=30000)
-            appears.first.wait_for(state="attached", timeout=4000)
+            locator.first.click(timeout=10000)
+        except Timeout:
+            pass
+        try:
+            appears.first.wait_for(state="attached", timeout=6000)
             return
         except Timeout:
             continue
