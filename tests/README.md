@@ -1,6 +1,6 @@
 # Test suite
 
-**2681 tests** across **100 modules**, grouped by area below. Counts are pytest-collected items (parametrised cases counted individually), so they match `pytest` exactly.
+**2689 tests** across **101 modules**, grouped by area below. Counts are pytest-collected items (parametrised cases counted individually), so they match `pytest` exactly.
 
 > Regenerate this file with `python tests/gen_readme.py` after adding or removing tests. Purposes are the first sentence of each module's docstring; edit the docstring, not this table.
 
@@ -71,6 +71,7 @@
 |  | [`test_bundled_csv_samples.py`](test_bundled_csv_samples.py) | The CSV logs bundled in ``web/samples`` must mine straight after *Load sample*: the column auto-detection has to land on the case, activity and timestamp columns without the user touching the mapping. | 3 |
 |  | [`test_business_calendar.py`](test_business_calendar.py) | The business calendar — stage 2 of cost analysis (issue #175). | 45 |
 |  | [`test_case_filters.py`](test_case_filters.py) | Cleaning filters (#185): complete cases, trace length, cases with or without activities — public helpers, and the effect on a log cut by a window. | 6 |
+|  | [`test_compare_notes.py`](test_compare_notes.py) | What the Compare view says beside its figures (#263): a side with few cases is named with its number, and durations with their clock. | 7 |
 |  | [`test_cost.py`](test_cost.py) | Cost analysis, stage 0 (issue #175): costs the log already carries. | 17 |
 |  | [`test_cost_along_model.py`](test_cost_along_model.py) | Cost along the model and per scenario (issue #175). | 10 |
 |  | [`test_cost_details.py`](test_cost_details.py) | Edge cases of the cost module (docs/metrics.md §11) the main suite in ``test_cost.py`` does not reach: which columns are proposed as costs, the no-cost Series, and ``cost_by`` on events that lack a cost or an attribute. | 10 |
@@ -112,15 +113,15 @@
 |  | [`test_tips.py`](test_tips.py) | The start page's "Did you know?" line: tips drawn from the guide. | 4 |
 |  | [`test_traversal_details.py`](test_traversal_details.py) | Details of traversal counting the main suite (``test_traversal.py``) leaves open: the bounds on alignment repair (docs/metrics.md §9.4) on a clock that does not move, the order sequences are aligned in, the fallback to the Petri-net search, the reuse of parse tables and repair hints, the ``"auto"`` budget, and loops with one or three children. | 28 |
 |  | [`test_v7_launcher.py`](test_v7_launcher.py) | The V7 launcher's module refresh (web/streamlit_app_v7.py): a source change drops the cached helpers, but never while another session's run is importing or using them (the ``KeyError: 'ucm_app'`` race). | 7 |
-|  | [`test_v7_projects.py`](test_v7_projects.py) | Opening projects in the real V7 app (Streamlit's test harness). | 18 |
+|  | [`test_v7_projects.py`](test_v7_projects.py) | Opening projects in the real V7 app (Streamlit's test harness). | 19 |
 |  | [`test_v7_smoke.py`](test_v7_smoke.py) | The V7 web app starts (web/streamlit_app_v7.py). | 10 |
 |  | [`test_views.py`](test_views.py) | The view registry behind the V7 view bar (``web/ucm_app/views.py``, #187). | 12 |
 |  | [`test_wide_logs.py`](test_wide_logs.py) | Wide logs (#183): one row per case, a timestamp column per milestone. | 18 |
 |  | [`test_wide_open.py`](test_wide_open.py) | The Open window's wide layout (#183): its pure helpers and the sample. | 6 |
 |  | [`test_windows.py`](test_windows.py) | The V7 window pattern (``web/ucm_app/windows.py``, #196): drafts seeded on open, committed on Apply, dropped on Cancel — tested on a plain dict, as the module is written to be. | 11 |
 |  | [`test_workflows.py`](test_workflows.py) | The CI workflows name every action by commit (#270). | 1 |
-| | _Other subtotal_ | | **925** |
-| | **Total** | | **2681** |
+| | _Other subtotal_ | | **933** |
+| | **Total** | | **2689** |
 
 See the repository [`README.md`](../README.md#testing) for how to run the suite, and [`docs/metrics.md`](../docs/metrics.md) for the metric definitions the validation tests enforce.
 

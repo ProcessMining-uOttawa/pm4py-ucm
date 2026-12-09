@@ -251,3 +251,38 @@ def test_the_app_keeps_performer_codes_apart():
     df = logdata._load_log_df(csv, "csv", ("case", "step", "end", "",
                                            "worker"), "codes-007")
     assert sorted(df["org:resource"].astype(str)) == ["007", "7"]
+
+
+def test_the_compare_tab_names_a_side_with_few_cases():
+    """#263. Two teams, one with two cases: under the figures the Compare
+    tab says which side is small, with its number of cases, and says
+    nothing about the other."""
+    import pandas as pd
+    t0 = pd.Timestamp("2026-03-02 09:00")
+    rows = []
+    for i, (team, hours) in enumerate([("X", 9), ("X", 11)] + [("Y", 2)] * 10):
+        for act, at_h in (("Receive", 0), ("Decide", hours)):
+            stamp = t0 + pd.Timedelta(days=i, hours=at_h)
+            rows.append({"case": f"c{i}", "step": act, "team": team,
+                         "end": stamp.strftime("%Y-%m-%d %H:%M")})
+    data = pd.DataFrame(rows).to_csv(index=False).encode("utf-8")
+    doc = ProjectDoc(
+        LogRef("upload", "teams.csv", "csv", "",
+               ["case", "step", "end", "", ""]),
+        {"family_attrs": ["team"], "family_min_cases": 1,
+         "active_view": "Family"})
+    at = AppTest.from_file(str(APP), default_timeout=300)
+    loaded, (name, payload) = load(save_bundle(doc, "teams.csv", data))
+    at.session_state["pending_project"] = dict(
+        config=loaded.config, log_bytes=payload, log_name=name,
+        log_source="upload", csv_columns=loaded.log.csv_columns)
+    at.run()
+    at.run()                        # the resumed family is mined once
+    assert not at.exception, [e.value for e in at.exception]
+    at.session_state["family_tab"] = ":material/balance: Compare"
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    notes = [c.value for c in at.caption if "a mean over fewer than" in c.value]
+    assert len(notes) == 1, [c.value for c in at.caption][-12:]
+    assert "**A** (X) has 2 cases" in notes[0]
+    assert "(Y)" not in notes[0]

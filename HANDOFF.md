@@ -466,6 +466,18 @@ into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
 
+**Notes beside a comparison** (2026-12-09, #263).
+`ucm_app/compare.py` (`comparison_notes`, pure): the Compare tab shows
+its lines under the cards, a side with fewer cases than `_min_group()`
+(the project's *Smallest group*, shared with the export check) and the
+working clock. Said only when it applies: the maintainer declined a
+standing disclaimer in the footer earlier. The inventory found case
+counts already shown everywhere else; a segmented dashboard widget shows
+them in its tooltips only. To exercise the Compare tab in AppTest: a
+project with `family_attrs` and `active_view` "Family" auto-mines the
+family on the second run, then set `family_tab` to the Compare label
+(`tests/test_v7_projects.py`).
+
 **Pinned actions and a constraints file** (2026-12-09, #270). Workflow
 actions are pinned by commit with the tag in a comment; to update one,
 resolve the new tag (`gh api repos/<owner>/<repo>/commits/<tag> -q .sha`)

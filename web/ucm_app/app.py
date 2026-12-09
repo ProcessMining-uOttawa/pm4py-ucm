@@ -92,6 +92,7 @@ from ucm_app import wide as _wide
 from ucm_app import tips as _tips
 from ucm_app import costwin as _costwin
 from ucm_app import calwin as _calwin
+from ucm_app import compare as _compare
 from pm4py_ucm.util.wide import (  # noqa: E402
     layout_missing_columns as _wide_missing,
     milestone_activity as _wide_activity,
@@ -10632,6 +10633,16 @@ if _view == "Family":
                             delta_color=_dcolor if _d else "off",
                             help="A → B; the delta is B minus A.",
                         )
+                    # What to read beside the figures (#263): said only
+                    # when it applies, a side with few cases, or durations
+                    # on the working clock.
+                    for _note in _compare.comparison_notes(
+                            (("A", _A.label, _A.n_cases),
+                             ("B", _B.label, _B.n_cases))[:1 if _ia == _ib
+                                                           else 2],
+                            _min_group(), bool(clock_calendar_json),
+                            bool(_stats.has_timestamps)):
+                        st.caption(":material/info: " + _note)
                     if _ia != _ib:
                         _verdict = _stats.pair_verdict(_ia, _ib)
                         st.markdown(

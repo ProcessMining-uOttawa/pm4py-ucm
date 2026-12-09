@@ -278,8 +278,13 @@ team B handled ten that waited 2 h each. The means are 10 h and 2 h, a
 ratio of five, and it rests on two cases: one more ordinary case in A
 would move its mean by hours. The number of cases is shown with each
 group (the *Cases* card in Compare, `n=` under each picture, the *Cases*
-column in the Organisation tables, `n_cases` in the family report); a
-family leaves out groups below its minimum number of cases.
+column in the Organisation tables, `n_cases` in the family report, the
+tooltip of each bar or cell of a segmented dashboard widget); a family
+leaves out groups below its minimum number of cases. When a side of
+**Compare** has fewer cases than the project's *Smallest group* (*Filter
+the log… › Privacy*, 5 unless changed), the view says so under its
+figures, naming the side and its number of cases; it says nothing
+otherwise.
 
 **What kind of cases.** A's two cases may be the complex ones, sent to A
 because A handles complex cases. The log records that they waited, not
@@ -289,7 +294,8 @@ groups is a place to look, not a finding about the people in them.
 
 **Which clock.** A wait from Friday 16:00 to Monday 10:00 is 66 hours on
 the wall clock and 2 working hours on a 09:00 to 17:00 weekday calendar
-(§11.5). Compare groups on one clock, and name it when reporting.
+(§11.5). Compare groups on one clock, and name it when reporting:
+**Compare** names the working clock under its figures when it is on.
 
 A small group is also a privacy matter: a role held by two people, cut by
 weekday and case type, can show one person's work
