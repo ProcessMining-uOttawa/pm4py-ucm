@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — reproducible builds (#270)
+
+- Every action in the CI workflows is named by commit, with its tag in a
+  comment (`actions/checkout@<sha> # v5`): a tag can be moved by its
+  owner, a commit cannot. `tests/test_workflows.py` keeps it so.
+- Each release (and pre-release) gets `constraints-<version>.txt` attached
+  by the new `constraints.yml` workflow: `pip freeze` of what the
+  deployment installs, after the app's start-up tests passed on that set,
+  headed by the Python and Graphviz versions of the build. `pip install
+  -c constraints-<version>.txt -r web/requirements.txt` reproduces it.
+
 ### Added — running your own instance (#271)
 
 - `docs/deployment.md`: for whoever installs the web app for a team. What

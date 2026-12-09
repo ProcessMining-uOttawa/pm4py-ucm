@@ -466,6 +466,14 @@ into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
 
+**Pinned actions and a constraints file** (2026-12-09, #270). Workflow
+actions are pinned by commit with the tag in a comment; to update one,
+resolve the new tag (`gh api repos/<owner>/<repo>/commits/<tag> -q .sha`)
+and change both. `constraints.yml` runs on a published release (attaches
+`constraints-<version>.txt`) and by hand (artifact only). It could not be
+run before its first release: check the asset on the release after it is
+published, and read the run if it is missing.
+
 **Exercises in the notebooks** (2026-12-09, #267). Seventeen, as cells
 whose ids start with `ex-<notebook>-<n>`: `-q` (markdown, the answer in a
 `<details>` block), `-setup` (the tiny log, visible), `-answer` (code,

@@ -151,6 +151,14 @@ distribution" for a minute or two. A stale local index has produced that error
 for a release that was already live — twice. Poll until it resolves rather than
 reporting the release on the strength of the upload alone.
 
+A published release (a pre-release too) also starts `constraints.yml`,
+which attaches `constraints-<version>.txt` to it: the versions the app was
+tested with. Check it is there, whatever happens at the gate:
+
+```bash
+gh release view v<version> --json assets -q '.assets[].name'
+```
+
 ## 8. Afterwards
 
 Streamlit Community Cloud redeploys from `main` on its own; the maintainer
