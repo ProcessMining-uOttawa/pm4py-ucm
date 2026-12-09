@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — a repeatable benchmark (#266)
+
+- `tools/benchmark.py` times a whole task (open, the privacy step and a
+  filter, the export check, the model with its replay-based counts and
+  pictures, the pseudonymised bundle) on synthetic logs of three shapes:
+  few variants, many variants, forty attribute columns. One CSV row per
+  shape, state (cold, warm) and stage: wall time, process CPU time, peak
+  memory, the log's size and the versions. `--baseline <csv>` prints each
+  row's ratio to an earlier run on the same machine, `--max-ratio` turns
+  it into an exit code. Opt-in: neither the suite nor CI runs the
+  measurement. `docs/miner_performance.md` §7 has one machine's figures
+  (`docs/benchmark-reference.csv`) and how far two runs of the same code
+  differ.
+
 ### Tests — the parity corpus (#265)
 
 - `tests/test_parity.py` computes thirteen tiny synthetic projects three

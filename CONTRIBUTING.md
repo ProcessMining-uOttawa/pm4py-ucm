@@ -33,7 +33,7 @@ streamlit run web/streamlit_app.py
 | `docs/` | Specifications and design notes ([`docs/README.md`](docs/README.md) indexes them). |
 | `demo/` | Tutorial notebooks and two sample logs ([`demo/README.md`](demo/README.md)). |
 | `examples/` | Three short scripts: a UCM built by hand, inductive mining, scenario synthesis. |
-| `tools/` | `release_check.py` (is the tree ready to release?), `cache_audit.py` (is the app's caching sound?), `run_notebooks.py`, `layout_check.py`, `guide_journey_ucm.py`, and the two generators of the overviews in `docs/`, `architecture_page.py` and `goals_page.py`. |
+| `tools/` | `release_check.py` (is the tree ready to release?), `cache_audit.py` (is the app's caching sound?), `run_notebooks.py`, `benchmark.py` (times a whole task on synthetic logs of several shapes; opt-in), `layout_check.py`, `guide_journey_ucm.py`, and the two generators of the overviews in `docs/`, `architecture_page.py` and `goals_page.py`. |
 
 ## Before you open a pull request
 
