@@ -36,7 +36,7 @@ pm4py_ucm.write_bpmn(ucm, "running-example.bpmn")  # opens in bpmn.io, Camunda
 **Ways to get started:**
 
 - **The web app**, hosted at https://pm4py-ucm.streamlit.app/ — click, don't code: upload an XES, CSV, Excel or Parquet log, tune the miner, download the result. See [Web front-end](#web-front-end).
-- **Five Jupyter tutorials** in [`demo/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/README.md), on two sample logs shipped with the repository:
+- **Six Jupyter tutorials** in [`demo/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/README.md), on two sample logs shipped with the repository ([where to start](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/README.md#where-to-start)):
   - [`pm4py_ucm_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/pm4py_ucm_tutorial.ipynb) — discovery, UCM/BPMN rendering, `.jucm`/`.png`/`.svg` and BPMN 2.0 export, performer mining, hierarchical decomposition, `.jucm` round-trips.
   - [`scenario_synthesis_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/scenario_synthesis_tutorial.ipynb) — concurrency-aware variants, loop counters, and both OR-fork condition encodings (variant-driven and data-driven).
   - [`model_families_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/model_families_tutorial.ipynb) — one model per attribute value, the dynamic-stub umbrella, performance overlays and heat-map, pairwise comparison, the family statistics report.

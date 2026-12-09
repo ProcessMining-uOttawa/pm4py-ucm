@@ -54,9 +54,9 @@ def _click_until(page, locator, appears, tries=6):
     raise AssertionError(page.locator("body").inner_text()[-1500:])
 
 
-def test_the_model_viewer_zooms_from_the_keyboard(page):
-    """Open the claims sample; the model is an SVG with an accessible name,
-    its region takes keyboard focus, + enlarges it and 0 restores it."""
+def _open_claims(page):
+    """Open the claims sample from the start page; the model viewer's
+    region, once the model is drawn."""
     sample = page.locator(".st-key-start_open_ClaimsPaymentLog button")
     sample.first.wait_for(timeout=120000)
     deadline = time.monotonic() + 150
@@ -65,20 +65,30 @@ def test_the_model_viewer_zooms_from_the_keyboard(page):
     while stage is None:
         # A click that lands while the app reruns is lost (seen in CI on
         # Chromium): click again while the start page is still showing.
-        if time.monotonic() - clicked > 15 and sample.count() and \
-                sample.first.is_visible():
+        if time.monotonic() - clicked > 15 and sample.count() and                 sample.first.is_visible():
             sample.first.click()
             clicked = time.monotonic()
         for f in page.frames:
             if f == page.main_frame:
                 continue
             r = f.get_by_role("region", name="Arrow keys scroll", exact=False)
-            if r.count():
+            try:
+                found = r.count()
+            except Exception:   # noqa: BLE001 - a rerun detached the frame
+                continue
+            if found:
                 stage = r
                 break
         assert time.monotonic() < deadline, page.locator(
             "body").inner_text()[-1500:]
         page.wait_for_timeout(250)
+    return stage
+
+
+def test_the_model_viewer_zooms_from_the_keyboard(page):
+    """Open the claims sample; the model is an SVG with an accessible name,
+    its region takes keyboard focus, + enlarges it and 0 restores it."""
+    stage = _open_claims(page)
     svg = stage.locator("svg").first
     assert svg.get_attribute("aria-label")
     stage.focus()
@@ -90,6 +100,42 @@ def test_the_model_viewer_zooms_from_the_keyboard(page):
     page.keyboard.press("0")
     page.wait_for_timeout(200)
     assert abs(svg.bounding_box()["width"] - width) < 1
+
+
+#: Images of the page without a text alternative (an empty ``alt`` is one:
+#: it marks the picture as decorative).
+_NO_ALT = "els => els.filter(e => !e.hasAttribute('alt')).length"
+
+
+def test_toolbar_buttons_keep_a_name_and_one_line_at_every_width(page):
+    """#260. The start page's pictures have a text alternative. In the
+    Model toolbar, Height, Export and Pin are named for a screen reader
+    whether their words show (wide) or only their icons (narrow), and no
+    label ever wraps: a narrow toolbar once showed one letter per line."""
+    page.locator(".st-key-start_open_ClaimsPaymentLog button").first.wait_for(
+        timeout=120000)
+    page.locator('[data-testid="stMain"] img').first.wait_for(timeout=60000)
+    assert page.locator('[data-testid="stMain"] img').evaluate_all(
+        _NO_ALT) == 0
+    _open_claims(page)
+    bar = page.locator(".st-key-model_toolbar")
+    for width in (1440, 900, 320):
+        page.set_viewport_size({"width": width, "height": 1000})
+        page.wait_for_timeout(600)
+        for name in ("Height", "Export", "Pin"):
+            button = bar.get_by_role("button", name=name)
+            assert button.count() == 1, (width, name)
+            button.scroll_into_view_if_needed()
+            box = button.bounding_box()
+            assert box["height"] <= 56, (width, name, box)
+            # The words: on one line when shown, clipped away otherwise.
+            label = button.locator("p").first.evaluate(
+                "p => { const r = p.getBoundingClientRect(), "
+                "c = getComputedStyle(p); return [r.width, r.height, "
+                "parseFloat(c.lineHeight) || 1.6 * parseFloat(c.fontSize)] }")
+            assert label[1] <= 1.5 * label[2], (width, name, label)
+    assert page.locator('[data-testid="stMain"] img').evaluate_all(
+        _NO_ALT) == 0
 
 
 def _open_project(page, path):

@@ -18,6 +18,40 @@ and the Graphviz `dot` binary on `PATH`.
 | `ClaimsPaymentLog.zip`                  | Synthetic insurance claims-payment log with a denser process (78,126 events / 5,600 cases, 25 activities, 10 roles, 58 resources). Drives the main notebook from section 6, the scenario capstone, and the families / dashboards / sessions tutorials. |
 | `mine_and_export.py`                    | Minimal command-line script that mines a UCM, exports a `.jucm`, and renders a PNG (optionally a `.bpmn`). |
 
+## Where to start
+
+**New to the tool: a first model in fifteen minutes.** Open
+`pm4py_ucm_tutorial.ipynb` and do sections 1 to 3 only (load a log, mine a
+model, see it as a UCM and as BPMN), then section 7 (export it). Leave
+decomposition, performers and the helpers for a second sitting. Then
+pick the notebook that matches your question from the table below.
+
+**You know the tool and look for one task:**
+
+| I want to… | Notebook | Where |
+|---|---|---|
+| Filter, rename or clean a log before mining | Main | §1 |
+| Read a CSV, Excel, Parquet or wide table | Main | §1 |
+| Pseudonymise a log before sharing it | Main | §1 |
+| Drop infrequent paths, check a model is well-formed | Main | §2 |
+| See who does the work and who hands over to whom | Main | §4, §5 |
+| Split a large model into maps and stubs | Main | §6 |
+| Export to jUCMNav (`.jucm`) or BPMN 2.0 | Main | §7 |
+| Build a model by hand | Main | §8 |
+| Turn variants into scenarios, with conditions on the forks | Scenarios | whole notebook |
+| Mine one model per attribute value, and compare them | Model families | whole notebook |
+| Put frequencies, times or a heat-map on the model | Model families | the overlays part |
+| Build KPIs, targets and a shareable dashboard | Dashboards | whole notebook |
+| Write a metric of my own (ƒ formulas) | Dashboards | the ƒ part |
+| Price the work: rates, calendars, working time | Costs | whole notebook |
+| Know what a branch or a scenario costs | Costs | last part |
+| Save, share and resume a web-app project from Python | Sessions | whole notebook |
+
+**Which version.** `pip install "pm4py-ucm[pm4py]"` installs the stable
+release (0.9.x). The notebooks on the `next` branch use the 0.10
+pre-release: install it from a checkout of that branch
+(`pip install -e ".[dev]"`).
+
 ## Main tutorial notebook
 
 Open `pm4py_ucm_tutorial.ipynb` in JupyterLab, VS Code, or any

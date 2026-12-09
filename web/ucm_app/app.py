@@ -32,6 +32,7 @@ from __future__ import annotations
 import base64
 import datetime as _dt
 import hashlib
+import html
 import io
 import json as _json
 import os
@@ -2237,13 +2238,18 @@ st.markdown(
       .st-key-csv_panel_hidden { display: none !important; }
       /* The Model toolbar (#197): when it is narrow (a narrow window, or the
          rail open on a laptop), its buttons keep their icons and drop their
-         words, which would otherwise wrap one letter per line. The button's
-         tooltip still names it. */
+         words, which would otherwise wrap one letter per line. The words
+         are hidden from sight only (#260): taken out of the layout and
+         clipped to a pixel, they still name the button for a screen
+         reader, which display:none did not. */
       .st-key-model_toolbar { container-type: inline-size; }
       .st-key-model_toolbar button p { white-space: nowrap; }
       @container (max-width: 760px) {
+        .st-key-model_toolbar button { position: relative; }
         .st-key-model_toolbar button [data-testid="stMarkdownContainer"] {
-          display: none;
+          position: absolute; width: 1px; height: 1px; margin: -1px;
+          padding: 0; overflow: hidden; clip-path: inset(50%);
+          white-space: nowrap; border: 0;
         }
       }
       .pm-log--empty .pm-log__name { color:var(--pm-muted); font-weight:500; }
@@ -3951,15 +3957,19 @@ def _guide_dialog(facts, view: str) -> None:
 
 # ---- The start page (#194 follow-up): what the tool can do, before a log ----
 
-#: The samples the start page offers, in order, with what each shows off.
+#: The samples the start page offers, in order: the question each one
+#: answers (#262), then what it shows off.
 _START_SAMPLES = (
     ("ClaimsPaymentLog", "Insurance claims",
+     "Where do claims wait, and what does each path cost?",
      "5,600 claims with roles, performers, costs and start times: every "
      "view has something to show."),
     ("RefundProcess", "Customer refunds",
+     "Do the three channels handle a refund the same way?",
      "Three channels and back-to-back repeats: cleaning, then a family of "
      "models per channel."),
     ("Procure-to-Pay", "Procure to pay",
+     "How long is the work itself, and who hands over to whom?",
      "Purchasing with start and complete times, roles and resources: "
      "service times and hand-overs."),
 )
@@ -3988,6 +3998,23 @@ _START_GALLERY = (
      "Suggested from the log, or your own charts and ƒ metrics.",
      "Dashboards"),
 )
+
+
+def _image(data, alt: str = "") -> None:
+    """A picture as wide as its container, with a text alternative
+    (#260): ``st.image`` writes an ``<img>`` without ``alt``. *data* is
+    PNG bytes or SVG markup; *alt* stays empty when the text beside the
+    picture already says what it shows."""
+    if isinstance(data, str):
+        mime, raw = "image/svg+xml", data.encode("utf-8")
+    else:
+        mime, raw = "image/png", bytes(data)
+    st.markdown(
+        f'<img src="data:{mime};base64,'
+        f'{base64.b64encode(raw).decode("ascii")}" '
+        f'style="width:100%; height:auto; display:block;" '
+        f'alt="{html.escape(alt, quote=True)}" />',
+        unsafe_allow_html=True)
 
 
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
@@ -4061,10 +4088,11 @@ def _start_page() -> None:
     available = _sample_paths()
     st.markdown("#### Try a sample")
     cols = st.columns(len(_START_SAMPLES))
-    for i, (col, (label, title, blurb)) in enumerate(
+    for i, (col, (label, title, question, blurb)) in enumerate(
             zip(cols, _START_SAMPLES)):
         with col.container(border=True, height="stretch"):
             st.markdown(f"**{title}**")
+            st.markdown(f"*{question}*")
             st.caption(blurb)
             tags = _SAMPLE_FEATURES.get(label) or ()
             if tags:
@@ -4087,8 +4115,8 @@ def _start_page() -> None:
         for col, (fname, crop, title, blurb, view) in zip(
                 cols, shots[row:row + 3]):
             with col.container(border=True, height="stretch"):
-                st.image(_thumbnail(str(_WEB_DIR / fname), crop),
-                         width="stretch")
+                # Decorative: the title and the line below describe it.
+                _image(_thumbnail(str(_WEB_DIR / fname), crop))
                 st.markdown(f"**{title}** :gray-badge[{view}]")
                 st.caption(blurb)
 
@@ -5574,9 +5602,9 @@ def _overlay_window(h: str, has_costs: bool):
         heat = st.checkbox("Heat-map emphasis", key="ovl_heatmap")
         n1 = (chosen["nodes"] or [None])[0] if chosen["nodes"] else None
         e1 = (chosen["edges"] or [None])[0] if chosen["edges"] else None
-        # st.image takes SVG markup (st.html drops an <svg>).
-        st.image(_overlay_preview_svg(n1, e1, heat, _ovl_pal),
-                 width="stretch")
+        # As an <img>: st.html drops an <svg>.
+        _image(_overlay_preview_svg(n1, e1, heat, _ovl_pal),
+               "Preview of the overlay on a three-activity model")
         if heat and (n1 or e1):
             st.caption(" · ".join(x for x in (
                 f"activities: ① {n1}" if n1 else "",
@@ -5764,7 +5792,8 @@ def _decomp_window(tree, split_on: bool) -> None:
             outline = plan_outline(tree, dict(spec))
             svg = _decomp.outline_svg(outline)
             if svg is not None:
-                st.image(svg, width="stretch")
+                _image(svg, "Outline of the maps this decomposition "
+                            "gives")
             else:
                 with st.container(height=260):
                     st.markdown(_decomp.outline_lines(outline))
@@ -7776,7 +7805,7 @@ def _fw_time_tab(ctx, dspec) -> None:
         for mode, (title, gloss, new) in _fw.TIME_MODES.items():
             with st.container(border=True, width=152,
                               key=f"fw_card_{mode}"):
-                st.image(_fw.time_mode_svg(mode), width="stretch")
+                _image(_fw.time_mode_svg(mode))
                 st.button(title, key=f"fw_mode_{mode}", width="stretch",
                           type="primary" if mode == cur else "secondary",
                           on_click=_pick, args=(mode,))
