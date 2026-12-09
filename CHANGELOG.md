@@ -7,7 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Model toolbar, narrow: Height, Export and Pin had no accessible name**
+  (#260). Below 760 px the toolbar keeps the icons and drops the words,
+  which would wrap one letter per line; the words were removed with
+  `display: none`, which also removed the buttons' names for a screen
+  reader. They are now hidden from sight only. A browser journey checks,
+  at 1440, 900 and 320 px, that each button is named and that no label
+  takes more than one line.
+- **Pictures drawn by the app have a text alternative** (#260): the start
+  page's gallery (decorative, described by the text beside it), the overlay
+  preview, the decomposition outline and the time-mode cards. `st.image`
+  writes an `<img>` without `alt`.
+- The README announced five tutorials and listed six (#261).
+
 ### Added
+
+- `SECURITY.md`: supported versions and how to report a vulnerability
+  privately (#259).
+- `demo/README.md`, *Where to start*: a short first route through the main
+  tutorial, and a task index over the six notebooks (#261).
+- Start page: each sample states the question it answers (#262).
+- `docs/metrics.md` §4.1, *Reading a comparison between groups*: how many
+  cases, what kind of cases, which clock (#263).
 
 - Two generated overviews in `docs/`, served with the API reference on
   GitHub Pages: `docs/architecture/` (six diagrams of the packages, the web

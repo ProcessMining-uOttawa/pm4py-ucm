@@ -94,6 +94,11 @@ Two rules no test can enforce:
 - **Saved projects keep loading.** A change to what a project stores needs a
   migration in `web/sessions/migrate.py`.
 
+## Security
+
+Report a vulnerability privately, not in a public issue:
+[`SECURITY.md`](SECURITY.md) says how.
+
 ## Releasing
 
 Releases are cut by the maintainer. The procedure is written down in

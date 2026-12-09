@@ -341,3 +341,23 @@ def test_the_palette_is_called_colour_deficiency_safe():
     assert '["cvd", "Colour-deficiency safe"]' in engine
     for text in (src, engine, (ASSETS / "dash-ui.js").read_text(encoding="utf-8")):
         assert not re.search(r"colou?r[- ]?blind", text, re.I)
+
+
+# ---- names and text alternatives (#260) -----------------------------------
+
+def test_the_narrow_toolbar_hides_its_words_from_sight_only():
+    """Below 760 px the Model toolbar drops its buttons' words, which
+    would wrap one letter per line. ``display: none`` also took the
+    buttons' names away from a screen reader: the words are clipped."""
+    src = APP.read_text(encoding="utf-8")
+    start = src.index("@container (max-width: 760px)")
+    rule = src[start:src.index(".pm-log--empty", start)]
+    assert "display: none" not in rule and "display:none" not in rule
+    assert "clip-path" in rule and "white-space: nowrap" in rule
+
+
+def test_the_app_draws_no_picture_without_a_text_alternative():
+    """``st.image`` writes an ``<img>`` with no ``alt``; the app's
+    ``_image`` writes one (empty for a decorative picture)."""
+    for path in sorted(APP.parent.glob("*.py")):
+        assert "st.image(" not in path.read_text(encoding="utf-8"), path.name

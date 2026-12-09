@@ -266,6 +266,35 @@ The single-timestamp case duration matches pm4py's
 `get_all_case_durations` exactly (validated on the claims log, all
 cases).
 
+### 4.1 Reading a comparison between groups
+
+Every figure that compares groups (two family members in Compare, the
+members of a family report, performers in the Organisation view, a
+segmented dashboard widget) is a summary of the cases in each group, and
+means no more than those cases allow. Read three things beside it.
+
+**How many cases.** Team A handled two cases that waited 9 h and 11 h;
+team B handled ten that waited 2 h each. The means are 10 h and 2 h, a
+ratio of five, and it rests on two cases: one more ordinary case in A
+would move its mean by hours. The number of cases is shown with each
+group (the *Cases* card in Compare, `n=` under each picture, the *Cases*
+column in the Organisation tables, `n_cases` in the family report); a
+family leaves out groups below its minimum number of cases.
+
+**What kind of cases.** A's two cases may be the complex ones, sent to A
+because A handles complex cases. The log records that they waited, not
+why: a missing document, the client's own delay, a queue shared with
+another team and a late timestamp all look the same. A difference between
+groups is a place to look, not a finding about the people in them.
+
+**Which clock.** A wait from Friday 16:00 to Monday 10:00 is 66 hours on
+the wall clock and 2 working hours on a 09:00 to 17:00 weekday calendar
+(§11.5). Compare groups on one clock, and name it when reporting.
+
+A small group is also a privacy matter: a role held by two people, cut by
+weekday and case type, can show one person's work
+([`privacy.md`](privacy.md)).
+
 ---
 
 ## 5. Replay metrics (variants, fitness, choices)

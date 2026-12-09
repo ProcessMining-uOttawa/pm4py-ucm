@@ -65,6 +65,8 @@ below means "nothing found", not "conforms".
 | A6 | Frames without language or title | 3.1.1, 2.4.2 | Three frames | Language and title on the model viewer and both bridge frames | None found |
 | A7 | Primary colour: white text on Streamlit's red | 1.4.3 | 3.3 : 1; as text on the rail 2.87 : 1 | Light theme: `primaryColor = "#8f001a"` (over 9 : 1) | None found in the light theme. The dark theme keeps Streamlit's default: no single colour carries white text and also reads as text on a dark page |
 | — | *At risk* label in dashboards | 1.4.3 | 4.44 : 1 | Darkened | Over 4.5 : 1 |
+| A8 | Model toolbar, narrow: *Height*, *Export* and *Pin* had no name (found by an external scan on Streamlit 1.68, 2026-12-08) | 4.1.2 | Three buttons at 320 px | The words, dropped below 760 px so that they do not wrap one letter per line, are hidden from sight only and still name the buttons | Named at 1440, 900 and 320 px, each label on one line; a browser journey holds both |
+| A9 | Pictures drawn by the app had no text alternative (same scan) | 1.1.1 | 8 on the start page, 1 in Model | The gallery's pictures are marked decorative (the text beside each describes it); the overlay preview and the decomposition outline are described | None on the start page and the Model view in the journey's browser; not rescanned on Streamlit 1.68 |
 
 ### Ours: improved, not closed
 
