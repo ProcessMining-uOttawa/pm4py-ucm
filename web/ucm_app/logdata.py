@@ -860,6 +860,26 @@ def _filtered_log_export(log_bytes: bytes, log_kind: str, csv_columns,
 
 
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _export_check(log_bytes: bytes, log_kind: str, csv_columns,
+                  filter_spec: Tuple, _file_hash: str,
+                  dropped_case_ids: Tuple[str, ...] = (),
+                  min_group: int = 5, cost_columns: Tuple[str, ...] = ()):
+    """The export check (#264) of the log a download would carry: the log
+    behind ``filter_spec`` without ``dropped_case_ids``, read exactly as
+    :func:`_filtered_log_export` writes it. Its treatments come from the
+    spec's privacy step. ``pm4py_ucm.export_check``'s result."""
+    from pm4py_ucm.util.privacy import export_check
+    df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
+    if filter_spec:
+        df = _apply_log_filters(df, filter_spec)
+        if not isinstance(df, pd.DataFrame):
+            df = pm4py.convert_to_dataframe(df)
+    df = _without_cases(df, dropped_case_ids)
+    return export_check(df, dict(filter_spec).get("pseudonymise"),
+                        min_group=min_group, cost_columns=cost_columns)
+
+
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _variant_log_export(synth_fingerprint: str, picks: Tuple[str, ...],
                         log_bytes: bytes, log_kind: str, csv_columns,
                         filter_spec: Tuple, _file_hash: str, _clustering):

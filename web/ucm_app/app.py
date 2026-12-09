@@ -66,6 +66,7 @@ if _REPO_ROOT not in _sys.path:
 
 import pm4py
 import pm4py_ucm
+from pm4py_ucm.util import privacy as _privacy_lib
 from pm4py_ucm.algo import complexity as _complexity
 from pm4py_ucm.algo.discovery.scenarios import reports as _reports
 from pm4py_ucm.algo.discovery.scenarios import synthesis as _scenarios
@@ -184,6 +185,7 @@ from ucm_app.mining import (  # noqa: F401
 from ucm_app.tables import (  # noqa: F401
     _TABLE_LABELS,
 )
+from ucm_app.logdata import _export_check  # noqa: E402
 from ucm_app.logdata import (  # noqa: F401
     _activity_names,
     _as_hashable,
@@ -4196,6 +4198,10 @@ def _save_window(doc, dash_snapshot):
         else:
             bundle = _sessions.save_bundle(doc, log_name, ss["log_bytes"])
         st.caption(f"`{stem}.ucmproj.zip` · {_bytes_text(len(bundle))}")
+        # The export check (#264), on the log the bundle carries: the whole
+        # log behind the privacy step, never the other filters.
+        chk_bundle = _save_export_check(
+            log_args, (("pseudonymise", priv),) if priv else (), ())
         if priv:
             st.markdown("Self-contained: anyone can reopen it with "
                         "**Open…**. It ships the **pseudonymised** log, "
@@ -4217,6 +4223,7 @@ def _save_window(doc, dash_snapshot):
                 log_args, priv, new, committed)
             ss["_save_requested"] = True     # reopen on the re-mined run
             st.rerun()
+        _export_check_line(chk_bundle)
         st.download_button(
             "Download", data=bundle, file_name=f"{stem}.ucmproj.zip",
             mime="application/zip", width="stretch", type="primary",
@@ -4257,12 +4264,20 @@ def _save_window(doc, dash_snapshot):
 
     st.markdown("**Data**")
     d_log, d_model = st.columns([1.15, 1])
+    chk_log = _save_export_check(
+        (log_args[0], log_args[1], _save_ctx.get("csv_columns"),
+         log_args[3]),
+        _save_ctx.get("filter_spec") or (),
+        tuple(_save_ctx.get("dropped") or ()))
     with d_log.container(border=True):
         _save_log_export(stem)
+        _export_check_line(chk_log)
     with d_model.container(border=True):
         st.markdown("**:material/route: Model files**")
         st.caption("SVG · PNG · .jucm · BPMN stay next to the diagram, in "
                    "the Model view's **Export** menu.")
+
+    _export_check_details(chk_bundle, chk_log, bool(priv))
 
     st.divider()
     f_note, f_close = st.columns([4, 1], vertical_alignment="center")
@@ -4286,6 +4301,84 @@ def _save_window(doc, dash_snapshot):
     if f_close.button("Close", width="stretch", key="save_close"):
         st.rerun()
     _guide_inline("save", here="save")
+
+
+def _save_export_check(log, spec, dropped):
+    """The export check (#264) of the log a download carries (``log`` =
+    (bytes, kind, csv_columns, file_hash)), or the error's text."""
+    ss = st.session_state
+    try:
+        with st.spinner("Checking what the file contains…"):
+            return _export_check(
+                log[0], log[1], log[2], spec, log[3], dropped, _min_group(),
+                tuple(ss.get("cfg_cost_cols") or ()))
+    except Exception as exc:      # a check must never block a download
+        return f"{type(exc).__name__}: {exc}"
+
+
+def _export_check_line(report) -> None:
+    """One line on a download's card: what the check found."""
+    if isinstance(report, str):
+        st.caption(":material/policy: Export check not available "
+                   f"({report}).")
+        return
+    icon = (":material/warning:" if report.warnings
+            else ":material/info:" if report.notes
+            else ":material/check_circle:")
+    st.caption(f"{icon} **Export check**: {report.summary()}"
+               + (" (details below)." if report.findings else "."))
+
+
+def _export_check_body(report) -> None:
+    if isinstance(report, str):
+        st.caption(f"Not available ({report}).")
+        return
+    st.caption(f"{report.n_cases:,} cases · {report.n_events:,} events · "
+               f"smallest group {report.min_group} (*Filter the log… › "
+               "Privacy*).")
+    if not report.findings:
+        st.markdown(":material/check_circle: Nothing found, one column at "
+                    "a time.")
+    for f in report.findings:
+        st.markdown((":material/warning: " if f.level == "warning"
+                     else ":material/info: ")
+                    + f"{f.message} *{f.remedy}*")
+    table = report.columns.rename(columns={
+        "column": "Column", "treatment": "Treatment", "level": "Level",
+        "distinct": "Distinct values",
+        "sample": "A value, as the recipient sees it"})
+    st.dataframe(table, hide_index=True, width="stretch",
+                 height=min(36 * (len(table) + 1) + 3, 300))
+
+
+def _export_check_details(chk_bundle, chk_log, privacy_on: bool) -> None:
+    """What each file with event data contains, and what in it could still
+    point to a person (#264). It informs; no download waits for it."""
+    with st.expander("Export check: what these files contain",
+                     icon=":material/policy:"):
+        st.caption("Read from the privacy settings, one column at a time: "
+                   "a case that is alone on a *combination* of attributes "
+                   "is not found. Pseudonymised is not anonymous.")
+        t_bundle, t_log = st.tabs(["Bundle", "Filtered event log"])
+        with t_bundle:
+            inside = ("the whole **pseudonymised** log" if privacy_on
+                      else "the **original** log, as you opened it")
+            extra = ""
+            if not isinstance(chk_bundle, str) and \
+                    not isinstance(chk_log, str) and \
+                    chk_bundle.n_cases > chk_log.n_cases:
+                extra = (f" The {chk_bundle.n_cases - chk_log.n_cases:,} "
+                         "cases your other filters leave out are inside: "
+                         "the recipient can lift those filters. To share "
+                         "only the filtered cases, send the filtered log.")
+            st.markdown(f"The bundle carries {inside}." + extra)
+            _export_check_body(chk_bundle)
+        with t_log:
+            st.markdown("The XES and CSV carry the log after every filter"
+                        + ("" if privacy_on else
+                           ", **without** the privacy step (it is off)")
+                        + ".")
+            _export_check_body(chk_log)
 
 
 def _save_log_export(stem: str) -> None:
@@ -6295,6 +6388,7 @@ with st.sidebar:
                                 if c in _cost_opts]
         cost_columns = tuple(_ss["cfg_cost_cols"])
     _ss.setdefault("cfg_currency", "")
+    _ss.setdefault("cfg_privacy_min_group", _privacy_lib.MIN_GROUP)
     currency = str(_ss["cfg_currency"]).strip()
     # ---- The cost model (stage 1, #175): rates the user enters, in the
     # *Cost model…* window. When it prices the events, every cost consumer
@@ -6859,6 +6953,10 @@ def _fw_seed(widget_key: str, value) -> None:
         st.session_state[widget_key] = value
 
 
+#: The Privacy tab's "Smallest group" field (#264): the draft of the
+#: project setting ``cfg_privacy_min_group``.
+_FW_MIN_GROUP = _win.draft_key("filter", "cfg_privacy_min_group")
+
 #: Every widget key the window uses, so Reset / Cancel / reopening can drop
 #: them and the next draw re-seeds from the draft.
 _FW_WIDGETS = ("fw_arank", "fw_excl", "fw_search", "fw_show", "fw_attr",
@@ -6867,7 +6965,7 @@ _FW_WIDGETS = ("fw_arank", "fw_excl", "fw_search", "fw_show", "fw_attr",
                "fw_forbid", "fw_rep_on", "fw_rep_keep", "fw_rep_within",
                "fw_rep_acts", "fw_priv_on", "fw_priv_cases", "fw_priv_res",
                "fw_priv_roles", "fw_priv_time", "fw_priv_attrs",
-               "fw_priv_jitter")
+               "fw_priv_jitter", _FW_MIN_GROUP)
 
 
 def _fw_drop_widgets() -> None:
@@ -6884,14 +6982,27 @@ def _filter_open() -> None:
         "filters": dict(ss.get(_fw.COMMITTED) or {}),
         "activity_cap": ss.get("_activity_cap"),
         "variant_cap": ss.get("_variant_cap"),
+        "min_group": _min_group(),
     }
     ss.setdefault(_fw.TAB, _fw.TAB_IDS[0])
     _fw_drop_widgets()
 
 
+def _min_group() -> int:
+    """The export check's smallest group (#264): a setting of the project,
+    edited in the Privacy tab, not a filter (changing it re-mines
+    nothing)."""
+    try:
+        return max(1, int(st.session_state.get(
+            "cfg_privacy_min_group") or _privacy_lib.MIN_GROUP))
+    except (TypeError, ValueError):
+        return _privacy_lib.MIN_GROUP
+
+
 def _filter_reset() -> None:
     st.session_state[_fw.DRAFT] = {
-        "filters": {}, "activity_cap": None, "variant_cap": None}
+        "filters": {}, "activity_cap": None, "variant_cap": None,
+        "min_group": _fw_draft().get("min_group") or _min_group()}
     _fw_drop_widgets()
 
 
@@ -6899,6 +7010,8 @@ def _filter_apply() -> None:
     ss = st.session_state
     d = _fw_draft()
     ss[_fw.COMMITTED] = _fw.coerce(d["filters"])
+    ss["cfg_privacy_min_group"] = max(
+        1, int(d.get("min_group") or _min_group()))
     for _key, _val in (("_activity_cap", d["activity_cap"]),
                        ("_variant_cap", d["variant_cap"])):
         if _val:
@@ -7355,6 +7468,11 @@ def _fw_priv_changed(ctx) -> None:
     _fw_priv_set(ctx, _fw.coerce_privacy(new))
 
 
+def _fw_min_group_changed() -> None:
+    _fw_draft()["min_group"] = max(
+        1, int(st.session_state.get(_FW_MIN_GROUP) or 1))
+
+
 def _fw_privacy_tab(ctx, dspec) -> None:
     """Pseudonymise case IDs, people and chosen attributes (#186), first,
     on the whole log."""
@@ -7371,8 +7489,17 @@ def _fw_privacy_tab(ctx, dspec) -> None:
                "**not anonymisation**: a rare path, a small group or an exact "
                "duration can still point to a person.")
     _fw_seed("fw_priv_on", bool(cur))
-    st.toggle("Pseudonymise this log", key="fw_priv_on",
-              on_change=_fw_priv_changed, args=(ctx,))
+    _fw_seed(_FW_MIN_GROUP, int(d.get("min_group") or _min_group()))
+    c_on, c_k = st.columns([1.6, 1], vertical_alignment="bottom")
+    c_on.toggle("Pseudonymise this log", key="fw_priv_on",
+                on_change=_fw_priv_changed, args=(ctx,))
+    c_k.number_input(
+        "Smallest group (export check)", min_value=1, max_value=1000,
+        step=1, key=_FW_MIN_GROUP, on_change=_fw_min_group_changed,
+        help="When you save a bundle or export the log, **Save…** lists "
+             "what the file contains and flags attribute values and "
+             "variants shared by fewer cases than this. It changes what is "
+             "flagged, never the log. Saved in the project.")
     if not ss.get("fw_priv_on"):
         return
     opts = dict(cur or _fw.PRIVACY_DEFAULTS)

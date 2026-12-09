@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — the export check (#264)
+
+- **Save… says what a file with event data contains**, and what in it
+  could still point to a person. One line on the bundle's card and on the
+  filtered log's card, and *Export check: what these files contain* with,
+  for each file, every column (treatment, case or event level, distinct
+  values, one value as the recipient sees it) and the findings, each with
+  its remedy: original case IDs or resource names, exact dates, free
+  text, exact numbers, values shared by fewer than **k** cases, and (as
+  notes) rare variants and a whole-log date shift. It informs: no download
+  waits for it. Treatments are read from the privacy settings, never
+  guessed from values. It looks at one column at a time (combinations of
+  attributes are not checked; documented).
+- The bundle's check runs on what the bundle carries, the whole log behind
+  the privacy step, and says when cases the other filters leave out are
+  inside.
+- *Filter the log… › Privacy*: **Smallest group (export check)**, the k
+  above, 5 by default, saved in the project (`privacy_min_group`).
+  Changing it re-mines nothing.
+- `pm4py_ucm.export_check(log, privacy, min_group, cost_columns=…)` returns
+  the column table and the findings (`ExportCheck`, `Finding` in
+  `pm4py_ucm.util.privacy`). The exported pipeline calls it on the filtered
+  log, prints the findings and writes `export_check.csv`
+  (`PRIVACY_MIN_GROUP`).
+- `docs/privacy.md`: the export check, and a table of what each
+  downloadable file contains.
+
 ### Fixed
 
 - **Model toolbar, narrow: Height, Export and Pin had no accessible name**

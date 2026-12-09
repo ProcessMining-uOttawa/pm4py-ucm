@@ -115,6 +115,72 @@ reopened on the same log gets the same names. They are numbered, never
 derived from the original value: a short hash of a claim number or a name
 can be brute-forced back.
 
+## The export check (#264)
+
+Before a log leaves, **Save…** says what the file contains and what in
+it could still point to a person. The bundle's card and the filtered
+log's card each carry one line (*Export check: 1 thing to look at, 2
+notes*); *Export check: what these files contain*, below them, has the
+detail for each: every column with its **treatment** (original,
+pseudonymised, kept, binned, shifted, dropped), whether it is a case or
+an event attribute, its number of distinct values and one value as the
+recipient will see it, then the findings, each with its remedy.
+
+| Finding | When | Level |
+|---|---|---|
+| Original identifiers | case IDs or `org:resource` not pseudonymised | to look at |
+| Dates | left exact | to look at |
+| | moved by the whole-log shift only (one known date undoes it) | note |
+| Free text | a kept text column where more than half the values belong to a single case | to look at |
+| Exact numbers | the same for a kept numeric column (an amount) | to look at |
+| Small groups | values of an attribute, a resource or a role shared by fewer than **k** cases | to look at |
+| Rare paths | variants followed by fewer than **k** cases | note: usual in a real log |
+
+**k** is *Smallest group (export check)* in *Filter the log… › Privacy*,
+5 unless changed, saved in the project. Changing it changes what is
+flagged, never the log, and re-mines nothing.
+
+What the check is and is not:
+
+- It **informs**. No download waits for it and nothing is changed for
+  you: each finding names where to act (the Privacy step, a filter).
+- A column's treatment is **read from the privacy settings**, never
+  guessed from its values: case IDs that happen to read *Case 1* are
+  reported as original unless the step says it pseudonymised them.
+- It looks at **one column at a time**. A case that is alone on a
+  *combination* of attributes (the only Web claim from region 4 above
+  900) is not found. Neither is a person recognisable from an exact
+  duration.
+- Roles left as they are are not reported as identifiers (they are often
+  fine to share); a role held by few cases is a small group.
+- The cost columns are listed and not examined.
+
+**The bundle and the filtered log are two different files.** The bundle
+carries the whole log behind the privacy step, **before** the other
+filters (so they still work when it is reopened): cases the filters leave
+out are inside, and the check of the bundle runs on that whole log and
+says so. The XES and CSV of *Filtered event log* carry the log after
+every filter and after the infrequent-path pruning. To share only the
+filtered cases, send the filtered log.
+
+### What each file contains
+
+| File | Event data | Names of people | Else |
+|---|---|---|---|
+| Settings only (`.ucmproj.json`) | none | those a cost model or a calendar names, and values a filter names | every setting; the privacy step, to reapply to your own copy of the log |
+| Bundle, privacy off | the log as you opened it | as in the log | the settings |
+| Bundle, privacy on | the whole pseudonymised log, before the other filters | pseudonyms, in the log and in the cost model and calendars | the settings without the privacy step; never the mapping |
+| Filtered event log (XES, CSV) | the log after every filter and the pruning; pseudonymised when the step is on | as the step leaves them | nothing |
+| Mapping (`.csv`, Privacy tab) | none | **original → pseudonym**, for every pseudonymised value | each case's date shift. Keep it to yourself |
+| Python pipeline (`.py`, `.ipynb`) | none: it reads the original log | **real** names and rates of a cost model or a calendar | every setting |
+| Model files (`.jucm`, BPMN, SVG, PNG) | none per case: counts, times and costs per element | performers as the model shows them (pseudonyms when the step is on) | activity names |
+| Hand-over network (SVG, CSV) | none per case: counts and delays per pair | performers, as above | |
+| Dashboard page (`.html`) | every case's events and case attributes, encoded for the page, **without case IDs** | performers, as above | the dashboards |
+| Family report (`.html`) | none per case: statistics and variants per member | none | the attribute values that name the members |
+
+A page that carries every case (the dashboard page) can show small
+groups through its own filters: the export check does not cover it.
+
 ## In Python
 
 ```python
@@ -128,6 +194,20 @@ log, mapping = pm4py_ucm.pseudonymise(
 mapping.attrs["weeks"]          # the whole-log shift, e.g. -1183
 mapping[mapping.column == "(case shift)"]   # each case's own shift
 ```
+
+```python
+report = pm4py_ucm.export_check(
+    log, {"cases": True, "resources": True, "time_shift": True},
+    min_group=5, cost_columns=["Cost"])
+report.columns        # column, treatment, level, distinct, sample
+report.findings       # Finding(kind, column, message, remedy, level, ...)
+print(report.to_text())
+```
+
+`export_check` takes the log **as it will be written** and the settings
+that were applied to it (the keyword arguments of `pseudonymise`, or
+`None`). The exported pipeline calls it on the filtered log and writes
+`export_check.csv` (`PRIVACY_MIN_GROUP` is the smallest group).
 
 `pm4py_ucm.util.privacy.translate_formula(expr, mapping)` and
 `shift_time_text(text, weeks)` restate an ƒ condition and a date. The

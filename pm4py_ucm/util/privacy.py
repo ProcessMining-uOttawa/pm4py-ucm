@@ -28,10 +28,12 @@ in their words by Disco).
 from __future__ import annotations
 
 import re
-from typing import Dict, Mapping, Optional, Tuple
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 __all__ = ["pseudonymise", "ATTRIBUTE_ACTIONS", "REFERENCE_WEEK",
-           "translate_formula", "shift_time_text", "core_columns"]
+           "translate_formula", "shift_time_text", "core_columns",
+           "export_check", "ExportCheck", "Finding", "MIN_GROUP"]
 
 _CASE, _ACT, _TS, _START = ("case:concept:name", "concept:name",
                             "time:timestamp", "start_timestamp")
@@ -211,6 +213,324 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
     mapping.attrs["weeks"] = weeks
     mapping.attrs["case_jitter"] = case_jitter
     return df, mapping
+
+
+# ---- the export check (#264) ----------------------------------------------
+
+#: The smallest group the export check leaves unflagged: a value or a path
+#: shared by fewer cases than this is reported.
+MIN_GROUP = 5
+
+_SAMPLE_CHARS = 40
+#: Above this share of values held by a single case, a column is read as
+#: free text (or as exact numbers) rather than as a set of groups.
+_UNIQUE_SHARE = 0.5
+
+
+@dataclass(frozen=True)
+class Finding:
+    """One thing the export check found in a log about to be shared."""
+
+    #: ``identifier`` | ``free_text`` | ``exact_numbers`` | ``small_groups``
+    #: | ``rare_paths`` | ``dates``.
+    kind: str
+    #: The column it is about ("" for the whole log).
+    column: str
+    #: What was found, in one sentence.
+    message: str
+    #: What to do about it, in one sentence.
+    remedy: str
+    #: ``warning``, or ``note`` for what is usual in a real log (rare
+    #: paths) or already mitigated (a whole-log date shift).
+    level: str = "warning"
+    #: How many values (or variants) and how many cases it concerns.
+    n_values: int = 0
+    n_cases: int = 0
+
+
+@dataclass
+class ExportCheck:
+    """What a log would show its recipient: :func:`export_check`'s result."""
+
+    #: One row per column of the file (and per dropped column): ``column``,
+    #: ``treatment``, ``level`` (case / event), ``distinct``, ``sample``.
+    columns: Any
+    findings: List[Finding] = field(default_factory=list)
+    n_cases: int = 0
+    n_events: int = 0
+    min_group: int = MIN_GROUP
+
+    @property
+    def warnings(self) -> List[Finding]:
+        return [f for f in self.findings if f.level == "warning"]
+
+    @property
+    def notes(self) -> List[Finding]:
+        return [f for f in self.findings if f.level != "warning"]
+
+    def summary(self) -> str:
+        """``"3 things to look at, 1 note"`` or ``"nothing found"``."""
+        w, n = len(self.warnings), len(self.notes)
+        if not (w or n):
+            return "nothing found"
+        parts = []
+        if w:
+            parts.append(f"{w} thing{'s' if w != 1 else ''} to look at")
+        if n:
+            parts.append(f"{n} note{'s' if n != 1 else ''}")
+        return ", ".join(parts)
+
+    def to_text(self) -> str:
+        """The findings, one per line, each with its remedy."""
+        head = (f"Export check ({self.n_cases:,} cases, {self.n_events:,} "
+                f"events, smallest group {self.min_group}): "
+                f"{self.summary()}.")
+        return "\n".join([head] + [
+            f"- {'!' if f.level == 'warning' else 'i'} {f.message} "
+            f"{f.remedy}" for f in self.findings])
+
+
+def _privacy_dict(privacy) -> Dict[str, Any]:
+    """The privacy settings as a dict (``None`` / empty: nothing was
+    applied), whether given as keyword arguments of :func:`pseudonymise`
+    or as the web app's sorted pairs."""
+    if not privacy:
+        return {}
+    d = dict(privacy)
+    d["attributes"] = dict(d.get("attributes") or ())
+    return d
+
+
+def _plural(n: int, one: str, many: Optional[str] = None) -> str:
+    return f"{n:,} {one if n == 1 else (many or one + 's')}"
+
+
+def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
+                 cost_columns: Sequence[str] = (),
+                 case_id_col: str = _CASE, activity_col: str = _ACT,
+                 resource_col: str = _RES, role_col: str = _ROLE,
+                 timestamp_col: str = _TS,
+                 start_timestamp_col: Optional[str] = _START) -> ExportCheck:
+    """What ``log_df`` would show whoever receives it, and what in it could
+    still point to a person (#264).
+
+    ``log_df`` is the log **as it will be written** (after
+    :func:`pseudonymise` and any filter). ``privacy`` is the settings that
+    were applied to it, as the keyword arguments of :func:`pseudonymise`
+    (``{"cases": True, "resources": True, "attributes": {...},
+    "time_shift": ..., "case_jitter": ...}``) or ``None`` when nothing was:
+    a column's treatment is read from them, never guessed from its values.
+
+    The result lists every column with its treatment, its number of
+    distinct values and one value as the recipient will see it, and the
+    findings:
+
+    * ``identifier`` — case IDs or resources left as they were;
+    * ``free_text`` — a kept text column most of whose values belong to a
+      single case;
+    * ``exact_numbers`` — the same for a kept numeric column;
+    * ``small_groups`` — values of an attribute, a resource or a role
+      shared by fewer than ``min_group`` cases;
+    * ``rare_paths`` — variants followed by fewer than ``min_group`` cases
+      (a note: usual in a real log);
+    * ``dates`` — dates left exact, or moved by one shift for the whole
+      log (a note).
+
+    It looks at one column at a time: cases that are alone on a
+    **combination** of attributes are not found. Cost columns
+    (``cost_columns``) are listed and not examined.
+    """
+    import pandas as pd
+
+    opts = _privacy_dict(privacy)
+    actions = opts.get("attributes") or {}
+    k = max(1, int(min_group or 1))
+    cost = {str(c) for c in cost_columns or ()} | {"cost:model"}
+    has_case = case_id_col in log_df.columns
+    case = log_df[case_id_col] if has_case else pd.Series(
+        range(len(log_df)), index=log_df.index)
+    n_cases = int(case.nunique())
+    core = {case_id_col, activity_col, timestamp_col, start_timestamp_col,
+            resource_col, role_col, "lifecycle:transition"}
+
+    shifted = bool(opts.get("time_shift"))
+    jitter = int(opts.get("case_jitter") or 0)
+    if jitter:
+        date_treatment = f"shifted, each case within ±{jitter} weeks"
+    elif shifted:
+        date_treatment = "shifted, whole log"
+    else:
+        date_treatment = "exact dates"
+
+    def is_date(col):
+        return (col in (timestamp_col, start_timestamp_col)
+                or pd.api.types.is_datetime64_any_dtype(log_df[col]))
+
+    def treatment(col):
+        if col == case_id_col:
+            return "pseudonymised" if opts.get("cases") else "original"
+        if col == resource_col:
+            return "pseudonymised" if opts.get("resources") else "original"
+        if col == role_col:
+            return "pseudonymised" if opts.get("roles") else "original"
+        if is_date(col):
+            return date_treatment
+        if col in cost:
+            return "kept (cost)"
+        how = actions.get(col, "keep")
+        return {"pseudonymise": "pseudonymised", "bin": "binned"}.get(
+            how, "kept")
+
+    def per_value(col):
+        """(cases per value, whether each case has one value)."""
+        ser = log_df[col]
+        try:
+            pairs = pd.DataFrame({"c": case.to_numpy(),
+                                  "v": ser.to_numpy()}).drop_duplicates()
+        except TypeError:           # unhashable values (lists, dicts)
+            pairs = pd.DataFrame({"c": case.to_numpy(),
+                                  "v": ser.astype(str).to_numpy()}
+                                 ).drop_duplicates()
+        one_per_case = len(pairs) <= n_cases
+        return pairs.dropna(subset=["v"]).groupby(
+            "v", sort=False)["c"].size(), one_per_case
+
+    def sample(col):
+        ser = log_df[col].dropna()
+        if ser.empty:
+            return ""
+        text = str(ser.iloc[0])
+        return text if len(text) <= _SAMPLE_CHARS else (
+            text[:_SAMPLE_CHARS - 1] + "…")
+
+    rows, findings = [], []
+    for col in log_df.columns:
+        col = str(col)
+        treat = treatment(col)
+        cpv, one_per_case = per_value(col)
+        rows.append({"column": col, "treatment": treat,
+                     "level": "case" if one_per_case else "event",
+                     "distinct": int(len(cpv)), "sample": sample(col)})
+        if not len(cpv):
+            continue
+        if col == case_id_col:
+            if treat == "original":
+                findings.append(Finding(
+                    "identifier", col,
+                    f"The {_plural(n_cases, 'case ID')} are the original "
+                    f"ones (such as `{sample(col)}`).",
+                    "Pseudonymise case IDs in the Privacy step.",
+                    n_values=n_cases, n_cases=n_cases))
+            continue
+        if col == resource_col and treat == "original":
+            findings.append(Finding(
+                "identifier", col,
+                f"`{col}` names {_plural(len(cpv), 'performer')} as in the "
+                f"original log (such as `{sample(col)}`).",
+                "Pseudonymise resources in the Privacy step.",
+                n_values=int(len(cpv)), n_cases=n_cases))
+        if col in (activity_col, "lifecycle:transition") or is_date(col) \
+                or col in cost:
+            continue
+        numeric = (pd.api.types.is_numeric_dtype(log_df[col])
+                   and not pd.api.types.is_bool_dtype(log_df[col]))
+        alone = int((cpv == 1).sum())
+        mostly_alone = alone / len(cpv) > _UNIQUE_SHARE
+        if treat == "kept" and col not in core and mostly_alone:
+            if numeric:
+                findings.append(Finding(
+                    "exact_numbers", col,
+                    f"`{col}` is kept exact: {alone:,} of its "
+                    f"{_plural(len(cpv), 'value')} belong to one case each.",
+                    "Bin it into ranges, or drop it, in the Privacy step.",
+                    n_values=alone, n_cases=alone))
+            else:
+                findings.append(Finding(
+                    "free_text", col,
+                    f"`{col}` looks like free text: {alone:,} of its "
+                    f"{_plural(len(cpv), 'value')} belong to one case each "
+                    f"(such as `{sample(col)}`).",
+                    "Drop it, or pseudonymise it, in the Privacy step.",
+                    n_values=alone, n_cases=alone))
+            continue
+        small = cpv[cpv < k]
+        if len(small):
+            held = int(case[log_df[col].isin(small.index)].nunique())
+            what = {resource_col: "performer", role_col: "role"}.get(
+                col, "value")
+            findings.append(Finding(
+                "small_groups", col,
+                f"`{col}`: {_plural(len(small), what)} out of {len(cpv):,} "
+                f"{'is' if len(small) == 1 else 'are'} shared by fewer than "
+                f"{k} cases ({_plural(held, 'case')} in all).",
+                ("Bin it, drop it, or filter those cases out."
+                 if col not in core else
+                 "Filter those cases out, or leave the column out of what "
+                 "you publish."),
+                n_values=int(len(small)), n_cases=held))
+    for col, how in actions.items():
+        if how == "drop" and col not in log_df.columns:
+            rows.append({"column": str(col), "treatment": "dropped (not in "
+                         "the file)", "level": "", "distinct": 0,
+                         "sample": ""})
+
+    # Rare paths: variants in the order of the timestamps (row order
+    # within a case when there are none).
+    if has_case and activity_col in log_df.columns and n_cases:
+        seq = log_df[[case_id_col, activity_col]]
+        if timestamp_col in log_df.columns:
+            seq = seq.assign(_t=pd.to_datetime(
+                log_df[timestamp_col], errors="coerce", utc=True)
+            ).sort_values("_t", kind="stable")
+        variants = seq.groupby(case_id_col, sort=False)[activity_col].agg(
+            lambda a: "\x1f".join(map(str, a)))
+        sizes = variants.value_counts()
+        rare = sizes[sizes < k]
+        if len(rare):
+            held = int(rare.sum())
+            share = 100.0 * held / n_cases
+            share = "less than 1%" if share < 0.5 else f"{share:.0f}%"
+            findings.append(Finding(
+                "rare_paths", "",
+                f"{_plural(len(rare), 'variant')} out of {len(sizes):,} "
+                f"{'is' if len(rare) == 1 else 'are'} followed by fewer than "
+                f"{k} cases: {_plural(held, 'case')}, "
+                f"{share} of the log. A rare path can "
+                "be recognised by someone who knows the case.",
+                "Keep the frequent variants only (the variant filter), if "
+                "that matters for this recipient.",
+                level="note", n_values=int(len(rare)), n_cases=held))
+
+    dated = [c for c in log_df.columns if is_date(c)
+             and log_df[c].notna().any()]
+    if dated and not jitter:
+        if shifted:
+            findings.append(Finding(
+                "dates", "",
+                "Every date moved by the same number of weeks: whoever "
+                "knows the real date of one case can undo the shift for "
+                "all of them.",
+                "Add a per-case shift in the Privacy step, if dates matter "
+                "for this recipient.", level="note"))
+        else:
+            findings.append(Finding(
+                "dates", "",
+                "Dates and times are the original ones.",
+                "Shift dates by whole weeks in the Privacy step: durations, "
+                "order and weekdays stay the same."))
+    order = {"identifier": 0, "dates": 1, "free_text": 2,
+             "exact_numbers": 3, "small_groups": 4, "rare_paths": 5}
+    findings.sort(key=lambda f: (f.level != "warning", order[f.kind],
+                                 f.column != case_id_col))
+    first = [case_id_col, activity_col, timestamp_col, start_timestamp_col,
+             resource_col, role_col]
+    rows.sort(key=lambda r: (first.index(r["column"])
+                             if r["column"] in first else len(first),
+                             r["column"].lower() if r["column"] not in first
+                             else ""))
+    table = pd.DataFrame(rows, columns=["column", "treatment", "level",
+                                        "distinct", "sample"])
+    return ExportCheck(table, findings, n_cases, int(len(log_df)), k)
 
 
 # ---- carrying filters across the switch ----------------------------------

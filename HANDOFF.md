@@ -466,6 +466,29 @@ into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
 
+**Non-functional assessment, triaged** (2026-12-09). The 27 candidates
+became issues #259–#271; the institutional ones (deployment profile,
+retention rehearsal, concurrency, governance) and the studies with people
+were left out by decision. Done: #259–#262 (PR #272: SECURITY.md and
+private vulnerability reporting, the narrow toolbar's names, picture
+alternatives, README route, sample questions) and **#264, the export
+check** (`pm4py_ucm.util.privacy.export_check`, cached as
+`logdata._export_check`, shown by `_export_check_line` /
+`_export_check_details` in `_save_window`). The maintainer's scope for
+privacy: exporting a log after pseudonymising and filtering it, not
+end-to-end handling of a raw log. His decisions on the check: it only
+informs (no gate on a download); k is the project setting
+`privacy_min_group` (`cfg_privacy_min_group`, edited in the Privacy tab
+through the filter window's draft, `_FW_MIN_GROUP`; not in the filter spec,
+so changing it re-mines nothing); the bundle keeps the whole log behind the
+privacy step and its check says so; combinations of attributes are not
+checked in this version. Treatments are read from the settings, never from
+values (the lesson of #255). Open: #263 (a caveat for small groups in the
+app), #265 parity corpus, #266 benchmark, #267 tutorials, #268 model as a
+table, #269, #270, #271. Trap: two golden tests ran the generated script
+against whichever `pm4py_ucm` was installed; they now set `PYTHONPATH` to
+the checkout (`_THIS_CHECKOUT`).
+
 **Two overviews in `docs/`, and two guards** (2026-12-09, PR #257, merged
 into `next` as f09e952; the maintainer asked for HTML pages, not Markdown,
 and kept the GRL figures drawn by the generator rather than jUCMNav's

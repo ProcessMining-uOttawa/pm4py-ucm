@@ -128,6 +128,11 @@ def _at_least_one(v):
     return max(1, int(v or 1))
 
 
+def _min_group(v):
+    """The export check's smallest group: at least 1, 5 when unset."""
+    return max(1, int(v or 5))
+
+
 def _or_none(v):
     """Empty -> None, so the restore leaves the widget's own default."""
     return v or None
@@ -344,6 +349,14 @@ REGISTRY: Tuple[Param, ...] = (
     # Pre-mining transforms (rename lives inside the filter spec).
     Param("filter_spec", "transform", [],       # list of [key, value] pairs
           export=Export(literal=_py_dict)),
+    # The export check's smallest group (#264): values and variants shared by
+    # fewer cases are flagged when a log is saved or exported. Not a filter.
+    Param("privacy_min_group", "transform", 5, "cfg_privacy_min_group", "key",
+          _min_group, _min_group, export=Export(literal=_PY_INT, comment=(
+              "The export check flags attribute values and variants shared "
+              "by fewer",
+              "cases than this (export_check.csv, written with the "
+              "model)."))),
     # Column mapping of a CSV / Excel / Parquet log (case, activity,
     # timestamp, role, resource; optional day-first, start, worksheet).
     Param("csv_columns", "csv", None, export=NotExported(
