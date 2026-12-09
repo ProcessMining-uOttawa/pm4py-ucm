@@ -230,6 +230,12 @@ PARITY_SECTION = [
     "after an immediate re-save, and what the bundle and the script "
     "disclose. [`parity/run.py`](parity/run.py) is the three runners.",
     "",
+    "It is **off by default** (about three minutes: the app is started "
+    "twice per fixture). Run it with `PM4PY_UCM_PARITY_TESTS=1 pytest "
+    "tests/test_parity.py`. CI runs it before a release, in "
+    "`parity.yml`: by hand, on a pull request labelled `parity`, and "
+    "when a release is published.",
+    "",
     "**To add a fixture**, when a defect shows the three disagreeing, or a "
     "new setting crosses the app, a project file and the exported script:",
     "",
@@ -246,7 +252,7 @@ PARITY_SECTION = [
     "contain one of them, say why in `script_holds`. The test fails on "
     "any difference that is not written down, and on a written-down one "
     "that is no longer there.",
-    "4. Run `pytest tests/test_parity.py -k <the function's name with "
+    "4. Run `PM4PY_UCM_PARITY_TESTS=1 pytest tests/test_parity.py -k <the function's name with "
     "dashes>`. A failure is either a mistake in the fixture or a real "
     "disagreement: fix the code, not the comparison.",
     "",

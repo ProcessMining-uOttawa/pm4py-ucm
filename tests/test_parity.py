@@ -8,19 +8,27 @@ Four external reviews of 0.10 found defects where these three drift apart
 unit suite per implementation cannot hold them to one another; this does.
 The fixtures and what is *meant* to differ are in ``tests/parity/corpus.py``.
 
-Needs Streamlit and the app's requirements: CI runs this file in the
-``v7-app`` job.
+Off by default (it starts the app twice per fixture, about three minutes
+in all): set ``PM4PY_UCM_PARITY_TESTS=1``. CI runs it before a release
+(``parity.yml``: by hand, on a pull request labelled ``parity``, and when
+a release is published), as it does the Safari journeys. Needs Streamlit
+and the app's requirements.
 """
 from __future__ import annotations
 
 import importlib.util
 import io
+import os
 
 import pandas as pd
 import pytest
 
 pytest.importorskip("streamlit")
 pytest.importorskip("pm4py")
+
+pytestmark = pytest.mark.skipif(
+    os.environ.get("PM4PY_UCM_PARITY_TESTS") != "1",
+    reason="the parity corpus is off: set PM4PY_UCM_PARITY_TESTS=1")
 
 from tests.parity import run  # noqa: E402
 from tests.parity.corpus import FIXTURES  # noqa: E402
@@ -83,7 +91,6 @@ def _facts(payload):
     """A fact table's payload without what ``corpus.KNOWN`` lists."""
     from pm4py_ucm.algo.dashboards import BEHAVIOUR_ATTRIBUTE
     out = dict(payload)
-    out["log"] = {k: v for k, v in payload["log"].items() if k != "name"}
     out["buffers"] = {k: v for k, v in payload["buffers"].items()
                       if k != "behaviour"}
     out["attributes"] = [a for a in payload["attributes"]
@@ -110,10 +117,9 @@ def test_the_script_fills_the_dashboards_as_the_app_does(three):
     assert script.targets == app.targets
     assert app.targets, "the fixture's target was not checked"
     assert _facts(script.facts) == _facts(app.facts)
-    # The two differences KNOWN names are still there: when one is
-    # aligned, its entry goes.
-    assert app.facts["log"]["name"] == fx.log_name
-    assert script.facts["log"]["name"] == fx.log_name.rsplit(".", 1)[0]
+    assert app.facts["log"]["name"] == fx.log_name.rsplit(".", 1)[0]
+    # The difference KNOWN names is still there: when it is aligned, its
+    # entry goes.
     assert "behaviour" in app.facts["buffers"]
     assert "behaviour" not in script.facts["buffers"]
 

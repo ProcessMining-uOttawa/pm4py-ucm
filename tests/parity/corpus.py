@@ -23,10 +23,6 @@ FIXTURES: List[Callable[[], "Fixture"]] = []
 #: for every fixture. The test leaves them out of its comparisons AND
 #: checks they are still there, so an entry cannot outlive its cause.
 KNOWN = {
-    "fact table: log name": (
-        "the app names the log by its file name (cases.csv), the exported "
-        "pipeline by its stem (cases): the dashboard page's heading "
-        "differs. Not decided which is meant."),
     "fact table: behavioural variants": (
         "the app always builds the behavioural-variant attribute; the "
         "pipeline only when a dashboard reads it (it costs a clustering)."),

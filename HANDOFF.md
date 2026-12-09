@@ -477,11 +477,15 @@ copy), and through the generated script (its own `read_log`,
 `PYTHONPATH` on the checkout). When a boundary bug is fixed, add its
 fixture there. Three mutations were tried and caught (script seed,
 script day-first, prices not frozen in a bundle). Found by it and left
-as written-down differences (`corpus.KNOWN`): the dashboard page's log
-name (file name in the app, stem in the script; undecided), the
+as written-down differences (`corpus.KNOWN`): the
 behavioural-variant attribute (always in the app, on demand in the
 script), and representation only (timestamp resolution per reader,
-string dtype, case order of a bundle's log). Not covered: family models
+string dtype, case order of a bundle's log). It also found the
+dashboard page's log name differing (file name in the app, stem in the
+script): the maintainer chose the stem, and `_fact_table` now passes it.
+The corpus is **off by default** (`PM4PY_UCM_PARITY_TESTS=1`, about three
+minutes) and runs in `parity.yml` before a release (by hand, label
+`parity`, on a published release), by the maintainer's decision. Not covered: family models
 and scenario synthesis (computed on a click in their views).
 
 **The Save… window stays open** (2026-12-09, PR #274). `_SAVE_OPEN`

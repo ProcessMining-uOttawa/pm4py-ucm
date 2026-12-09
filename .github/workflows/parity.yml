@@ -1,0 +1,54 @@
+name: parity
+
+# The parity corpus (tests/test_parity.py, #265): each tiny project of
+# tests/parity/corpus.py computed by the V7 app, by the bundle it saves
+# reopened in a fresh app, and by the Python pipeline it exports, and the
+# three held to one another. It starts the app twice per fixture (about
+# three minutes), so it runs before a release rather than on every push,
+# like the Safari journeys:
+#   - by hand (Actions > parity > Run workflow, or `gh workflow run
+#     parity.yml --ref <branch>` once the file is on the default branch);
+#   - on a pull request labelled `parity`;
+#   - when a release (or pre-release) is published.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    # Not "opened": a PR opened with the label also fires "labeled", and
+    # the job would run twice.
+    types: [labeled, synchronize, reopened]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'parity')
+    name: Parity corpus (app, resumed bundle, exported Python)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Graphviz binary
+        run: sudo apt-get update && sudo apt-get install -y graphviz
+
+      - name: Install the deployment's requirements
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r web/requirements.txt pytest
+
+      - name: Run the parity corpus
+        env:
+          PM4PY_UCM_PARITY_TESTS: "1"
+        run: pytest -v -rA --tb=short tests/test_parity.py

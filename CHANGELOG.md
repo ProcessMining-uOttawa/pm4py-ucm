@@ -20,8 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rates, prices frozen behind a date shift, a business calendar on the
   working clock, a dashboard with a target and a family value selection.
   What is meant to differ is written in the corpus with its reason, and
-  the test fails on anything else. Runs in the `v7-app` CI job (about three
-  minutes). `tests/README.md` says how to add a fixture.
+  the test fails on anything else. Off by default (about three minutes):
+  `PM4PY_UCM_PARITY_TESTS=1`; CI runs it before a release (`parity.yml`:
+  by hand, on a pull request labelled `parity`, when a release is
+  published), like the Safari journeys. `tests/README.md` says how to add
+  a fixture.
+- The dashboards name the log by its file's stem (`claims`, not
+  `claims.csv`), in the app as in the exported pipeline: the corpus found
+  the two pages headed differently.
 
 ### Fixed
 
