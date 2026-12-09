@@ -66,14 +66,30 @@ def _open_claims(page):
     region, once the model is drawn."""
     sample = page.locator(".st-key-start_open_ClaimsPaymentLog button")
     sample.first.wait_for(timeout=120000)
-    deadline = time.monotonic() + 150
+    deadline = time.monotonic() + 240
     stage = None
     clicked = 0.0
+    clicks = 0
+    idle = page.locator(
+        '[data-testid="stApp"][data-test-script-state="notRunning"]')
     while stage is None:
         # A click that lands while the app reruns is lost (seen in CI on
-        # Chromium): click again while the start page is still showing.
-        if time.monotonic() - clicked > 15 and sample.count() and                 sample.first.is_visible():
+        # Chromium): wait for the app to be idle, and click again while
+        # the start page is still showing. In WebKit a click lost while
+        # the page was still connecting left the session deaf to every
+        # later one (CI, 2026-12-09, three times): after three clicks
+        # with no effect, load the page again.
+        if (time.monotonic() - clicked > 15 and sample.count()
+                and sample.first.is_visible()):
+            if clicks and clicks % 3 == 0:
+                page.reload()
+                sample.first.wait_for(timeout=120000)
+            try:
+                idle.first.wait_for(state="attached", timeout=10000)
+            except Exception:   # noqa: BLE001 - an older Streamlit: go on
+                pass
             sample.first.click()
+            clicks += 1
             clicked = time.monotonic()
         for f in page.frames:
             if f == page.main_frame:
