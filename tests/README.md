@@ -1,6 +1,6 @@
 # Test suite
 
-**2679 tests** across **99 modules**, grouped by area below. Counts are pytest-collected items (parametrised cases counted individually), so they match `pytest` exactly.
+**2680 tests** across **99 modules**, grouped by area below. Counts are pytest-collected items (parametrised cases counted individually), so they match `pytest` exactly.
 
 > Regenerate this file with `python tests/gen_readme.py` after adding or removing tests. Purposes are the first sentence of each module's docstring; edit the docstring, not this table.
 
@@ -88,7 +88,7 @@
 |  | [`test_hosted_privacy.py`](test_hosted_privacy.py) | What a shared deployment does with an uploaded log. | 23 |
 |  | [`test_hover_text.py`](test_hover_text.py) | The model's hover text (``svg.perf_tooltips``): what an activity, an arc, a fork, a component and a stub say on hover, built from the overlay's ``perf_*`` metadata. | 14 |
 |  | [`test_input_edge_cases.py`](test_input_edge_cases.py) | Ordinary inputs that gave silently wrong results (external review of 0.10.0a3). | 13 |
-|  | [`test_notebook_coverage.py`](test_notebook_coverage.py) | The demo notebooks keep up with the public API. | 6 |
+|  | [`test_notebook_coverage.py`](test_notebook_coverage.py) | The demo notebooks keep up with the public API. | 7 |
 |  | [`test_open_window.py`](test_open_window.py) | The Open… window's data: sample tags and the Recent list (V7, #188). | 4 |
 |  | [`test_overlay_labels.py`](test_overlay_labels.py) | The overlay's display text: edge and node labels, the "x% of N" share, and the performer lines of the hover text. | 13 |
 |  | [`test_overlay_text_details.py`](test_overlay_text_details.py) | The overlay's display text, detail by detail: durations and costs, the node and edge labels, the ``perf_<metric>`` metadata values, the performer lines, and a component's lines in the hover text. | 42 |
@@ -118,8 +118,8 @@
 |  | [`test_wide_logs.py`](test_wide_logs.py) | Wide logs (#183): one row per case, a timestamp column per milestone. | 18 |
 |  | [`test_wide_open.py`](test_wide_open.py) | The Open window's wide layout (#183): its pure helpers and the sample. | 6 |
 |  | [`test_windows.py`](test_windows.py) | The V7 window pattern (``web/ucm_app/windows.py``, #196): drafts seeded on open, committed on Apply, dropped on Cancel — tested on a plain dict, as the module is written to be. | 11 |
-| | _Other subtotal_ | | **923** |
-| | **Total** | | **2679** |
+| | _Other subtotal_ | | **924** |
+| | **Total** | | **2680** |
 
 See the repository [`README.md`](../README.md#testing) for how to run the suite, and [`docs/metrics.md`](../docs/metrics.md) for the metric definitions the validation tests enforce.
 

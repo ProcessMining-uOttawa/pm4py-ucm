@@ -18,6 +18,18 @@ and the Graphviz `dot` binary on `PATH`.
 | `ClaimsPaymentLog.zip`                  | Synthetic insurance claims-payment log with a denser process (78,126 events / 5,600 cases, 25 activities, 10 roles, 58 resources). Drives the main notebook from section 6, the scenario capstone, and the families / dashboards / sessions tutorials. |
 | `mine_and_export.py`                    | Minimal command-line script that mines a UCM, exports a `.jucm`, and renders a PNG (optionally a `.bpmn`). |
 
+## Exercises
+
+Every notebook has **exercises** (✎), seventeen in all: seven in the main
+tutorial (filtering, privacy, a first model, pruning, performers,
+hand-overs, decomposition) and two in each of the others. Each asks you to
+predict a result on a log of a few cases built in the cell, small enough to
+work out by hand, then to run it. The explanation is folded under *Answer*;
+the cell after it, collapsed in JupyterLab and VS Code, computes the answer
+and checks it. Each notebook also opens with a *Before you start* box: what
+it needs, the first output to expect, and what to do when Graphviz is
+missing or Jupyter was started from another folder.
+
 ## Where to start
 
 **New to the tool: a first model in fifteen minutes.** Open

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — exercises in the tutorials (#267)
+
+- Seventeen exercises across the six demo notebooks: seven in the main
+  tutorial (filtering events or cases, what is left after pseudonymising,
+  predicting a model, pruning an infrequent path, who performs an
+  activity, hand-overs along the model, when a model splits into maps) and
+  two in each of the others (scenarios, families, dashboards, costs and
+  calendars, sessions). Each is a prediction on a log of a few cases built
+  in the cell, with the explanation folded under *Answer* and a collapsed
+  cell that computes the answer and asserts it, so a change that alters an
+  answer fails the notebook run.
+- Each notebook opens with *Before you start*: what it needs, its sample,
+  the first output to expect, and what to do when `dot` is missing or
+  Jupyter was started from another folder.
+
 ### Added — a repeatable benchmark (#266)
 
 - `tools/benchmark.py` times a whole task (open, the privacy step and a
