@@ -463,10 +463,15 @@ def write_export_check(log):
     still point to a person (free text, small groups, rare paths, exact
     dates): the column table to export_check.csv, the findings printed.
     Values and variants shared by fewer than PRIVACY_MIN_GROUP cases are
-    flagged. It reports, and changes nothing."""
+    flagged. It reports, and changes nothing. Skipped (None) unless
+    FILTER_SPEC has the privacy step: a log that is not being prepared for
+    sharing pays nothing for it."""
+    privacy = dict(FILTER_SPEC).get("pseudonymise")
+    if not privacy:
+        return None
     report = pm4py_ucm.export_check(
-        log, dict(FILTER_SPEC).get("pseudonymise"),
-        min_group=PRIVACY_MIN_GROUP, cost_columns=cost_columns())
+        log, privacy, min_group=PRIVACY_MIN_GROUP,
+        cost_columns=cost_columns())
     report.columns.to_csv(OUT_DIR / "export_check.csv", index=False)
     print("[privacy] " + report.to_text())
     return report
@@ -1636,8 +1641,10 @@ def generate_notebook(
             "      f\"{len(log):,} events.\")"),
         _nb_md("## 2b · What this log would show a recipient\n\nEvery "
                "column with its treatment, and what could still point to a "
-               "person. Writes `export_check.csv`; changes nothing."),
-        _nb_code("write_export_check(log).columns"),
+               "person. Writes `export_check.csv`; changes nothing. Runs "
+               "only when the session pseudonymised the log."),
+        _nb_code("report = write_export_check(log)\n"
+                 "report.columns if report is not None else None"),
         _nb_md("## 3 · Mine and export the UCM\n\nInductive miner → process "
                "tree → UCM, with performers and the performance overlay. Writes "
                "`model.jucm` and `model.png`."),

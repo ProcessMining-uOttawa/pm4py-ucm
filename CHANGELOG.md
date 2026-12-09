@@ -9,8 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added — the export check (#264)
 
-- **Save… says what a file with event data contains**, and what in it
-  could still point to a person. One line on the bundle's card and on the
+- **Save… can say what a file with event data contains**, and what in it
+  could still point to a person. **Off by default**: a toggle in the
+  window turns it on for the session, and nothing is computed until then.
+  One line on the bundle's card and on the
   filtered log's card, and *Export check: what these files contain* with,
   for each file, every column (treatment, case or event level, distinct
   values, one value as the recipient sees it) and the findings, each with
@@ -30,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the column table and the findings (`ExportCheck`, `Finding` in
   `pm4py_ucm.util.privacy`). The exported pipeline calls it on the filtered
   log, prints the findings and writes `export_check.csv`
-  (`PRIVACY_MIN_GROUP`).
+  (`PRIVACY_MIN_GROUP`), only when the project has the privacy step.
 - `docs/privacy.md`: the export check, and a table of what each
   downloadable file contains.
 

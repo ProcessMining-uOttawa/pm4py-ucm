@@ -119,7 +119,19 @@ def test_the_save_window_shows_the_export_check():
     app.run()
     _no_failure(app)
     assert app.session_state["cfg_privacy_min_group"] == 5
+    # Off by default: the window opens without it, and nothing is read.
+    app.button(key="save_btn").click().run()
+    _no_failure(app)
+    assert not [c for c in app.caption if "**Export check**" in c.value]
+    assert app.toggle(key="save_export_check").value is False
+    assert "The bundle carries" not in " ".join(
+        m.value for m in app.markdown)
     app.session_state["cfg_privacy_min_group"] = 40
+    app.toggle(key="save_export_check").set_value(True).run()
+    _no_failure(app)
+    assert app.session_state["_export_check_on"] is True
+    # AppTest reruns the whole script, which closes the window (a browser
+    # reruns the window alone): open it again.
     app.button(key="save_btn").click().run()
     _no_failure(app)
     captions = [c.value for c in app.caption]
@@ -149,6 +161,7 @@ def test_the_bundle_check_covers_cases_the_filters_leave_out():
         "pseudonymise": fw.coerce_privacy(
             {"cases": True, "resources": True, "time_shift": True}),
         "variant_ranks": (1, 3)})
+    app.session_state["_export_check_on"] = True     # asked for earlier
     app.run()
     _no_failure(app)
     app.button(key="save_btn").click().run()

@@ -117,9 +117,14 @@ can be brute-forced back.
 
 ## The export check (#264)
 
-Before a log leaves, **Save…** says what the file contains and what in
-it could still point to a person. The bundle's card and the filtered
-log's card each carry one line (*Export check: 1 thing to look at, 2
+Before a log leaves, **Save…** can say what the file contains and what
+in it could still point to a person. It is **off by default**: turn on
+*Export check: list what the bundle and the filtered log contain* in the
+window (it stays on for the session). Until then nothing is read or
+computed for it, and no other view ever runs it. On, it reads the log the
+file carries once (about a second on the 78,000-event claims sample;
+cached). The bundle's card and the filtered
+log's card then each carry one line (*Export check: 1 thing to look at, 2
 notes*); *Export check: what these files contain*, below them, has the
 detail for each: every column with its **treatment** (original,
 pseudonymised, kept, binned, shifted, dropped), whether it is a case or
@@ -207,7 +212,8 @@ print(report.to_text())
 `export_check` takes the log **as it will be written** and the settings
 that were applied to it (the keyword arguments of `pseudonymise`, or
 `None`). The exported pipeline calls it on the filtered log and writes
-`export_check.csv` (`PRIVACY_MIN_GROUP` is the smallest group).
+`export_check.csv` (`PRIVACY_MIN_GROUP` is the smallest group), only when
+its `FILTER_SPEC` has the privacy step.
 
 `pm4py_ucm.util.privacy.translate_formula(expr, mapping)` and
 `shift_time_text(text, weeks)` restate an ƒ condition and a date. The

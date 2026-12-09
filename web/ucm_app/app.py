@@ -4200,8 +4200,12 @@ def _save_window(doc, dash_snapshot):
         st.caption(f"`{stem}.ucmproj.zip` · {_bytes_text(len(bundle))}")
         # The export check (#264), on the log the bundle carries: the whole
         # log behind the privacy step, never the other filters.
+        # Only when asked for (off by default): nothing is computed
+        # for it otherwise.
+        chk_on = bool(ss.get(_EXPORT_CHECK_ON))
         chk_bundle = _save_export_check(
-            log_args, (("pseudonymise", priv),) if priv else (), ())
+            log_args, (("pseudonymise", priv),) if priv else (), ()
+        ) if chk_on else None
         if priv:
             st.markdown("Self-contained: anyone can reopen it with "
                         "**Open…**. It ships the **pseudonymised** log, "
@@ -4268,7 +4272,7 @@ def _save_window(doc, dash_snapshot):
         (log_args[0], log_args[1], _save_ctx.get("csv_columns"),
          log_args[3]),
         _save_ctx.get("filter_spec") or (),
-        tuple(_save_ctx.get("dropped") or ()))
+        tuple(_save_ctx.get("dropped") or ())) if chk_on else None
     with d_log.container(border=True):
         _save_log_export(stem)
         _export_check_line(chk_log)
@@ -4303,6 +4307,17 @@ def _save_window(doc, dash_snapshot):
     _guide_inline("save", here="save")
 
 
+#: Whether the Save window runs the export check (#264): a choice of the
+#: session, off until asked for, so a session that shares nothing pays
+#: nothing for it.
+_EXPORT_CHECK_ON = "_export_check_on"
+
+
+def _export_check_toggled() -> None:
+    ss = st.session_state
+    ss[_EXPORT_CHECK_ON] = bool(ss.get("save_export_check"))
+
+
 def _save_export_check(log, spec, dropped):
     """The export check (#264) of the log a download carries (``log`` =
     (bytes, kind, csv_columns, file_hash)), or the error's text."""
@@ -4317,7 +4332,10 @@ def _save_export_check(log, spec, dropped):
 
 
 def _export_check_line(report) -> None:
-    """One line on a download's card: what the check found."""
+    """One line on a download's card: what the check found (nothing while
+    the check is off)."""
+    if report is None:
+        return
     if isinstance(report, str):
         st.caption(":material/policy: Export check not available "
                    f"({report}).")
@@ -4354,8 +4372,23 @@ def _export_check_body(report) -> None:
 def _export_check_details(chk_bundle, chk_log, privacy_on: bool) -> None:
     """What each file with event data contains, and what in it could still
     point to a person (#264). It informs; no download waits for it."""
+    ss = st.session_state
+    # Off by default, and for the session only: the widget's own value is
+    # dropped while the window is closed, so a plain entry keeps it.
+    if "save_export_check" not in ss:
+        ss["save_export_check"] = bool(ss.get(_EXPORT_CHECK_ON))
+    st.toggle(
+        "Export check: list what the bundle and the filtered log contain",
+        key="save_export_check", on_change=_export_check_toggled,
+        help="Off by default. On, it reads the log to list every column "
+             "with its treatment and to flag what could still point to a "
+             "person (original IDs, free text, small groups, rare paths, "
+             "exact dates). It informs: no download waits for it. Useful "
+             "before sharing a log; not needed otherwise.")
+    if chk_bundle is None and chk_log is None:
+        return
     with st.expander("Export check: what these files contain",
-                     icon=":material/policy:"):
+                     icon=":material/policy:", expanded=True):
         st.caption("Read from the privacy settings, one column at a time: "
                    "a case that is alone on a *combination* of attributes "
                    "is not found. Pseudonymised is not anonymous.")

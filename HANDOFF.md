@@ -476,8 +476,10 @@ check** (`pm4py_ucm.util.privacy.export_check`, cached as
 `logdata._export_check`, shown by `_export_check_line` /
 `_export_check_details` in `_save_window`). The maintainer's scope for
 privacy: exporting a log after pseudonymising and filtering it, not
-end-to-end handling of a raw log. His decisions on the check: it only
-informs (no gate on a download); k is the project setting
+end-to-end handling of a raw log. His decisions on the check: it is opt-in
+(the Save window's toggle, session key `_export_check_on`, off by default,
+nothing computed until then; the exported script runs it only behind the
+privacy step); it only informs (no gate on a download); k is the project setting
 `privacy_min_group` (`cfg_privacy_min_group`, edited in the Privacy tab
 through the filter window's draft, `_FW_MIN_GROUP`; not in the filter spec,
 so changing it re-mines nothing); the bundle keeps the whole log behind the

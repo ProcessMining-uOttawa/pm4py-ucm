@@ -1564,3 +1564,29 @@ def test_the_exported_reader_keeps_no_copy_of_the_mapped_columns(tmp_path):
     assert not {"Ticket", "Action", "Done"} & set(df.columns)
     assert sorted(df["case:concept:name"]) == ["804201", "804202"]
     assert sorted(df["Amount"]) == [12.5, 40.0]
+
+
+def test_the_script_checks_the_export_only_behind_the_privacy_step(tmp_path):
+    """#264. ``write_export_check`` costs nothing on a log that is not being
+    prepared for sharing: without the privacy step it returns None and
+    writes no file; with it, the table is written."""
+    import pandas as pd
+    import pm4py_ucm
+    from sessions import codegen
+    src = codegen._HELPERS
+    start = src.index("def write_export_check(log):")
+    fn = src[start:src.index("\ndef ", start + 1)]
+    log = pd.DataFrame({
+        "case:concept:name": ["a", "a", "b", "b"],
+        "concept:name": ["A", "B", "A", "B"],
+        "time:timestamp": pd.date_range("2026-03-02", periods=4, freq="h")})
+    for spec, written in (((), False),
+                          ((("pseudonymise", (("cases", True),)),), True)):
+        out = tmp_path / str(written)
+        out.mkdir()
+        ns = {"pm4py_ucm": pm4py_ucm, "FILTER_SPEC": spec, "OUT_DIR": out,
+              "PRIVACY_MIN_GROUP": 5, "cost_columns": lambda: []}
+        exec(fn, ns)
+        report = ns["write_export_check"](log)
+        assert (report is not None) is written
+        assert (out / "export_check.csv").exists() is written
