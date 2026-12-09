@@ -466,6 +466,16 @@ into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
 
+**The benchmark** (2026-12-09, #266). `tools/benchmark.py`: synthetic
+logs by shape (`SHAPES`), each run in a fresh process (`--worker`), the
+stages being the generated pipeline's own functions plus
+`export_check` and `pseudonymised_bundle`; rows to a CSV, `--baseline`
+for ratios. Reference: `docs/benchmark-reference.csv`, described in
+`docs/miner_performance.md` §7. Run-to-run noise on the maintainer's
+machine: up to 30 % on a stage, so do not read small ratios.
+`tests/test_benchmark_tool.py` holds the tool (one 30-case run), not the
+figures. It measures no concurrency, no Streamlit overhead and no energy.
+
 **The parity corpus** (2026-12-09, #265). `tests/test_parity.py` +
 `tests/parity/` (`corpus.py` the fixtures, `run.py` the three runners):
 each fixture through the app (AppTest running `app.py` with `runpy`, its

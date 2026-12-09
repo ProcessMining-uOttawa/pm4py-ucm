@@ -35,6 +35,7 @@ reading. Each says which it is under its title.
 | how to simplify a model by removing the paths few cases take | [`infrequent_paths.md`](infrequent_paths.md) |
 | how a UCM becomes a BPMN 2.0 diagram, element by element | [`bpmn_export.md`](bpmn_export.md) |
 | why a log is slow to mine or replay, and what actually helps | [`miner_performance.md`](miner_performance.md) |
+| whether a change made the whole task slower, on your machine | [`miner_performance.md` §7](miner_performance.md) and `tools/benchmark.py` |
 | what scenario simulation, coverage and A/B comparison do | [`scenario_simulation.md`](scenario_simulation.md) |
 | what a saved project contains, or how to add a setting to the app | [`sessions.md`](sessions.md) |
 | how the app turns a session into a Python script or notebook | [`code_export.md`](code_export.md) |
