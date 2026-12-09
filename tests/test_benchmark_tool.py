@@ -111,3 +111,21 @@ def test_one_tiny_run_goes_from_the_log_to_the_bundle(tmp_path, capsys):
     assert float(total["wall_s"]) == pytest.approx(parts, abs=0.2)
     assert (tmp_path / "kept" / "tiny" / "out" / "model.jucm").is_file()
     assert "tiny" in capsys.readouterr().out
+
+
+def test_a_different_workload_is_not_a_slowdown():
+    """The same shape at another scale: twice the cases and twice the time
+    is not a regression, and must not trip --max-ratio."""
+    size = dict(events="2105", cases="300", variants="3", activities="8",
+                attributes="5", clock="wall")
+    base = [_row("tiny", "model", 1.0, **size)]
+    now = [_row("tiny", "model", 2.0, **{**size, "events": "4210",
+                                         "cases": "600"})]
+    text, worst = benchmark.compare(now, base, max_ratio=1.5)
+    assert worst == 0.0 and "<-- slower" not in text
+    assert "different workload" in text
+    assert "cases 300 -> 600" in text and "events 2105 -> 4210" in text
+    # The same job, twice as slow, still is one.
+    text, worst = benchmark.compare([_row("tiny", "model", 2.0, **size)],
+                                    base, max_ratio=1.5)
+    assert worst == 2.0 and "<-- slower" in text

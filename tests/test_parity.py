@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import os
 
 import pandas as pd
@@ -145,6 +146,40 @@ def test_a_resumed_bundle_holds_the_same_settings(three):
     assert different == sorted(fx.differs), {
         k: (app.config.get(k), resumed.config.get(k)) for k in different
         if k not in fx.differs}
+    # Meant to differ is not free to be anything: each has the value the
+    # bundle is meant to hold.
+    for key in different:
+        _meant_value(key, app.config.get(key), resumed.config.get(key), fx)
+
+
+_CANON = ["case:concept:name", "concept:name", "time:timestamp"]
+
+
+def _meant_value(key, before, after, fx):
+    """What a setting that is meant to differ in a pseudonymised bundle
+    must be there. A setting with no rule here fails: write its rule."""
+    if key == "filter_spec":
+        # Only the privacy step goes; every other filter is kept as it was.
+        assert after == [p for p in before if p[0] != "pseudonymise"], after
+    elif key == "csv_columns":
+        # The bundle's log is in the standard column names.
+        assert list(after[:3]) == _CANON, after
+        assert after[3] == ("org:role" if before[3] else ""), after
+        assert after[4] == ("org:resource" if before[4] else ""), after
+        had_start = len(before) > 6 and before[6]
+        assert (len(after) > 6 and after[6] == "start_timestamp") == bool(
+            had_start), after
+    elif key == "cost_model":
+        # The same rates, on pseudonyms, with the prices frozen in the log.
+        assert after["priced_in_log"] is True, after
+        assert [r[2:] for r in after["rows"]] == [
+            r[2:] for r in before["rows"]], after["rows"]
+        text = json.dumps(after)
+        assert not [s for s in fx.secrets if s in text], after["rows"]
+    else:
+        raise AssertionError(
+            f"{key} is meant to differ in {fx.id} but has no rule saying "
+            "what it must be: add one to _meant_value")
 
 
 def test_the_dashboards_survive_the_bundle(three):
@@ -170,6 +205,33 @@ def test_the_bundle_holds_no_original_value(three):
     found = [s for s in fx.secrets if s in text]
     assert not found, found
     assert resumed.extra["bundle_log_name"].endswith("-pseudonymised.csv")
+
+
+def test_the_filtered_log_holds_no_original_value(three):
+    """What the XES and CSV export are written from, in the app and in the
+    exported script: no value the fixture calls a secret, in any column
+    (a case id once left under its source column's name)."""
+    fx, app, _resumed, script = three
+    if not fx.secrets:
+        pytest.skip("nothing is pseudonymised in this fixture")
+    for name, log in (("app", app.log), ("script", script.log)):
+        text = log.to_csv(index=False)
+        found = [s for s in fx.secrets if s in text]
+        assert not found, (name, found, list(log.columns))
+
+
+def test_a_setting_meant_to_differ_must_still_hold_its_value():
+    """The rule behind ``differs``: naming a setting there does not let it
+    be anything (a variant filter that came back as another range passed
+    before)."""
+    from types import SimpleNamespace
+    fx = SimpleNamespace(id="probe", secrets=())
+    before = [["pseudonymise", [["cases", True]]], ["variant_ranks", [1, 1]]]
+    _meant_value("filter_spec", before, [["variant_ranks", [1, 1]]], fx)
+    with pytest.raises(AssertionError):
+        _meant_value("filter_spec", before, [["variant_ranks", [24, 25]]], fx)
+    with pytest.raises(AssertionError, match="no rule"):
+        _meant_value("currency", "CAD", "EUR", fx)
 
 
 def test_the_script_holds_only_what_it_is_meant_to(three):

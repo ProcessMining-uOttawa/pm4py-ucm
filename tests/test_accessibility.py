@@ -360,4 +360,8 @@ def test_the_app_draws_no_picture_without_a_text_alternative():
     """``st.image`` writes an ``<img>`` with no ``alt``; the app's
     ``_image`` writes one (empty for a decorative picture)."""
     for path in sorted(APP.parent.glob("*.py")):
-        assert "st.image(" not in path.read_text(encoding="utf-8"), path.name
+        # Any ``.image(``: the rail's logo was drawn with a column's own
+        # (``_lc[1].image``) and slipped past a search for ``st.image(``.
+        calls = re.findall(r"[\w\]\)]\.image\(",
+                           path.read_text(encoding="utf-8"))
+        assert not calls, (path.name, calls)

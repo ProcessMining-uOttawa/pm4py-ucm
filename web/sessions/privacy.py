@@ -145,6 +145,28 @@ def _freeze_prices(cfg, log_df, original_log):
     return out, frozen
 
 
+def bundle_log(doc: ProjectDoc, log_df, mapping, original_log=None):
+    """``(log, frozen_model)``: the log a pseudonymised bundle writes, and
+    the cost model with its prices frozen (``None`` when they are not).
+
+    It is ``log_df`` (the log after the privacy step only), with the cost
+    model's prices in a column of their own when the step shifted the
+    dates (see :func:`_freeze_prices`). Whatever describes the bundle's
+    contents (the export check) must read this, not ``log_df``."""
+    cfg0 = dict(doc.config or {})
+    model0 = cfg0.get("cost_model") or {}
+    freeze = (bool(model0) and model0.get("source", "model") != "log"
+              and _dates_moved(mapping))
+    if not freeze:
+        return log_df, None
+    if original_log is None:
+        raise ValueError(
+            "the privacy step shifts the dates and a cost model prices "
+            "the events: pass original_log so the prices are computed "
+            "before the shift")
+    return _freeze_prices(cfg0, log_df, original_log)
+
+
 def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
                          log_name: str, original_log=None) -> bytes:
     """The bundle bytes: ``log_df`` (the log after the privacy step only)
@@ -156,17 +178,8 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
     row): the prices are computed on it and shipped in the log, so the
     shared project costs what the original did (see :func:`_freeze_prices`).
     Without it such a bundle refuses, rather than share other prices."""
-    cfg0 = dict(doc.config or {})
-    model0 = cfg0.get("cost_model") or {}
-    freeze = (bool(model0) and model0.get("source", "model") != "log"
-              and _dates_moved(mapping))
-    if freeze:
-        if original_log is None:
-            raise ValueError(
-                "the privacy step shifts the dates and a cost model prices "
-                "the events: pass original_log so the prices are computed "
-                "before the shift")
-        log_df, frozen_model = _freeze_prices(cfg0, log_df, original_log)
+    log_df, frozen_model = bundle_log(doc, log_df, mapping, original_log)
+    freeze = frozen_model is not None
     cols = list(log_df.columns)
     role = "org:role" if "org:role" in cols else ""
     res = "org:resource" if "org:resource" in cols else ""

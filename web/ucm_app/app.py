@@ -4249,9 +4249,14 @@ def _save_window(doc, dash_snapshot):
         # Only when asked for (off by default): nothing is computed
         # for it otherwise.
         chk_on = bool(ss.get(_EXPORT_CHECK_ON))
-        chk_bundle = _save_export_check(
-            log_args, (("pseudonymise", priv),) if priv else (), ()
-        ) if chk_on else None
+        if chk_on and priv:
+            # On the log the bundle WRITES: with prices frozen behind a
+            # date shift it has a column the privacy step alone does not.
+            chk_bundle = _bundle_export_check(doc, plog, pmap, raw, priv,
+                                              bundle)
+        else:
+            chk_bundle = _save_export_check(
+                log_args, (), ()) if chk_on else None
         if priv:
             st.markdown("Self-contained: anyone can reopen it with "
                         "**Open…**. It ships the **pseudonymised** log, "
@@ -4376,6 +4381,29 @@ def _save_export_check(log, spec, dropped):
                 tuple(ss.get("cfg_cost_cols") or ()))
     except Exception as exc:      # a check must never block a download
         return f"{type(exc).__name__}: {exc}"
+
+
+def _bundle_export_check(doc, plog, pmap, raw, priv, bundle: bytes):
+    """The export check of a pseudonymised bundle, read from the log the
+    bundle writes (``sessions.privacy.bundle_log``). Kept for the bundle
+    at hand: the window reruns on every click in it."""
+    ss = st.session_state
+    cost = tuple(ss.get("cfg_cost_cols") or ())
+    key = (hashlib.sha256(bundle).hexdigest(), _min_group(), cost)
+    memo = ss.get("_bundle_check_memo")
+    if memo and memo[0] == key:
+        return memo[1]
+    try:
+        from pm4py_ucm.util.privacy import export_check
+        from sessions.privacy import bundle_log
+        with st.spinner("Checking what the file contains…"):
+            frame, _frozen = bundle_log(doc, plog, pmap, original_log=raw)
+            report = export_check(frame, priv, min_group=_min_group(),
+                                  cost_columns=cost)
+    except Exception as exc:      # a check must never block a download
+        report = f"{type(exc).__name__}: {exc}"
+    ss["_bundle_check_memo"] = (key, report)
+    return report
 
 
 def _export_check_line(report) -> None:
@@ -6161,7 +6189,9 @@ with st.sidebar:
         # otherwise hugs the rail's left edge). The 1:2:1 split renders the
         # logo at ~half the rail width (~120 px).
         _lc = st.columns([1, 2, 1])
-        _lc[1].image(str(_LOGO_PATH), width="stretch")
+        with _lc[1]:
+            # Through _image: st.image writes no text alternative.
+            _image(_LOGO_PATH.read_bytes(), "PM4Py-UCM")
     else:  # fallback to the wordmark if the asset is missing
         st.markdown(
             f'<div class="pm-brand">'
@@ -9073,6 +9103,11 @@ with st.sidebar:
     _save_ctx.update(filter_spec=filter_spec, csv_columns=csv_columns,
                      dropped=tuple(mined.get("dropped_case_ids") or ()))
     _save_asked = st.session_state.pop("_save_requested", False)
+    if st.session_state.get("_guide_requested") and not _save_asked:
+        # Next steps is opened just below, in this run: a Save… window
+        # that is only being kept open gives way to it (Streamlit shows
+        # one window at a time, and the second call raises).
+        st.session_state.pop(_SAVE_OPEN, None)
     if _save_asked or st.session_state.get(_SAVE_OPEN):
         if _proj_doc is None:
             st.session_state.pop(_SAVE_OPEN, None)

@@ -233,3 +233,21 @@ def test_a_guide_button_in_the_save_window_leaves_it():
     away[0].click().run()
     _no_failure(app)
     assert "_save_open" not in app.session_state
+
+
+def test_a_kept_save_window_gives_way_to_next_steps():
+    """Next steps is opened after the Save… window in a run. A Save…
+    window that was only being kept open ran first and the guide's call
+    raised "only one dialog": it now gives way, as it does to the windows
+    drawn before it."""
+    app = AppTest.from_file(str(LAUNCHER), default_timeout=300).run()
+    app.button(key="start_open_ClaimsPaymentLog").click().run()
+    app.run()
+    app.button(key="save_btn").click().run()
+    assert app.session_state["_save_open"] is True
+    app.session_state["_guide_requested"] = True
+    app.run()
+    _no_failure(app)
+    assert "_save_open" not in app.session_state
+    assert not _save_is_open(app)
+    assert "_guide_requested" not in app.session_state

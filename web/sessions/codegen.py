@@ -244,11 +244,19 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
         # (pm4py.format_dataframe keeps its inputs). A copy of the case id
         # under its own name (Ticket) outlived the privacy step, which
         # replaces the canonical column only: drop the copies, by the
-        # mapping, not by comparing values.
+        # mapping, not by comparing values. A source column stays under
+        # its own name only when that name is a column this mapping
+        # writes (org:role / org:resource / start_timestamp only when a
+        # column was mapped to them).
+        written = {"case:concept:name", "concept:name", "time:timestamp"}
+        if role_col:
+            written.add("org:role")
+        if resource_col:
+            written.add("org:resource")
+        if start_col:
+            written.add("start_timestamp")
         for c in dict.fromkeys((case_col, activity_col, ts_col)):
-            if c and c in df.columns and c not in (
-                    "case:concept:name", "concept:name", "time:timestamp",
-                    "org:role", "org:resource", "start_timestamp"):
+            if c and c in df.columns and c not in written:
                 del df[c]
         if starts is None and "start_timestamp" in df.columns:
             del df["start_timestamp"]

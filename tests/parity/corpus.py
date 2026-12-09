@@ -229,6 +229,22 @@ def privacy_per_case_shift():
         secrets=tuple(_TEXT_IDS) + _PEOPLE)
 
 
+@fixture
+def case_id_under_another_columns_name():
+    rows = [{("org:resource" if k == "case" else k): v
+             for k, v in r.items() if k not in ("worker", "team")}
+            for r in _rows(_TEXT_IDS)]
+    return Fixture(
+        "case-id-named-org-resource", "The case id sits in a column whose "
+        "header reads org:resource, and no resource is mapped: the source "
+        "column is a copy of the case id and must not travel beside its "
+        "pseudonyms (review of 65b4089).",
+        "tickets.csv", "csv", _csv(rows),
+        ["org:resource", "step", "end", "", "", False, "start"],
+        {"filter_spec": [_privacy()]},
+        differs=dict(_SHARED), secrets=tuple(_TEXT_IDS))
+
+
 # ---- costs and calendars ----------------------------------------------------
 
 def _cost_model():

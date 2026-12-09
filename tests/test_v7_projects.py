@@ -286,3 +286,82 @@ def test_the_compare_tab_names_a_side_with_few_cases():
     assert len(notes) == 1, [c.value for c in at.caption][-12:]
     assert "**A** (X) has 2 cases" in notes[0]
     assert "(Y)" not in notes[0]
+
+
+# ---- from the review of 65b4089 (2026-12-10) ---------------------------------
+
+def test_a_case_id_under_another_columns_name_does_not_leave():
+    """The case id sits in a column whose header reads ``org:resource``,
+    and no resource is mapped. The loader kept that column as "canonical"
+    and the export sent the original ids beside their pseudonyms."""
+    import io
+
+    import pandas as pd
+    from ucm_app.filterwin import coerce_privacy
+    from ucm_app.logdata import _export_check, _filtered_log_export
+    raw = (b"org:resource,Step,Done,Score\n"
+           b"1001,A,2026-03-02 12:00,7\n"
+           b"2002,B,2026-03-02 13:00,8\n")
+    cols = ("org:resource", "Step", "Done", "", "")
+    spec = (("pseudonymise",
+             coerce_privacy({"cases": True, "resources": False})),)
+    _xes, csv_bytes, cases, _events = _filtered_log_export(
+        raw, "csv", cols, spec, "qa-01")
+    shared = pd.read_csv(io.BytesIO(csv_bytes))
+    assert cases == 2
+    assert list(shared["case:concept:name"]) == ["Case 1", "Case 2"]
+    assert "org:resource" not in shared.columns, shared.to_dict("list")
+    assert b"1001" not in csv_bytes and b"2002" not in csv_bytes
+    assert list(shared["Score"]) == [7, 8]          # an unrelated measure
+    report = _export_check(raw, "csv", cols, spec, "qa-01")
+    assert set(report.columns["column"]) == set(shared.columns)
+
+
+def test_a_column_mapped_to_a_role_it_is_named_for_stays():
+    """The control: ``org:resource`` mapped as the resource is the
+    resource, and stays."""
+    from ucm_app.logdata import _filtered_log_df
+    raw = (b"Ticket,Step,Done,org:resource\n"
+           b"1001,A,2026-03-02 12:00,River\n"
+           b"2002,B,2026-03-02 13:00,Sam\n")
+    df = _filtered_log_df(raw, "csv",
+                          ("Ticket", "Step", "Done", "", "org:resource"),
+                          (), "qa-01b")
+    assert list(df["org:resource"]) == ["River", "Sam"]
+    assert "Ticket" not in df.columns
+
+
+def test_the_bundles_check_lists_what_the_bundle_holds():
+    """Prices frozen behind a date shift add a column to the bundle's log.
+    The check listed the log before that column was added: it must list
+    the columns of the file offered for download, no more and no fewer."""
+    import io
+
+    import pandas as pd
+    from pm4py_ucm.algo.cost_model import CostModel
+    from tests.parity import run as parity
+    parity._patch_downloads()
+    parity.DOWNLOADS.clear()
+    raw = (b"case,step,end,worker,start\n"
+           b"1001,A,2026-03-02 12:00,River,2026-03-02 10:00\n"
+           b"2002,B,2026-03-02 13:00,Sam,2026-03-02 11:00\n")
+    settings = {"cases": True, "resources": True, "time_shift": True}
+    doc = ProjectDoc(
+        LogRef("upload", "audit.csv", "csv", "",
+               ["case", "step", "end", "", "worker", False, "start"]),
+        {"cost_model": CostModel(rows=[["default", "", 10]]).to_dict(),
+         "filter_spec": [["pseudonymise", list(settings.items())]]})
+    at = _harness()
+    _open(at, doc, raw)
+    at.session_state["_export_check_on"] = True
+    at.button(key="save_btn").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    _doc, (_name, payload) = load(parity.DOWNLOADS["save_bundle_dl"])
+    actual = pd.read_csv(io.BytesIO(payload))
+    assert "cost:model" in actual.columns
+    tables = [f.value for f in at.dataframe
+              if "Treatment" in f.value.columns]
+    bundle_table = tables[0]
+    assert set(bundle_table["Column"]) == set(actual.columns)
+    cost_row = bundle_table.set_index("Column").loc["cost:model"]
+    assert cost_row["Treatment"] == "kept (cost)"

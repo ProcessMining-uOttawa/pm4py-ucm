@@ -178,3 +178,91 @@ def test_edge_logs_do_not_raise(empty):
 
 def test_it_is_public():
     assert pm4py_ucm.export_check is export_check
+
+
+# ---- from the review of 65b4089 (2026-12-10) ---------------------------------
+
+def _three_events():
+    return pd.DataFrame({
+        "case:concept:name": [10, 10, 20],
+        "concept:name": ["Open", "Close", "Open"],
+        "time:timestamp": pd.to_datetime(
+            ["2026-03-02", "2026-03-03", "2026-03-04"]),
+        "org:resource": ["Alice", "Alice", "Bob"]})
+
+
+def test_a_flag_left_out_has_the_transforms_default():
+    """``pseudonymise(log, time_shift=True)`` numbers cases and resources
+    by default: the same settings must not call them original."""
+    settings = {"time_shift": True}
+    shared, _mapping = pseudonymise(_three_events(), **settings)
+    table = export_check(shared, settings).columns.set_index("column")
+    assert table.loc["case:concept:name", "treatment"] == "pseudonymised"
+    assert table.loc["org:resource", "treatment"] == "pseudonymised"
+    # No settings at all still means nothing was applied.
+    table = export_check(_three_events(), {}).columns.set_index("column")
+    assert table.loc["case:concept:name", "treatment"] == "original"
+
+
+def test_text_timestamps_are_shifted_not_only_said_to_be():
+    """The shift moves datetime columns; the event timestamps held as text
+    stayed put while the mapping and the check said they had moved."""
+    source = _three_events()
+    source["time:timestamp"] = source["time:timestamp"].astype(str)
+    settings = {"cases": True, "resources": True, "time_shift": True}
+    shared, mapping = pseudonymise(source, **settings)
+    moved = pd.to_datetime(shared["time:timestamp"])
+    assert list(moved) == list(pd.to_datetime(
+        ["2000-01-03", "2000-01-04", "2000-01-05"]))
+    assert mapping.attrs["weeks"] != 0
+    table = export_check(shared, settings).columns.set_index("column")
+    assert table.loc["time:timestamp", "treatment"] == "shifted, whole log"
+
+
+def test_timestamps_that_are_not_dates_refuse_a_shift():
+    source = _three_events()
+    source["time:timestamp"] = ["soon", "later", "never"]
+    with pytest.raises(ValueError, match="timestamp column"):
+        pseudonymise(source, cases=False, resources=False, time_shift=True)
+
+
+@pytest.mark.parametrize("column,values,kind", [
+    ("Note", ["first", "second", "third"], "free_text"),
+    ("Amount", [1, 2, 3], "exact_numbers")])
+def test_cases_are_counted_as_cases(column, values, kind):
+    """Three values, two of them in one case: three values, two cases."""
+    source = _three_events()
+    source[column] = values
+    (finding,) = [f for f in export_check(source).findings
+                  if f.column == column]
+    assert (finding.kind, finding.n_values, finding.n_cases) == (kind, 3, 2)
+
+
+def test_an_event_without_a_case_id_supports_no_group():
+    """One known case and one row with no case id share a site: at k = 2
+    the site is held by ONE case, and is a small group."""
+    source = _three_events()
+    source["case:concept:name"] = [10, 10, None]
+    source["Site"] = "Outreach"
+    report = export_check(source, min_group=2)
+    (site,) = [f for f in report.findings if f.column == "Site"]
+    assert (site.kind, site.n_values, site.n_cases) == ("small_groups", 1, 1)
+    assert (report.n_cases, report.n_events) == (1, 3)
+
+
+def test_one_value_is_a_group_not_free_text():
+    source = _three_events()
+    source["Site"] = "Outreach"
+    kinds = {f.kind for f in export_check(source, min_group=5).findings
+             if f.column == "Site"}
+    assert kinds == {"small_groups"}
+
+
+def test_a_path_is_its_sequence_whatever_the_names_hold():
+    """A → B, and one activity whose name holds the old separator, are two
+    paths of one case each."""
+    source = _three_events()
+    source["concept:name"] = ["A", "B", "A\x1fB"]
+    (paths,) = [f for f in export_check(source, min_group=2).findings
+                if f.kind == "rare_paths"]
+    assert (paths.n_values, paths.n_cases) == (2, 2)
