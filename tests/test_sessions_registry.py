@@ -37,6 +37,7 @@ FULL_VALUES = {
     "handover_min_count": 3,
     "cost_columns": ["ResourceCost", "FixedCost"],
     "currency": "CAD",
+    "privacy_min_group": 8,
     "cost_model": {"source": "both", "currency": "CAD", "role_column": "org:role", "resource_column": "org:resource", "working_hours": {"days": [0, 1, 2, 3, 4], "start": "09:00", "end": "17:00", "timezone": None}, "rows": [["default", "", 18.0, None, None, None], ["role", "Clerk", 20.0, None, None, None], ["activity", "Pay", None, 5.0, 0.5, "2024-01-01"]]},
     "business_calendar": {"week": {"0": [["09:00", "12:00"], ["13:00", "17:00"]], "5": [["10:00", "14:00"]]}, "holidays": [["2024-12-25", "2024-12-26", "Christmas"]], "timezone": "Europe/Paris"},
     "clock": "working",

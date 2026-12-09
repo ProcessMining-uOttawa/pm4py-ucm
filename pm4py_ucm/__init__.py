@@ -92,7 +92,7 @@ from .util.case_filters import (  # noqa: E402
     filter_trace_length,
 )
 from .util.repeats import collapse_repeats, repeat_summary  # noqa: E402
-from .util.privacy import pseudonymise  # noqa: E402
+from .util.privacy import pseudonymise, export_check  # noqa: E402
 from .util.wide import (  # noqa: E402
     wide_layout,
     wide_layout_from_dict,
@@ -130,6 +130,7 @@ __all__ = [
     "collapse_repeats",
     "repeat_summary",
     "pseudonymise",
+    "export_check",
     "wide_to_long",
     "wide_layout",
     "wide_layout_from_dict",

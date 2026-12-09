@@ -185,6 +185,9 @@ Example entries — **not a catalogue**; the registry is the list:
   [[role|resource, name, calendar], …], `role_column`, `resource_column`;
   `process_holidays` only when false), and `"wall"` or `"working"`. The exported script carries them as `BUSINESS_CALENDAR` /
   `CLOCK`.
+- `privacy_min_group` — the export check's smallest group (5): values and
+  variants shared by fewer cases are flagged in **Save…**
+  ([`privacy.md`](privacy.md)). Not a filter: it changes no result.
 - `handover_mined` / `handover_colour` / `handover_min_count` — the
   **Organisation** view's hand-over network (the Model view's section before
   V7): whether the network was

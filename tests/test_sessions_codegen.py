@@ -11,6 +11,7 @@ Two layers, matching ``docs/code_export.md`` §8:
   when either is unavailable.
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -36,6 +37,12 @@ def _doc(config=None, **log_over):
     log_kw = dict(source="sample", name="Sample.zip", kind="zip", sha256="")
     log_kw.update(log_over)
     return ProjectDoc(log=LogRef(**log_kw), config=config or {})
+
+
+#: The environment of a generated script run as a subprocess: it imports
+#: the package of THIS checkout, not whichever copy is installed.
+_THIS_CHECKOUT = dict(os.environ, PYTHONPATH=str(_ROOT),
+                      PYTHONIOENCODING="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -468,7 +475,7 @@ def test_generated_script_reproduces_reference_jucm(tmp_path):
 
     proc = subprocess.run(
         [sys.executable, str(script), str(_SAMPLE)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, env=_THIS_CHECKOUT,
     )
     assert proc.returncode == 0, f"generated script failed:\n{proc.stderr}"
     gen_jucm = (out / "model.jucm").read_bytes()
@@ -510,7 +517,7 @@ def test_generated_simulation_matches_a_direct_api_run(tmp_path):
         generate_script(doc, out_dir=str(out), include_scenarios=True),
         encoding="utf-8")
     proc = subprocess.run([sys.executable, str(script), str(_SAMPLE)],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, env=_THIS_CHECKOUT)
     assert proc.returncode == 0, f"generated script failed:{chr(10)}{proc.stderr}"
 
     # The artifacts exist and carry the A/B partition.
@@ -1557,3 +1564,29 @@ def test_the_exported_reader_keeps_no_copy_of_the_mapped_columns(tmp_path):
     assert not {"Ticket", "Action", "Done"} & set(df.columns)
     assert sorted(df["case:concept:name"]) == ["804201", "804202"]
     assert sorted(df["Amount"]) == [12.5, 40.0]
+
+
+def test_the_script_checks_the_export_only_behind_the_privacy_step(tmp_path):
+    """#264. ``write_export_check`` costs nothing on a log that is not being
+    prepared for sharing: without the privacy step it returns None and
+    writes no file; with it, the table is written."""
+    import pandas as pd
+    import pm4py_ucm
+    from sessions import codegen
+    src = codegen._HELPERS
+    start = src.index("def write_export_check(log):")
+    fn = src[start:src.index("\ndef ", start + 1)]
+    log = pd.DataFrame({
+        "case:concept:name": ["a", "a", "b", "b"],
+        "concept:name": ["A", "B", "A", "B"],
+        "time:timestamp": pd.date_range("2026-03-02", periods=4, freq="h")})
+    for spec, written in (((), False),
+                          ((("pseudonymise", (("cases", True),)),), True)):
+        out = tmp_path / str(written)
+        out.mkdir()
+        ns = {"pm4py_ucm": pm4py_ucm, "FILTER_SPEC": spec, "OUT_DIR": out,
+              "PRIVACY_MIN_GROUP": 5, "cost_columns": lambda: []}
+        exec(fn, ns)
+        report = ns["write_export_check"](log)
+        assert (report is not None) is written
+        assert (out / "export_check.csv").exists() is written

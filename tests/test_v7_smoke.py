@@ -109,3 +109,67 @@ def test_a_bundled_sample_is_mined_and_every_view_opens(app):
         group.set_value(option).run()
         _no_failure(app)
         assert app.session_state["view"] == view, view
+
+
+def test_the_save_window_shows_the_export_check():
+    """#264. Save… says what the bundle and the filtered log contain: one
+    line on each card and the details, with the project's smallest group."""
+    app = AppTest.from_file(str(LAUNCHER), default_timeout=300).run()
+    app.button(key="start_open_ClaimsPaymentLog").click().run()
+    app.run()
+    _no_failure(app)
+    assert app.session_state["cfg_privacy_min_group"] == 5
+    # Off by default: the window opens without it, and nothing is read.
+    app.button(key="save_btn").click().run()
+    _no_failure(app)
+    assert not [c for c in app.caption if "**Export check**" in c.value]
+    assert app.toggle(key="save_export_check").value is False
+    assert "The bundle carries" not in " ".join(
+        m.value for m in app.markdown)
+    app.session_state["cfg_privacy_min_group"] = 40
+    app.toggle(key="save_export_check").set_value(True).run()
+    _no_failure(app)
+    assert app.session_state["_export_check_on"] is True
+    # AppTest reruns the whole script, which closes the window (a browser
+    # reruns the window alone): open it again.
+    app.button(key="save_btn").click().run()
+    _no_failure(app)
+    captions = [c.value for c in app.caption]
+    lines = [c for c in captions if "**Export check**" in c]
+    assert len(lines) == 2, captions
+    # The claims sample as opened: original case IDs, names, dates, an
+    # exact amount (and, at 40, small groups).
+    assert all("things to look at" in c for c in lines), lines
+    assert any("smallest group 40" in c for c in captions), captions
+    text = " ".join(m.value for m in app.markdown)
+    assert "The bundle carries the **original** log" in text
+    assert "case IDs are the original ones" in text
+    assert "`Claim_Value` is kept exact" in text
+
+
+def test_the_bundle_check_covers_cases_the_filters_leave_out():
+    """#264. With the privacy step on and a variant filter, the bundle
+    still carries the whole pseudonymised log: its check runs on all of it
+    and says the filtered-out cases are inside; the filtered log's check
+    runs on what the filters keep."""
+    app = AppTest.from_file(str(LAUNCHER), default_timeout=300).run()
+    from ucm_app import filterwin as fw     # on the path once the app ran
+    app.button(key="start_open_ClaimsPaymentLog").click().run()
+    app.run()
+    _no_failure(app)
+    app.session_state[fw.COMMITTED] = fw.coerce({
+        "pseudonymise": fw.coerce_privacy(
+            {"cases": True, "resources": True, "time_shift": True}),
+        "variant_ranks": (1, 3)})
+    app.session_state["_export_check_on"] = True     # asked for earlier
+    app.run()
+    _no_failure(app)
+    app.button(key="save_btn").click().run()
+    _no_failure(app)
+    text = " ".join(m.value for m in app.markdown)
+    assert "The bundle carries the whole **pseudonymised** log" in text
+    assert "cases your other filters leave out are inside" in text
+    assert "case IDs are the original ones" not in text
+    counts = [c.value for c in app.caption if "smallest group 5" in c.value]
+    assert len(counts) == 2 and counts[0] != counts[1], counts
+    assert counts[0].startswith("5,600 cases")

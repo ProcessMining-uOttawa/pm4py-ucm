@@ -62,8 +62,9 @@ notebook-aware editor. Its sections:
    the web app's log filters and rename dialog do — the **case filters**
    (endpoints, length, with / without activities), reading a log that
    comes as a **Parquet file, an Excel workbook or a wide table** (one row
-   per case), **collapsing repeated events**, and **pseudonymising** a log
-   before sharing it.
+   per case), **collapsing repeated events**, **pseudonymising** a log
+   before sharing it, and **checking what it would still show** its
+   recipient (`export_check`).
 2. Discovering a first UCM, rendering it as PNG and writing the `.jucm`;
    **pruning infrequent paths**, and checking the model is well-formed
    (`validate_ucm`, `check_ucm`).
