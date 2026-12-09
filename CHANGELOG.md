@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Save… window could close by itself.** A window is drawn only in a
+  run that calls it, and the app starts runs of its own (the dashboards
+  bridge acknowledging a write, just after a project is opened): Save…
+  opened in that moment vanished. It now stays until **Close**, Escape or
+  ✕, or a *Next steps* button that leads elsewhere; if a run opens another
+  window, Save… gives way to it. Dismissing it with Escape or ✕ now reruns
+  the app once. Found through a browser journey that failed once in
+  Firefox; that journey's download step also retries now.
+
 ### Added — the export check (#264)
 
 - **Save… can say what a file with event data contains**, and what in it

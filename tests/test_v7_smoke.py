@@ -173,3 +173,63 @@ def test_the_bundle_check_covers_cases_the_filters_leave_out():
     counts = [c.value for c in app.caption if "smallest group 5" in c.value]
     assert len(counts) == 2 and counts[0] != counts[1], counts
     assert counts[0].startswith("5,600 cases")
+
+
+def _save_is_open(app):
+    return "save_close" in {b.key for b in app.button}
+
+
+def test_the_save_window_survives_a_run_it_did_not_ask_for():
+    """The app starts runs by itself (the dashboards bridge, just after a
+    project is opened); a window is drawn only in a run that calls it, so
+    Save… closed under the user's hand (a Firefox journey caught it,
+    2026-12-09). It now stays until Close, Escape or a button that leaves
+    it, and gives way to another window."""
+    app = AppTest.from_file(str(LAUNCHER), default_timeout=300).run()
+    app.button(key="start_open_ClaimsPaymentLog").click().run()
+    app.run()
+    _no_failure(app)
+    assert not _save_is_open(app)
+    app.button(key="save_btn").click().run()
+    assert _save_is_open(app)
+    app.run()                                   # a run nobody asked for
+    _no_failure(app)
+    assert _save_is_open(app)
+    # Close ends it. (AppTest keeps a stale copy of the window after the
+    # button's st.rerun, so the session's flag is what can be checked.)
+    app.button(key="save_close").click().run()
+    _no_failure(app)
+    assert "_save_open" not in app.session_state
+
+
+def test_the_save_window_gives_way_to_another_window():
+    """Kept open, then a run opens another window (a guide button, a
+    request from elsewhere): Streamlit shows one window at a time, so
+    Save… steps aside instead of failing the run."""
+    app = AppTest.from_file(str(LAUNCHER), default_timeout=300).run()
+    app.button(key="start_open_ClaimsPaymentLog").click().run()
+    app.run()
+    app.button(key="save_btn").click().run()
+    assert _save_is_open(app)
+    app.session_state["_filter_requested"] = True
+    app.run()
+    _no_failure(app)
+    assert not _save_is_open(app)
+    assert "fw_apply" in {b.key for b in app.button}
+    assert "_save_open" not in app.session_state
+
+
+def test_a_guide_button_in_the_save_window_leaves_it():
+    """A card of *Next steps here* that opens another view or window must
+    not find Save… drawn again on top of where it leads."""
+    app = AppTest.from_file(str(LAUNCHER), default_timeout=300).run()
+    app.button(key="start_open_ClaimsPaymentLog").click().run()
+    app.run()
+    app.button(key="save_btn").click().run()
+    assert app.session_state["_save_open"] is True
+    away = [b for b in app.button
+            if (b.key or "").startswith("guide_here_save_")]
+    assert away, "no guide card with a button in the Save window"
+    away[0].click().run()
+    _no_failure(app)
+    assert "_save_open" not in app.session_state
