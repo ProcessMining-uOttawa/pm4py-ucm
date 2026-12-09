@@ -466,6 +466,20 @@ into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
 
+**Exercises in the notebooks** (2026-12-09, #267). Seventeen, as cells
+whose ids start with `ex-<notebook>-<n>`: `-q` (markdown, the answer in a
+`<details>` block), `-setup` (the tiny log, visible), `-answer` (code,
+`jupyter.source_hidden` and the tag `answer`: it asserts the answer, so
+`tools/run_notebooks.py` fails when a change alters one). Their variables
+are prefixed (`ex1`, `ex_two`, …) so that they shadow nothing the
+notebook uses. The maintainer asked for: more in the main tutorial, on
+decomposition, performers, hand-over, filtering and pruning; answers in a
+collapsed cell; no open questions. Facts the exercises rest on, checked
+against the code: a duration target is in days; hand-overs are counted
+along the model, not along each case's order; `min_support` leaves an
+activity unbound rather than giving it to the nearest performer.
+`tests/test_notebook_coverage.py` holds the cells' structure.
+
 **The benchmark** (2026-12-09, #266). `tools/benchmark.py`: synthetic
 logs by shape (`SHAPES`), each run in a fresh process (`--worker`), the
 stages being the generated pipeline's own functions plus

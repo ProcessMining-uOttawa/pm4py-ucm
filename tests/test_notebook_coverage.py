@@ -115,3 +115,25 @@ def test_outputs_carry_no_local_paths():
         outs = json.dumps([c.get("outputs", []) for c in nb["cells"]])
         found = LOCAL_PATH.findall(outs)
         assert not found, f"{path.name}: local paths in outputs: {found[:3]}"
+
+
+def test_every_notebook_has_its_exercises():
+    """#267. Each notebook has at least two exercises (the main tutorial
+    seven), and each exercise is three cells: the question with its answer
+    folded, the tiny log, and a collapsed cell that asserts the answer and
+    was run (so a change that alters an answer fails the notebook run)."""
+    for path in sorted(DEMO.glob("*.ipynb")):
+        cells = {c.get("id"): c for c in json.loads(
+            path.read_text(encoding="utf-8"))["cells"]}
+        stems = sorted(i[:-2] for i in cells if str(i).startswith("ex-")
+                       and str(i).endswith("-q"))
+        wanted = 7 if path.name == "pm4py_ucm_tutorial.ipynb" else 2
+        assert len(stems) >= wanted, (path.name, stems)
+        for stem in stems:
+            question = "".join(cells[stem + "-q"]["source"])
+            assert "<details>" in question and "</details>" in question, stem
+            assert cells[stem + "-setup"]["cell_type"] == "code", stem
+            answer = cells[stem + "-answer"]
+            assert answer["metadata"]["jupyter"]["source_hidden"] is True, stem
+            assert "assert " in "".join(answer["source"]), stem
+            assert answer["outputs"], f"{path.name} {stem}: not run"
