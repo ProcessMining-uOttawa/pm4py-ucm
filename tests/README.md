@@ -1,6 +1,6 @@
 # Test suite
 
-**2551 tests** across **97 modules**, grouped by area below. Counts are pytest-collected items (parametrised cases counted individually), so they match `pytest` exactly.
+**2673 tests** across **98 modules**, grouped by area below. Counts are pytest-collected items (parametrised cases counted individually), so they match `pytest` exactly.
 
 > Regenerate this file with `python tests/gen_readme.py` after adding or removing tests. Purposes are the first sentence of each module's docstring; edit the docstring, not this table.
 
@@ -55,9 +55,9 @@
 |  | [`test_dashboards.py`](test_dashboards.py) | Tests for user-defined dashboards: the client contract, the metric engine, and the parity of the Python engine with its JS counterpart. | 598 |
 | | _Dashboards subtotal_ | | **698** |
 | **Sessions (save / share / resume)** | [`test_sessions.py`](test_sessions.py) | Tests for the project save/share/resume core (``web/sessions``). | 29 |
-|  | [`test_sessions_codegen.py`](test_sessions_codegen.py) | Tests for the Python code exporter (``web/sessions/codegen.py``). | 77 |
+|  | [`test_sessions_codegen.py`](test_sessions_codegen.py) | Tests for the Python code exporter (``web/sessions/codegen.py``). | 78 |
 |  | [`test_sessions_registry.py`](test_sessions_registry.py) | Tests for the Session Parameter Registry (``web/sessions/registry.py``). | 17 |
-| | _Sessions (save / share / resume) subtotal_ | | **123** |
+| | _Sessions (save / share / resume) subtotal_ | | **124** |
 | **Browser journeys** | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 3 |
 |  | [`browser/test_journeys_safari.py`](browser/test_journeys_safari.py) | The browser journeys in the real Safari (macOS), through Selenium and ``safaridriver``. | 2 |
 | | _Browser journeys subtotal_ | | **5** |
@@ -92,6 +92,7 @@
 |  | [`test_overlay_labels.py`](test_overlay_labels.py) | The overlay's display text: edge and node labels, the "x% of N" share, and the performer lines of the hover text. | 13 |
 |  | [`test_overlay_text_details.py`](test_overlay_text_details.py) | The overlay's display text, detail by detail: durations and costs, the node and edge labels, the ``perf_<metric>`` metadata values, the performer lines, and a component's lines in the hover text. | 42 |
 |  | [`test_overlay_window.py`](test_overlay_window.py) | The Performance overlay window's metric groups (V7, #192). | 3 |
+|  | [`test_parity.py`](test_parity.py) | The parity corpus (#265): each tiny project computed three ways — the V7 app, the bundle it saves reopened in a fresh app, and the Python pipeline it exports — must give the same filtered log, the same model and the same dashboard figures. | 117 |
 |  | [`test_performance_details.py`](test_performance_details.py) | Details of the performance statistics and their annotation on the model. | 45 |
 |  | [`test_performer_candidates.py`](test_performer_candidates.py) | The performer recommendation of the Log columns window (V7, #191). | 3 |
 |  | [`test_performer_default.py`](test_performer_default.py) | The performer a new log starts with (V7 audit, 2026-12-03): a built-in the log lacks gives way to the other built-in, and the log card ticks the performer only when the log carries it. | 5 |
@@ -111,12 +112,27 @@
 |  | [`test_traversal_details.py`](test_traversal_details.py) | Details of traversal counting the main suite (``test_traversal.py``) leaves open: the bounds on alignment repair (docs/metrics.md §9.4) on a clock that does not move, the order sequences are aligned in, the fallback to the Petri-net search, the reuse of parse tables and repair hints, the ``"auto"`` budget, and loops with one or three children. | 28 |
 |  | [`test_v7_launcher.py`](test_v7_launcher.py) | The V7 launcher's module refresh (web/streamlit_app_v7.py): a source change drops the cached helpers, but never while another session's run is importing or using them (the ``KeyError: 'ucm_app'`` race). | 7 |
 |  | [`test_v7_projects.py`](test_v7_projects.py) | Opening projects in the real V7 app (Streamlit's test harness). | 18 |
-|  | [`test_v7_smoke.py`](test_v7_smoke.py) | The V7 web app starts (web/streamlit_app_v7.py). | 6 |
+|  | [`test_v7_smoke.py`](test_v7_smoke.py) | The V7 web app starts (web/streamlit_app_v7.py). | 10 |
 |  | [`test_views.py`](test_views.py) | The view registry behind the V7 view bar (``web/ucm_app/views.py``, #187). | 12 |
 |  | [`test_wide_logs.py`](test_wide_logs.py) | Wide logs (#183): one row per case, a timestamp column per milestone. | 18 |
 |  | [`test_wide_open.py`](test_wide_open.py) | The Open window's wide layout (#183): its pure helpers and the sample. | 6 |
 |  | [`test_windows.py`](test_windows.py) | The V7 window pattern (``web/ucm_app/windows.py``, #196): drafts seeded on open, committed on Apply, dropped on Cancel — tested on a plain dict, as the module is written to be. | 11 |
-| | _Other subtotal_ | | **796** |
-| | **Total** | | **2551** |
+| | _Other subtotal_ | | **917** |
+| | **Total** | | **2673** |
 
 See the repository [`README.md`](../README.md#testing) for how to run the suite, and [`docs/metrics.md`](../docs/metrics.md) for the metric definitions the validation tests enforce.
+
+## The parity corpus
+
+[`test_parity.py`](test_parity.py) computes each tiny project of [`parity/corpus.py`](parity/corpus.py) three ways and holds them to one another: the V7 app (Streamlit's test harness), the bundle the app saves reopened in a fresh app, and the Python pipeline the app exports, run in a subprocess. It compares the filtered log, the mined `.jucm`, the dashboards' fact table and targets, the settings after an immediate re-save, and what the bundle and the script disclose. [`parity/run.py`](parity/run.py) is the three runners.
+
+It is **off by default** (about three minutes: the app is started twice per fixture). Run it with `PM4PY_UCM_PARITY_TESTS=1 pytest tests/test_parity.py`. CI runs it before a release, in `parity.yml`: by hand, on a pull request labelled `parity`, and when a release is published.
+
+**To add a fixture**, when a defect shows the three disagreeing, or a new setting crosses the app, a project file and the exported script:
+
+1. In `parity/corpus.py`, write a function that returns a `Fixture` and decorate it with `@fixture`. Build the log in the function (a dozen cases at most: the app is started twice per fixture); nothing is read from disk.
+2. Give it the settings under test in `config`, by parameter id (see `web/sessions/registry.py`). Dashboards go in `dashboards`, with `active_view` set to `Dashboards`.
+3. If a resumed bundle is *meant* to hold a setting differently, name it in `differs` with the reason; if the log is pseudonymised, list the original values in `secrets`; if the exported script is meant to contain one of them, say why in `script_holds`. The test fails on any difference that is not written down, and on a written-down one that is no longer there.
+4. Run `PM4PY_UCM_PARITY_TESTS=1 pytest tests/test_parity.py -k <the function's name with dashes>`. A failure is either a mistake in the fixture or a real disagreement: fix the code, not the comparison.
+
+Differences that hold for every fixture are in `corpus.KNOWN`, each with its reason. Not covered: the family's models and the scenario synthesis (the app computes them only on a click in their view).

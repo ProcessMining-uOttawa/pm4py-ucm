@@ -61,6 +61,18 @@ instead). A failing notebook stops the release like any other check: fix
 the notebook or the code, re-run, and commit the refreshed notebooks with
 the release. It takes several minutes; run it in the background.
 
+Then **run the parity corpus** (the app, a resumed bundle and the exported
+Python on the same tiny projects; off by default, about three minutes):
+
+```bash
+PM4PY_UCM_PARITY_TESTS=1 python -m pytest tests/test_parity.py -q
+```
+
+CI runs it too, in `parity.yml`: label the release PR `parity` (with
+`safari`), and it runs again when the release is published. A failure is
+a real disagreement between the three, or a difference that must be
+written down in `tests/parity/corpus.py` with its reason.
+
 ## 3. Bump, on a release branch
 
 `git checkout -b release/<version>`, then **three** sites, kept in lock-step by

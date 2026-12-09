@@ -212,7 +212,55 @@ def build_markdown(counts: Counter[str]) -> str:
         "metric definitions the validation tests enforce."
     )
     lines.append("")
+    lines.extend(PARITY_SECTION)
     return "\n".join(lines)
+
+
+#: How the parity corpus works and how to add to it (#265). Static text,
+#: kept here because this file writes the whole README.
+PARITY_SECTION = [
+    "## The parity corpus",
+    "",
+    "[`test_parity.py`](test_parity.py) computes each tiny project of "
+    "[`parity/corpus.py`](parity/corpus.py) three ways and holds them to "
+    "one another: the V7 app (Streamlit's test harness), the bundle the "
+    "app saves reopened in a fresh app, and the Python pipeline the app "
+    "exports, run in a subprocess. It compares the filtered log, the "
+    "mined `.jucm`, the dashboards' fact table and targets, the settings "
+    "after an immediate re-save, and what the bundle and the script "
+    "disclose. [`parity/run.py`](parity/run.py) is the three runners.",
+    "",
+    "It is **off by default** (about three minutes: the app is started "
+    "twice per fixture). Run it with `PM4PY_UCM_PARITY_TESTS=1 pytest "
+    "tests/test_parity.py`. CI runs it before a release, in "
+    "`parity.yml`: by hand, on a pull request labelled `parity`, and "
+    "when a release is published.",
+    "",
+    "**To add a fixture**, when a defect shows the three disagreeing, or a "
+    "new setting crosses the app, a project file and the exported script:",
+    "",
+    "1. In `parity/corpus.py`, write a function that returns a `Fixture` "
+    "and decorate it with `@fixture`. Build the log in the function (a "
+    "dozen cases at most: the app is started twice per fixture); nothing "
+    "is read from disk.",
+    "2. Give it the settings under test in `config`, by parameter id (see "
+    "`web/sessions/registry.py`). Dashboards go in `dashboards`, with "
+    "`active_view` set to `Dashboards`.",
+    "3. If a resumed bundle is *meant* to hold a setting differently, name "
+    "it in `differs` with the reason; if the log is pseudonymised, list "
+    "the original values in `secrets`; if the exported script is meant to "
+    "contain one of them, say why in `script_holds`. The test fails on "
+    "any difference that is not written down, and on a written-down one "
+    "that is no longer there.",
+    "4. Run `PM4PY_UCM_PARITY_TESTS=1 pytest tests/test_parity.py -k <the function's name with "
+    "dashes>`. A failure is either a mistake in the fixture or a real "
+    "disagreement: fix the code, not the comparison.",
+    "",
+    "Differences that hold for every fixture are in `corpus.KNOWN`, each "
+    "with its reason. Not covered: the family's models and the scenario "
+    "synthesis (the app computes them only on a click in their view).",
+    "",
+]
 
 
 def main() -> int:

@@ -639,7 +639,10 @@ def _fact_table(log_bytes: bytes, log_kind: str, csv_columns,
         except Exception:
             # The dashboard is still worth having without the extra axis.
             behaviour = None
-    return build_fact_table(df, log_name=log_name, behaviour=behaviour,
+    # Named by the file's stem, as the exported pipeline names it (#265):
+    # the two pages carry the same heading.
+    return build_fact_table(df, log_name=Path(log_name).stem,
+                            behaviour=behaviour,
                             handover=_handover,
                             cost_columns=list(cost_columns) or None,
                             currency=currency,

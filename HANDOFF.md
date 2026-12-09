@@ -466,6 +466,28 @@ into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
 
+**The parity corpus** (2026-12-09, #265). `tests/test_parity.py` +
+`tests/parity/` (`corpus.py` the fixtures, `run.py` the three runners):
+each fixture through the app (AppTest running `app.py` with `runpy`, its
+globals read for the filtered log, `mined["jucm"]` and `_ft`), through the
+bundle the app's Save window offers (captured by patching
+`download_button`, both the `DeltaGenerator` method and `st.`'s own bound
+copy), and through the generated script (its own `read_log`,
+`apply_log_filters`, `run_model`, `run_dashboards`, in a subprocess with
+`PYTHONPATH` on the checkout). When a boundary bug is fixed, add its
+fixture there. Three mutations were tried and caught (script seed,
+script day-first, prices not frozen in a bundle). Found by it and left
+as written-down differences (`corpus.KNOWN`): the
+behavioural-variant attribute (always in the app, on demand in the
+script), and representation only (timestamp resolution per reader,
+string dtype, case order of a bundle's log). It also found the
+dashboard page's log name differing (file name in the app, stem in the
+script): the maintainer chose the stem, and `_fact_table` now passes it.
+The corpus is **off by default** (`PM4PY_UCM_PARITY_TESTS=1`, about three
+minutes) and runs in `parity.yml` before a release (by hand, label
+`parity`, on a published release), by the maintainer's decision. Not covered: family models
+and scenario synthesis (computed on a click in their views).
+
 **The Save… window stays open** (2026-12-09, PR #274). `_SAVE_OPEN`
 (`_save_open`) is set by `_save_dialog` and cleared by Close, by
 `_save_dismissed` (the dialog's `on_dismiss`) and by a guide button that

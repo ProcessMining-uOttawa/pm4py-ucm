@@ -66,4 +66,7 @@ older version.
 1. The `browsers` job is green on the release PR.
 2. Label the release PR `safari` (or run `safari.yml` by hand) and check
    it is green.
+   Label it `parity` too (or run `parity.yml` by hand): the parity corpus
+   (`tests/test_parity.py`, see `tests/README.md`) is not a browser test,
+   but it is kept for the same moment, being slow.
 3. Open the app on an iPhone or iPad: a sample, the model, a dashboard.
