@@ -1,0 +1,178 @@
+"""The parity corpus (#265): each tiny project computed three ways — the
+V7 app, the bundle it saves reopened in a fresh app, and the Python
+pipeline it exports — must give the same filtered log, the same model and
+the same dashboard figures.
+
+Four external reviews of 0.10 found defects where these three drift apart
+(case ids read differently, frozen prices, a setting lost on re-save). A
+unit suite per implementation cannot hold them to one another; this does.
+The fixtures and what is *meant* to differ are in ``tests/parity/corpus.py``.
+
+Needs Streamlit and the app's requirements: CI runs this file in the
+``v7-app`` job.
+"""
+from __future__ import annotations
+
+import importlib.util
+import io
+
+import pandas as pd
+import pytest
+
+pytest.importorskip("streamlit")
+pytest.importorskip("pm4py")
+
+from tests.parity import run  # noqa: E402
+from tests.parity.corpus import FIXTURES  # noqa: E402
+
+
+def _built():
+    for make in FIXTURES:
+        yield pytest.param(make, id=make.__name__.replace("_", "-"))
+
+
+@pytest.fixture(scope="module", params=list(_built()))
+def three(request, tmp_path_factory):
+    """One fixture, computed the three ways (cached for the module)."""
+    try:
+        fx = request.param()
+    except ImportError as exc:                      # an optional reader
+        pytest.skip(f"needs {exc.name}")
+    for package in fx.needs:
+        if importlib.util.find_spec(package) is None:
+            pytest.skip(f"needs {package}")
+    from sessions import LogRef, ProjectDoc
+    doc = ProjectDoc(LogRef("upload", fx.log_name, fx.log_kind, "",
+                            list(fx.columns)), dict(fx.config))
+    app = run.run_app(doc, fx.log_name, fx.log_bytes,
+                      dashboards=fx.dashboards)
+    resumed = run.resume(app.bundle, dashboards=fx.dashboards)
+    script = run.run_script(
+        app.config, app.extra["log_ref"], fx.log_bytes,
+        tmp_path_factory.mktemp(fx.id), dashboards=fx.dashboards)
+    return fx, app, resumed, script
+
+
+def _values(df):
+    """A log's values, without three differences that carry none: the
+    resolution a timestamp column is stored at (seconds or microseconds,
+    as its reader inferred), whether a text column is pandas' string type
+    or plain objects, and the order of the CASES (a bundle's log is read
+    back sorted by its pseudonyms). The order of the events inside a case
+    is kept: that one is the process."""
+    out = df.copy()
+    for col in out.columns:
+        if pd.api.types.is_datetime64_any_dtype(out[col]):
+            zone = out[col].dt.tz is not None
+            out[col] = out[col].astype(
+                "datetime64[ns, UTC]" if zone else "datetime64[ns]")
+        elif (pd.api.types.is_string_dtype(out[col])
+              and not pd.api.types.is_object_dtype(out[col])):
+            out[col] = out[col].astype(object)
+    out = out.drop(columns=[c for c in ("@@index", "@@case_index")
+                            if c in out.columns])
+    return out.sort_values("case:concept:name", kind="stable").reset_index(
+        drop=True)
+
+
+def _same_log(a, b, what):
+    pd.testing.assert_frame_equal(_values(a), _values(b), obj=what)
+
+
+def _facts(payload):
+    """A fact table's payload without what ``corpus.KNOWN`` lists."""
+    from pm4py_ucm.algo.dashboards import BEHAVIOUR_ATTRIBUTE
+    out = dict(payload)
+    out["log"] = {k: v for k, v in payload["log"].items() if k != "name"}
+    out["buffers"] = {k: v for k, v in payload["buffers"].items()
+                      if k != "behaviour"}
+    out["attributes"] = [a for a in payload["attributes"]
+                         if a.get("name") != BEHAVIOUR_ATTRIBUTE]
+    return out
+
+
+# ---- the app against the exported pipeline ----------------------------------
+
+def test_the_script_filters_the_log_as_the_app_does(three):
+    _fx, app, _resumed, script = three
+    _same_log(app.log, script.log, "app vs script")
+
+
+def test_the_script_mines_the_model_the_app_shows(three):
+    _fx, app, _resumed, script = three
+    assert script.jucm == app.jucm
+
+
+def test_the_script_fills_the_dashboards_as_the_app_does(three):
+    fx, app, _resumed, script = three
+    if not fx.dashboards:
+        pytest.skip("no dashboard in this fixture")
+    assert script.targets == app.targets
+    assert app.targets, "the fixture's target was not checked"
+    assert _facts(script.facts) == _facts(app.facts)
+    # The two differences KNOWN names are still there: when one is
+    # aligned, its entry goes.
+    assert app.facts["log"]["name"] == fx.log_name
+    assert script.facts["log"]["name"] == fx.log_name.rsplit(".", 1)[0]
+    assert "behaviour" in app.facts["buffers"]
+    assert "behaviour" not in script.facts["buffers"]
+
+
+# ---- the app against its own saved bundle, reopened --------------------------
+
+def test_a_resumed_bundle_shows_the_same_log(three):
+    _fx, app, resumed, _script = three
+    _same_log(app.log, resumed.log, "app vs resumed")
+
+
+def test_a_resumed_bundle_shows_the_same_model(three):
+    _fx, app, resumed, _script = three
+    assert resumed.jucm == app.jucm
+
+
+def test_a_resumed_bundle_holds_the_same_settings(three):
+    """An immediate re-save: every setting comes back, except those the
+    fixture says are meant to differ (each with its reason)."""
+    fx, app, resumed, _script = three
+    different = sorted(k for k in set(app.config) | set(resumed.config)
+                       if app.config.get(k) != resumed.config.get(k))
+    assert different == sorted(fx.differs), {
+        k: (app.config.get(k), resumed.config.get(k)) for k in different
+        if k not in fx.differs}
+
+
+def test_the_dashboards_survive_the_bundle(three):
+    fx, app, resumed, _script = three
+    if not fx.dashboards:
+        pytest.skip("no dashboard in this fixture")
+    assert resumed.targets == app.targets
+    assert _facts(resumed.facts) == _facts(app.facts)
+
+
+# ---- what leaves -------------------------------------------------------------
+
+def test_the_bundle_holds_no_original_value(three):
+    """With the privacy step on, nothing the fixture calls a secret is in
+    the bundle: not in its log, not in its project."""
+    fx, app, resumed, _script = three
+    if not fx.secrets:
+        pytest.skip("nothing is pseudonymised in this fixture")
+    import zipfile
+    with zipfile.ZipFile(io.BytesIO(app.bundle)) as zf:
+        text = "\n".join(zf.read(n).decode("utf-8", "replace")
+                         for n in zf.namelist())
+    found = [s for s in fx.secrets if s in text]
+    assert not found, found
+    assert resumed.extra["bundle_log_name"].endswith("-pseudonymised.csv")
+
+
+def test_the_script_holds_only_what_it_is_meant_to(three):
+    """The exported pipeline is for whoever holds the original log. It
+    names a person only where the fixture says why."""
+    fx, _app, _resumed, script = three
+    people = [s for s in fx.secrets if s in ("River", "Sam")]
+    for name in people:
+        if name in fx.script_holds:
+            assert name in script.source, name
+        else:
+            assert name not in script.source, name

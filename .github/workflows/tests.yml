@@ -83,7 +83,7 @@ jobs:
 
       - name: Start the app
         run: >-
-          pytest -v --tb=short tests/test_v7_smoke.py tests/test_v7_launcher.py tests/test_v7_projects.py
+          pytest -v --tb=short tests/test_v7_smoke.py tests/test_v7_launcher.py tests/test_v7_projects.py tests/test_parity.py
           tests/test_sessions_codegen.py::test_the_app_reader_keeps_case_ids_that_look_missing
 
   browsers:

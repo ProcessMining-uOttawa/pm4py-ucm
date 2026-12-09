@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Tests — the parity corpus (#265)
+
+- `tests/test_parity.py` computes thirteen tiny synthetic projects three
+  ways (the V7 app, the bundle it saves reopened in a fresh app, the Python
+  pipeline it exports) and holds them to one another: the filtered log, the
+  mined `.jucm` byte for byte, the dashboards' fact table and targets, the
+  settings after an immediate re-save, and what the bundle and the script
+  disclose. The fixtures (`tests/parity/corpus.py`) cover mapped case ids
+  in CSV, Excel and Parquet, dates with offsets and day-first, the privacy
+  step with a whole-log and a per-case shift, a cost model with dated
+  rates, prices frozen behind a date shift, a business calendar on the
+  working clock, a dashboard with a target and a family value selection.
+  What is meant to differ is written in the corpus with its reason, and
+  the test fails on anything else. Runs in the `v7-app` CI job (about three
+  minutes). `tests/README.md` says how to add a fixture.
+
 ### Fixed
 
 - **The Save… window could close by itself.** A window is drawn only in a
