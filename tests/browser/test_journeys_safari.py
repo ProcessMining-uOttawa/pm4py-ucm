@@ -244,9 +244,15 @@ def _saved_settings(d, currency):
         d.execute_script(CATCH_DOWNLOAD)
         dl = _click_until(d, ".st-key-save_btn button",
                           ".st-key-save_settings_dl button")
-        dl[0].click()
-        _wait(lambda: d.execute_script("return window.__pmDownload"), 30,
-              "the settings download")
+        try:
+            dl[0].click()
+            _wait(lambda: d.execute_script("return window.__pmDownload"), 30,
+                  "the settings download")
+        except Exception:   # noqa: BLE001 - see the Playwright journey:
+            # a rerun closed the window before the click; open it again.
+            if time.monotonic() >= deadline:
+                raise
+            continue
         text = d.execute_async_script(FETCH_DOWNLOAD)
         assert not text.startswith("ERR"), text
         saved = json.loads(text)

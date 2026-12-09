@@ -148,15 +148,28 @@ def _open_project(page, path):
 
 
 def _saved_settings(page, currency):
-    """The settings file Save downloads, once it is the open project's."""
+    """The settings file Save downloads, once it is the open project's.
+
+    The Save window is drawn in the run its button asked for and in no
+    other: a rerun the app starts by itself (the dashboards bridge
+    acknowledging a write) closes it. That can happen between seeing the
+    Download button and clicking it (Firefox, CI, 2026-12-09: the click
+    then waited 30 s for a button that was gone), so a click that finds
+    no button opens the window again."""
+    from playwright.sync_api import TimeoutError as Timeout
     deadline = time.monotonic() + 90
     while True:
         dl = page.locator(".st-key-save_settings_dl button:visible, "
                           ".st-key-save_settings_dl a:visible")
         _click_until(page, page.locator(".st-key-save_btn button:visible"),
                      dl)
-        with page.expect_download(timeout=30000) as got:
-            dl.first.click()
+        try:
+            with page.expect_download(timeout=30000) as got:
+                dl.first.click(timeout=5000)
+        except Timeout:
+            assert time.monotonic() < deadline, page.locator(
+                "body").inner_text()[-1500:]
+            continue
         saved = json.loads(got.value.path().read_text(encoding="utf-8"))
         if saved["config"].get("currency") == currency:
             return saved
