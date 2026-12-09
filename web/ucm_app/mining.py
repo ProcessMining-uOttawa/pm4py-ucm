@@ -389,6 +389,16 @@ def _fit_note(fit: Optional[Dict[str, Any]]) -> None:
 
     parts = [f"**{fitting:,} of {total:,} cases ({ratio * 100:.0f}%) fit "
              f"this model exactly.**"]
+    if repaired and not unexplained and ratio >= 0.7:
+        # The usual case, on one line (#269): what the other cases are
+        # counted as, and the consequence behind the "?".
+        st.caption(
+            parts[0] + f" The other {repaired:,} are counted on their "
+            "closest path through the model.",
+            help="So the numbers cover the whole log. For an activity the "
+                 "model treats as mandatory, the count can read higher "
+                 "than the events actually observed.")
+        return
     if repaired:
         parts.append(
             f"The other {repaired:,} are counted on their closest path "

@@ -145,6 +145,28 @@ def test_toolbar_buttons_keep_a_name_and_one_line_at_every_width(page):
         _NO_ALT) == 0
 
 
+def test_the_diagram_starts_in_the_first_screen(page):
+    """#269. On the claims sample the model's diagram begins inside the
+    window at a desktop, a laptop and a phone size: the view's paragraph,
+    the finished status box and a stacked toolbar once pushed it below
+    (952 px down on a 768 px laptop screen)."""
+    _open_claims(page)
+    for width, height in ((1440, 900), (1024, 768), (390, 844)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(1500)
+        page.evaluate("() => { const m = document.querySelector("
+                      "'[data-testid=stMain]'); if (m) m.scrollTo(0, 0); "
+                      "window.scrollTo(0, 0); }")
+        page.wait_for_timeout(300)
+        tops = page.locator('[data-testid="stMain"] iframe').evaluate_all(
+            "els => els.map(e => e.getBoundingClientRect())"
+            ".filter(r => r.height > 200).map(r => Math.round(r.top))")
+        assert tops, (width, "no diagram frame")
+        assert tops[0] < height, (width, height, tops[0])
+        bar = page.locator(".st-key-model_toolbar").bounding_box()
+        assert bar["y"] + bar["height"] <= tops[0] + 4, (width, bar, tops[0])
+
+
 def _open_project(page, path):
     opener = page.locator(".st-key-open_btn_main button:visible")
     _click_until(page, opener, page.locator("input[type=file]"))

@@ -466,6 +466,18 @@ into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
 
+**The diagram in the first screen** (2026-12-09, #269). The Model
+view's paragraph lives in `_VIEW_ABOUT["Model"]`, shown as the help of the
+counts line (`st.markdown(html, help=…)` after a raw HTML block prints a
+literal `:help[]`, so the heading itself cannot carry it). The mining
+status is drawn in `_mine_status_slot` (an `st.empty()`) and cleared on
+success. `_fit_note` has a one-line form for the usual case. The phone
+rule for the toolbar sits BEFORE the `@container (max-width: 760px)`
+block: `tests/test_accessibility.py` slices from that block and refuses a
+`display: none` in it. `test_the_diagram_starts_in_the_first_screen`
+(browser journeys) measures the diagram frame's top at three sizes; to
+measure by hand, the same lines in a temporary test print the numbers.
+
 **Notes beside a comparison** (2026-12-09, #263).
 `ucm_app/compare.py` (`comparison_notes`, pure): the Compare tab shows
 its lines under the cards, a side with fewer cases than `_min_group()`
