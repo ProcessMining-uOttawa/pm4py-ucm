@@ -949,6 +949,11 @@ Updates are a `git push` to the tracked branch.
 
 ## Robustness & security notes
 
+Installing the app for a team, on a server of your own? Read
+[`docs/deployment.md`](../docs/deployment.md) first: the app has no
+sign-in, does not separate users, and keeps what it computes with no
+expiry until you set one.
+
 The app is designed for a low-traffic public demo (Streamlit Community
 Cloud or similar). A few hardening points worth knowing:
 
