@@ -6733,20 +6733,25 @@ if _opening_held is not None:
     def _continue_opening():
         # The inline call (this run) arms it; the first timer tick reruns
         # the app, where the fragment is not drawn again.
+        print(f"DBG282 FRAGMENT called armed={st.session_state.get('_opening_armed')!r}", flush=True)
         if st.session_state.pop("_opening_armed", False):
+            print("DBG282 FRAGMENT st.rerun()", flush=True)
             st.rerun()
         st.session_state["_opening_armed"] = True
 
     _continue_opening()
+    print(f"DBG282 run={st.session_state['_dbg_run']} STEP1 drawn, stopping", flush=True)
     st.stop()
 
 if "log_bytes" not in st.session_state:
     # The start page (#194 follow-up): samples, what the tool can do, the
     # journey. The rail may be collapsed (a phone), so the way in is here
     # too.
+    print(f"DBG282 run={st.session_state['_dbg_run']} drawing START PAGE", flush=True)
     _start_page()
     st.stop()
 
+print(f"DBG282 run={st.session_state['_dbg_run']} LOG PRESENT, going on", flush=True)
 log_bytes = st.session_state["log_bytes"]
 log_name = st.session_state["log_name"]
 log_kind = st.session_state["log_kind"]
@@ -8956,6 +8961,7 @@ try:
             )
         status.update(label="Done.", state="complete")
     _mine_status_slot.empty()
+    print(f"DBG282 run={st.session_state['_dbg_run']} MINED", flush=True)
 except Exception as exc:
     st.error(f"Mining failed: {type(exc).__name__}: {exc}")
     with st.expander("Show technical details"):

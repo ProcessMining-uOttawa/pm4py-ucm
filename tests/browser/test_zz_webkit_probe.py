@@ -82,6 +82,11 @@ def _dom(page):
         out.top = top ? (top.tagName + '.' + (top.getAttribute('data-testid') || '') + '.' + String(top.className).slice(0, 60)) : null;
         out.topIsButton = !!top && (top === b || b.contains(top));
       }
+      const main = document.querySelector('[data-testid="stMain"]');
+      out.main = main ? main.innerText.replace(/\s+/g, ' ').slice(0, 260) : null;
+      out.alerts = Array.from(document.querySelectorAll('[data-testid="stAlert"]')).map(e => e.innerText.slice(0, 80));
+      out.attrs = app ? Array.from(app.attributes).filter(a => a.name.startsWith('data-')).map(a => a.name + '=' + a.value) : [];
+      out.stale = document.querySelectorAll('[data-stale="true"]').length;
       return out;
     }""", BUTTON)
 
@@ -148,6 +153,12 @@ def _trial(browser, url, n, log_path):
             "sent_before": len([f for f in s["sent"] if f[0] < first]),
             "recv_before": len([f for f in s["recv"] if f[0] < first]),
             "sent_after": [f for f in s["sent"] if f[0] >= first][:12],
+            "recv_first25": [f for f in s["recv"]
+                             if first <= f[0] < first + 25][:60],
+            "recv_first25_n": len([f for f in s["recv"]
+                                   if first <= f[0] < first + 25]),
+            "recv_first25_bytes": sum(f[1] for f in s["recv"]
+                                      if first <= f[0] < first + 25),
             "recv_after": len([f for f in s["recv"] if f[0] >= first]),
             "last_recv": s["recv"][-1] if s["recv"] else None})
     if rec["stuck"]:
@@ -155,7 +166,8 @@ def _trial(browser, url, n, log_path):
             fh.seek(log_before)
             lines = [ln.rstrip() for ln in fh.read().splitlines()]
         keep = [ln for ln in lines if any(k in ln for k in (
-            "DBG282", "Ignoring event", "Rerun", "AppSession initialized"))]
+            "DBG282", "Ignoring event", "Rerun", "AppSession initialized",
+            "parsing log", "Error", "Traceback", "Exception"))]
         rec["server"] = [ln[-220:] for ln in keep][-60:]
         rec["server_lines"] = len(lines)
     ctx.close()
@@ -172,6 +184,8 @@ def test_probe_clicks_on_a_fresh_session(browser, probe_server):
         "ok_example": ok[0] if ok else None,
         "ok_timing": [(r["button_at"], r["idle_at"], r["clicks"][0]["took"],
                        len(r["ws"])) for r in ok][:12],
+        "ok_recv": [(r["ws"][0]["recv_first25_n"],
+                     r["ws"][0]["recv_first25_bytes"]) for r in ok[1:9]],
         "stuck_detail": stuck[:4],
     }
     pytest.fail("PROBE-SUMMARY " + json.dumps(summary, default=str))
