@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- The two overviews in `docs/` are refreshed for 0.10.0rc5. The
+  architecture page shows the parity and constraints workflows, the
+  benchmark and the export check, and every box in its diagrams now links
+  to the module, document, workflow or site it stands for. The goal model
+  describes the tool only (papers and presentations are out of scope),
+  uses jUCMNav's four contribution labels and notation, is laid out wider,
+  and its graphs are interactive: clicking an element highlights what it
+  is directly linked to, hovering shows its description.
 - `docs/accessibility.md`: the model as a table or an outline is **decided
   against**, with the reasoning (#268): a text form faithful to a real map
   is no easier to follow than the picture, and a readable one is not the
