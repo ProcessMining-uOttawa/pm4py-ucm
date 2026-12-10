@@ -155,8 +155,7 @@ def _trial(browser, url, n, log_path):
             fh.seek(log_before)
             lines = [ln.rstrip() for ln in fh.read().splitlines()]
         keep = [ln for ln in lines if any(k in ln for k in (
-            "BackMsg", "rerun", "Rerun", "Websocket", "websocket", "session",
-            "Session", "Error", "error", "disconnect", "Script", "widget"))]
+            "DBG282", "Ignoring event", "Rerun", "AppSession initialized"))]
         rec["server"] = [ln[-220:] for ln in keep][-60:]
         rec["server_lines"] = len(lines)
     ctx.close()

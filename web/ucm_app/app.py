@@ -4108,8 +4108,13 @@ def _start_open_sample(label: str) -> None:
         ss["_open_step"] = "columns"
         ss["_open_requested"] = True
     else:
+        print(f"DBG282 CALLBACK sample click before: has_bytes="
+              f"{'log_bytes' in ss} hash={ss.get('log_hash')!r}", flush=True)
         _accept_log_bytes(name, data)
         _close_open_window(name)
+        print(f"DBG282 CALLBACK after: has_bytes={'log_bytes' in ss} "
+              f"hash={ss.get('log_hash')!r} opening={ss.get('_opening')!r}",
+              flush=True)
 
 
 def _did_you_know() -> None:
@@ -6120,10 +6125,17 @@ def _open_project_step():
 # what is opening, and ends, which removes the window. A fragment timer then
 # starts the real run, whose progress is in view. The log is only held
 # aside for that one run (see the "Open a log to begin" block).
+_dbg_ss = st.session_state
+_dbg_ss["_dbg_run"] = _dbg_ss.get("_dbg_run", 0) + 1
+print(f"DBG282 run={_dbg_ss['_dbg_run']} top opening={_dbg_ss.get('_opening')!r} "
+      f"has_bytes={'log_bytes' in _dbg_ss} hash={_dbg_ss.get('log_hash')!r} "
+      f"left_popped={_dbg_ss.get('_dbg_popped')!r}", flush=True)
 _opening_name = st.session_state.pop("_opening", None)
 _opening_held = None
 if _opening_name and "log_bytes" in st.session_state:
     _opening_held = st.session_state.pop("log_bytes")
+    _dbg_ss["_dbg_popped"] = _dbg_ss["_dbg_run"]
+    print(f"DBG282 run={_dbg_ss['_dbg_run']} POPPED log_bytes", flush=True)
 
 
 # ---- Reading a newly opened log, visibly -----------------------------------
@@ -6713,6 +6725,8 @@ if _opening_held is not None:
     # The first of the two opening steps (see "Opening a log, in two
     # steps"): give the log back, say what is opening, and end this run.
     st.session_state["log_bytes"] = _opening_held
+    st.session_state.pop("_dbg_popped", None)
+    print(f"DBG282 run={st.session_state['_dbg_run']} RESTORED log_bytes", flush=True)
     st.info(f"Opening **{_opening_name}**…", icon=":material/hourglass_top:")
 
     @st.fragment(run_every=0.3)
