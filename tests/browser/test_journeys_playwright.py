@@ -108,6 +108,60 @@ def _open_claims(page):
     return stage
 
 
+def _rerun_request(payload):
+    """A frame the page sent, if it asks for a rerun: its fragment, the
+    buttons it clicks, the widgets it carries."""
+    from streamlit.proto.BackMsg_pb2 import BackMsg
+    if not isinstance(payload, (bytes, bytearray)):
+        return None
+    msg = BackMsg()
+    msg.ParseFromString(bytes(payload))
+    if msg.WhichOneof("type") != "rerun_script":
+        return None
+    states = msg.rerun_script.widget_states.widgets
+    return {"fragment": msg.rerun_script.fragment_id,
+            "clicks": [w.id for w in states
+                       if w.WhichOneof("value") == "trigger_value"
+                       and w.trigger_value],
+            "widgets": [w.id for w in states]}
+
+
+def test_one_click_opens_a_sample_and_no_bridge_reruns_the_app(
+        browser, app_url):
+    """A click sent in the same instant as a whole-app rerun request is
+    lost (#282). The two bridges answer on their own a moment after they
+    are drawn: each must ask for its fragment only. And the sample opens
+    on ONE click, sent as soon as the page is idle, with no second try."""
+    ctx = browser.new_context(viewport={"width": 1440, "height": 1000})
+    page = ctx.new_page()
+    sent = []
+    page.on("websocket", lambda ws: ws.on(
+        "framesent", lambda p: sent.append(_rerun_request(p))))
+    page.goto(app_url)
+    sample = page.locator(".st-key-start_open_ClaimsPaymentLog button")
+    sample.first.wait_for(timeout=120000)
+    page.locator('[data-testid="stApp"][data-test-script-state="notRunning"]'
+                 ).first.wait_for(state="attached", timeout=20000)
+    sample.first.click()
+    page.locator(".st-key-model_toolbar").first.wait_for(timeout=240000)
+
+    def answered(name):
+        return any(r and any(name in w for w in r["widgets"])
+                   for r in sent)
+    deadline = time.monotonic() + 60
+    while not (answered("recent_bridge") and answered("dashboards_bridge")):
+        assert time.monotonic() < deadline, "a bridge never answered: %r" % (
+            [r for r in sent if r],)
+        page.wait_for_timeout(250)
+    page.wait_for_timeout(1500)
+    reruns = [r for r in sent if r]
+    ctx.close()
+    whole = [r for r in reruns[1:] if not r["fragment"] and not r["clicks"]]
+    assert not whole, ("the page asked for a rerun of the whole app on its "
+                       "own: %r" % whole)
+    assert sum(1 for r in reruns if r["clicks"]) == 1, reruns
+
+
 def test_the_model_viewer_zooms_from_the_keyboard(page):
     """Open the claims sample; the model is an SVG with an accessible name,
     its region takes keyboard focus, + enlarges it and 0 restores it."""

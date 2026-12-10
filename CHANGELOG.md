@@ -24,6 +24,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   picture has no text alternative and none is planned, and names the
   tables that carry the model's figures.
 
+### Fixed — a click lost just after a page appears (#282)
+
+- A click sent in the same instant as one of the app's two invisible
+  bridges answering (the recent-projects list, a moment after the start
+  page shows; the dashboards store, a moment after a model shows) did
+  nothing: the bridge's answer asked for a rerun of the whole app, and
+  Streamlit's fast reruns replaced the click's run, not yet started, with
+  that one, so the click's callback never ran. About one start-page load
+  in ten in WebKit, whose frames mount late; rarer elsewhere. Both bridges
+  are now fragments, whose answers wait behind a pending run.
+- A browser journey opens a sample on one click, with no second try, and
+  fails if the page asks for a rerun of the whole app on its own.
+
 ### Fixed — the export check, from a review of 0.10.0rc5
 
 - **A single free-text note was reported as nothing.** rc5 made a column
