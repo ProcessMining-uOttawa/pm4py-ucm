@@ -81,6 +81,9 @@ SHAPES = {
 }
 DEFAULT_SHAPES = ("few-variants", "many-variants", "wide")
 STAGES = ("import", "open", "filter", "check", "model", "save", "total")
+#: What makes two rows the same job: compared before their times are.
+WORKLOAD = ("events", "cases", "variants", "activities", "attributes",
+            "clock")
 FIELDS = ("shape", "state", "stage", "wall_s", "cpu_s", "peak_rss_mb",
           "events", "cases", "variants", "activities", "attributes",
           "clock", "repeat", "python", "platform", "cpus", "pm4py_ucm",
@@ -434,8 +437,11 @@ def compare(rows: list, baseline: list, max_ratio: float = None):
     """``(text, worst)``: each row against the baseline's row of the same
     shape, state and stage, as ratios (1.00 = the same; 2.00 = twice the
     time or the memory). Stages under 50 ms in both are left out: their
-    ratio is noise."""
+    ratio is noise. A row whose log is not the baseline's (another
+    ``--scale``, another clock) is shown as a different workload and
+    counts for nothing: twice the cases is not a slowdown."""
     base = {(b["shape"], b["state"], b["stage"]): b for b in baseline}
+    unlike = set()
     lines = [f"{'shape':<15}{'state':<6}{'stage':<8}{'wall s':>9}"
              f"{'was':>9}{'ratio':>7}{'cpu':>7}{'memory':>8}"]
     worst = 0.0
@@ -452,7 +458,13 @@ def compare(rows: list, baseline: list, max_ratio: float = None):
             return x / y if y > 0 else float("nan")
         wall = ratio("wall_s")
         flag = ""
-        if r["stage"] != "import":
+        other = [k for k in WORKLOAD
+                 if k in r and k in b and str(r[k]) != str(b[k])]
+        if other:
+            unlike.add((r["shape"], ", ".join(
+                f"{k} {b[k]} -> {r[k]}" for k in other)))
+            flag = "  (different workload: not compared)"
+        elif r["stage"] != "import":
             worst = max(worst, wall)
             if max_ratio and wall > max_ratio:
                 flag = "  <-- slower"
@@ -460,6 +472,12 @@ def compare(rows: list, baseline: list, max_ratio: float = None):
             f"{r['shape']:<15}{r['state']:<6}{r['stage']:<8}{now:>9.2f}"
             f"{was:>9.2f}{wall:>7.2f}{ratio('cpu_s'):>7.2f}"
             f"{ratio('peak_rss_mb'):>8.2f}{flag}")
+    for shape, what in sorted(unlike):
+        lines.append("")
+        lines.append(
+            f"{shape}: not the baseline's workload ({what}). Its ratios "
+            "compare two different jobs and are left out of --max-ratio; "
+            "run both with the same --scale and --clock.")
     differs = [k for k in ("platform", "python", "pm4py", "pandas", "cpus")
                if rows and baseline and str(rows[0].get(k)) != str(
                    baseline[0].get(k))]

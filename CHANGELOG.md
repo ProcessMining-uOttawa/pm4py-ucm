@@ -7,6 +7,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — an external review of `next` at 65b4089
+
+Thirteen of its fourteen findings, each with a test that fails on the code
+before it. Two concern what leaves with a shared log:
+
+- **A mapped case id could leave under another column's name.** A table
+  whose case id sits in a column headed `org:resource` (or `org:role`,
+  `start_timestamp`), with nothing mapped to that role, kept the column
+  as if it were the resource: the export and the bundle carried the
+  original ids beside *Case 1, Case 2*. The loader and the exported
+  pipeline now keep a source column under its own name only when the
+  mapping writes that name.
+- **The bundle's export check listed a log the bundle does not hold.**
+  With a cost model behind a date shift the bundle's log has the frozen
+  prices in a column (`cost:model`); the check was computed before that
+  column was added. It is now read from the log the bundle writes
+  (`sessions.privacy.bundle_log`).
+
+In the export check and `pseudonymise`:
+
+- `pseudonymise(…, time_shift=True)` left event timestamps held as
+  **text** where they were while the mapping, and the check, said they
+  had moved. They are read as dates first and shifted; text that is not
+  a date raises a `ValueError` naming the column.
+- Settings that leave a flag out (`{"time_shift": True}`) are read with
+  `pseudonymise`'s own defaults, cases and resources on: they were
+  reported as original.
+- A finding's `n_cases` is the number of cases, not of values (three notes
+  in two cases said three).
+- An event without a case id no longer counts as a case holding its
+  values: one known case and one such row made a group of two.
+- A column with a single value is a small group, not free text.
+- Rare paths are compared as sequences: a path A, B and a single activity
+  whose name held the internal separator were one variant.
+
+Elsewhere:
+
+- **A kept Save… window could block Next steps**: when the guide was
+  asked for while Save… was being kept open, Streamlit refused the second
+  window. Save… now gives way to it, as it did to the windows drawn
+  before it.
+- The rail's logo has a text alternative; the guard now refuses any
+  `.image(` call in the app, not only `st.image(`.
+- `tools/benchmark.py --baseline` no longer compares two different jobs:
+  rows whose log differs from the baseline's (another `--scale` or clock)
+  are marked and left out of `--max-ratio`.
+- The parity corpus checks the **value** of a setting that is meant to
+  differ in a bundle (the other filters kept, the standard column names,
+  the same rates with frozen prices), not only that it differs; it has a
+  fixture for the mapped case id, and checks the filtered log for
+  original values in the app and in the exported pipeline.
+- Two tutorial answers no longer overstate: real logs *often* have rare
+  paths, and a cost model without a calendar charges the nights and
+  weekends *inside an event's own interval*, never the time between two
+  events.
+
+Not changed: the README's notebook links stay absolute (`blob/main`).
+PyPI renders this README and cannot resolve relative links; they point at
+the released line, and at the same notebooks once `next` is merged.
+
+Not fixed: in WebKit, a click that opens a sample is sometimes ignored
+and the session then ignores every later one (the review reproduced it in
+WebKitGTK, one fresh session in five, with the app idle). The cause is
+not known; the browser journeys reload the page after three lost clicks.
+
 ### Changed — the diagram in the first screen (#269)
 
 - **The Model view's diagram starts higher.** On the claims sample its top

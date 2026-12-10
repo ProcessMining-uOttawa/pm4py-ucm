@@ -151,7 +151,13 @@ What the check is and is not:
   you: each finding names where to act (the Privacy step, a filter).
 - A column's treatment is **read from the privacy settings**, never
   guessed from its values: case IDs that happen to read *Case 1* are
-  reported as original unless the step says it pseudonymised them.
+  reported as original unless the step says it pseudonymised them. In
+  Python, settings that leave a flag out take `pseudonymise`'s defaults
+  (cases and resources on).
+- The bundle's check is read from **the log the bundle writes**,
+  including the column of frozen prices when a cost model sits behind a
+  date shift.
+- An event without a case id is counted in the events and in no group.
 - It looks at **one column at a time**. A case that is alone on a
   *combination* of attributes (the only Web claim from region 4 above
   900) is not found. Neither is a person recognisable from an exact

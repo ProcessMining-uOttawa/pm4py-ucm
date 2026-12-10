@@ -161,15 +161,28 @@ def _format_csv_df(df, case_col, activity_col, ts_col, role_col, resource_col,
     # (pm4py.format_dataframe keeps its inputs). A copy of the case id under
     # its own name (Ticket) outlived the privacy step, which replaces the
     # canonical column only: drop the copies, by the mapping, not by
-    # comparing values.
+    # comparing values. A source column is kept under its own name only
+    # when that name is a column THIS mapping writes: the three canonical
+    # ones, and org:role / org:resource / start_timestamp when a column
+    # was mapped to them. A case id whose header happens to read
+    # "org:resource", with no resource mapped, is a copy like any other
+    # (it left with the original ids beside their pseudonyms).
+    written = {"case:concept:name", "concept:name", "time:timestamp"}
+    if role_col:
+        written.add("org:role")
+    if resource_col:
+        written.add("org:resource")
+    if start_col:
+        written.add("start_timestamp")
     copies = [c for c in dict.fromkeys((case_col, activity_col, ts_col))
-              if c and c in df.columns and c not in _CANONICAL]
+              if c and c in df.columns and c not in written]
     if copies:
         df = df.drop(columns=copies)
     return _coerce_str_object(df)
 
 
-#: The columns the loader writes; a source column of the same name IS it.
+#: Every column the loader can write. Which of them a given mapping
+#: writes is decided in ``_format_csv_df`` (``written``).
 _CANONICAL = ("case:concept:name", "concept:name", "time:timestamp",
               "org:role", "org:resource", "start_timestamp")
 

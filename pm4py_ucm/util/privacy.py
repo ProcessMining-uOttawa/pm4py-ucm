@@ -132,6 +132,12 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
     numbered by their **shifted** start, so the numbers do not reveal the
     original order. Each case's shift is a ``(case shift)`` row of the
     mapping. Rows keep their order and index.
+
+    A date shift moves every datetime column. The event timestamps
+    (``timestamp_col``, ``start_timestamp_col``) are read as dates first
+    when they are held as text, and a ``ValueError`` says so when they
+    cannot be; any other column held as text is not a date to this
+    function and stays as it is.
     """
     import numpy as np
     import pandas as pd
@@ -193,6 +199,19 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
             df[col] = _bin(log_df[col])
 
     weeks = 0
+    if time_shift or jitter:
+        # The shift moves datetime columns. An event's own timestamps held
+        # as text would stay where they were while the mapping said they
+        # moved: read them as dates first, or refuse.
+        for col in (timestamp_col, start_timestamp_col):
+            if (col and col in df.columns
+                    and not pd.api.types.is_datetime64_any_dtype(df[col])):
+                try:
+                    df[col] = pd.to_datetime(log_df[col])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(
+                        f"the timestamp column {col!r} could not be read "
+                        f"as dates, so it cannot be shifted: {exc}") from exc
     if time_shift:
         weeks = _week_shift(log_df, timestamp_col, start_timestamp_col)
         delta = pd.Timedelta(weeks=weeks)
@@ -298,6 +317,11 @@ def _privacy_dict(privacy) -> Dict[str, Any]:
         return {}
     d = dict(privacy)
     d["attributes"] = dict(d.get("attributes") or ())
+    # A flag left out is the transform's default, as in
+    # ``pseudonymise(log, time_shift=True)``: cases and resources on.
+    d.setdefault("cases", True)
+    d.setdefault("resources", True)
+    d.setdefault("roles", False)
     return d
 
 
@@ -320,6 +344,9 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
     (``{"cases": True, "resources": True, "attributes": {...},
     "time_shift": ..., "case_jitter": ...}``) or ``None`` when nothing was:
     a column's treatment is read from them, never guessed from its values.
+    A flag the settings leave out has :func:`pseudonymise`'s default
+    (cases and resources on, roles off); ``None`` or ``{}`` means the step
+    was not applied at all.
 
     The result lists every column with its treatment, its number of
     distinct values and one value as the recipient will see it, and the
@@ -338,7 +365,8 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
 
     It looks at one column at a time: cases that are alone on a
     **combination** of attributes are not found. Cost columns
-    (``cost_columns``) are listed and not examined.
+    (``cost_columns``) are listed and not examined. An event without a
+    case id is counted in ``n_events`` and in no group.
     """
     import pandas as pd
 
@@ -391,6 +419,9 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
             pairs = pd.DataFrame({"c": case.to_numpy(),
                                   "v": ser.astype(str).to_numpy()}
                                  ).drop_duplicates()
+        # An event with no case id belongs to no case: it must not count
+        # as one more case holding its values.
+        pairs = pairs.dropna(subset=["c"])
         one_per_case = len(pairs) <= n_cases
         return pairs.dropna(subset=["v"]).groupby(
             "v", sort=False)["c"].size(), one_per_case
@@ -435,15 +466,21 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
         numeric = (pd.api.types.is_numeric_dtype(log_df[col])
                    and not pd.api.types.is_bool_dtype(log_df[col]))
         alone = int((cpv == 1).sum())
-        mostly_alone = alone / len(cpv) > _UNIQUE_SHARE
+        # One value cannot be free text or a spread of amounts, however
+        # few cases hold it: that is a small group.
+        mostly_alone = len(cpv) > 1 and alone / len(cpv) > _UNIQUE_SHARE
         if treat == "kept" and col not in core and mostly_alone:
+            # The cases those one-case values belong to: several of them
+            # can sit in one case (an event attribute).
+            alone_cases = int(case[log_df[col].isin(
+                cpv[cpv == 1].index)].nunique())
             if numeric:
                 findings.append(Finding(
                     "exact_numbers", col,
                     f"`{col}` is kept exact: {alone:,} of its "
                     f"{_plural(len(cpv), 'value')} belong to one case each.",
                     "Bin it into ranges, or drop it, in the Privacy step.",
-                    n_values=alone, n_cases=alone))
+                    n_values=alone, n_cases=alone_cases))
             else:
                 findings.append(Finding(
                     "free_text", col,
@@ -451,7 +488,7 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
                     f"{_plural(len(cpv), 'value')} belong to one case each "
                     f"(such as `{sample(col)}`).",
                     "Drop it, or pseudonymise it, in the Privacy step.",
-                    n_values=alone, n_cases=alone))
+                    n_values=alone, n_cases=alone_cases))
             continue
         small = cpv[cpv < k]
         if len(small):
@@ -482,8 +519,10 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
             seq = seq.assign(_t=pd.to_datetime(
                 log_df[timestamp_col], errors="coerce", utc=True)
             ).sort_values("_t", kind="stable")
+        # As tuples: a joined string would make one path of A then B and
+        # of a single activity whose name holds the separator.
         variants = seq.groupby(case_id_col, sort=False)[activity_col].agg(
-            lambda a: "\x1f".join(map(str, a)))
+            tuple)
         sizes = variants.value_counts()
         rare = sizes[sizes < k]
         if len(rare):

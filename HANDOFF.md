@@ -466,6 +466,37 @@ into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
 
+**Review of `next` at 65b4089** (2026-12-10; the reviewer's files are in
+`qa-reports/`, untracked). Thirteen of fourteen findings fixed, see the
+changelog. What to carry forward:
+- **A source column keeps its name only if the mapping writes it**
+  (`written` in `tables._format_csv_df`, mirrored in the exported
+  reader): "canonical name" alone is not a reason to keep a mapped
+  source column. The parity fixture `case_id_under_another_columns_name`
+  holds app, bundle and script to it.
+- **Describe a file from the frame it is written from.** The bundle's
+  check read the privacy step's output, not the bundle's log
+  (`sessions.privacy.bundle_log` is that frame now; the Save window keeps
+  the report for the bundle at hand in `_bundle_check_memo`, keyed by the
+  bundle's hash).
+- **A kept-open Save… must give way to any window opened later in the
+  run**: today that is only the guide (`_guide_requested`, checked just
+  before the Save draw site). A new window drawn after that site needs
+  the same line.
+- `export_check`: settings that omit a flag take `pseudonymise`'s
+  defaults; rows without a case id support no group; `n_cases` counts
+  cases.
+- **Declined:** branch-relative notebook links in the README (PyPI
+  renders it).
+- **Open, cause unknown:** the WebKit session that ignores clicks on the
+  start page (#282). The journeys' reload after three lost clicks
+  is a workaround, not a fix; the reviewer asks that a fix be verified
+  without it.
+- The reviewer's tests read files with the platform's default encoding
+  and one reads `proto.title` of a dialog: on Windows / Streamlit 1.57
+  three of them fail for those reasons, not for the code (`PYTHONUTF8=1`
+  clears two).
+
 **The diagram in the first screen** (2026-12-09, #269). The Model
 view's paragraph lives in `_VIEW_ABOUT["Model"]`, shown as the help of the
 counts line (`st.markdown(html, help=…)` after a raw HTML block prints a
