@@ -485,6 +485,12 @@ graphs are interactive; every box of the architecture diagrams links to
 its source). Next:
 the cut-over after 2026-12-13, as stated for rc4; nothing is to be merged
 into `main`, published to PyPI or pointed at V7 before that date.
+**At the cut-over**, put the two Overviews links of `README.md` back to
+`https://processmining-uottawa.github.io/pm4py-ucm/architecture/` and
+`.../goals/` and drop the previewer sentence there and in
+`docs/README.md`: since 2026-12-10 they point at htmlpreview.github.io, which
+shows the pages of `next`, because the docs workflow publishes from
+`main` only.
 
 **Review of 0.10.0rc5** (2026-12-10, three probes, all valid; the file
 is in `qa-reports/2026-12-10-rc5-followup/`). Two were side effects of the

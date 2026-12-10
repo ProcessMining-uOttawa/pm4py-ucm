@@ -1571,12 +1571,14 @@ of jUCMNav 5.5 and later):
   export, scenario simulation, sessions, code export, model families), a
   dated measurement study (miner performance) or a proposal not yet built.
 - **Overviews** — two generated pages: the
-  [architecture](https://processmining-uottawa.github.io/pm4py-ucm/architecture/)
+  [architecture](https://htmlpreview.github.io/?https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/next/docs/architecture/index.html)
   (six diagrams of the packages, the web app and the external systems, with a
   status table) and the
-  [goal model](https://processmining-uottawa.github.io/pm4py-ucm/goals/)
-  (who wants what from the tool, as a GRL model that jUCMNav opens). Both
-  are served with the API reference and kept in
+  [goal model](https://htmlpreview.github.io/?https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/next/docs/goals/index.html)
+  (who wants what from the tool, as a GRL model that jUCMNav opens). Until
+  0.10.0 is released, the two links show the pages of the `next` branch
+  through a previewer (htmlpreview.github.io); from then on both are served with
+  the API reference. They are kept in
   [`docs/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/tree/main/docs)
   for offline reading.
 - **API reference** — every public helper and every module, rendered from
