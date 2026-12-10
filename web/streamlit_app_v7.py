@@ -18,8 +18,12 @@ The same holds for the library itself (``pm4py_ucm``, which the deployment
 installs from the checkout with ``-e .``) and for ``sessions``: left cached,
 a pull gave a new app over the *previous* library, with the previous version
 number in the rail ("Running pm4py-ucm 0.10.0a2" after 0.10.0a3 was
-deployed) and none of the library's fixes. All three are watched, and
-dropped together, since they hold each other's classes.
+deployed) and none of the library's fixes. And for the two bridges
+(``recent_bridge``, ``dashboards_bridge``): left cached, the pull that
+gave them a ``have`` argument (0.10.0rc6) made the new app call the
+previous functions, ``TypeError`` on every page. Every package under
+``web/`` is watched, with the library, and all are dropped together, since
+they hold each other's classes. A test holds the list to the folder.
 
 A server that was started by a launcher watching fewer packages has those
 packages cached from before the pull, with nothing recorded about them: the
@@ -52,7 +56,8 @@ if str(_WEB) not in sys.path:
     sys.path.insert(0, str(_WEB))
 
 #: The packages whose cached modules follow their source files.
-_PKGS = ("ucm_app", "pm4py_ucm", "sessions")
+_PKGS = ("ucm_app", "pm4py_ucm", "sessions", "recent_bridge",
+         "dashboards_bridge")
 _STATE_NAME = "_ucm_launcher_state"
 #: How long a run waits for the other runs to finish before a purge.
 _PURGE_WAIT_S = 20.0
