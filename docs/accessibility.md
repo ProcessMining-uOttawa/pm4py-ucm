@@ -72,7 +72,7 @@ below means "nothing found", not "conforms".
 
 | # | Finding | WCAG | What changed | What is left |
 |---|---|---|---|---|
-| A2 | The model picture had no name and no text alternative | 1.1.1 | The frame, each picture and the scrollable area are labelled with what the picture shows ("BPMN process model of ClaimsPaymentLog.zip: 25 activities, 6 maps") | **No text alternative yet**: nothing says in words or in a table what the picture says (which activity follows which, with what numbers) |
+| A2 | The model picture had no name and no text alternative | 1.1.1 | The frame, each picture and the scrollable area are labelled with what the picture shows ("BPMN process model of ClaimsPaymentLog.zip: 25 activities, 6 maps") | **No text alternative**, and none is planned (§5): nothing says in words or in a table what the picture says (which activity follows which, with what numbers) |
 | A3 | The model viewer could not be driven from the keyboard | 2.1.1, 1.4.13 | The scrollable area takes the focus: arrow keys scroll, + and − zoom, 0 fits. Stub links are named and show their explanation on focus | The explanation of an activity or an edge still needs the mouse: only links take the focus. The same holds for the dynamic-stub picker |
 
 ### New: colour as a choice
@@ -164,14 +164,46 @@ describe.
 
 | # | Change | Closes | Size |
 |---|---|---|---|
-| 1 | The model as a table or an outline, beside the picture (activities, order, counts, times) | A2 | Medium |
-| 2 | Activities and edges focusable in the viewer, with their explanation on focus; the stub picker from the keyboard | A3 | Medium |
-| 3 | The heat-map palette in the BPMN file and the hand-over network; the dashboard palette in the session report | consistency | Small |
-| 4 | A screen-reader pass, the dark theme, Streamlit 1.68, and reordering widgets without dragging | the untested list | A day of testing |
+| 1 | Activities and edges focusable in the viewer, with their explanation on focus; the stub picker from the keyboard | A3 | Medium |
+| 2 | The heat-map palette in the BPMN file and the hand-over network; the dashboard palette in the session report | consistency | Small |
+| 3 | A screen-reader pass, the dark theme, Streamlit 1.68, and reordering widgets without dragging | the untested list | A day of testing |
 
 Done from the first list: contrast, labels, frame titles and larger
 tools; the line at the foot of the rail; the picture's name; the two
 palette choices; the primary colour.
+
+### Decided against: the model as a table or an outline
+
+The first audit listed, as the first thing left, a text form of the
+model beside the picture: a table or an outline of the activities, their
+order, counts and times (A2, WCAG 1.1.1). It was considered again in
+December 2026 and will not be built (issue #268).
+
+A text form that is **faithful** is not readable at the sizes that
+matter, and one that is **readable** is not faithful:
+
+- A flat table has one row per step. It loses the nesting, and the
+  nesting is the model: what runs in parallel, what a loop returns to,
+  what sits inside a sub-map, which plug-ins a dynamic stub chooses
+  between, which performers cut across all of it.
+- An outline keeps the nesting. For a mined model it can even be exact,
+  because the model comes from a process tree. But a real model has over
+  a hundred nodes, several levels deep: its outline is a wall of
+  indentation, no easier to follow than the picture, and a `.jucm` edited
+  by hand does not have a tree behind it at all.
+
+On a model of ten activities either form reads well, and there the
+picture is simply better. The limit is the complexity of the maps, not
+the format.
+
+What exists instead, and is named in the statement below: the
+per-activity figures in the dashboards (the Activity axis), the
+hand-over and performer tables of the Organisation view, the per-activity
+and per-choice tables of the family report, the process tree in Python,
+and the `.jucm` and BPMN files. None of them is the model in words. A
+sortable list of the model's transitions with their counts and waits
+would be a useful lookup of its own; it would be that, not a text
+alternative, and is not planned either.
 
 ## 6. Accessibility statement
 
@@ -189,14 +221,18 @@ palette choices; the primary colour.
 > 400 % zoom; dialogs close with Escape.
 >
 > **Known limits**: the process model is a picture with no text
-> alternative; the explanation of an activity or an edge in it appears on
+> alternative, and none is planned: at the size of real models a table
+> or an outline of it would be no easier to follow (§5); the explanation of an activity or an edge in it appears on
 > mouse hover only; a few controls drawn by the Streamlit framework lack
 > names, use ARIA incorrectly or show no clear focus ring; in the dark
 > theme, primary buttons keep the framework's colours, which are below
 > the contrast minimum.
 >
-> **Alternatives**: the same analysis can be run from Python, and the
-> model, the hand-over network and the filtered log can be exported
-> (`.jucm`, BPMN, CSV).
+> **Alternatives**: the figures the model carries are also in tables:
+> per activity in the dashboards, per performer and per hand-over in the
+> Organisation view, per member in the family report. The same analysis
+> can be run from Python, where the model is also available as a process
+> tree, and the model, the hand-over network and the filtered log can be
+> exported (`.jucm`, BPMN, CSV).
 >
 > Tell us what blocks you: open an issue on the project's GitHub page.
