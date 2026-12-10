@@ -325,6 +325,12 @@ def _privacy_dict(privacy) -> Dict[str, Any]:
     return d
 
 
+def _reads_like_prose(value) -> bool:
+    """Whether a lone value reads like a sentence rather than a label:
+    three words or more."""
+    return isinstance(value, str) and len(value.split()) >= 3
+
+
 def _plural(n: int, one: str, many: Optional[str] = None) -> str:
     return f"{n:,} {one if n == 1 else (many or one + 's')}"
 
@@ -354,7 +360,8 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
 
     * ``identifier`` — case IDs or resources left as they were;
     * ``free_text`` — a kept text column most of whose values belong to a
-      single case;
+      single case (a column with one value: when that value reads like a
+      sentence);
     * ``exact_numbers`` — the same for a kept numeric column;
     * ``small_groups`` — values of an attribute, a resource or a role
       shared by fewer than ``min_group`` cases;
@@ -366,7 +373,8 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
     It looks at one column at a time: cases that are alone on a
     **combination** of attributes are not found. Cost columns
     (``cost_columns``) are listed and not examined. An event without a
-    case id is counted in ``n_events`` and in no group.
+    case id is counted in ``n_events`` and in no group; its values are
+    still listed, and a value only such events hold is held by no case.
     """
     import pandas as pd
 
@@ -420,11 +428,14 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
                                   "v": ser.astype(str).to_numpy()}
                                  ).drop_duplicates()
         # An event with no case id belongs to no case: it must not count
-        # as one more case holding its values.
+        # as one more case holding its values. Its values still ship, so
+        # they stay in the count of distinct values, held by no case.
+        shipped = pd.unique(pairs["v"].dropna())
         pairs = pairs.dropna(subset=["c"])
         one_per_case = len(pairs) <= n_cases
-        return pairs.dropna(subset=["v"]).groupby(
-            "v", sort=False)["c"].size(), one_per_case
+        held_by = pairs.dropna(subset=["v"]).groupby(
+            "v", sort=False)["c"].size()
+        return held_by.reindex(shipped, fill_value=0), one_per_case
 
     def sample(col):
         ser = log_df[col].dropna()
@@ -466,9 +477,13 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
         numeric = (pd.api.types.is_numeric_dtype(log_df[col])
                    and not pd.api.types.is_bool_dtype(log_df[col]))
         alone = int((cpv == 1).sum())
-        # One value cannot be free text or a spread of amounts, however
-        # few cases hold it: that is a small group.
-        mostly_alone = len(cpv) > 1 and alone / len(cpv) > _UNIQUE_SHARE
+        # One value is not a spread: whether it is free text cannot be
+        # told from how many cases hold it, only from what it reads like
+        # (a sentence). Otherwise it is a group, small or not.
+        if len(cpv) > 1:
+            mostly_alone = alone / len(cpv) > _UNIQUE_SHARE
+        else:
+            mostly_alone = not numeric and _reads_like_prose(cpv.index[0])
         if treat == "kept" and col not in core and mostly_alone:
             # The cases those one-case values belong to: several of them
             # can sit in one case (an event attribute).
@@ -481,6 +496,12 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
                     f"{_plural(len(cpv), 'value')} belong to one case each.",
                     "Bin it into ranges, or drop it, in the Privacy step.",
                     n_values=alone, n_cases=alone_cases))
+            elif len(cpv) == 1:
+                findings.append(Finding(
+                    "free_text", col,
+                    f"`{col}` reads like free text (`{sample(col)}`).",
+                    "Drop it, or pseudonymise it, in the Privacy step.",
+                    n_values=1, n_cases=int(cpv.iloc[0])))
             else:
                 findings.append(Finding(
                     "free_text", col,

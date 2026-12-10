@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — the export check, from a review of 0.10.0rc5
+
+- **A single free-text note was reported as nothing.** rc5 made a column
+  with one value a small group rather than free text; with the smallest
+  group at 1, a log of one case with one note then had no finding at all.
+  A lone value that reads like a sentence (three words or more) is free
+  text, whatever the threshold; a lone label is still a group.
+- **Values on rows without a case id dropped out of the column table.**
+  Such a row supports no group (rc5), but it ships: its values count
+  among the column's distinct values, and a value only such rows hold is
+  reported as held by no case.
+- **The bundle's report could be the previous settings' report.** Two
+  privacy settings can write the same bundle byte for byte (case ids that
+  already read *Case 1*); the Save window kept its report by the bundle's
+  content alone and showed the first settings' treatments for the second.
+
 ## [0.10.0rc5] — 2026-12-10 (release candidate)
 
 The fifth release candidate, a GitHub pre-release on `next`, **not on

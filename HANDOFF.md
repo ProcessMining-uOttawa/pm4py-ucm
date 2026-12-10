@@ -480,6 +480,16 @@ refreshed (it does not show `parity.yml` or `constraints.yml`). Next:
 the cut-over after 2026-12-13, as stated for rc4; nothing is to be merged
 into `main`, published to PyPI or pointed at V7 before that date.
 
+**Review of 0.10.0rc5** (2026-12-10, three probes, all valid; the file
+is in `qa-reports/2026-12-10-rc5-followup/`). Two were side effects of the
+round before, worth remembering as a pair: making a single value "a group,
+not free text" silenced a lone sentence at k = 1 (now `_reads_like_prose`),
+and dropping rows without a case id from group support also dropped
+their values from the inventory (now `reindex(shipped, fill_value=0)`).
+**A fix to one rule of `export_check` needs the other rules' tests run on
+the same tiny inputs.** The third: `_bundle_check_memo` is keyed by the
+bundle's hash, the threshold, the cost columns AND the privacy settings.
+
 **Review of `next` at 65b4089** (2026-12-10; the reviewer's files are in
 `qa-reports/`, untracked). Thirteen of fourteen findings fixed, see the
 changelog. What to carry forward:

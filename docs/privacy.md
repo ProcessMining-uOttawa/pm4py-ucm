@@ -136,7 +136,7 @@ recipient will see it, then the findings, each with its remedy.
 | Original identifiers | case IDs or `org:resource` not pseudonymised | to look at |
 | Dates | left exact | to look at |
 | | moved by the whole-log shift only (one known date undoes it) | note |
-| Free text | a kept text column where more than half the values belong to a single case | to look at |
+| Free text | a kept text column where more than half the values belong to a single case; with a single value, one that reads like a sentence (three words or more) | to look at |
 | Exact numbers | the same for a kept numeric column (an amount) | to look at |
 | Small groups | values of an attribute, a resource or a role shared by fewer than **k** cases | to look at |
 | Rare paths | variants followed by fewer than **k** cases | note: usual in a real log |
