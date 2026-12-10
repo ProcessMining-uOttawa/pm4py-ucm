@@ -6125,6 +6125,17 @@ def _open_project_step():
 # what is opening, and ends, which removes the window. A fragment timer then
 # starts the real run, whose progress is in view. The log is only held
 # aside for that one run (see the "Open a log to begin" block).
+_DIAG = set(os.environ.get("DIAG282", "").split(","))
+if not getattr(st.rerun, "_dbg", False):
+    _dbg_orig_rerun = st.rerun
+
+    def _dbg_rerun(*a, **k):
+        import traceback as _tb
+        fr = _tb.extract_stack()[-2]
+        print(f"DBG282 st.rerun() from line {fr.lineno} in {fr.name} {k}", flush=True)
+        return _dbg_orig_rerun(*a, **k)
+    _dbg_rerun._dbg = True
+    st.rerun = _dbg_rerun
 _dbg_ss = st.session_state
 _dbg_ss["_dbg_run"] = _dbg_ss.get("_dbg_run", 0) + 1
 print(f"DBG282 run={_dbg_ss['_dbg_run']} top opening={_dbg_ss.get('_opening')!r} "
@@ -6708,7 +6719,7 @@ if _PRERELEASE:
         f'rel="noopener">pm4py-ucm.streamlit.app</a>.</div>',
         unsafe_allow_html=True)
 _viewbar_slot = st.container()
-if _RECENT_OK:
+if _RECENT_OK and "nobridge" not in _DIAG:
     try:
         _run_recent_bridge()
     except Exception:  # a bridge hiccup must never break the app
@@ -6725,6 +6736,9 @@ if _opening_held is not None:
     # The first of the two opening steps (see "Opening a log, in two
     # steps"): give the log back, say what is opening, and end this run.
     st.session_state["log_bytes"] = _opening_held
+    if "direct" in _DIAG:
+        _opening_held = None
+if _opening_held is not None:
     st.session_state.pop("_dbg_popped", None)
     print(f"DBG282 run={st.session_state['_dbg_run']} RESTORED log_bytes", flush=True)
     st.info(f"Opening **{_opening_name}**…", icon=":material/hourglass_top:")

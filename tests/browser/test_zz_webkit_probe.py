@@ -23,13 +23,16 @@ from tests.browser.test_journeys_playwright import browser  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = os.environ.get("BROWSER", "chromium").lower()
-TRIALS = int(os.environ.get("PROBE_TRIALS", "40" if ENGINE == "webkit"
-                            else "8"))
+TRIALS = int(os.environ.get("PROBE_TRIALS", "30" if ENGINE == "webkit"
+                            else "4"))
 BUTTON = ".st-key-start_open_ClaimsPaymentLog button"
 
 
-@pytest.fixture(scope="module")
-def probe_server(tmp_path_factory):
+VARIANTS = ["", "nobridge", "direct"]
+
+
+@pytest.fixture(scope="module", params=VARIANTS)
+def probe_server(request, tmp_path_factory):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -41,7 +44,8 @@ def probe_server(tmp_path_factory):
              "web/streamlit_app_v7.py", f"--server.port={port}",
              "--server.address=127.0.0.1", "--server.headless=true",
              "--browser.gatherUsageStats=false", "--logger.level=debug"],
-            cwd=ROOT, stdout=log, stderr=subprocess.STDOUT)
+            cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
+            env=dict(os.environ, DIAG282=request.param))
         try:
             deadline = time.monotonic() + 120
             while True:
@@ -55,7 +59,7 @@ def probe_server(tmp_path_factory):
                 assert proc.poll() is None, log_path.read_text()
                 assert time.monotonic() < deadline
                 time.sleep(0.25)
-            yield url, log_path
+            yield url, log_path, request.param
         finally:
             proc.terminate()
             try:
@@ -175,17 +179,22 @@ def _trial(browser, url, n, log_path):
 
 
 def test_probe_clicks_on_a_fresh_session(browser, probe_server):
-    url, log_path = probe_server
+    url, log_path, variant = probe_server
     results = [_trial(browser, url, n, log_path) for n in range(TRIALS)]
     stuck = [r for r in results if r["stuck"]]
     ok = [r for r in results if not r["stuck"]]
     summary = {
-        "engine": ENGINE, "trials": TRIALS, "stuck": len(stuck),
+        "engine": ENGINE, "variant": variant, "trials": TRIALS,
+        "stuck": len(stuck), "stuck_ns": [r["n"] for r in stuck],
+        "rows": [(r["n"], int(r["stuck"]), r["before"]["frames"],
+                  [f[1] for f in r["ws"][0]["sent_after"]][:4],
+                  r["ws"][0]["recv_first25_n"],
+                  r["ws"][0]["recv_first25_bytes"]) for r in results],
         "ok_example": ok[0] if ok else None,
         "ok_timing": [(r["button_at"], r["idle_at"], r["clicks"][0]["took"],
                        len(r["ws"])) for r in ok][:12],
         "ok_recv": [(r["ws"][0]["recv_first25_n"],
                      r["ws"][0]["recv_first25_bytes"]) for r in ok[1:9]],
-        "stuck_detail": stuck[:4],
+        "stuck_detail": [r for r in stuck if r["n"] > 0][:2],
     }
     pytest.fail("PROBE-SUMMARY " + json.dumps(summary, default=str))
