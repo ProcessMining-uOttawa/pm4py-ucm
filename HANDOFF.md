@@ -1,4 +1,4 @@
-# Handoff — after 0.9.7, with web app V7 at 0.10.0rc5 on `next`
+# Handoff — after 0.9.7, with web app V7 at 0.10.0rc6 on `next`
 
 ## On the `next` branch: web app V7 (read this first when working on V7)
 
@@ -466,6 +466,39 @@ into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
 
+**State after rc6** (2026-12-10): `next` is at 0.10.0rc6, a GitHub
+pre-release; `main` is at 0.9.7 and untouched; PyPI has 0.9.7. rc6 is rc5
+plus five pull requests: #285 (three fixes to the export check, from a
+review of rc5), #286 (#268 decided against, in `docs/accessibility.md`),
+#288 (both overviews refreshed), #289 (**#282 fixed**, below) and #290
+(the Overviews links of the README go through a previewer until the
+cut-over: put them back then, see the note further down). No issue of the
+non-functional assessment is open. Next: the cut-over after 2026-12-13.
+
+**#282, a click lost just after a page appears** (fixed in #289). The
+browser sent the click and, in the same instant, a whole-app rerun request
+from one of the two invisible bridges reporting its value (recent projects
+after the start page shows, dashboards after a model shows). Streamlit's
+`runner.fastReruns` (default on; `AppSession.request_rerun`) stops the
+runner that holds the click, before its callback, and starts a new one
+from the second request only. Found with a probe on CI WebKit: 60 fresh
+sessions, one click each, every websocket frame decoded with
+`streamlit.proto` (9 stuck before, 0 after). What holds now, and must keep
+holding: a bridge with nothing to report sends nothing (`have`), both
+bridges are fragments, the recent fragment asks for the whole app when it
+finds `_opening` set, and the dashboards snapshot is this log's or nothing
+(`_dash_snapshot_fh`). Traps: fragments alone were not enough (Streamlit's
+page merges a click and a fragment's answer made in the same tick into one
+fragment-scoped request); a fragment adds an empty layout block that must
+be hidden with the frame; **any component that sets its value on its own,
+on mount or on a timer, can cost a click**. Left open: a browser that
+already holds recent projects or dashboards still gets one answer after
+the page shows, and a click on a button other than a log opener in that
+same tick can still be lost. The journeys keep their retries. The real
+Safari did not run on #289 (no macOS runner was assigned, twice; the
+maintainer suspects the macOS budget is spent): if the Safari job of a
+release is cancelled with no step run, that is why.
+
 **State after rc5** (2026-12-10): `next` is at 0.10.0rc5, a GitHub
 pre-release; `main` is at 0.9.7 and untouched; PyPI has 0.9.7. rc5 is
 rc4 plus twelve pull requests (#272–#283): the non-functional assessment
@@ -473,8 +506,8 @@ of rc3 (issues #259–#271), the review of the result at 65b4089 (below),
 and what they turned up. **#268**, the model as a table, was closed as
 not planned on 2026-12-10 (the reasoning is in `docs/accessibility.md`
 §5: do not reopen it as "the one accessibility gap left" without new
-arguments). Open: **#282** (a WebKit session that ignores clicks on the
-start page; cause unknown).
+arguments). Open then: **#282** (a WebKit session that ignores clicks on
+the start page), fixed in rc6, above.
 First runs to check after this release: `constraints.yml` (the asset on
 the release) and the Safari journeys with the retry added in #274 and
 #281. Both overviews in `docs/` were refreshed for rc5 on 2026-12-10 (the

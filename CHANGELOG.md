@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0rc6] — 2026-12-10 (release candidate)
+
+The sixth release candidate of 0.10, a pre-release on `next` and not on
+PyPI: rc5 plus one fix a user can meet, three corrections to the export
+check that rc5 introduced, and documentation.
+
+**What you may notice.** A click made just as the start page or a model
+appears is no longer lost (#282): in rc5 and before, a sample clicked the
+instant the page showed sometimes did nothing, most often in Safari and
+other WebKit browsers. Nothing else changes in how the app or the library
+behaves, and projects saved with rc5 open as they did.
+
+**Not checked for this release.** The journeys in the real Safari did not
+run on the fix (#289): GitHub assigned no macOS runner, twice. The same
+journeys pass in Playwright's WebKit.
+
 ### Documentation
 
 - The two overviews in `docs/` are refreshed for 0.10.0rc5. The
