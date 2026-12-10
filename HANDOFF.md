@@ -1,4 +1,4 @@
-# Handoff — after 0.9.7, with web app V7 at 0.10.0rc4 on `next`
+# Handoff — after 0.9.7, with web app V7 at 0.10.0rc5 on `next`
 
 ## On the `next` branch: web app V7 (read this first when working on V7)
 
@@ -465,6 +465,20 @@ issues as after rc3. Next: the cut-over after 2026-12-13 (merge `next`
 into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
+
+**State after rc5** (2026-12-10): `next` is at 0.10.0rc5, a GitHub
+pre-release; `main` is at 0.9.7 and untouched; PyPI has 0.9.7. rc5 is
+rc4 plus twelve pull requests (#272–#283): the non-functional assessment
+of rc3 (issues #259–#271, all closed except **#268**, the model as a
+table, which the maintainer declined for now), the review of the result
+at 65b4089 (below), and what they turned up. Open: **#268**, and **#282**
+(a WebKit session that ignores clicks on the start page; cause unknown).
+First runs to check after this release: `constraints.yml` (the asset on
+the release) and the Safari journeys with the retry added in #274 and
+#281. `docs/architecture/` is a snapshot dated 2026-12-08 and was not
+refreshed (it does not show `parity.yml` or `constraints.yml`). Next:
+the cut-over after 2026-12-13, as stated for rc4; nothing is to be merged
+into `main`, published to PyPI or pointed at V7 before that date.
 
 **Review of `next` at 65b4089** (2026-12-10; the reviewer's files are in
 `qa-reports/`, untracked). Thirteen of fourteen findings fixed, see the
