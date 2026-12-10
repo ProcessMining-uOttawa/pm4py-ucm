@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — the deployed app after an update (0.10.0rc6)
+
+- On a deployment that updates in place (Streamlit Community Cloud after
+  a pull), every page failed with a `TypeError` from the recent-projects
+  bridge once rc6 arrived: the launcher refreshed the app, the library and
+  `sessions` after a pull, but kept the two bridges as first imported, and
+  rc6 had given their functions a new argument. The launcher now watches
+  every package under `web/`, and a test holds its list to the folder. A
+  server started fresh was not affected.
+
 ## [0.10.0rc6] — 2026-12-10 (release candidate)
 
 The sixth release candidate of 0.10, a pre-release on `next` and not on

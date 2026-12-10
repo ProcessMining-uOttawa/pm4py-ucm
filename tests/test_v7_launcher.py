@@ -156,3 +156,18 @@ def test_a_server_started_by_an_older_launcher_is_purged_once(launcher):
     ns["_enter"](st)
     ns["_leave"](st)
     assert not ns["_stale"](st) and LIB in sys.modules
+
+
+def test_every_package_of_the_app_is_watched():
+    """A package under web/ that the launcher does not watch stays cached
+    across a pull: the new app then calls the previous code (0.10.0rc6 on
+    the deployment: ``TypeError`` from the recent-projects bridge, which
+    had gained an argument)."""
+    src = LAUNCHER.read_text(encoding="utf-8")
+    ns = {"__file__": str(LAUNCHER), "__name__": "launcher_under_test"}
+    exec(compile(src.rstrip()[: -len("main()")], str(LAUNCHER), "exec"), ns)
+    own = sorted(p.parent.name for p in LAUNCHER.parent.glob("*/__init__.py"))
+    assert own, "no package found under web/"
+    missing = [name for name in own if name not in ns["_PKGS"]]
+    assert not missing, missing
+    assert "pm4py_ucm" in ns["_PKGS"]
