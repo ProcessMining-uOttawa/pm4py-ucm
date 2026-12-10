@@ -103,6 +103,10 @@ files. GitHub shows their source in a tree view; read them from the
 published site (<https://processmining-uottawa.github.io/pm4py-ucm/architecture/>
 and <https://processmining-uottawa.github.io/pm4py-ucm/goals/>, rebuilt
 with the API reference on each push to `main`) or open the files locally.
+Until 0.10.0 reaches `main` those two addresses do not exist yet: the
+pages of the `next` branch are shown by a previewer, at
+<https://htmlpreview.github.io/?https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/next/docs/architecture/index.html> and
+<https://htmlpreview.github.io/?https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/next/docs/goals/index.html>.
 
 | Page | Source | What it covers | Held to by |
 |---|---|---|---|
