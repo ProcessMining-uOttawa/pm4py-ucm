@@ -2313,6 +2313,18 @@ st.markdown(
         iframe[src*="ucm_dashboards_bridge"]),
       [data-testid="stElementContainer"]:has(
         iframe[src*="ucm_recent_bridge"]) { display: none !important; }
+      /* Each bridge is a fragment (#282), which Streamlit lays out as a
+         block of its own around that container: an empty block, and one
+         more gap, unless it goes too. The child steps keep the rule from
+         reaching any block further out. */
+      [data-testid="stLayoutWrapper"]:has(
+        > [data-testid="stVerticalBlock"]
+        > [data-testid="stElementContainer"]
+          iframe[src*="ucm_dashboards_bridge"]),
+      [data-testid="stLayoutWrapper"]:has(
+        > [data-testid="stVerticalBlock"]
+        > [data-testid="stElementContainer"]
+          iframe[src*="ucm_recent_bridge"]) { display: none !important; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -2379,6 +2391,17 @@ def _remember_project(settings: bytes, title: str, log_name: str,
         bundle)
 
 
+# Why the two bridges are fragments (#282). A bridge answers from the browser
+# a moment after it is drawn, and the answer asks for a rerun. Asked of the
+# whole app, that request stops a run that has just been requested and has
+# not started (Streamlit's fast reruns: the newer request replaces the
+# older one), and a click sent in the same instant is lost with it: its
+# callback never runs. This happened about once in ten page loads in WebKit,
+# whose frames mount late, for a sample clicked as soon as the start page
+# showed. A fragment's request is queued behind a pending run instead, and
+# nothing here needs the whole app to run again: both bridges keep what
+# they learn in the session, read by the windows when they open.
+@st.fragment
 def _run_recent_bridge() -> None:
     """Render the invisible Recent bridge: write a queued entry or clear the
     list once, and keep ``recent_items`` (newest first) for the window."""
@@ -2752,11 +2775,14 @@ def _stash_pending_dashboards(payload, fh):
     }
 
 
+@st.fragment
 def _run_dashboards_bridge(fh):
     """Render the invisible dashboards bridge, keep the save snapshot fresh, and
-    apply a pending restore exactly once. Returns the dashboards payload to store
-    in a saved project (the versioned envelope), or ``None`` when the browser
-    holds no dashboards for this log."""
+    apply a pending restore exactly once. Keeps the dashboards payload to store
+    in a saved project (the versioned envelope) in ``dashboards_snapshot``,
+    ``None`` when the browser holds no dashboards for this log. A fragment,
+    like the Recent bridge above; the one rerun it asks for itself, after a
+    restore, is of the whole app."""
     pending = st.session_state.get("pending_dashboards")
     write = token = None
     if pending and pending.get("storage_key") == fh:

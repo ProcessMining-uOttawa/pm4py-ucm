@@ -477,8 +477,12 @@ arguments). Open: **#282** (a WebKit session that ignores clicks on the
 start page; cause unknown).
 First runs to check after this release: `constraints.yml` (the asset on
 the release) and the Safari journeys with the retry added in #274 and
-#281. `docs/architecture/` is a snapshot dated 2026-12-08 and was not
-refreshed (it does not show `parity.yml` or `constraints.yml`). Next:
+#281. Both overviews in `docs/` were refreshed for rc5 on 2026-12-10 (the
+architecture page shows `parity.yml`, `constraints.yml`, the benchmark and
+the export check; the goal model drops the papers and presentations,
+uses the four jUCMNav contribution labels, is laid out wider, and its
+graphs are interactive; every box of the architecture diagrams links to
+its source). Next:
 the cut-over after 2026-12-13, as stated for rc4; nothing is to be merged
 into `main`, published to PyPI or pointed at V7 before that date.
 
@@ -694,6 +698,22 @@ image export, whose layout he finds worse):
 - `tests/gen_readme.py` now handles tests in subfolders (`tests/browser`
   had broken it, so `tests/README.md` had not been regenerated since PR
   #254); run it after adding a test, as before.
+- **Revision of 2026-12-10** (the maintainer's review of the first
+  version): the goal model describes the tool only, papers and
+  presentations are out of its scope; contributions use the four jUCMNav
+  labels (Make ++, Help +, Hurt -, Break --), never SomePositive or
+  SomeNegative; the drawing follows jUCMNav's notation (cloud, rounded
+  rectangle, hexagon; a bar at the child end of a decomposition and the
+  AND / OR word once per parent; the contribution label at the
+  arrowhead); the graphs were widened (205 px columns, 170 px rows, the
+  rows ordered by a barycentre pass) and every element sits inside its
+  own actor's boundary; the figures are interactive (click an element to
+  see what it is directly linked to, hover for its description; the same
+  script is embedded in the standalone SVGs). In the architecture
+  diagrams every box is a link that opens the module, document, workflow
+  or site it stands for in a new tab. The maintainer prefers the
+  generator's GRL figures to jUCMNav's image export (worse layout), and
+  HTML pages to Markdown for these overviews.
 ---
 
 **0.9.7 is released.** Two features and one sidebar change: the
