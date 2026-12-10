@@ -4108,11 +4108,11 @@ def _start_open_sample(label: str) -> None:
         ss["_open_step"] = "columns"
         ss["_open_requested"] = True
     else:
-        print(f"DBG282 CALLBACK sample click before: has_bytes="
+        print(f"{__import__('time').time() % 1000:.2f} DBG282 CALLBACK sample click before: has_bytes="
               f"{'log_bytes' in ss} hash={ss.get('log_hash')!r}", flush=True)
         _accept_log_bytes(name, data)
         _close_open_window(name)
-        print(f"DBG282 CALLBACK after: has_bytes={'log_bytes' in ss} "
+        print(f"{__import__('time').time() % 1000:.2f} DBG282 CALLBACK after: has_bytes={'log_bytes' in ss} "
               f"hash={ss.get('log_hash')!r} opening={ss.get('_opening')!r}",
               flush=True)
 
@@ -6132,13 +6132,13 @@ if not getattr(st.rerun, "_dbg", False):
     def _dbg_rerun(*a, **k):
         import traceback as _tb
         fr = _tb.extract_stack()[-2]
-        print(f"DBG282 st.rerun() from line {fr.lineno} in {fr.name} {k}", flush=True)
+        print(f"{__import__('time').time() % 1000:.2f} DBG282 st.rerun() from line {fr.lineno} in {fr.name} {k}", flush=True)
         return _dbg_orig_rerun(*a, **k)
     _dbg_rerun._dbg = True
     st.rerun = _dbg_rerun
 _dbg_ss = st.session_state
 _dbg_ss["_dbg_run"] = _dbg_ss.get("_dbg_run", 0) + 1
-print(f"DBG282 run={_dbg_ss['_dbg_run']} top opening={_dbg_ss.get('_opening')!r} "
+print(f"{__import__('time').time() % 1000:.2f} DBG282 run={_dbg_ss['_dbg_run']} top opening={_dbg_ss.get('_opening')!r} "
       f"has_bytes={'log_bytes' in _dbg_ss} hash={_dbg_ss.get('log_hash')!r} "
       f"left_popped={_dbg_ss.get('_dbg_popped')!r}", flush=True)
 _opening_name = st.session_state.pop("_opening", None)
@@ -6146,7 +6146,7 @@ _opening_held = None
 if _opening_name and "log_bytes" in st.session_state:
     _opening_held = st.session_state.pop("log_bytes")
     _dbg_ss["_dbg_popped"] = _dbg_ss["_dbg_run"]
-    print(f"DBG282 run={_dbg_ss['_dbg_run']} POPPED log_bytes", flush=True)
+    print(f"{__import__('time').time() % 1000:.2f} DBG282 run={_dbg_ss['_dbg_run']} POPPED log_bytes", flush=True)
 
 
 # ---- Reading a newly opened log, visibly -----------------------------------
@@ -6740,32 +6740,32 @@ if _opening_held is not None:
         _opening_held = None
 if _opening_held is not None:
     st.session_state.pop("_dbg_popped", None)
-    print(f"DBG282 run={st.session_state['_dbg_run']} RESTORED log_bytes", flush=True)
+    print(f"{__import__('time').time() % 1000:.2f} DBG282 run={st.session_state['_dbg_run']} RESTORED log_bytes", flush=True)
     st.info(f"Opening **{_opening_name}**…", icon=":material/hourglass_top:")
 
     @st.fragment(run_every=0.3)
     def _continue_opening():
         # The inline call (this run) arms it; the first timer tick reruns
         # the app, where the fragment is not drawn again.
-        print(f"DBG282 FRAGMENT called armed={st.session_state.get('_opening_armed')!r}", flush=True)
+        print(f"{__import__('time').time() % 1000:.2f} DBG282 FRAGMENT called armed={st.session_state.get('_opening_armed')!r}", flush=True)
         if st.session_state.pop("_opening_armed", False):
-            print("DBG282 FRAGMENT st.rerun()", flush=True)
+            print(f"{__import__('time').time() % 1000:.2f} DBG282 FRAGMENT st.rerun()", flush=True)
             st.rerun()
         st.session_state["_opening_armed"] = True
 
     _continue_opening()
-    print(f"DBG282 run={st.session_state['_dbg_run']} STEP1 drawn, stopping", flush=True)
+    print(f"{__import__('time').time() % 1000:.2f} DBG282 run={st.session_state['_dbg_run']} STEP1 drawn, stopping", flush=True)
     st.stop()
 
 if "log_bytes" not in st.session_state:
     # The start page (#194 follow-up): samples, what the tool can do, the
     # journey. The rail may be collapsed (a phone), so the way in is here
     # too.
-    print(f"DBG282 run={st.session_state['_dbg_run']} drawing START PAGE", flush=True)
+    print(f"{__import__('time').time() % 1000:.2f} DBG282 run={st.session_state['_dbg_run']} drawing START PAGE", flush=True)
     _start_page()
     st.stop()
 
-print(f"DBG282 run={st.session_state['_dbg_run']} LOG PRESENT, going on", flush=True)
+print(f"{__import__('time').time() % 1000:.2f} DBG282 run={st.session_state['_dbg_run']} LOG PRESENT, going on", flush=True)
 log_bytes = st.session_state["log_bytes"]
 log_name = st.session_state["log_name"]
 log_kind = st.session_state["log_kind"]
@@ -8975,7 +8975,7 @@ try:
             )
         status.update(label="Done.", state="complete")
     _mine_status_slot.empty()
-    print(f"DBG282 run={st.session_state['_dbg_run']} MINED", flush=True)
+    print(f"{__import__('time').time() % 1000:.2f} DBG282 run={st.session_state['_dbg_run']} MINED", flush=True)
 except Exception as exc:
     st.error(f"Mining failed: {type(exc).__name__}: {exc}")
     with st.expander("Show technical details"):

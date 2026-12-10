@@ -23,12 +23,12 @@ from tests.browser.test_journeys_playwright import browser  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = os.environ.get("BROWSER", "chromium").lower()
-TRIALS = int(os.environ.get("PROBE_TRIALS", "30" if ENGINE == "webkit"
+TRIALS = int(os.environ.get("PROBE_TRIALS", "60" if ENGINE == "webkit"
                             else "4"))
 BUTTON = ".st-key-start_open_ClaimsPaymentLog button"
 
 
-VARIANTS = ["", "nobridge", "direct"]
+VARIANTS = [""]
 
 
 @pytest.fixture(scope="module", params=VARIANTS)
@@ -95,6 +95,64 @@ def _dom(page):
     }""", BUTTON)
 
 
+def _describe(direction, payload):
+    """One websocket frame, decoded."""
+    try:
+        from streamlit.proto.BackMsg_pb2 import BackMsg
+        from streamlit.proto.ForwardMsg_pb2 import ForwardMsg
+        if not isinstance(payload, (bytes, bytearray)):
+            return "text:" + str(payload)[:40]
+        if direction == "S":
+            m = BackMsg(); m.ParseFromString(bytes(payload))
+            kind = m.WhichOneof("type")
+            if kind != "rerun_script":
+                return kind
+            r = m.rerun_script
+            ws = []
+            for w in r.widget_states.widgets:
+                v = w.WhichOneof("value")
+                if v == "trigger_value" and not w.trigger_value:
+                    continue
+                ws.append(w.id.split("-")[-1][-16:] + ":" + str(v)
+                          + ("!" if v == "trigger_value" else ""))
+            return ("rerun frag=%s auto=%s n=%d [%s]" % (
+                (r.fragment_id or "")[:6], getattr(r, "is_auto_rerun", "?"),
+                len(r.widget_states.widgets), ",".join(ws)[:300]))
+        m = ForwardMsg(); m.ParseFromString(bytes(payload))
+        kind = m.WhichOneof("type")
+        if kind == "new_session":
+            return "NEW run=%s frags=%s" % (
+                m.new_session.script_run_id[:6],
+                [f[:6] for f in m.new_session.fragment_ids_this_run])
+        if kind == "script_finished":
+            return "FINISHED %s" % m.script_finished
+        if kind == "session_status_changed":
+            return "status running=%s" % m.session_status_changed.script_is_running
+        if kind == "delta":
+            d = m.delta
+            dk = d.WhichOneof("type")
+            el = d.new_element.WhichOneof("type") if dk == "new_element" else dk
+            return "d:" + str(el)
+        return str(kind)
+    except Exception as exc:   # noqa: BLE001
+        return "undecoded: " + str(exc)[:60]
+
+
+def _squash(msgs):
+    out = []
+    for t, direction, desc in msgs:
+        if desc.startswith("d:") and out and out[-1][1] == direction \
+                and out[-1][2].startswith("deltas"):
+            kinds = out[-1][3]
+            kinds[desc[2:]] = kinds.get(desc[2:], 0) + 1
+            continue
+        if desc.startswith("d:"):
+            out.append([t, direction, "deltas", {desc[2:]: 1}])
+        else:
+            out.append([t, direction, desc])
+    return out
+
+
 def _trial(browser, url, n, log_path):
     ctx = browser.new_context(viewport={"width": 1440, "height": 1000})
     page = ctx.new_page()
@@ -105,7 +163,12 @@ def _trial(browser, url, n, log_path):
     def on_ws(ws):
         info = {"opened": round(time.monotonic() - t0, 2), "sent": [],
                 "recv": [], "closed": None, "url": ws.url.split("?")[0][-30:]}
+        info["msgs"] = []
         sockets.append(info)
+        ws.on("framesent", lambda p: info["msgs"].append(
+            (round(time.monotonic() - t0, 2), "S", _describe("S", p))))
+        ws.on("framereceived", lambda p: info["msgs"].append(
+            (round(time.monotonic() - t0, 2), "R", _describe("R", p))))
         ws.on("framesent", lambda p: info["sent"].append(
             (round(time.monotonic() - t0, 2), len(p or b""))))
         ws.on("framereceived", lambda p: info["recv"].append(
@@ -118,6 +181,7 @@ def _trial(browser, url, n, log_path):
     page.on("console", lambda m: rec["console"].append(
         m.type + ": " + m.text[:200]) if m.type in ("error", "warning") else None)
     log_before = log_path.stat().st_size
+    rec["wall0"] = round(time.time() % 1000, 2)
     page.goto(url)
     page.locator(BUTTON).first.wait_for(timeout=120000)
     rec["button_at"] = round(time.monotonic() - t0, 2)
@@ -163,6 +227,7 @@ def _trial(browser, url, n, log_path):
                                    if first <= f[0] < first + 25]),
             "recv_first25_bytes": sum(f[1] for f in s["recv"]
                                       if first <= f[0] < first + 25),
+            "msgs": _squash([m for m in s["msgs"] if m[0] >= first - 3]),
             "recv_after": len([f for f in s["recv"] if f[0] >= first]),
             "last_recv": s["recv"][-1] if s["recv"] else None})
     if rec["stuck"]:
@@ -190,7 +255,7 @@ def test_probe_clicks_on_a_fresh_session(browser, probe_server):
                   [f[1] for f in r["ws"][0]["sent_after"]][:4],
                   r["ws"][0]["recv_first25_n"],
                   r["ws"][0]["recv_first25_bytes"]) for r in results],
-        "ok_example": ok[0] if ok else None,
+        "ok_example": ok[1] if len(ok) > 1 else None,
         "ok_timing": [(r["button_at"], r["idle_at"], r["clicks"][0]["took"],
                        len(r["ws"])) for r in ok][:12],
         "ok_recv": [(r["ws"][0]["recv_first25_n"],
