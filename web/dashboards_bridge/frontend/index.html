@@ -69,7 +69,14 @@
       applied = a.write_token;
     }
 
-    setValue({ registry: sk ? readRegistry(sk) : null, applied_token: applied });
+    // Nothing to say (no dashboards for this log, none held by the app, no
+    // write to acknowledge): stay silent. An answer asks the app for a
+    // rerun, and one sent in the same instant as a click can cost the click
+    // (#282).
+    var registry = sk ? readRegistry(sk) : null;
+    if (registry || applied || a.have) {
+      setValue({ registry: registry, applied_token: applied, storage_key: sk });
+    }
     setHeight(0);
   }
 

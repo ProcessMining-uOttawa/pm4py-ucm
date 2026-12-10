@@ -2401,13 +2401,26 @@ def _remember_project(settings: bytes, title: str, log_name: str,
 # showed. A fragment's request is queued behind a pending run instead, and
 # nothing here needs the whole app to run again: both bridges keep what
 # they learn in the session, read by the windows when they open.
+#
+# That leaves the browser's side: Streamlit's page merges a click and an
+# answer made in the same tick into ONE request, the fragment's, so the
+# click's callback runs and the app does not. Two guards: a bridge with
+# nothing to say sends nothing (``have``; a new browser sends none at all),
+# and a fragment that finds a log waiting to open asks for the app.
+#: Set while the app itself is drawing the bridges (not a fragment's run).
+_BRIDGES_INLINE = "_bridges_inline"
+
+
 @st.fragment
 def _run_recent_bridge() -> None:
     """Render the invisible Recent bridge: write a queued entry or clear the
     list once, and keep ``recent_items`` (newest first) for the window."""
     ss = st.session_state
     add, clear = ss.get("recent_add"), ss.get("recent_clear", "")
-    value = _recent.sync_recent(add=add, clear_token=clear)
+    value = _recent.sync_recent(add=add, clear_token=clear,
+                                have=bool(ss.get("recent_items")))
+    if not ss.get(_BRIDGES_INLINE) and ss.get("_opening"):
+        st.rerun()      # a click came in with the bridge's answer: see above
     if isinstance(value, dict):
         ss["recent_items"] = _recent.items(value)
         if add and value.get("applied") == add["id"]:
@@ -2788,9 +2801,15 @@ def _run_dashboards_bridge(fh):
     if pending and pending.get("storage_key") == fh:
         write, token = pending["registry"], pending["token"]
     nonce = int(st.session_state.get("dash_bridge_nonce", 0))
-    result = _sync_dashboards(fh, write=write, write_token=token or "",
-                              nonce=nonce)
-    if isinstance(result, dict):
+    # The snapshot is this log's or nothing: a silent bridge (no dashboards
+    # for this log) must not leave the previous log's in place.
+    if st.session_state.get("_dash_snapshot_fh") != fh:
+        st.session_state["_dash_snapshot_fh"] = fh
+        st.session_state["dashboards_snapshot"] = None
+    result = _sync_dashboards(
+        fh, write=write, write_token=token or "", nonce=nonce,
+        have=bool(st.session_state.get("dashboards_snapshot")))
+    if isinstance(result, dict) and result.get("storage_key", fh) == fh:
         # Reflect the browser's current dashboards for saving (None if none).
         st.session_state["dashboards_snapshot"] = _sessions.wrap_registry(
             result.get("registry"))
@@ -6745,11 +6764,14 @@ if _PRERELEASE:
         f'rel="noopener">pm4py-ucm.streamlit.app</a>.</div>',
         unsafe_allow_html=True)
 _viewbar_slot = st.container()
-if _RECENT_OK and "nobridge" not in _DIAG:
+if _RECENT_OK:
+    st.session_state[_BRIDGES_INLINE] = True
     try:
         _run_recent_bridge()
     except Exception:  # a bridge hiccup must never break the app
         pass
+    finally:
+        st.session_state.pop(_BRIDGES_INLINE, None)
 
 # ---- Log source ------------------------------------------------------------
 samples = _list_samples()

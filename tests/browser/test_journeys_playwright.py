@@ -128,10 +128,11 @@ def _rerun_request(payload):
 
 def test_one_click_opens_a_sample_and_no_bridge_reruns_the_app(
         browser, app_url):
-    """A click sent in the same instant as a whole-app rerun request is
-    lost (#282). The two bridges answer on their own a moment after they
-    are drawn: each must ask for its fragment only. And the sample opens
-    on ONE click, sent as soon as the page is idle, with no second try."""
+    """A click sent in the same instant as a rerun request the page makes
+    on its own can be lost (#282). In a new browser the two bridges have
+    nothing to say and must say nothing; whatever the page does ask for by
+    itself is a fragment, never the whole app. And the sample opens on ONE
+    click, sent as soon as the page is idle, with no second try."""
     ctx = browser.new_context(viewport={"width": 1440, "height": 1000})
     page = ctx.new_page()
     sent = []
@@ -145,17 +146,11 @@ def test_one_click_opens_a_sample_and_no_bridge_reruns_the_app(
     sample.first.click()
     page.locator(".st-key-model_toolbar").first.wait_for(timeout=240000)
 
-    def answered(name):
-        return any(r and any(name in w for w in r["widgets"])
-                   for r in sent)
-    deadline = time.monotonic() + 60
-    while not (answered("recent_bridge") and answered("dashboards_bridge")):
-        assert time.monotonic() < deadline, "a bridge never answered: %r" % (
-            [r for r in sent if r],)
-        page.wait_for_timeout(250)
-    page.wait_for_timeout(1500)
+    page.wait_for_timeout(4000)
     reruns = [r for r in sent if r]
     ctx.close()
+    spoke = [r for r in reruns if any("_bridge" in w for w in r["widgets"])]
+    assert not spoke, "a bridge with nothing to say answered: %r" % spoke
     whole = [r for r in reruns[1:] if not r["fragment"] and not r["clicks"]]
     assert not whole, ("the page asked for a rerun of the whole app on its "
                        "own: %r" % whole)

@@ -61,7 +61,12 @@
     }
     write(KEY, items);
     write(DONE, done.slice(-50));
-    setValue({ items: items, applied: applied, cleared: cleared });
+    // Nothing to say (an empty list the app does not hold either, nothing
+    // added or cleared): stay silent. An answer asks the app for a rerun,
+    // and one sent in the same instant as a click can cost the click (#282).
+    if (items.length || applied || cleared || a.have) {
+      setValue({ items: items, applied: applied, cleared: cleared });
+    }
     setHeight(0);
   }
 
