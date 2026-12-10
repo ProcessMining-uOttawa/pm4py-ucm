@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0rc5] — 2026-12-10 (release candidate)
+
+The fifth release candidate, a GitHub pre-release on `next`, **not on
+PyPI**. It answers an external non-functional assessment of rc3 (security,
+privacy, accessibility, learnability, performance, first impressions,
+ethics, maintainability): what belonged in the repository was built, and
+an external review of the result was fixed before this candidate.
+
+**Before upgrading**, behaviour a user may notice:
+
+- **Save… can say what a file contains** (the export check), when asked:
+  it is off by default and never holds a download back.
+- **The Save… window stays open** until it is closed; it used to vanish
+  when the app refreshed itself just after a project was opened.
+- **The Model view shows its diagram sooner**: the view's introduction is
+  behind the **?** of the counts line, and the "Done." box is gone once
+  mining has finished.
+- **The dashboard page names the log without its extension** (`claims`,
+  not `claims.csv`), as the exported pipeline always did.
+- **Tables**: a column used as the case id, the activity or the timestamp
+  is no longer also kept under a name such as `org:resource` unless a
+  resource (role, start) was mapped to it. Such a file loses a column
+  that held a copy of its case ids.
+- **In Python**, `pseudonymise(…, time_shift=True)` now shifts event
+  timestamps held as text (it left them, silently), and raises when they
+  are not dates.
+- **Compare** adds a line under its figures when a side has few cases.
+
+For maintainers: workflow actions are pinned by commit; each release gets
+`constraints-<version>.txt`; the parity corpus and the Safari journeys
+run on a release pull request labelled `parity` and `safari`.
+
 ### Fixed — an external review of `next` at 65b4089
 
 Thirteen of its fourteen findings, each with a test that fails on the code
