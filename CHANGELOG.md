@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- `docs/accessibility.md`: the model as a table or an outline is **decided
+  against**, with the reasoning (#268): a text form faithful to a real map
+  is no easier to follow than the picture, and a readable one is not the
+  model. It leaves the list of what is left; the statement says that the
+  picture has no text alternative and none is planned, and names the
+  tables that carry the model's figures.
+
 ### Fixed — the export check, from a review of 0.10.0rc5
 
 - **A single free-text note was reported as nothing.** rc5 made a column

@@ -367,8 +367,8 @@ the ICPM demo paper is under review, and more 0.10 features may land on
   it to apply. The rail ends with the as-is line and links to the privacy
   and accessibility pages.
 
-Left open by choice: the model as a table (a text alternative) and
-activities and edges that explain themselves from the keyboard. Not
+Left open by choice: activities and edges that explain themselves from
+the keyboard. Decided against (2026-12-10, #268): the model as a table. Not
 tested: a screen reader, the dark theme, Streamlit 1.68, a project saved
 with a palette and reopened in a browser. The BPMN file, the hand-over
 network and the session report keep the standard colours. To look at on
@@ -469,10 +469,12 @@ to PyPI or pointed at V7 before that date.
 **State after rc5** (2026-12-10): `next` is at 0.10.0rc5, a GitHub
 pre-release; `main` is at 0.9.7 and untouched; PyPI has 0.9.7. rc5 is
 rc4 plus twelve pull requests (#272–#283): the non-functional assessment
-of rc3 (issues #259–#271, all closed except **#268**, the model as a
-table, which the maintainer declined for now), the review of the result
-at 65b4089 (below), and what they turned up. Open: **#268**, and **#282**
-(a WebKit session that ignores clicks on the start page; cause unknown).
+of rc3 (issues #259–#271), the review of the result at 65b4089 (below),
+and what they turned up. **#268**, the model as a table, was closed as
+not planned on 2026-12-10 (the reasoning is in `docs/accessibility.md`
+§5: do not reopen it as "the one accessibility gap left" without new
+arguments). Open: **#282** (a WebKit session that ignores clicks on the
+start page; cause unknown).
 First runs to check after this release: `constraints.yml` (the asset on
 the release) and the Safari journeys with the retry added in #274 and
 #281. `docs/architecture/` is a snapshot dated 2026-12-08 and was not
@@ -1909,9 +1911,10 @@ B. **One decision is the maintainer's.** `docs/ai_insights.md` §3 specifies
 
 000. **Accessibility, next steps** (`docs/accessibility.md` §5; the
    maintainer chose not to build the first two for rc2):
-   - **The model as a table or an outline**, beside the picture: the one
-     thing that would give the model a text alternative (WCAG 1.1.1), and
-     what the readable vendor reports name as missing in their own tools.
+   - ~~The model as a table or an outline.~~ Decided against on
+     2026-12-10 (#268): faithful is not readable at the size of real
+     maps, readable is not faithful. `docs/accessibility.md` §5 has the
+     reasoning; the statement names the tables that exist instead.
    - **Activities and edges focusable in the viewer**, with their
      explanation on focus, and the dynamic-stub picker from the keyboard.
      Today only stub links take the focus.
