@@ -17,7 +17,19 @@ Conventions the generator relies on, all inside the file:
   ``(Implicit goal.)``, optionally preceded by ``Source: ...`` and, for a
   task, ``Status: built|partial|planned|tabled.``;
 * the first evaluation strategy is the status strategy (its values are shown
-  on the page only through the task status above).
+  on the page only through the task status above);
+* contributions use the four labels Make (++), Help (+), Hurt (-) and
+  Break (--); the drawing follows jUCMNav's notation: a cloud for a
+  softgoal, a rounded rectangle for a goal, a hexagon for a task, a
+  contribution as an arrow with its label at the arrowhead, a
+  decomposition as a line with a short bar at the child and the AND / OR
+  word near the parent.
+
+The figures are interactive: clicking an element highlights the elements
+it is directly linked to and fades the rest; clicking it again, the
+background or Escape clears the selection; hovering shows the element's
+description. The same script is embedded in the standalone SVG files, so
+they behave the same when opened in a browser.
 
 ``tests/test_docs_pages.py`` checks that the file is well formed and that
 the generated page is up to date.
@@ -39,9 +51,10 @@ OUT = OUT_DIR / "index.html"
 FIG_DIR = OUT_DIR / "figures"
 
 XSI = "{http://www.w3.org/2001/XMLSchema-instance}type"
-NW, NH = 120, 56  # drawn size of an intentional element
-SYM = {"Make": "++", "Help": "+", "SomePositive": "+?", "SomeNegative": "−?", "Hurt": "−", "Break": "−−", "Unknown": "?"}
-NEG = {"Hurt", "Break", "SomeNegative"}
+NW, NH = 130, 60  # drawn size of an intentional element
+#: The four contribution labels the model uses, as jUCMNav prints them.
+SYM = {"Make": "++", "Help": "+", "Hurt": "−", "Break": "−−"}
+NEG = {"Hurt", "Break"}
 
 
 # --------------------------------------------------------------------------
@@ -150,6 +163,22 @@ def read_model(path: Path = JUCM):
 # --------------------------------------------------------------------------
 # figures
 # --------------------------------------------------------------------------
+INTERACTION_JS = """(function(){
+var svgs=document.querySelectorAll('svg.grl');
+if(!svgs.length&&document.documentElement&&document.documentElement.tagName.toLowerCase()==='svg'){svgs=[document.documentElement];}
+Array.prototype.forEach.call(svgs,function(svg){
+  var sel=null;
+  function clear(){Array.prototype.forEach.call(svg.querySelectorAll('.dim,.hi,.sel'),function(e){e.classList.remove('dim');e.classList.remove('hi');e.classList.remove('sel');});sel=null;}
+  function focus(id){
+    clear();sel=id;var near={};near[id]=1;
+    Array.prototype.forEach.call(svg.querySelectorAll('.lk'),function(l){var a=l.getAttribute('data-s'),b=l.getAttribute('data-t');if(a===id||b===id){near[a]=1;near[b]=1;l.classList.add('hi');}else{l.classList.add('dim');}});
+    Array.prototype.forEach.call(svg.querySelectorAll('.n-g'),function(n){var k=n.getAttribute('data-el');if(k===id){n.classList.add('sel');}else if(near[k]){n.classList.add('hi');}else{n.classList.add('dim');}});
+  }
+  svg.addEventListener('click',function(ev){var g=ev.target.closest?ev.target.closest('.n-g'):null;if(!g){clear();return;}var id=g.getAttribute('data-el');if(sel===id){clear();}else{focus(id);}ev.stopPropagation();});
+  svg.addEventListener('keydown',function(ev){if(ev.key==='Escape'){clear();return;}if(ev.key==='Enter'||ev.key===' '){var g=ev.target.closest?ev.target.closest('.n-g'):null;if(g){ev.preventDefault();var id=g.getAttribute('data-el');if(sel===id){clear();}else{focus(id);}}}});
+});
+})();"""
+
 FIGURE_CSS = """
 svg{color:#1d2630;font-family:"IBM Plex Sans","Segoe UI",system-ui,sans-serif}
 .actor{fill:none;stroke:#c9d1d8;stroke-dasharray:6 5;stroke-width:1.2}.actor-t{font-size:12px;font-weight:600;fill:#5b6670}
@@ -158,28 +187,33 @@ svg{color:#1d2630;font-family:"IBM Plex Sans","Segoe UI",system-ui,sans-serif}
 .nt{font-size:10.5px;fill:#1d2630}.dt{font-size:9px;font-weight:700;fill:#5b6670}
 .dec{stroke:#1d2630;stroke-width:1.1;opacity:.75}.con{stroke-width:1.1;opacity:.8}.con.pos{stroke:#0f6f73}.con.neg{stroke:#8f001a}
 .lb{fill:#fff;stroke:none}.cl{font-size:10px;font-weight:700}.cl.pos{fill:#0f6f73}.cl.neg{fill:#8f001a}
+.dec-bar{stroke:#1d2630;stroke-width:1.6}.n-g{cursor:pointer}.n-g:focus{outline:none}.n-g:focus .n{stroke-width:2}
+.n-g.dim{opacity:.18}.lk.dim{opacity:.12}.n-g.hi .n{stroke-width:2.2}.n-g.sel .n{stroke-width:2.6;stroke:#8f001a}.lk.hi line{stroke-width:2}
 """
 
 
 def _shape(e: Element, x, y, w, h):
     cls = f"n {e.type.lower()} st-{e.status or 'none'}"
     if e.type == "Goal":
-        return f'<rect class="{cls}" x="{x}" y="{y}" width="{w}" height="{h}" rx="{h / 2}"/>'
+        return f'<rect class="{cls}" x="{x}" y="{y}" width="{w}" height="{h}" rx="{h * 0.45:.0f}"/>'
     if e.type == "Task":
-        d = 12
-        pts = f"{x + d},{y} {x + w - d},{y} {x + w},{y + h / 2} {x + w - d},{y + h} {x + d},{y + h} {x},{y + h / 2}"
+        d = h * 0.32
+        pts = f"{x + d:.0f},{y} {x + w - d:.0f},{y} {x + w},{y + h / 2} {x + w - d:.0f},{y + h} {x + d:.0f},{y + h} {x},{y + h / 2}"
         return f'<polygon class="{cls}" points="{pts}"/>'
+    if e.type == "Resource":
+        return f'<rect class="{cls}" x="{x}" y="{y}" width="{w}" height="{h}"/>'
+    # Softgoal: jUCMNav's cloud, four arcs around the box (left, top, right, bottom)
     cx, cy = x + w / 2, y + h / 2
-    n = 8
-    pts = [(cx + (w / 2 - 4) * math.cos(2 * math.pi * i / n), cy + (h / 2 - 2) * math.sin(2 * math.pi * i / n)) for i in range(n)]
-    path = f"M {pts[0][0]:.1f} {pts[0][1]:.1f} "
-    for i in range(n):
-        p0, p1 = pts[i], pts[(i + 1) % n]
-        mx, my = (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2
-        vx, vy = mx - cx, my - cy
-        L = math.hypot(vx, vy) or 1
-        path += f"Q {mx + vx / L * 11:.1f} {my + vy / L * 11:.1f} {p1[0]:.1f} {p1[1]:.1f} "
-    return f'<path class="{cls}" d="{path}Z"/>'
+    rx, ry = w * 0.19, h * 0.5
+    tx, ty = w * 0.31, h * 0.14
+    path = (f"M {x + rx:.1f} {y + 2:.1f} "
+            f"A {tx:.1f} {ty * 1.6:.1f} 0 0 1 {cx:.1f} {y + 2:.1f} "
+            f"A {tx:.1f} {ty * 1.6:.1f} 0 0 1 {x + w - rx:.1f} {y + 2:.1f} "
+            f"A {rx:.1f} {ry:.1f} 0 0 1 {x + w - rx:.1f} {y + h - 2:.1f} "
+            f"A {tx:.1f} {ty * 1.6:.1f} 0 0 1 {cx:.1f} {y + h - 2:.1f} "
+            f"A {tx:.1f} {ty * 1.6:.1f} 0 0 1 {x + rx:.1f} {y + h - 2:.1f} "
+            f"A {rx:.1f} {ry:.1f} 0 0 1 {x + rx:.1f} {y + 2:.1f} Z")
+    return f'<path class="{cls}" d="{path}"/>'
 
 
 def _wrap(name, width_chars=19):
@@ -194,12 +228,13 @@ def _wrap(name, width_chars=19):
 
 def svg_graph(g: Graph, elements, actors, links, standalone=False) -> str:
     width = max([x + w for x, y, w, h, a in g.actors] + [x + NW for x, y, e, a in g.nodes]) + 12
+    if "actors" in INTERACTION_JS and False:
+        pass
     height = max([y + h for x, y, w, h, a in g.actors] + [y + NH for x, y, e, a in g.nodes]) + 12
-    out = [f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{escape(g.name)}" xmlns="http://www.w3.org/2000/svg">']
+    out = [f'<svg class="grl" viewBox="0 0 {width} {height}" role="img" aria-label="{escape(g.name)}" xmlns="http://www.w3.org/2000/svg">']
     if standalone:
         out.append(f"<style>{FIGURE_CSS}</style>")
-    out.append('<defs><marker id="ga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor"/></marker>'
-               '<marker id="gd" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><circle cx="5" cy="5" r="3.5" fill="#fff" stroke="currentColor"/></marker></defs>')
+    out.append('<defs><marker id="ga" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M 0 0 L 10 5 L 0 10" fill="none" stroke="context-stroke" stroke-width="1.3"/></marker></defs>')
     for x, y, w, h, a in g.actors:
         out.append(f'<rect class="actor" x="{x}" y="{y}" width="{w}" height="{h}" rx="28"/>')
         out.append(f'<text class="actor-t" x="{x + 16}" y="{y + 18}">{escape(actors[a][0])}</text>')
@@ -212,27 +247,52 @@ def svg_graph(g: Graph, elements, actors, links, standalone=False) -> str:
             return (cx + (dx / (abs(dy) or 1)) * (NH / 2) * 0.9, cy + (NH / 2) * (1 if dy > 0 else -1))
         return (cx + (NW / 2) * (1 if dx > 0 else -1), cy + (dy / (abs(dx) or 1)) * (NW / 2) * 0.5)
 
+    parents_with_children = set()
     for s, t, li in g.conns:
         link = links[li]
+        es, et = elements[g.nodes[s][2]], elements[g.nodes[t][2]]
         (x0, y0), (x1, y1) = anchor(g.nodes[s], g.nodes[t]), anchor(g.nodes[t], g.nodes[s])
+        dx, dy = x1 - x0, y1 - y0
+        L = math.hypot(dx, dy) or 1
+        ux, uy = dx / L, dy / L
         if link.kind == "Decomposition":
-            out.append(f'<line class="dec" x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}" marker-end="url(#gd)"/>')
+            # jUCMNav: a plain line, a short bar across it at the child end, the AND / OR word near the parent
+            bx, by = x0 + ux * 9, y0 + uy * 9
+            px, py = -uy * 6, ux * 6
+            word = (et.decomp or "And").upper()
+            parents_with_children.add(t)
+            out.append(f'<g class="lk dec" data-s="{es.idx}" data-t="{et.idx}"><title>{escape(es.name)} is part of the {word}-decomposition of {escape(et.name)}</title>'
+                       f'<line class="dec" x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}"/>'
+                       f'<line class="dec-bar" x1="{bx - px:.1f}" y1="{by - py:.1f}" x2="{bx + px:.1f}" y2="{by + py:.1f}"/></g>')
         else:
-            k = link.contribution or "Unknown"
+            k = link.contribution or "Help"
             pol = "neg" if k in NEG else "pos"
-            out.append(f'<line class="con {pol}" x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}" marker-end="url(#ga)"/>')
-            mx, my = x0 + (x1 - x0) * 0.62, y0 + (y1 - y0) * 0.62
-            out.append(f'<rect class="lb" x="{mx - 11:.1f}" y="{my - 8:.1f}" width="22" height="15" rx="3"/>'
-                       f'<text class="cl {pol}" x="{mx:.1f}" y="{my + 3.5:.1f}" text-anchor="middle">{SYM[k]}</text>')
+            # label beside the arrowhead, as jUCMNav places it
+            lx, ly = x1 - ux * 14 + (-uy) * 11, y1 - uy * 14 + ux * 11
+            out.append(f'<g class="lk con {pol}" data-s="{es.idx}" data-t="{et.idx}"><title>{escape(es.name)} {SYM.get(k, k)} {escape(et.name)} ({k})</title>'
+                       f'<line class="con {pol}" x1="{x0:.1f}" y1="{y0:.1f}" x2="{x1:.1f}" y2="{y1:.1f}" marker-end="url(#ga)"/>'
+                       f'<rect class="lb" x="{lx - 9:.1f}" y="{ly - 7:.1f}" width="18" height="13" rx="3"/>'
+                       f'<text class="cl {pol}" x="{lx:.1f}" y="{ly + 3.5:.1f}" text-anchor="middle">{SYM.get(k, k)}</text></g>')
+    # the decomposition word once per parent, where its links meet (jUCMNav prints it on each link)
+    for t in sorted(parents_with_children):
+        x, y, ei, a = g.nodes[t]
+        e = elements[ei]
+        # children are drawn below the parent in these graphs; put the word under the parent, else above
+        below = any(g.nodes[s][1] > y for s, tt, li in g.conns if tt == t and links[li].kind == "Decomposition")
+        ly = y + NH + 12 if below else y - 5
+        out.append(f'<text class="dt" x="{x + NW / 2}" y="{ly}" text-anchor="middle">{(e.decomp or "And").upper()}</text>')
     for x, y, ei, a in g.nodes:
         e = elements[ei]
+        tip = f"{e.name} ({e.type}, {actors[e.actor][0] if e.actor is not None else 'no actor'}" + (f", {e.status}" if e.status else "") + f"). {e.desc}"
+        out.append(f'<g class="n-g" data-el="{e.idx}" tabindex="0" role="button" aria-label="{escape(e.name)}"><title>{escape(tip)}</title>')
         out.append(_shape(e, x, y, NW, NH))
         lines = _wrap(e.name)
         y0 = y + NH / 2 - (len(lines) - 1) * 6
         for i, ln in enumerate(lines):
             out.append(f'<text class="nt" x="{x + NW / 2}" y="{y0 + i * 12 + 4:.1f}" text-anchor="middle">{escape(ln)}</text>')
-        if e.decomp:
-            out.append(f'<text class="dt" x="{x + NW - 4}" y="{y + NH + 11}" text-anchor="end">{e.decomp.upper()}</text>')
+        out.append("</g>")
+    if standalone:
+        out.append("<script><![CDATA[" + INTERACTION_JS + "]]></script>")
     out.append("</svg>")
     return "".join(out)
 
@@ -264,6 +324,9 @@ figcaption{font-size:.9rem;color:var(--muted);margin-top:8px}
 .nt{font-size:10.5px;fill:var(--fg)}.dt{font-size:9px;font-weight:700;fill:var(--muted)}
 .dec{stroke:currentColor;stroke-width:1.1;opacity:.75}.con{stroke-width:1.1;opacity:.8}.con.pos{stroke:var(--accent)}.con.neg{stroke:var(--warn)}
 .lb{fill:var(--panel);stroke:none}.cl{font-size:10px;font-weight:700}.cl.pos{fill:var(--accent)}.cl.neg{fill:var(--warn)}
+.dec-bar{stroke:currentColor;stroke-width:1.6}.n-g{cursor:pointer}.n-g:focus{outline:none}.n-g:focus .n{stroke-width:2}
+.n-g.dim{opacity:.18}.lk.dim{opacity:.12}.n-g.hi .n{stroke-width:2.2}.n-g.sel .n{stroke-width:2.6;stroke:var(--warn)}.lk.hi line{stroke-width:2}
+.n-g,.lk{transition:opacity .15s}@media (prefers-reduced-motion: reduce){.n-g,.lk{transition:none}}
 .legend{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:.85rem;color:var(--muted);margin:8px 0 0}.legend span{display:inline-flex;align-items:center;gap:6px}
 .sw{width:18px;height:12px;border:1px solid var(--line);border-radius:3px;display:inline-block}
 table{border-collapse:collapse;width:100%;font-size:.88rem;margin:12px 0}th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
@@ -396,7 +459,7 @@ def build_page(path: Path = JUCM):
 </div>
 
 <h2>Actors</h2>
-<p>Five actors hold the goals. The system itself is one of them, because its qualities, such as correctness, privacy and maintainability, are softgoals that no person owns, and its design choices are the tasks that trade those qualities against one another.</p>
+<p>Five actors hold the goals. The model describes the tool itself; the papers and presentations built on it are outside its scope. The system itself is one of them, because its qualities, such as correctness, privacy and maintainability, are softgoals that no person owns, and its design choices are the tasks that trade those qualities against one another.</p>
 <div class="grid">{actor_cards}</div>
 
 <h2>How to read the graphs</h2>
@@ -405,12 +468,12 @@ def build_page(path: Path = JUCM):
 <span><i class="sw" style="background:var(--soft);border-radius:50%"></i> softgoal (cloud)</span>
 <span><i class="sw" style="background:var(--task);clip-path:polygon(15% 0,85% 0,100% 50%,85% 100%,15% 100%,0 50%)"></i> task (hexagon)</span>
 <span><i class="sw" style="background:var(--built)"></i> built</span><span><i class="sw" style="background:var(--partial)"></i> partial</span><span><i class="sw" style="background:var(--planned);border-style:dashed"></i> planned</span><span><i class="sw" style="background:var(--tabled);border-style:dotted"></i> tabled</span>
-<span><i class="sw" style="border:0;border-top:1.5px solid var(--accent);height:0;width:22px"></i> contribution ++ make &middot; + help &middot; +? some positive</span>
-<span><i class="sw" style="border:0;border-top:1.5px solid var(--warn);height:0;width:22px"></i> &minus;? some negative &middot; &minus; hurt &middot; &minus;&minus; break</span>
-<span><i class="sw" style="border:0;border-top:1.5px solid currentColor;height:0;width:22px"></i> decomposition (AND / OR marked at the parent)</span>
+<span><i class="sw" style="border:0;border-top:1.5px solid var(--accent);height:0;width:22px"></i> contribution, labelled at the arrowhead: ++ make &middot; + help</span>
+<span><i class="sw" style="border:0;border-top:1.5px solid var(--warn);height:0;width:22px"></i> &minus; hurt &middot; &minus;&minus; break</span>
+<span><i class="sw" style="border:0;border-top:1.5px solid currentColor;height:0;width:22px"></i> decomposition: a bar at the child, AND or OR near the parent</span>
 <span><i class="sw" style="border-style:dashed"></i> actor boundary</span>
 </div>
-<p>The first graph states the purpose of the project. The second and third open the functional goal <em>Mine URN models from logs</em>, and the fourth opens <em>Analyse without writing code</em>. The fifth graph covers the qualities of the system and the development practices that uphold them, and the sixth shows the roadmap. Elements that appear on more than one graph, such as <em>Numbers people can trust</em>, are the seams that join the graphs together. The figures are drawn from the coordinates stored in the file, so rearranging a graph in jUCMNav and regenerating the page moves them here too.</p>
+<p>The first graph states the purpose of the project. The second and third open the functional goal <em>Mine URN models from logs</em>, and the fourth opens <em>Analyse without writing code</em>. The fifth graph covers the qualities of the system and the development practices that uphold them, and the sixth shows the roadmap. Elements that appear on more than one graph, such as <em>Numbers people can trust</em>, are the seams that join the graphs together. The figures are drawn from the coordinates stored in the file, so rearranging a graph in jUCMNav and regenerating the page moves them here too. The notation is jUCMNav's: a cloud is a softgoal, a rounded rectangle a goal, a hexagon a task; a contribution is an arrow with its label at the arrowhead, and a decomposition a line with a short bar at the child and the AND or OR word near the parent. <strong>Click an element</strong> to see what it is directly linked to; click it again, click the background or press Escape to clear; hover for its description.</p>
 {figs}
 
 <h2>Goal hierarchy</h2>
@@ -441,6 +504,7 @@ def build_page(path: Path = JUCM):
 <p>The same model is available as a URN file. Its <code>grlspec</code> section holds the {len(elements)} intentional elements, the {len(actors)} actors and the {len(links)} links, its <code>urndef</code> section holds the {len(graphs)} GRL graphs with their actor boundaries, and one evaluation strategy completes it. The file is written in the XMI dialect that jUCMNav reads, following the shape of the files jUCMNav saves itself. It sits beside this page as <code>{escape(path.name)}</code>; the text below is a copy.</p>
 <details><summary>{escape(path.name)} ({len(jucm_text) // 1024} KB) <button id="cp">Copy</button></summary><pre id="jucm">{escape(jucm_text)}</pre></details>
 <script>
+{INTERACTION_JS}
 document.getElementById('cp').addEventListener('click', function(ev){{ev.preventDefault();ev.stopPropagation();var t=document.getElementById('jucm').textContent;try{{navigator.clipboard.writeText(t).then(function(){{ev.target.textContent='Copied';}},function(){{ev.target.textContent='Copy failed';}});}}catch(e){{ev.target.textContent='Copy failed';}}}});
 </script>
 <p class="lede">The model was prepared from the <code>next</code> branch at 0.10.0rc4 and the <code>main</code> branch at 0.9.7, from every GitHub issue, from HANDOFF.md, the docs folder and CONTRIBUTING.md, from the maintainer's messages in the sessions "PM4Py-UCM features comparison" (17 to 28 November 2026) and "PM4Py-UCM quality assurance strategy" (4 December 2026), and from the decisions recorded across the development sessions. The strengths of the contributions are the author's reading of that evidence rather than measurements.</p>
