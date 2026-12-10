@@ -4389,7 +4389,11 @@ def _bundle_export_check(doc, plog, pmap, raw, priv, bundle: bytes):
     at hand: the window reruns on every click in it."""
     ss = st.session_state
     cost = tuple(ss.get("cfg_cost_cols") or ())
-    key = (hashlib.sha256(bundle).hexdigest(), _min_group(), cost)
+    # The settings too: two settings can write the same bundle (case ids
+    # that already read "Case 1" are the same with and without the
+    # step), and the report says which treatment was applied.
+    key = (hashlib.sha256(bundle).hexdigest(), _min_group(), cost,
+           repr(priv))
     memo = ss.get("_bundle_check_memo")
     if memo and memo[0] == key:
         return memo[1]

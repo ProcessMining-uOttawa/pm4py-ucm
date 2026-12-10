@@ -266,3 +266,87 @@ def test_a_path_is_its_sequence_whatever_the_names_hold():
     (paths,) = [f for f in export_check(source, min_group=2).findings
                 if f.kind == "rare_paths"]
     assert (paths.n_values, paths.n_cases) == (2, 2)
+
+
+# ---- from the review of 0.10.0rc5 (2026-12-10) -------------------------------
+
+def test_a_lone_sentence_is_free_text_whatever_the_threshold():
+    """One case, one note. The threshold for small groups says nothing
+    about whether a value is a sentence about someone: at k = 1 the note
+    was reported as nothing at all."""
+    log = pd.DataFrame({
+        "case:concept:name": ["Case 1"], "concept:name": ["Review"],
+        "Note": ["Please call the claimant Alice Example"],
+        "Site": ["Outreach"]})
+    by_column = {}
+    for f in export_check(log, {"cases": True}, min_group=1).findings:
+        by_column.setdefault(f.column, []).append(f.kind)
+    assert by_column.get("Note") == ["free_text"]
+    assert "Site" not in by_column            # a label, and k = 1
+    kinds = {f.kind for f in export_check(log, {"cases": True},
+                                          min_group=5).findings
+             if f.column == "Site"}
+    assert kinds == {"small_groups"}
+
+
+def test_a_value_only_on_rows_without_a_case_id_is_still_listed():
+    """Such a row supports no group, but it ships: its value is one of the
+    column's distinct values, and is held by no case."""
+    log = pd.DataFrame({
+        "case:concept:name": [None, "Case 1", "Case 2"],
+        "concept:name": ["Review"] * 3,
+        "Site": ["Orphan only", "Central", "Central"]})
+    report = export_check(log, {"cases": True}, min_group=2)
+    assert (report.n_cases, report.n_events) == (2, 3)
+    site = report.columns.set_index("column").loc["Site"]
+    assert site["distinct"] == 2
+    (small,) = [f for f in report.findings if f.column == "Site"]
+    assert (small.kind, small.n_values) == ("small_groups", 1)
+
+
+def test_the_bundles_report_is_not_reused_for_other_settings(monkeypatch):
+    """Case ids that already read "Case 1" give the same bundle with and
+    without the step, byte for byte. The Save window kept its report by
+    the bundle's hash alone and showed the first settings' treatments for
+    the second."""
+    import ast
+    import hashlib
+    import zipfile
+    from contextlib import nullcontext
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    root = Path(__file__).resolve().parent.parent
+    monkeypatch.syspath_prepend(str(root / "web"))
+    from sessions import LogRef, ProjectDoc
+    from sessions.privacy import pseudonymised_bundle
+
+    # A zip stamps its members to two seconds: hold the clock still so the
+    # two archives can be equal.
+    monkeypatch.setattr(zipfile.time, "localtime",
+                        lambda *_: (2026, 12, 10, 9, 0, 0, 3, 344, 0))
+    case = "case:concept:name"
+    raw = pd.DataFrame({
+        case: ["Case 1", "Case 2"], "concept:name": ["Review", "Review"],
+        "time:timestamp": pd.to_datetime(["2026-03-02", "2026-03-03"]),
+        "org:resource": ["Alice Example", "Bob Example"]})
+    calls = []
+    for protect_cases in (True, False):
+        settings = {"cases": protect_cases, "resources": True}
+        frame, mapping = pseudonymise(raw, **settings)
+        doc = ProjectDoc(LogRef("upload", "audit.csv", "csv", ""), {
+            "filter_spec": [["pseudonymise", list(settings.items())]]})
+        bundle = pseudonymised_bundle(doc, frame, mapping, "audit.csv", raw)
+        calls.append((doc, frame, mapping, raw, settings, bundle))
+    assert calls[0][-1] == calls[1][-1]
+    path = root / "web" / "ucm_app" / "app.py"
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    function = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+                    and n.name == "_bundle_export_check")
+    fake = SimpleNamespace(session_state={}, spinner=lambda _: nullcontext())
+    ns = {"st": fake, "hashlib": hashlib, "_min_group": lambda: 5}
+    exec(compile(ast.Module(body=[function], type_ignores=[]), str(path),
+                 "exec"), ns)
+    seen = [ns["_bundle_export_check"](*args).columns.set_index("column")
+            .loc[case, "treatment"] for args in calls]
+    assert seen == ["pseudonymised", "original"]
