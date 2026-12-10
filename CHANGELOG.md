@@ -32,10 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nothing: the bridge's answer asked for a rerun of the whole app, and
   Streamlit's fast reruns replaced the click's run, not yet started, with
   that one, so the click's callback never ran. About one start-page load
-  in ten in WebKit, whose frames mount late; rarer elsewhere. Both bridges
-  are now fragments, whose answers wait behind a pending run.
+  in ten in WebKit, whose frames mount late; rarer elsewhere.
+- A bridge with nothing to say now says nothing: no recent project, or no
+  dashboard for the open log, which is every new browser. When it does
+  answer, it asks for its own fragment, which waits behind a pending run.
+  The saved dashboards are also dropped from the session when another log
+  opens, where they stayed until the bridge answered for the new one.
 - A browser journey opens a sample on one click, with no second try, and
-  fails if the page asks for a rerun of the whole app on its own.
+  fails if a bridge answers in a new browser or if the page asks for a
+  rerun of the whole app on its own.
 
 ### Fixed — the export check, from a review of 0.10.0rc5
 
