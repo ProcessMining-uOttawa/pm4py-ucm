@@ -38,6 +38,7 @@ def sync_dashboards(
     write: Optional[Dict[str, Any]] = None,
     write_token: str = "",
     nonce: int = 0,
+    have: bool = False,
     key: str = "dashboards_bridge",
 ) -> Optional[Dict[str, Any]]:
     """Render the invisible bridge and exchange dashboard state with the island.
@@ -59,19 +60,29 @@ def sync_dashboards(
         Bump to force a fresh read — the returned value is otherwise one rerun
         behind (a Streamlit component reports its value on the *next* run).
 
+    have
+        Whether the caller already holds dashboards for ``storage_key``. The
+        bridge stays silent when it has nothing to say: no dashboards stored,
+        none held by the caller, no write to acknowledge. Every answer asks
+        the app for a rerun, and one that lands in the same instant as a click
+        can cost that click (#282).
+
     Returns
     -------
     dict or None
-        ``{"registry": {...} | None, "applied_token": str}`` — the island's
-        current registry as read from ``localStorage``, plus the write token it
-        last applied (so the host can stop re-sending). ``None`` before the
-        component's first round-trip.
+        ``{"registry": {...} | None, "applied_token": str, "storage_key":
+        str}`` — the island's current registry as read from ``localStorage``,
+        the write token it last applied (so the host can stop re-sending) and
+        the log it answers for (an answer about another log is the previous
+        one, still held by the component). ``None`` while the bridge has not
+        answered.
     """
     return _component(
         storage_key=str(storage_key or ""),
         write=write,
         write_token=str(write_token or ""),
         nonce=int(nonce),
+        have=bool(have),
         key=key,
         default=None,
     )

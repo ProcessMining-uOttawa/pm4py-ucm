@@ -2313,6 +2313,18 @@ st.markdown(
         iframe[src*="ucm_dashboards_bridge"]),
       [data-testid="stElementContainer"]:has(
         iframe[src*="ucm_recent_bridge"]) { display: none !important; }
+      /* Each bridge is a fragment (#282), which Streamlit lays out as a
+         block of its own around that container: an empty block, and one
+         more gap, unless it goes too. The child steps keep the rule from
+         reaching any block further out. */
+      [data-testid="stLayoutWrapper"]:has(
+        > [data-testid="stVerticalBlock"]
+        > [data-testid="stElementContainer"]
+          iframe[src*="ucm_dashboards_bridge"]),
+      [data-testid="stLayoutWrapper"]:has(
+        > [data-testid="stVerticalBlock"]
+        > [data-testid="stElementContainer"]
+          iframe[src*="ucm_recent_bridge"]) { display: none !important; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -2379,12 +2391,36 @@ def _remember_project(settings: bytes, title: str, log_name: str,
         bundle)
 
 
+# Why the two bridges are fragments (#282). A bridge answers from the browser
+# a moment after it is drawn, and the answer asks for a rerun. Asked of the
+# whole app, that request stops a run that has just been requested and has
+# not started (Streamlit's fast reruns: the newer request replaces the
+# older one), and a click sent in the same instant is lost with it: its
+# callback never runs. This happened about once in ten page loads in WebKit,
+# whose frames mount late, for a sample clicked as soon as the start page
+# showed. A fragment's request is queued behind a pending run instead, and
+# nothing here needs the whole app to run again: both bridges keep what
+# they learn in the session, read by the windows when they open.
+#
+# That leaves the browser's side: Streamlit's page merges a click and an
+# answer made in the same tick into ONE request, the fragment's, so the
+# click's callback runs and the app does not. Two guards: a bridge with
+# nothing to say sends nothing (``have``; a new browser sends none at all),
+# and a fragment that finds a log waiting to open asks for the app.
+#: Set while the app itself is drawing the bridges (not a fragment's run).
+_BRIDGES_INLINE = "_bridges_inline"
+
+
+@st.fragment
 def _run_recent_bridge() -> None:
     """Render the invisible Recent bridge: write a queued entry or clear the
     list once, and keep ``recent_items`` (newest first) for the window."""
     ss = st.session_state
     add, clear = ss.get("recent_add"), ss.get("recent_clear", "")
-    value = _recent.sync_recent(add=add, clear_token=clear)
+    value = _recent.sync_recent(add=add, clear_token=clear,
+                                have=bool(ss.get("recent_items")))
+    if not ss.get(_BRIDGES_INLINE) and ss.get("_opening"):
+        st.rerun()      # a click came in with the bridge's answer: see above
     if isinstance(value, dict):
         ss["recent_items"] = _recent.items(value)
         if add and value.get("applied") == add["id"]:
@@ -2752,19 +2788,28 @@ def _stash_pending_dashboards(payload, fh):
     }
 
 
+@st.fragment
 def _run_dashboards_bridge(fh):
     """Render the invisible dashboards bridge, keep the save snapshot fresh, and
-    apply a pending restore exactly once. Returns the dashboards payload to store
-    in a saved project (the versioned envelope), or ``None`` when the browser
-    holds no dashboards for this log."""
+    apply a pending restore exactly once. Keeps the dashboards payload to store
+    in a saved project (the versioned envelope) in ``dashboards_snapshot``,
+    ``None`` when the browser holds no dashboards for this log. A fragment,
+    like the Recent bridge above; the one rerun it asks for itself, after a
+    restore, is of the whole app."""
     pending = st.session_state.get("pending_dashboards")
     write = token = None
     if pending and pending.get("storage_key") == fh:
         write, token = pending["registry"], pending["token"]
     nonce = int(st.session_state.get("dash_bridge_nonce", 0))
-    result = _sync_dashboards(fh, write=write, write_token=token or "",
-                              nonce=nonce)
-    if isinstance(result, dict):
+    # The snapshot is this log's or nothing: a silent bridge (no dashboards
+    # for this log) must not leave the previous log's in place.
+    if st.session_state.get("_dash_snapshot_fh") != fh:
+        st.session_state["_dash_snapshot_fh"] = fh
+        st.session_state["dashboards_snapshot"] = None
+    result = _sync_dashboards(
+        fh, write=write, write_token=token or "", nonce=nonce,
+        have=bool(st.session_state.get("dashboards_snapshot")))
+    if isinstance(result, dict) and result.get("storage_key", fh) == fh:
         # Reflect the browser's current dashboards for saving (None if none).
         st.session_state["dashboards_snapshot"] = _sessions.wrap_registry(
             result.get("registry"))
@@ -6697,10 +6742,13 @@ if _PRERELEASE:
         unsafe_allow_html=True)
 _viewbar_slot = st.container()
 if _RECENT_OK:
+    st.session_state[_BRIDGES_INLINE] = True
     try:
         _run_recent_bridge()
     except Exception:  # a bridge hiccup must never break the app
         pass
+    finally:
+        st.session_state.pop(_BRIDGES_INLINE, None)
 
 # ---- Log source ------------------------------------------------------------
 samples = _list_samples()

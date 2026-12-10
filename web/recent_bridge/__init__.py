@@ -36,7 +36,8 @@ MAX_ITEMS = 8
 
 
 def sync_recent(*, add: Optional[Dict[str, Any]] = None,
-                clear_token: str = "", key: str = "recent_bridge"
+                clear_token: str = "", have: bool = False,
+                key: str = "recent_bridge"
                 ) -> Optional[Dict[str, Any]]:
     """Render the invisible bridge; add an entry or clear the list.
 
@@ -45,11 +46,19 @@ def sync_recent(*, add: Optional[Dict[str, Any]] = None,
     ``title`` and ``log_name`` replaces the older one. ``clear_token`` empties
     the list once per token.
 
+    ``have`` says whether the caller already holds entries. The bridge
+    stays silent when it has nothing to say: an empty list the caller does
+    not hold either, nothing added, nothing cleared. Every answer asks the
+    app for a rerun, and one that lands in the same instant as a click can
+    cost that click (#282); a browser with no saved project, which is every
+    new one, has no reason to send any.
+
     Returns ``{"items": [...newest first...], "applied": id, "cleared":
-    token}``, or ``None`` before the first round-trip.
+    token}``, or ``None`` while the bridge has not answered.
     """
     return _declared()(add=add, clear_token=str(clear_token or ""),
-                      max_items=MAX_ITEMS, key=key, default=None)
+                      max_items=MAX_ITEMS, have=bool(have), key=key,
+                      default=None)
 
 
 def entry(item_id: str, title: str, log_name: str, log_sha: str,
