@@ -353,9 +353,10 @@ MISSIONS: Tuple[Mission, ...] = (
                 _q_performer_attr,
                 "The log card's second chip names it, with a tick."),)),
     Mission("wide_table", "open", "Convert the wide claims table",
-            "Open the **ClaimsWide** sample: one row per claim, one "
-            "timestamp column per milestone. **Convert a wide table…** in "
-            "the Open window turns it into an event log.", 4,
+            "In **Open…**, choose the **ClaimsWide** sample: one row per "
+            "claim, one timestamp column per milestone. **Use the layout "
+            "saved with this sample** says which columns are milestones; "
+            "**Open log** then turns the table into an event log.", 4,
             action=A("Open…", window="open"), done=_d_wide, log=WIDE,
             questions=(Question(
                 "How many events did the table's rows become?",
@@ -467,7 +468,9 @@ MISSIONS: Tuple[Mission, ...] = (
             2, action=A("Open the Model view", view="Model"), done=_d_ucm),
     Mission("dashboard", "share", "Start a dashboard",
             "In **Dashboards**, **✦ Suggest** proposes dashboards from this "
-            "log. Keep one: it travels with the project.", 4,
+            "log. **Add** one, then **Check again** here: a dashboard lives "
+            "in your browser, and the app looks when asked. It travels with "
+            "the project.", 4,
             action=A("Open the Dashboards view", view="Dashboards"),
             done=_d_dashboard),
 )
@@ -554,8 +557,9 @@ CASE_FILES: Tuple[Mission, ...] = (
                          "The Family view's Compare tab gives each "
                          "member's cycle time."))),
     Mission("case_wide", CASE, "A table that is not a log",
-            "Turn the wide claims table into an event log, then read what "
-            "it became.", 6,
+            "In **Open…**, choose the **ClaimsWide** sample, use its saved "
+            "layout and open it as an event log. Then read what it "
+            "became.", 6,
             action=A("Open…", window="open"), done=_d_wide, log=WIDE,
             story="A colleague sends a spreadsheet: one row per claim, one "
                   "date column per milestone. No event log anywhere.",

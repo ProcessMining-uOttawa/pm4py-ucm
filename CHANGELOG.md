@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   none, or by the learner who saved it (#299).
 - A **"Did you know?" tip** whose feature has a mission links to that
   mission (#297).
+- **Check again**, in the mission strip, for a step done inside a view
+  (a dashboard added in the Dashboards view reaches the app at the next
+  click). A mission that asks for a view is detected on arriving there,
+  not one click later.
+- A browser journey plays **every mission and case file** (#302). The
+  journeys find Streamlit's widgets by role: they failed in CI only,
+  where a newer Streamlit draws tabs and radios differently.
 - `docs/tutorial.md` describes it, for learners and for maintainers.
 
 ### Fixed — the deployed app after an update (0.10.0rc6)

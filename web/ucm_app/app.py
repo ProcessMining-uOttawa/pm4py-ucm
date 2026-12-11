@@ -2841,6 +2841,11 @@ def _stash_pending_dashboards(payload, fh):
     }
 
 
+#: Set by the tutorial's "Check again": the number of dashboards the app
+#: knew of then. The bridge's next answer is compared with it.
+_TUT_RECHECK = "_tut_recheck"
+
+
 @st.fragment
 def _run_dashboards_bridge(fh):
     """Render the invisible dashboards bridge, keep the save snapshot fresh, and
@@ -2866,6 +2871,14 @@ def _run_dashboards_bridge(fh):
         # Reflect the browser's current dashboards for saving (None if none).
         st.session_state["dashboards_snapshot"] = _sessions.wrap_registry(
             result.get("registry"))
+        # The tutorial asked to look again (its "Check again" button) and
+        # the dashboards have changed since: the app runs once more, so
+        # that the mission above the view sees them. Only then: a rerun
+        # nobody asked for can cost a click (#282).
+        _n_dash = len((result.get("registry") or {}).get("dashboards") or ())
+        if st.session_state.get(_TUT_RECHECK, _n_dash) != _n_dash:
+            st.session_state.pop(_TUT_RECHECK, None)
+            st.rerun()
         # Once the bridge confirms the restore, drop it and rerun a single time
         # so the island re-reads the freshly written localStorage.
         if token and result.get("applied_token") == token:
@@ -4258,6 +4271,12 @@ def _tut_facts() -> Dict[str, Any]:
     except Exception:
         return {"has_log": True, "log_name": ss.get("log_name")}
     f.setdefault("log_name", ss.get("log_name"))
+    # The view this run shows counts as seen now: the guide notes it once
+    # the bar is drawn, after the tick, and the strip would say "not
+    # detected yet" on the very view the mission asked for until the next
+    # click.
+    f["views_seen"] = tuple(sorted(
+        set(f.get("views_seen") or ()) | {_views.current(ss)}))
     # Read before the view bar, where this run has not gathered the
     # dashboards yet: the bridge's last snapshot is in the session.
     _snap = ss.get("dashboards_snapshot") or {}
@@ -4352,6 +4371,15 @@ def _tut_skip() -> None:
         _tut_start(nxt)
 
 
+def _tut_check() -> None:
+    """"Check again": the run this click starts looks again, and the
+    dashboards bridge reads the browser's dashboards anew (it only does so
+    when asked: the same nonce as the Save window's refresh)."""
+    ss = st.session_state
+    ss["_tut_check"] = True
+    ss["dash_bridge_nonce"] = int(ss.get("dash_bridge_nonce", 0)) + 1
+
+
 def _tut_leave() -> None:
     _tut.leave(_tut_state())
     st.session_state.pop("_tut_just_done", None)
@@ -4377,11 +4405,18 @@ def _tut_tick(facts) -> None:
         except (ValueError, UnicodeError):
             pass                        # not ours to report: the project opened
     s = _tut_state(create=False)
+    checking = ss.pop("_tut_check", False)
+    ss.pop(_TUT_RECHECK, None)
     if s:
         finished = _tut.refresh(s, facts)
         if finished:
             s["active"] = None
             ss["_tut_just_done"] = finished
+        elif checking and s.get("active"):
+            # "Check again" and still nothing: what the browser holds (the
+            # dashboards) reaches the app after this run. Its bridge runs
+            # the app once more if that has changed.
+            ss[_TUT_RECHECK] = int(facts.get("dashboards") or 0)
     if _TUTBRIDGE_OK:
         ss[_BRIDGES_INLINE] = True
         try:
@@ -4491,6 +4526,14 @@ def _tut_strip(facts) -> None:
                 st.button(m.action.label, key=f"tut_go_{m.id}",
                           icon=":material/arrow_outward:",
                           on_click=_tut_go, args=(m.id,))
+            if m.done is not None and found is None and not wrong_log:
+                st.button("Check again", key="tut_small_check",
+                          icon=":material/refresh:",
+                          on_click=_tut_check,
+                          help="Done it, and the line above still says "
+                               "\"not detected\"? The app looks again. "
+                               "Needed for what happens inside a view, "
+                               "such as adding a dashboard.")
             st.button("Skip", key="tut_small_skip", on_click=_tut_skip)
 
 

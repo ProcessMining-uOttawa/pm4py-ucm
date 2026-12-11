@@ -322,7 +322,10 @@ def test_a_tutorial_mission_starts_and_completes(page):
     page.locator(".st-key-model_toolbar").first.wait_for(timeout=240000)
     assert "See the map as a Use Case Map" in strip.first.inner_text()
     done = strip.get_by_text("Mission complete")
-    radio = page.locator('.st-key-model_toolbar label[data-baseweb="radio"]')
+    # By role and text: Streamlit's radio is not the same element from
+    # one version to the next (1.57 and 1.68 differ), its label is.
+    radio = page.locator(".st-key-model_toolbar label").filter(
+        has=page.get_by_role("radio"))
     deadline = time.monotonic() + 240
     while not done.count():
         # A pick that lands while the app reruns is lost and leaves the
@@ -351,11 +354,33 @@ def test_a_tutorial_mission_starts_and_completes(page):
 TUT_KEY = "pm4py-ucm:tutorial:v1"
 
 
+def _close_window(page):
+    """Close the open window with its own button, until it is gone. Not
+    Escape: with the focus in an uploader or a popover it closes that, or
+    nothing (Streamlit 1.68), and a first click may only close a popover."""
+    dialog = page.get_by_role("dialog")
+    close = page.locator('[data-testid="stDialog"] button[aria-label="Close"]')
+    deadline = time.monotonic() + 60
+    # A window closed in the instant its own rerun starts (after a load or
+    # a reset inside it) can lose the app's run that closing asks for: what
+    # it would have done then waits for the next click. A person takes
+    # longer than that to reach the button.
+    page.wait_for_timeout(1200)
+    while dialog.count():
+        _idle(page)
+        try:
+            close.first.click(timeout=5000)
+        except Exception:   # noqa: BLE001 - closed meanwhile
+            pass
+        page.wait_for_timeout(800)
+        assert time.monotonic() < deadline, "the window did not close"
+
+
 def _open_tutorial(page, tab=None):
     invite = page.locator(".st-key-tut_main_invite button")
     invite.first.wait_for(timeout=120000)
     _idle(page)
-    tabs = page.locator('[data-baseweb="tab"]', has_text="My journey")
+    tabs = page.get_by_role("tab", name="My journey")
     _click_until(page, invite, tabs)
     if tab:
         tabs.first.click()
@@ -384,8 +409,9 @@ def test_tutorial_progress_loads_from_a_file_and_survives_a_reload(
     page.get_by_text("Loaded: 1 mission").first.wait_for(timeout=60000)
     count.filter(has_text="1 of").first.wait_for(timeout=60000)
     # Closing the window runs the app: the button counts the mission and
-    # the browser keeps it.
-    page.keyboard.press("Escape")
+    # the browser keeps it. Once the window's own rerun is over: closing
+    # it in the same instant can lose the app's run.
+    _close_window(page)
     page.wait_for_function(
         "k => (localStorage.getItem(k) || '').startsWith('PM4Py-UCM')",
         arg=TUT_KEY, timeout=60000)
@@ -397,9 +423,7 @@ def test_tutorial_progress_loads_from_a_file_and_survives_a_reload(
     page.get_by_text("Reset my progress").first.click()
     page.locator(".st-key-tut_small_reset button").first.click()
     count.filter(has_text="0 of").first.wait_for(timeout=60000)
-    # The window's own button: Escape would only close the popover.
-    page.locator('[data-testid="stDialog"] button[aria-label="Close"]'
-                 ).first.click()
+    _close_window(page)
     page.wait_for_function("k => localStorage.getItem(k) === null",
                            arg=TUT_KEY, timeout=60000)
     assert "You have done" not in page.locator(

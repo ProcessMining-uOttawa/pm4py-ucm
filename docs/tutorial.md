@@ -30,6 +30,11 @@ the tutorial's colour and is used by nothing else in the app.
 Starting a mission opens the claims sample when another log is open; the
 window says so before you click.
 
+The app checks a mission whenever it runs, which is at every click. What
+happens inside a view without a click reaching the app (a dashboard added
+in the Dashboards view) is seen at the next one: **Check again**, in the
+strip, is that click.
+
 ### Keeping your progress
 
 Progress is kept in three places:
@@ -117,6 +122,10 @@ bundled sample, that its state can be reached, that each question has
 exactly one right answer among two to four options, and that its button
 names a real view or window.
 
+[`tests/browser/test_tutorial_missions_playwright.py`](../tests/browser/test_tutorial_missions_playwright.py)
+plays every mission in a browser (#302), and fails when the catalogue has
+a mission without a journey: add its steps to `ORDER` there.
+
 In `app.py`: `_tut_tick` (once per run, before the view bar: detection and
 completion), `_tut_strip` (the mission above the view; an ordinary
 container, no overlay and no component), `_tut_dialog` (the window) and
@@ -124,9 +133,6 @@ container, no overlay and no component), `_tut_dialog` (the window) and
 
 ## Not built yet
 
-- Browser journeys that play *every* mission (#302): three journeys play
-  a state-only mission, a question answered wrong then right, and the
-  progress file with a reload and a reset.
 - After a page reload, the count on the start page's card shows at the
   first click, not before: the browser's answer does not run the whole
   app again (#282).

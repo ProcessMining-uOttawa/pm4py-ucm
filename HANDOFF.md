@@ -257,10 +257,18 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   the same ranking as its right answer; a tie for the first place asks
   nothing. The hand-over questions read the Organisation view's network,
   only once that view was opened. `TIP_MISSIONS` links start-page tips to
-  missions. In CI a radio pick that lands during a rerun is lost and
-  leaves the radio looking chosen: the journey waits for idle and picks
-  the other option first. Not built: a journey per mission (#302 has
-  three).
+  missions. The current view counts as seen in `_tut_facts`
+  (the guide notes it after the tick). **Check again** in the strip
+  (`_tut_check`) bumps `dash_bridge_nonce`: the dashboards bridge reads
+  the browser only when its arguments change, and its fragment reruns the
+  app once when the count differs from `_tut_recheck`. Journeys:
+  `tests/browser/test_tutorial_missions_playwright.py` plays all 24 in one
+  session (`ORDER`, held to the catalogue; `PM4PY_UCM_TUT_FROM` to start
+  at one), plus three in `test_journeys_playwright.py`. CI installs the
+  newest Streamlit allowed (1.68 in December 2026, 1.57 locally): find
+  widgets by role and `.st-key-*`, never `data-baseweb`. Never click an
+  answer while the app runs (after a filter it is mining): the click
+  restarts the run and is lost.
 - **Privacy** (#186): `pm4py_ucm.util.privacy` (public `pseudonymise`),
   spec key `pseudonymise` = sorted pairs (attributes, case_jitter, cases,
   resources, roles, seed, time_shift; seed kept only with case_jitter > 0,
