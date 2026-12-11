@@ -260,7 +260,10 @@ What the expiry does and does not do:
 - Results are shared between visitors only by content: another visitor
   gets yours only by uploading the very same file.
 - Recent projects and dashboards are kept in **your browser**
-  (`localStorage`), as settings without the log.
+  (`localStorage`), as settings without the log. So is the tutorial's
+  progress: the missions done, your own tutorial events with their
+  times, and the name you may have typed for the summary. A saved project
+  carries that progress too.
 
 Set `PM4PY_UCM_CACHE_TTL_MINUTES` to choose the expiry on any deployment
 (`0` = never). Without it: 120 minutes on Streamlit Community Cloud,

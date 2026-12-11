@@ -237,17 +237,30 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   the session there, since the rail's gather comes later), `_tut_strip`
   under the view's title and at the top of the start page, `_tut_dialog`
   (opened from `_tut_requested`, after the Save and Next steps windows:
-  one dialog at a time), `_tut_invitation` on the start page. State =
-  the plain dict `_tut` in the session; NOT in the project and NOT in the
-  browser's storage yet (the progress file is the way to keep it), so the
-  drift guards and the parity corpus are untouched. Tokens `--pm-tut-*`
-  (purple, light and dark); keys start with `tut_` (`tut_main_*` filled,
-  `tut_go_*` / `tut_small_*` outlined, `tut_ans_*` answers, `tut_m_<id>`
-  the window's missions). The default notation is BPMN, so the notation
-  mission asks for UCM. A question's options come from the same ranking
-  as its right answer; a tie for the first place asks nothing. Not built:
-  storage in the browser and the project, three more case files, a
-  journey per mission (#302 has one).
+  one dialog at a time; `on_dismiss="rerun"`, and a load or a reset inside
+  reruns the window only, `scope="fragment"`: an app rerun closes it),
+  `_tut_invitation` on the start page. State = the plain dict `_tut` in
+  the session, copied (as the text of a progress file) to the browser by
+  `web/tutorial_bridge` (key `pm4py-ucm:tutorial:v1`; a fragment drawn at
+  the END of `_tut_tick` so it stores what the run found; it answers once
+  per page load and only when the browser holds unread progress, #282)
+  and to the project as the top-level key `tutorial` (`ProjectDoc.extra`,
+  not the config: the drift guards and the parity corpus are untouched).
+  A project's progress is adopted only by a session with none or by the
+  same learner (`tutorial.adopt`). The launcher watches `tutorial_bridge`
+  too. Tokens `--pm-tut-*` (purple, light and dark); keys start with
+  `tut_` (`tut_main_*` filled, `tut_go_*` / `tut_small_*` outlined,
+  `tut_ans_*` answers, `tut_m_<id>` the window's missions, `tut_count`).
+  The window's tab labels are fixed: a label that changes is a new tab
+  and the window jumps back to the first. The default notation is BPMN,
+  so the notation mission asks for UCM. A question's options come from
+  the same ranking as its right answer; a tie for the first place asks
+  nothing. The hand-over questions read the Organisation view's network,
+  only once that view was opened. `TIP_MISSIONS` links start-page tips to
+  missions. In CI a radio pick that lands during a rerun is lost and
+  leaves the radio looking chosen: the journey waits for idle and picks
+  the other option first. Not built: a journey per mission (#302 has
+  three).
 - **Privacy** (#186): `pm4py_ucm.util.privacy` (public `pseudonymise`),
   spec key `pseudonymise` = sorted pairs (attributes, case_jitter, cases,
   resources, roles, seed, time_shift; seed kept only with case_jitter > 0,

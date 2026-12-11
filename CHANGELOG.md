@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added — a tutorial inside the web app (#293)
 
 - **Tutorial**, a purple button beside Next steps and a card on the start
-  page: 18 short missions over the six stages of the journey and three
+  page: 18 short missions over the six stages of the journey and six
   case files, all on the insurance claims sample. A running mission shows
   in a strip above the view, with what the app has detected and a
   question with predefined answers; the right answer is computed from the
@@ -20,8 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#299).
 - **Progress file**, to carry progress to another browser or a later
   visit; a readable **summary**; and an **activity log** (CSV) of
-  timestamped events that opens as an event log (#300, #301). Progress is
-  kept for the session only: the progress file is how to keep it.
+  timestamped events that opens as an event log (#300, #301).
+- **Progress is kept** in the browser (it survives a page reload) and in a
+  saved project; *Reset my progress…* forgets it in both the session and
+  the browser. A project's progress is taken only by a session that has
+  none, or by the learner who saved it (#299).
+- A **"Did you know?" tip** whose feature has a mission links to that
+  mission (#297).
 - `docs/tutorial.md` describes it, for learners and for maintainers.
 
 ### Fixed — the deployed app after an update (0.10.0rc6)

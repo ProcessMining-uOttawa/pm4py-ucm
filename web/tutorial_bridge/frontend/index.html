@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>tutorial progress bridge</title></head>
+<body style="margin:0">
+<!--
+  The tutorial's progress kept in this browser (web/tutorial_bridge, #299).
+  Invisible: a transport, not UI. Keeps the text of one progress file in
+  localStorage (never a log) and posts it back once, when the app has not
+  read it yet. Hand-written component protocol, like the recent bridge.
+-->
+<script>
+(function () {
+  var KEY = "pm4py-ucm:tutorial:v1";
+  var DONE = "pm4py-ucm:tutorial:v1:cleared";
+
+  function post(type, extra) {
+    window.parent.postMessage(
+      Object.assign({ isStreamlitMessage: true, type: type }, extra || {}), "*");
+  }
+  function setValue(v) { post("streamlit:setComponentValue", { value: v, dataType: "json" }); }
+  function setHeight(h) { post("streamlit:setFrameHeight", { height: h }); }
+
+  function read(key) {
+    try { return localStorage.getItem(key) || ""; } catch (e) { return ""; }
+  }
+  function write(key, value) {
+    try { localStorage.setItem(key, value); return true; }
+    catch (e) { return false; }      // storage blocked or full: keep going
+  }
+  function remove(key) {
+    try { localStorage.removeItem(key); } catch (e) { /* blocked */ }
+  }
+
+  var answered = false;
+
+  function onRender(ev) {
+    var d = ev.data;
+    if (!d || d.type !== "streamlit:render") return;
+    var a = d.args || {};
+    if (a.clear_token && read(DONE) !== a.clear_token) {
+      remove(KEY);
+      write(DONE, a.clear_token);
+    }
+    var stored = read(KEY);
+    if (stored && !a.have) {
+      // The app has not read what this browser holds: say it, once, and
+      // leave it as it is. Nothing stored: stay silent, since an answer
+      // asks the app for a rerun, and one sent in the same instant as a
+      // click can cost the click (#282).
+      if (!answered) { answered = true; setValue({ text: stored }); }
+    } else if (typeof a.save === "string" && a.save && a.save !== stored) {
+      write(KEY, a.save);          // never acknowledged
+    }
+    setHeight(0);
+  }
+
+  window.addEventListener("message", onRender);
+  post("streamlit:componentReady", { apiVersion: 1 });
+  setHeight(0);
+})();
+</script>
+</body>
+</html>

@@ -2318,7 +2318,9 @@ st.markdown(
       [data-testid="stElementContainer"]:has(
         iframe[src*="ucm_dashboards_bridge"]),
       [data-testid="stElementContainer"]:has(
-        iframe[src*="ucm_recent_bridge"]) { display: none !important; }
+        iframe[src*="ucm_recent_bridge"]),
+      [data-testid="stElementContainer"]:has(
+        iframe[src*="ucm_tutorial_bridge"]) { display: none !important; }
       /* Each bridge is a fragment (#282), which Streamlit lays out as a
          block of its own around that container: an empty block, and one
          more gap, unless it goes too. The child steps keep the rule from
@@ -2330,7 +2332,11 @@ st.markdown(
       [data-testid="stLayoutWrapper"]:has(
         > [data-testid="stVerticalBlock"]
         > [data-testid="stElementContainer"]
-          iframe[src*="ucm_recent_bridge"]) { display: none !important; }
+          iframe[src*="ucm_recent_bridge"]),
+      [data-testid="stLayoutWrapper"]:has(
+        > [data-testid="stVerticalBlock"]
+        > [data-testid="stElementContainer"]
+          iframe[src*="ucm_tutorial_bridge"]) { display: none !important; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -2377,6 +2383,16 @@ try:
 except Exception:  # pragma: no cover
     _recent = None
     _RECENT_OK = False
+
+
+# The tutorial's progress kept in this browser (web/tutorial_bridge/, #299).
+# Guarded on its own: without it the tutorial works, for the session.
+try:
+    import tutorial_bridge as _tutbridge
+    _TUTBRIDGE_OK = True
+except Exception:  # pragma: no cover
+    _tutbridge = None
+    _TUTBRIDGE_OK = False
 
 
 def _remember_project(settings: bytes, title: str, log_name: str,
@@ -2433,6 +2449,37 @@ def _run_recent_bridge() -> None:
             ss.pop("recent_add", None)
         if clear and value.get("cleared") == clear:
             ss.pop("recent_clear", None)
+
+
+#: The text of a progress file waiting to be taken in by the tutorial (from
+#: a project being opened), and whether this browser's copy was read.
+_TUT_PENDING, _TUT_BROWSER_READ = "_tut_pending", "_tut_browser_read"
+
+
+@st.fragment
+def _run_tutorial_bridge() -> None:
+    """Render the invisible tutorial bridge (#299): the browser keeps a
+    copy of the learner's progress, read back once after a page load. A
+    fragment for the reason given above; the progress it reads goes into
+    the session at once, and shows at the app's next run."""
+    ss = st.session_state
+    s = ss.get("_tut")
+    save = _tut.dump(s).decode("ascii") if _tut.has_progress(s) else ""
+    value = _tutbridge.sync_progress(
+        save=save, clear_token=ss.get("_tut_clear", ""),
+        have=bool(ss.get(_TUT_BROWSER_READ)))
+    if not ss.get(_BRIDGES_INLINE) and ss.get("_opening"):
+        st.rerun()      # a click came in with the bridge's answer: see above
+    stored = _tutbridge.text(value)
+    if stored and not ss.get(_TUT_BROWSER_READ):
+        ss[_TUT_BROWSER_READ] = True
+        try:
+            other = _tut.load(stored.encode("ascii"))
+        except (ValueError, UnicodeError):
+            return                      # damaged: the next write replaces it
+        if "_tut" not in ss:
+            ss["_tut"] = _tut.new_state()
+        _tut.adopt(ss["_tut"], other, own=True)
 
 
 def _accept_log_bytes(name: str, payload: bytes) -> None:
@@ -2878,6 +2925,10 @@ if "pending_project" in st.session_state:
         st.session_state["project_loaded_id"] = _uuid.uuid4().hex
         _stash_pending_dashboards(
             _pp.get("dashboards"), st.session_state["log_hash"])
+        if isinstance(_pp.get("tutorial"), str):
+            # The tutorial's progress saved with the project (#299): taken
+            # in by the tutorial's next tick.
+            st.session_state[_TUT_PENDING] = _pp["tutorial"]
         st.session_state.pop("pending_project", None)
         st.rerun()
 
@@ -2960,6 +3011,7 @@ def _pending_from(doc, log_name, log_bytes, log_source):
         "csv_columns": doc.log.csv_columns,
         "log_bytes": log_bytes,
         "newer_schema": doc.from_newer_app,
+        "tutorial": (doc.extra or {}).get("tutorial"),
     }
 
 
@@ -4219,6 +4271,21 @@ def _tut_facts() -> Dict[str, Any]:
             str(g.get("clock_calendar_json") or "")))
     except Exception:
         pass
+    # The hand-over questions read the network the Organisation view
+    # draws: only once that view asked for it (it is then cached).
+    try:
+        m = g.get("mined") or {}
+        if (ss.get(_handover_flag(file_hash)) and m.get("jucm")
+                and not g.get("split_attribute")
+                and str(g.get("resource_attribute") or "").strip()):
+            paths = m.get("repaired_paths")
+            f.update(_tut.handover_facts(_handover_network(
+                log_bytes, log_kind, csv_columns, noise_threshold,
+                filter_spec, prune_spec, resource_attribute,
+                _arg_fingerprint(sorted(paths.items()) if paths else None),
+                paths, file_hash, cost_columns, clock_calendar_json)))
+    except Exception:
+        pass
     return f
 
 
@@ -4252,7 +4319,7 @@ def _tut_start(mission_id: str) -> None:
     _tut.start(s, mission_id)
     ss["_tut_collapsed"] = False
     ss.pop("_tut_just_done", None)
-    if mission_id not in ("open_sample", "wide_table") and not _tut.on_log(
+    if mission_id not in _tut.OPENS_ITS_LOG and not _tut.on_log(
             {"has_log": "log_bytes" in ss, "log_name": ss.get("log_name")},
             m.log):
         _start_open_sample(m.log)
@@ -4299,16 +4366,30 @@ def _tut_tick(facts) -> None:
     """Once per run, before anything of the tutorial is drawn: keep this
     run's facts for the answer buttons, note what the app detects, and
     complete the running mission when its state holds and its questions
-    are answered."""
+    are answered. Then the browser's copy (#299), so that it holds what
+    this run found."""
     ss = st.session_state
     ss["_tut_facts_last"] = facts
+    pending = ss.pop(_TUT_PENDING, None)
+    if pending:
+        try:
+            _tut.adopt(_tut_state(), _tut.load(pending.encode("ascii")))
+        except (ValueError, UnicodeError):
+            pass                        # not ours to report: the project opened
     s = _tut_state(create=False)
-    if not s:
-        return
-    finished = _tut.refresh(s, facts)
-    if finished:
-        s["active"] = None
-        ss["_tut_just_done"] = finished
+    if s:
+        finished = _tut.refresh(s, facts)
+        if finished:
+            s["active"] = None
+            ss["_tut_just_done"] = finished
+    if _TUTBRIDGE_OK:
+        ss[_BRIDGES_INLINE] = True
+        try:
+            _run_tutorial_bridge()
+        except Exception:  # a bridge hiccup must never break the app
+            pass
+        finally:
+            ss.pop(_BRIDGES_INLINE, None)
 
 
 def _tut_strip(facts) -> None:
@@ -4360,7 +4441,7 @@ def _tut_strip(facts) -> None:
         if m.story:
             st.markdown(f"*{m.story}*")
         st.markdown(m.goal)
-        wrong_log = (m.id not in ("open_sample", "wide_table")
+        wrong_log = (m.id not in _tut.OPENS_ITS_LOG
                      and not _tut.on_log(facts, m.log))
         if wrong_log:
             st.caption(":material/info: This mission runs on the claims "
@@ -4428,7 +4509,9 @@ def _tut_mission_button(m, s) -> None:
         st.rerun()
 
 
-@st.dialog("Tutorial", width="large")
+# Closing the window runs the app again: what was loaded, reset or named
+# inside shows on the Tutorial button and reaches the browser's copy.
+@st.dialog("Tutorial", width="large", on_dismiss="rerun")
 def _tut_dialog(facts) -> None:
     ss = st.session_state
     s = _tut_state()
@@ -4437,7 +4520,12 @@ def _tut_dialog(facts) -> None:
     st.caption("Short missions on one log: the insurance claims sample, and "
                "its wide-table version. Take them in any order, and leave "
                "at any time. The app checks each one for you.")
-    tab_m, tab_j = st.tabs([f"Missions · {done} of {total}", "My journey"])
+    with st.container(key="tut_count"):
+        st.markdown(f'<span class="pm-tut-k">{done} of {total} done</span>',
+                    unsafe_allow_html=True)
+    # Fixed labels: a tab whose label changes is a new tab to Streamlit,
+    # and the window would jump back to the first one after a load.
+    tab_m, tab_j = st.tabs(["Missions", "My journey"])
     with tab_m:
         cur = _tut.by_id(s.get("active") or "") or _tut.next_mission(s)
         if cur is not None:
@@ -4450,8 +4538,7 @@ def _tut_dialog(facts) -> None:
                     unsafe_allow_html=True)
                 st.markdown(f"**{cur.title}** · about {cur.minutes} min")
                 st.caption(cur.story or cur.goal)
-                other = ("log_bytes" in ss and cur.id not in (
-                    "open_sample", "wide_table") and not _tut.on_log(
+                other = ("log_bytes" in ss and cur.id not in _tut.OPENS_ITS_LOG and not _tut.on_log(
                         {"has_log": True, "log_name": ss.get("log_name")},
                         cur.log))
                 if other:
@@ -4483,13 +4570,14 @@ def _tut_dialog(facts) -> None:
                         f"{a} of {b}", unsafe_allow_html=True)
             st.caption("Longer questions on the same claims log. Each needs "
                        "several features together.")
-            cols = st.columns(len(_tut.CASE_FILES))
-            for col, m in zip(cols, _tut.CASE_FILES):
-                with col:
-                    _tut_mission_button(m, s)
-                    st.caption(m.story)
-                    st.markdown(" ".join(f":gray-badge[{t}]"
-                                         for t in m.features))
+            for row in range(0, len(_tut.CASE_FILES), 3):
+                cols = st.columns(3)
+                for col, m in zip(cols, _tut.CASE_FILES[row:row + 3]):
+                    with col:
+                        _tut_mission_button(m, s)
+                        st.caption(m.story)
+                        st.markdown(" ".join(f":gray-badge[{t}]"
+                                             for t in m.features))
     with tab_j:
         _image(_tut.journey_svg(s, _theme),
                alt="The tutorial as a Use Case Map: one cross per stage, "
@@ -4499,8 +4587,9 @@ def _tut_dialog(facts) -> None:
                alt="Badges. Earned: " + (", ".join(got) or "none yet") + ".")
         st.markdown('<span class="pm-tut-k">Keep and share your progress'
                     "</span>", unsafe_allow_html=True)
-        st.caption("Progress lives in this session. A progress file carries "
-                   "it to another browser or computer, or to a later visit. "
+        st.caption("Progress is kept in this browser, and travels with a "
+                   "saved project. A progress file carries it to another "
+                   "browser or computer. "
                    "The file is lightly scrambled so that it is not edited "
                    "by accident; it is not a security feature.")
         s["name"] = st.text_input(
@@ -4541,7 +4630,9 @@ def _tut_dialog(facts) -> None:
                 if ss.get("_tut_loaded") != mark:
                     ss["_tut_loaded_n"] = _tut.merge(s, other)
                     ss["_tut_loaded"] = mark
-                    st.rerun()
+                    # The window only: an app rerun would close it before
+                    # the line below is read.
+                    st.rerun(scope="fragment")
                 n = int(ss.get("_tut_loaded_n") or 0)
                 st.success(f"Loaded: {n} mission{'s' if n != 1 else ''} "
                            "added to what was done here." if n else
@@ -4549,11 +4640,14 @@ def _tut_dialog(facts) -> None:
                            "already done here.")
         with st.popover("Reset my progress…"):
             st.caption("Forget everything done in the tutorial, in this "
-                       "session. A saved progress file is not touched.")
+                       "session and this browser. A saved progress file or "
+                       "project is not touched.")
             if st.button("Reset", key="tut_small_reset"):
                 ss["_tut"] = _tut.new_state()
+                ss["_tut_clear"] = uuid.uuid4().hex     # this browser's copy
                 ss.pop("_tut_just_done", None)
-                st.rerun()
+                ss.pop("_tut_loaded", None)
+                st.rerun(scope="fragment")
 
 
 def _tut_invitation() -> None:
@@ -4607,6 +4701,15 @@ def _did_you_know() -> None:
     # background reads 3 : 1.
     st.markdown(f":orange-background[:material/lightbulb: "
                 f"**Did you know?** {ss['_tip']}]")
+    # A tip whose feature has a mission links to it (#297).
+    m = _tut.mission_for_tip(ss["_tip"])
+    if m is not None and not _tut.is_done(_tut_state(create=False) or {},
+                                          m.id):
+        st.button(f"Try it in the tutorial: {m.title}", key="tut_go_tip",
+                  icon=":material/school:", type="tertiary",
+                  on_click=_tut_start, args=(m.id,),
+                  help=f"A mission of about {m.minutes} min on the claims "
+                       "sample, checked by the app.")
 
 
 def _start_page() -> None:
@@ -7193,7 +7296,6 @@ if _RECENT_OK:
         pass
     finally:
         st.session_state.pop(_BRIDGES_INLINE, None)
-
 # ---- Log source ------------------------------------------------------------
 samples = _list_samples()
 
@@ -7247,6 +7349,8 @@ if "pending_project" in st.session_state:
     _notes = _apply_project_config(
         _pp.get("config", {}), file_hash, _pp.get("csv_columns"))
     _stash_pending_dashboards(_pp.get("dashboards"), file_hash)
+    if isinstance(_pp.get("tutorial"), str):
+        st.session_state[_TUT_PENDING] = _pp["tutorial"]
     if _pp.get("expected_sha") and _pp["expected_sha"] != file_hash:
         _notes.insert(0, "the loaded log differs from the one this project "
                       "was saved with — settings were applied anyway.")
@@ -9603,7 +9707,12 @@ with st.sidebar:
                 csv_columns=list(csv_columns) if csv_columns else None),
             config=_sessions.collect(_proj_values),
             dashboards=_dash_snapshot,
-            app_version=_version)
+            app_version=_version,
+            # The tutorial's progress travels with the project (#299),
+            # when there is any.
+            extra=({"tutorial": _tut.dump(
+                st.session_state["_tut"]).decode("ascii")}
+                if _tut.has_progress(st.session_state.get("_tut")) else {}))
     except Exception as _proj_exc:  # never let this break the rail
         _proj_error = _proj_exc
     _save_ctx.update(filter_spec=filter_spec, csv_columns=csv_columns,

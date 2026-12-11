@@ -16,8 +16,10 @@ the tutorial's colour and is used by nothing else in the app.
 - **Start page**: the card *Prefer to learn by doing?* opens the tutorial.
   Nothing forces it.
 - **Tutorial window**: the six stages of the journey (Open, Prepare, Mine,
-  Explain, Compare, Share), three missions each, then the case files. Take
+  Explain, Compare, Share), three missions each, then six case files. Take
   them in any order.
+- **A "Did you know?" tip** on the start page links to the mission that
+  lets you try its feature, when there is one.
 - **A running mission** shows in a purple strip above the view: what to
   do, what the app has detected, and a question with a few answers to
   choose from. *Collapse* folds it to one line; *Skip* goes to the next
@@ -30,8 +32,18 @@ window says so before you click.
 
 ### Keeping your progress
 
-Progress lives in the browser session: it is gone when the page is
-reloaded. Three downloads under *My journey* keep it:
+Progress is kept in three places:
+
+- **this browser** (`localStorage`): it is still there after a page reload
+  or on a later visit with the same browser;
+- **a saved project**: the settings file or the bundle carries it. Opening
+  a project brings its progress back when the session has none of its own,
+  or when the same learner saved it; somebody else's project does not
+  change yours;
+- **a progress file**, for another browser or computer.
+
+*Reset my progress…* forgets it in the session and in the browser, not in
+files already saved. Three downloads are under *My journey*:
 
 | File | What it is |
 |---|---|
@@ -58,6 +70,17 @@ column mapping, with `learner` as the case and `timestamp` as the time:
 - activity = `mission` gives the learning paths;
 - activity = `event` shows behaviour inside the missions (retries, leaving).
 
+### The case files
+
+| Case file | Features |
+|---|---|
+| The slow claims | Performance overlay, heat-map, rework |
+| The claims that do not fit | Scenarios, non-fitting cases |
+| What does a claim cost? | Log columns & costs, costs by performer |
+| Who waits for whom? | Organisation, hand-over network, delays |
+| One process or several? | Split advisor, Split by attribute, Family |
+| A table that is not a log | Convert a wide table (`ClaimsWide`) |
+
 ## For a maintainer
 
 The catalogue is data in [`web/ucm_app/tutorial.py`](../web/ucm_app/tutorial.py),
@@ -75,7 +98,18 @@ a module without Streamlit, like `guide.py`:
 
 The facts are those of Next steps (`_guide_facts` in `app.py`) plus the
 ranked lists of `tutorial.log_facts`, cached per filter
-(`logdata._tutorial_log_facts`).
+(`logdata._tutorial_log_facts`), and those of `tutorial.handover_facts`,
+read from the network the Organisation view draws once that view was
+opened.
+
+The browser's copy goes through `web/tutorial_bridge`, a third invisible
+component like the recent-projects bridge. It answers once per page load,
+and only when the browser holds progress the app has not read (#282); a
+write is never acknowledged. In a project, the progress is the text of a
+progress file under the top-level key `tutorial`.
+
+`tutorial.TIP_MISSIONS` links a start-page tip to a mission, by the tip's
+source in `tips.sources()`; a test holds both ends to what exists.
 
 To add a mission, add a row to `MISSIONS` or `CASE_FILES`.
 [`tests/test_tutorial.py`](../tests/test_tutorial.py) then checks, on the
@@ -90,9 +124,9 @@ container, no overlay and no component), `_tut_dialog` (the window) and
 
 ## Not built yet
 
-- Progress kept in the browser's storage and in the saved project: for now
-  it is session-only, and the progress file is the way to keep it.
-- Three more case files (hand-overs, one process or several, the wide
-  table as a case).
-- Browser journeys that play *every* mission (#302): one journey plays one
-  mission.
+- Browser journeys that play *every* mission (#302): three journeys play
+  a state-only mission, a question answered wrong then right, and the
+  progress file with a reload and a reset.
+- After a page reload, the count on the start page's card shows at the
+  first click, not before: the browser's answer does not run the whole
+  app again (#282).

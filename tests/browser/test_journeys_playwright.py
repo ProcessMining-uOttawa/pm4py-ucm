@@ -61,6 +61,17 @@ def _click_until(page, locator, appears, tries=6):
     raise AssertionError(page.locator("body").inner_text()[-1500:])
 
 
+def _idle(page, timeout=60000):
+    """Wait until the app is not running its script (best effort)."""
+    idle = page.locator(
+        '[data-testid="stApp"][data-test-script-state="notRunning"]')
+    try:
+        page.wait_for_timeout(300)
+        idle.first.wait_for(state="attached", timeout=timeout)
+    except Exception:   # noqa: BLE001 - an older Streamlit: go on
+        pass
+
+
 def _open_claims(page):
     """Open the claims sample from the start page; the model viewer's
     region, once the model is drawn."""
@@ -310,7 +321,114 @@ def test_a_tutorial_mission_starts_and_completes(page):
     strip.first.wait_for(timeout=240000)
     page.locator(".st-key-model_toolbar").first.wait_for(timeout=240000)
     assert "See the map as a Use Case Map" in strip.first.inner_text()
-    ucm = page.locator('label[data-baseweb="radio"]', has_text="UCM")
-    _click_until(page, ucm, strip.get_by_text("Mission complete"))
+    done = strip.get_by_text("Mission complete")
+    radio = page.locator('.st-key-model_toolbar label[data-baseweb="radio"]')
+    deadline = time.monotonic() + 240
+    while not done.count():
+        # A pick that lands while the app reruns is lost and leaves the
+        # radio on UCM in the page (CI, 2026-12-11, all three engines):
+        # wait for the app to be idle, and pick BPMN again first when UCM
+        # already looks chosen.
+        _idle(page)
+        if done.count():
+            break
+        ucm = radio.filter(has_text="UCM").first
+        if ucm.locator("input").is_checked():
+            radio.filter(has_text="BPMN").first.click()
+            _idle(page)
+            ucm = radio.filter(has_text="UCM").first
+        ucm.click()
+        try:
+            done.first.wait_for(state="attached", timeout=20000)
+        except Exception:   # noqa: BLE001 - lost: pick again
+            pass
+        assert time.monotonic() < deadline, page.locator(
+            "body").inner_text()[-1500:]
     counted = page.locator('[class*="st-key-tut_btn_wide"]', has_text="1 of")
     counted.first.wait_for(timeout=60000)
+
+
+TUT_KEY = "pm4py-ucm:tutorial:v1"
+
+
+def _open_tutorial(page, tab=None):
+    invite = page.locator(".st-key-tut_main_invite button")
+    invite.first.wait_for(timeout=120000)
+    _idle(page)
+    tabs = page.locator('[data-baseweb="tab"]', has_text="My journey")
+    _click_until(page, invite, tabs)
+    if tab:
+        tabs.first.click()
+
+
+def test_tutorial_progress_loads_from_a_file_and_survives_a_reload(
+        page, tmp_path):
+    """The tutorial's progress (#299, #300): a progress file loaded under
+    *My journey* adds its missions; the browser keeps them through a page
+    reload; *Reset my progress…* forgets them there too."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "web"))
+    from ucm_app import tutorial as t
+    state = t.new_state()
+    t.start(state, "rename")
+    assert t.refresh(state, {"renamed": True}) == "rename"
+    path = tmp_path / "pm4py-ucm-tutorial.progress"
+    path.write_bytes(t.dump(state))
+
+    count = page.locator(".st-key-tut_count")
+    _open_tutorial(page, tab="My journey")
+    assert "0 of" in count.first.inner_text()
+    page.locator('.st-key-tut_upload input[type="file"]').set_input_files(
+        str(path))
+    page.get_by_text("Loaded: 1 mission").first.wait_for(timeout=60000)
+    count.filter(has_text="1 of").first.wait_for(timeout=60000)
+    # Closing the window runs the app: the button counts the mission and
+    # the browser keeps it.
+    page.keyboard.press("Escape")
+    page.wait_for_function(
+        "k => (localStorage.getItem(k) || '').startsWith('PM4Py-UCM')",
+        arg=TUT_KEY, timeout=60000)
+    page.get_by_text("You have done 1 of").first.wait_for(timeout=60000)
+
+    page.reload()
+    _open_tutorial(page, tab="My journey")
+    count.filter(has_text="1 of").first.wait_for(timeout=60000)
+    page.get_by_text("Reset my progress").first.click()
+    page.locator(".st-key-tut_small_reset button").first.click()
+    count.filter(has_text="0 of").first.wait_for(timeout=60000)
+    # The window's own button: Escape would only close the popover.
+    page.locator('[data-testid="stDialog"] button[aria-label="Close"]'
+                 ).first.click()
+    page.wait_for_function("k => localStorage.getItem(k) === null",
+                           arg=TUT_KEY, timeout=60000)
+    assert "You have done" not in page.locator(
+        ".st-key-tut_invite").first.inner_text()
+
+
+def test_a_tutorial_question_takes_a_wrong_then_the_right_answer(page):
+    """A mission with a question (#294, #296): started from the Tutorial
+    window, *Open the claims sample* waits for the sample; its question
+    offers computed answers, a wrong one gets the hint, and the right one
+    (the log's 5,600 cases) completes the mission."""
+    _open_tutorial(page)
+    page.locator('[class*="st-key-tut_m_open_sample"] button').first.click()
+    strip = page.locator(".st-key-tut_strip")
+    strip.get_by_text("Not detected yet").first.wait_for(timeout=60000)
+    _open_claims(page)
+    answers = strip.locator('[class*="st-key-tut_ans_open_sample_0_"] button')
+    answers.first.wait_for(timeout=120000)
+    labels = [a.inner_text().strip() for a in answers.all()]
+    assert "5,600" in labels and 3 <= len(labels) <= 4, labels
+    wrong = next(x for x in labels if x != "5,600")
+    import re
+
+    def exactly(text):
+        return answers.filter(has_text=re.compile(
+            rf"^\s*{re.escape(text)}\s*$"))
+
+    _idle(page)
+    _click_until(page, exactly(wrong), strip.get_by_text(f"Not {wrong}"))
+    _idle(page)
+    _click_until(page, exactly("5,600"),
+                 strip.get_by_text("Mission complete"))

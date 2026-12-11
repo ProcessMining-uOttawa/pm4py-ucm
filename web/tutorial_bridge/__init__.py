@@ -1,0 +1,63 @@
+"""The tutorial's progress kept in this browser (#299).
+
+The in-app tutorial (``ucm_app.tutorial``, #293) keeps the learner's
+progress in the session. This bridge copies it to the browser's
+``localStorage`` (key ``pm4py-ucm:tutorial:v1``), so that it is still
+there after a page reload or on a later visit with the same browser. What
+is stored is the text of a progress file (``ucm_app.tutorial.dump``):
+which missions were done and the learner's own events, never a log.
+
+Like :mod:`recent_bridge`, this is a declared component served from the
+app's own origin, speaking the postMessage protocol by hand from one static
+HTML file (no build step), rendered invisibly.
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+_FRONTEND = Path(__file__).resolve().parent / "frontend"
+_component = None
+
+#: The most text the browser is asked to keep (a progress file is a few KB;
+#: a very long history is not written, and the session keeps it).
+MAX_CHARS = 400_000
+
+
+def _declared():
+    """The component, declared on first use: the module's pure helpers stay
+    importable without Streamlit (the CI tests run without it)."""
+    global _component
+    if _component is None:
+        import streamlit.components.v1 as _components
+        _component = _components.declare_component(
+            "ucm_tutorial_bridge", path=str(_FRONTEND))
+    return _component
+
+
+def sync_progress(*, save: str = "", clear_token: str = "",
+                  have: bool = False, key: str = "tutorial_bridge"
+                  ) -> Optional[Dict[str, Any]]:
+    """Render the invisible bridge.
+
+    ``save`` is the progress to keep (``""``: nothing to write). ``have``
+    says whether the app has already read what the browser holds: until
+    then the bridge does not overwrite it, and answers once with it.
+    ``clear_token`` forgets the stored progress, once per token.
+
+    The bridge answers only when the browser holds progress the app has
+    not read: a new browser sends nothing, and a write is never
+    acknowledged. Every answer asks for a rerun, and one that lands in the
+    same instant as a click can cost that click (#282).
+
+    Returns ``{"text": ...}``, or ``None`` while there is nothing to read.
+    """
+    save = save if len(save) <= MAX_CHARS else ""
+    return _declared()(save=save, clear_token=str(clear_token or ""),
+                      have=bool(have), key=key, default=None)
+
+
+def text(value: Optional[Dict[str, Any]]) -> str:
+    """The stored progress of a bridge value, or ``""``."""
+    got = (value or {}).get("text") if isinstance(value, dict) else None
+    return got if isinstance(got, str) and len(got) <= MAX_CHARS else ""

@@ -208,6 +208,44 @@ def _q_unfit(f):
                      _n(f["n_unfit"]), 3)
 
 
+def _bare(name: Any) -> str:
+    name = str(name or "")
+    return name[5:] if name.startswith("case:") else name
+
+
+def _q_advisor(f):
+    v = f.get("split_verdict")
+    if not v:
+        return None
+    others = [a for a, _n2 in (f.get("case_attributes") or ())
+              if _bare(a) != _bare(v[0])][:3]
+    return _distinct(others, v[0])
+
+
+def _q_handover(f):
+    return _ranked(f, "tut_handover")
+
+
+def _q_handover_slow(f):
+    got = f.get("tut_handover_slow")
+    return _distinct(got[0], got[1]) if got else None
+
+
+def _q_wide_activities(f):
+    if not (f.get("n_activities") and f.get("n_cases")):
+        return None
+    n = int(f["n_activities"])
+    return _distinct([_n(n + 1), _n(max(1, n - 1)), _n(f["n_cases"])],
+                     _n(n), 3)
+
+
+def _q_wide_cases(f):
+    if not (f.get("n_cases") and f.get("n_events")):
+        return None
+    return _distinct([_n(f["n_events"]), _n(f.get("n_activities") or 0)],
+                     _n(f["n_cases"]), 3)
+
+
 # ---- the state checks ---------------------------------------------------------
 
 def on_log(f: Facts, label: str) -> bool:
@@ -270,6 +308,11 @@ def _d_view(view: str, text: str):
 def _d_split(f):
     a = f.get("split_attr")
     return f"the model is split by {a}" if a else None
+
+
+def _d_advisor(f):
+    v = f.get("split_verdict")
+    return f"the split advisor ran (first: {v[0]})" if v else None
 
 
 def _d_saved(f):
@@ -475,10 +518,87 @@ CASE_FILES: Tuple[Mission, ...] = (
                          _q_costly_performer,
                          "*Costs by performer*, under the map, is sorted by "
                          "cost."))),
+    Mission("case_handover", CASE, "Who waits for whom?",
+            "Find the hand-over that happens most, then the one that makes "
+            "work wait.", 6,
+            action=A("Open the Organisation view", view="Organisation"),
+            done=_d_view("Organisation", "the Organisation view was opened"),
+            story="Claims seem to sit between two desks. The manager wants "
+                  "to know which hand-over to look at first.",
+            features=("Organisation", "Hand-over network", "Delays"),
+            questions=(
+                Question("Which hand-over of work happens most often?",
+                         _q_handover,
+                         "The thickest arrow of the hand-over network; the "
+                         "table under it is sorted by count."),
+                Question("Of these frequent hand-overs, which has the "
+                         "longest median delay?", _q_handover_slow,
+                         "The hand-over table has a median delay column: "
+                         "sort it, or colour the network by delay."))),
+    Mission("case_split", CASE, "One process or several?",
+            "Ask the split advisor, then compare the groups.", 8,
+            action=A("Open Split by attribute…", window="split"),
+            done=_d_advisor,
+            story="Claims arrive in different ways and for different "
+                  "reasons. Is it one process with variations, or several "
+                  "processes in one log?",
+            features=("Split advisor", "Split by attribute", "Family",
+                      "Compare"),
+            questions=(
+                Question("Which case attribute does the split advisor rank "
+                         "first?", _q_advisor,
+                         "**Suggest a split** in Split by attribute… lists "
+                         "the attributes, the best first."),
+                Question("Which group's cases take longest, from first "
+                         "event to last?", _q_effect,
+                         "The Family view's Compare tab gives each "
+                         "member's cycle time."))),
+    Mission("case_wide", CASE, "A table that is not a log",
+            "Turn the wide claims table into an event log, then read what "
+            "it became.", 6,
+            action=A("Open…", window="open"), done=_d_wide, log=WIDE,
+            story="A colleague sends a spreadsheet: one row per claim, one "
+                  "date column per milestone. No event log anywhere.",
+            features=("Convert a wide table", "Column mapping", "Log card"),
+            questions=(
+                Question("How many cases does the converted log hold?",
+                         _q_wide_cases,
+                         "One row of the table is one case: the log card "
+                         "counts them."),
+                Question("How many activities did the milestone columns "
+                         "become?", _q_wide_activities,
+                         "Each milestone column is one activity: the log "
+                         "card counts them."))),
 )
 
 ALL: Tuple[Mission, ...] = MISSIONS + CASE_FILES
+#: The missions whose first step is opening a log: starting one does not
+#: open the claims sample.
+OPENS_ITS_LOG = ("open_sample", "wide_table", "case_wide")
 _BY_ID = {m.id: m for m in ALL}
+
+
+#: The mission that lets a learner try a "Did you know?" tip (#297): by
+#: the tip's source in ``ucm_app.tips.sources`` (a guide card's id, or an
+#: extra tip's index). A tip without a row has no link.
+TIP_MISSIONS: Dict[str, str] = {
+    "complete_cases": "complete_cases", "rename": "rename",
+    "pseudonymise": "pseudonymise", "performers": "columns",
+    "map_costs": "price", "cost_hotspot": "price", "decompose": "maps",
+    "heat_map": "slowest", "rework": "case_slow", "costs": "case_cost",
+    "non_fitting": "case_unfit", "top_variant": "scenarios",
+    "simulate": "scenarios", "handover": "case_handover",
+    "handover_pair": "case_handover", "profile": "performers",
+    "dashboard": "dashboard", "effect": "family", "family": "family",
+    "compare_pair": "family", "split_advisor": "case_split",
+    "split_by": "split", "save": "save", "extra:0": "wide_table",
+}
+
+
+def mission_for_tip(tip: str) -> Optional[Mission]:
+    """The mission a start-page tip links to, if any."""
+    from ucm_app import tips as _tips
+    return _BY_ID.get(TIP_MISSIONS.get(_tips.sources().get(tip, ""), ""))
 
 
 def by_id(mission_id: str) -> Optional[Mission]:
@@ -533,6 +653,29 @@ def log_facts(df, cost_columns: Iterable[str] = (),
     out["tut_performers"] = top((p, e.get("events")) for p, e in perf.items())
     out["tut_performer_cost"] = top(
         (p, e.get("cost")) for p, e in perf.items())
+    return out
+
+
+def handover_facts(net) -> Dict[str, Any]:
+    """The hand-over questions' lists, from the network the Organisation
+    view draws (``pm4py_ucm.discover_handover``): the most frequent
+    hand-overs, and among those the one with the longest median delay."""
+    out: Dict[str, Any] = {}
+    try:
+        edges = list(net.top_edges())[:4]
+    except Exception:
+        return out
+
+    def label(e):
+        return f"{e.source} \u2192 {e.target}"
+
+    if len(edges) >= 2 and edges[0].count != edges[1].count:
+        out["tut_handover"] = tuple((label(e), float(e.count)) for e in edges)
+    timed = sorted((e for e in edges if e.median_delay is not None),
+                   key=lambda e: (-float(e.median_delay), label(e)))
+    if len(timed) >= 2 and timed[0].median_delay != timed[1].median_delay:
+        out["tut_handover_slow"] = (tuple(label(e) for e in timed[1:]),
+                                    label(timed[0]))
     return out
 
 
@@ -749,6 +892,29 @@ def merge(state: Dict[str, Any], other: Mapping[str, Any]) -> int:
             state["events"].append(dict(e))
     state["events"].sort(key=lambda e: e["t"])
     return added
+
+
+def has_progress(state: Optional[Mapping[str, Any]]) -> bool:
+    return bool(state) and bool(state.get("done") or state.get("events"))
+
+
+def adopt(state: Dict[str, Any], other: Mapping[str, Any],
+          own: bool = False) -> Optional[int]:
+    """Take in progress that came with something else than a progress file
+    the learner chose: this browser's storage (``own``), or a project
+    being opened. Returns the missions added, or ``None`` when it is left
+    out.
+
+    A project may be someone else's (a teacher's, a colleague's): its
+    progress is taken only by a session that has none of its own, or by
+    the learner who saved it. Loading a progress file by hand always
+    merges (:func:`merge`)."""
+    if not has_progress(other):
+        return None
+    if not (own or not has_progress(state)
+            or state.get("learner") == other.get("learner")):
+        return None
+    return merge(state, other)
 
 
 # ---- the activity log and the summary (#301) ----------------------------------
