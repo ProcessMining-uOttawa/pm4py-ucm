@@ -293,3 +293,24 @@ def test_projects_keep_their_dashboards_through_storage_and_reload(
     b = _saved_settings(page, "EUR")
     assert b["dashboards"]["registry"]["dashboards"][0]["name"] == \
         "Second board"
+
+
+def test_a_tutorial_mission_starts_and_completes(page):
+    """The tutorial (#293, #302): from the start page's invitation, a
+    mission started in the Tutorial window opens the claims sample and
+    shows in the purple strip above the view; it completes when the app
+    detects its state (here: the map switched to the UCM notation), and
+    the Tutorial button counts it."""
+    invite = page.locator(".st-key-tut_main_invite button")
+    invite.first.wait_for(timeout=120000)
+    mission = page.locator('[class*="st-key-tut_m_ucm"] button')
+    _click_until(page, invite, mission)
+    mission.first.click()
+    strip = page.locator(".st-key-tut_strip")
+    strip.first.wait_for(timeout=240000)
+    page.locator(".st-key-model_toolbar").first.wait_for(timeout=240000)
+    assert "See the map as a Use Case Map" in strip.first.inner_text()
+    ucm = page.locator('label[data-baseweb="radio"]', has_text="UCM")
+    _click_until(page, ucm, strip.get_by_text("Mission complete"))
+    counted = page.locator('[class*="st-key-tut_btn_wide"]', has_text="1 of")
+    counted.first.wait_for(timeout=60000)

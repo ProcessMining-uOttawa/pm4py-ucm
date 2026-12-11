@@ -228,6 +228,26 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `_start_page` (samples via `_start_open_sample`, gallery crops of
   web/PM4Py-UCM-*.png at 16:9). docs table = `guide_journey_ucm.py --docs`
   (test-held).
+- **Tutorial** (#293, parts #294-#301; docs/tutorial.md): `ucm_app/tutorial.py`
+  (pure: MISSIONS, CASE_FILES, checks, the learner's state and events, the
+  progress file, summary, CSV, the journey and badge SVGs). App side:
+  `_tut_facts` (= `_guide_facts` + cached `logdata._tutorial_log_facts`),
+  `_tut_tick` once per run just BEFORE the view bar (so the purple button
+  counts a mission this run completed; the dashboards count is read from
+  the session there, since the rail's gather comes later), `_tut_strip`
+  under the view's title and at the top of the start page, `_tut_dialog`
+  (opened from `_tut_requested`, after the Save and Next steps windows:
+  one dialog at a time), `_tut_invitation` on the start page. State =
+  the plain dict `_tut` in the session; NOT in the project and NOT in the
+  browser's storage yet (the progress file is the way to keep it), so the
+  drift guards and the parity corpus are untouched. Tokens `--pm-tut-*`
+  (purple, light and dark); keys start with `tut_` (`tut_main_*` filled,
+  `tut_go_*` / `tut_small_*` outlined, `tut_ans_*` answers, `tut_m_<id>`
+  the window's missions). The default notation is BPMN, so the notation
+  mission asks for UCM. A question's options come from the same ranking
+  as its right answer; a tie for the first place asks nothing. Not built:
+  storage in the browser and the project, three more case files, a
+  journey per mission (#302 has one).
 - **Privacy** (#186): `pm4py_ucm.util.privacy` (public `pseudonymise`),
   spec key `pseudonymise` = sorted pairs (attributes, case_jitter, cases,
   resources, roles, seed, time_shift; seed kept only with case_jitter > 0,

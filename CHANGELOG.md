@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — a tutorial inside the web app (#293)
+
+- **Tutorial**, a purple button beside Next steps and a card on the start
+  page: 18 short missions over the six stages of the journey and three
+  case files, all on the insurance claims sample. A running mission shows
+  in a strip above the view, with what the app has detected and a
+  question with predefined answers; the right answer is computed from the
+  log, by the function the Performance overlay uses. Nothing forces the
+  tutorial, and it is separate from Next steps (#294 to #298).
+- **My journey**: the tutorial drawn as a Use Case Map, and six badges
+  (#299).
+- **Progress file**, to carry progress to another browser or a later
+  visit; a readable **summary**; and an **activity log** (CSV) of
+  timestamped events that opens as an event log (#300, #301). Progress is
+  kept for the session only: the progress file is how to keep it.
+- `docs/tutorial.md` describes it, for learners and for maintainers.
+
 ### Fixed — the deployed app after an update (0.10.0rc6)
 
 - On a deployment that updates in place (Streamlit Community Cloud after

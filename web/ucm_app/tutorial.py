@@ -1,0 +1,997 @@
+"""The in-app tutorial (#293): missions and case files on the claims sample.
+
+A catalogue of missions as data (#294), like :mod:`ucm_app.guide`'s rules:
+
+* a mission has a stage of the journey (:data:`guide.STAGES`), an
+  instruction, an optional **state check** (``done``: a predicate on the
+  facts the Next steps guide already computes) and optional **questions**
+  with predefined answers;
+* the right answer of a question is **computed** from the facts, never typed
+  in: the numbers come from the same library functions the views use
+  (:func:`log_facts` calls ``compute_performance_stats``, the overlay's own
+  source), so a metric change cannot make a mission wrong;
+* a case file (#298) is a mission with several questions, that needs
+  several features together.
+
+Everything uses one log, the claims sample (:data:`SAMPLE`), and its wide
+version (:data:`WIDE`) for the table conversion.
+
+The learner's progress is a plain dict (:func:`new_state`): what is done,
+and a list of fine-grained, timestamped events (#301). It travels as a
+progress file (:func:`dump` / :func:`load`, #300), lightly scrambled so that
+it is not edited by accident: this is **not** a security feature.
+
+Pure (no Streamlit): unit-tested on the bundled samples.
+"""
+from __future__ import annotations
+
+import base64
+import csv
+import datetime as _dt
+import hashlib
+import html as _html
+import io
+import json
+import uuid
+import zlib
+from dataclasses import dataclass
+from typing import (Any, Callable, Dict, Iterable, List, Mapping, Optional,
+                    Sequence, Tuple)
+
+from ucm_app import guide as _guide
+
+__all__ = ["SAMPLE", "WIDE", "Mission", "Question", "MISSIONS", "CASE_FILES",
+           "ALL", "by_id", "stage_missions", "log_facts", "ask", "on_log",
+           "detected", "new_state", "record", "start", "answer", "skip",
+           "leave", "refresh", "is_done", "counts", "next_mission", "dump",
+           "load", "merge", "events_csv", "mission_rows", "summary_html",
+           "BADGES", "earned", "journey_svg", "badges_svg", "EVENTS"]
+
+Facts = Mapping[str, Any]
+
+#: The one log of the tutorial, and its wide-table version (bundled sample
+#: labels: the file name without its extension).
+SAMPLE = "ClaimsPaymentLog"
+WIDE = "ClaimsWide"
+
+#: The stage of a case file (not a stage of the journey).
+CASE = "case"
+
+
+@dataclass(frozen=True)
+class Question:
+    """A question with predefined answers. ``choices(facts)`` returns
+    ``(options, right)`` — the right one computed from the facts — or
+    ``None`` while the facts cannot answer it yet."""
+
+    text: str
+    choices: Callable[[Facts], Optional[Tuple[Sequence[str], str]]]
+    hint: str
+
+
+@dataclass(frozen=True)
+class Mission:
+    """One mission, or one case file (``stage == CASE``)."""
+
+    id: str
+    stage: str
+    title: str
+    goal: str
+    minutes: int
+    #: What its button opens (a view and/or a window), like a guide card.
+    action: Optional[_guide.Action] = None
+    #: The state check: what the app detected (a short sentence), or
+    #: ``None`` while the state is not reached. ``None`` = no state check.
+    done: Optional[Callable[[Facts], Optional[str]]] = None
+    questions: Tuple[Question, ...] = ()
+    #: The sample it runs on.
+    log: str = SAMPLE
+    #: A case file's story, and the features it needs.
+    story: str = ""
+    features: Tuple[str, ...] = ()
+
+
+# ---- helpers for the checks ---------------------------------------------------
+
+def _n(x: Any) -> str:
+    return f"{int(x):,}"
+
+
+def _pct(x: float) -> str:
+    return f"{100.0 * float(x):.0f}%"
+
+
+def _seen(f: Facts, view: str) -> bool:
+    return view in set(f.get("views_seen") or ())
+
+
+def _distinct(options: Iterable[Any], right: Any, at_least: int = 2
+              ) -> Optional[Tuple[List[str], str]]:
+    """The options without duplicates, the right one among them; ``None``
+    when fewer than ``at_least`` are left (no real choice)."""
+    out: List[str] = []
+    for o in [right, *options]:
+        s = str(o)
+        if o is not None and s and s not in out:
+            out.append(s)
+    return (out, str(right)) if len(out) >= at_least else None
+
+
+def _ranked(f: Facts, key: str) -> Optional[Tuple[List[str], str]]:
+    """The first of a ranked list of ``(name, value)`` against the next
+    three: every wrong answer comes from the same result."""
+    rows = list(f.get(key) or ())
+    if len(rows) < 2:
+        return None
+    return _distinct([r[0] for r in rows[1:4]], rows[0][0])
+
+
+# ---- the questions ------------------------------------------------------------
+
+def _q_cases(f):
+    if not f.get("n_cases"):
+        return None
+    return _distinct([_n(f.get("n_events") or 0), _n(f.get("n_activities") or 0),
+                      _n(f.get("n_variants") or 0)], _n(f["n_cases"]), 3)
+
+
+def _q_performer_attr(f):
+    attr = str(f.get("performer_attr") or "")
+    options = ["org:role", "org:resource", "concept:name"]
+    return _distinct(options, attr, 3) if attr in options else None
+
+
+def _q_wide_events(f):
+    if not (f.get("n_cases") and f.get("n_events")):
+        return None
+    return _distinct([_n(f["n_cases"]), _n(f.get("n_activities") or 0)],
+                     _n(f["n_events"]), 3)
+
+
+def _q_top_start(f):
+    return _distinct([f.get("top_end"), f.get("top_activity")],
+                     f.get("top_start")) if f.get("top_start") else None
+
+
+def _q_fit(f):
+    fit = f.get("fit_ratio")
+    if not f.get("mined") or fit is None:
+        return None
+    return _distinct([_n(f.get("n_unfit") or 0), _n(f.get("n_cases") or 0)],
+                     _n(int(f.get("n_cases") or 0) - int(f.get("n_unfit") or 0)),
+                     2)
+
+
+def _q_maps(f):
+    n = int(f.get("n_maps") or 0)
+    if not f.get("mined") or not n:
+        return None
+    return _distinct([n + 1, max(1, n - 1), int(f.get("n_activities") or 0)],
+                     n, 3)
+
+
+def _q_slowest(f):
+    return _ranked(f, "tut_slowest")
+
+
+def _q_costliest(f):
+    return _ranked(f, "tut_costliest")
+
+
+def _q_busiest(f):
+    return _ranked(f, "tut_performers")
+
+
+def _q_costly_performer(f):
+    return _ranked(f, "tut_performer_cost")
+
+
+def _q_effect(f):
+    e = f.get("attribute_effect")
+    return _distinct([e[2]], e[1]) if e else None
+
+
+def _q_rework(f):
+    top = f.get("rework_top")
+    if not top:
+        return None
+    others = [r[0] for r in (f.get("tut_frequent") or ()) if r[0] != top][:3]
+    return _distinct(others, top)
+
+
+def _q_unfit(f):
+    fit = f.get("fit_ratio")
+    if not f.get("mined") or fit is None or not f.get("n_unfit"):
+        return None
+    total = int(f.get("n_cases") or 0)
+    return _distinct([_n(total - int(f["n_unfit"])), _n(total)],
+                     _n(f["n_unfit"]), 3)
+
+
+# ---- the state checks ---------------------------------------------------------
+
+def on_log(f: Facts, label: str) -> bool:
+    """Whether the open log is the bundled sample ``label``."""
+    return bool(f.get("has_log")) and str(f.get("log_name") or "").startswith(
+        label)
+
+
+def _d_open(f):
+    return "the claims sample is open" if on_log(f, SAMPLE) else None
+
+
+def _d_wide(f):
+    if on_log(f, WIDE) and not f.get("table_pending"):
+        return "the wide table is an event log now"
+    return None
+
+
+def _d_endpoints(f):
+    return ("a start or end activity is required" if f.get("endpoints_on")
+            else None)
+
+
+def _d_renamed(f):
+    return "an activity is renamed" if f.get("renamed") else None
+
+
+def _d_privacy(f):
+    return "the log is pseudonymised" if f.get("privacy_on") else None
+
+
+FIT_TARGET = 0.95
+
+
+def _d_fit(f):
+    fit = f.get("fit_ratio")
+    if f.get("mined") and fit is not None and fit >= FIT_TARGET:
+        return f"{_pct(fit)} of the cases fit the map exactly"
+    return None
+
+
+def _d_mined(f):
+    return "the model is mined" if f.get("mined") else None
+
+
+def _d_overlay(f):
+    return "the heat-map is on" if f.get("overlay_heat") else None
+
+
+def _d_costs(f):
+    if f.get("cost_columns") or f.get("cost_model"):
+        return "the events have a cost"
+    return None
+
+
+def _d_view(view: str, text: str):
+    return lambda f: text if _seen(f, view) else None
+
+
+def _d_split(f):
+    a = f.get("split_attr")
+    return f"the model is split by {a}" if a else None
+
+
+def _d_saved(f):
+    return "the project was saved" if f.get("ever_saved") else None
+
+
+def _d_ucm(f):
+    return ("the map is shown as a Use Case Map"
+            if str(f.get("notation") or "").upper() == "UCM" else None)
+
+
+def _d_dashboard(f):
+    return ("a dashboard exists" if int(f.get("dashboards") or 0)
+            and _seen(f, "Dashboards") else None)
+
+
+A = _guide.Action
+
+# ---- the catalogue ------------------------------------------------------------
+#: Three missions per stage, in the journey's order.
+MISSIONS: Tuple[Mission, ...] = (
+    # Open
+    Mission("open_sample", "open", "Open the claims sample",
+            "Open the **Insurance claims** sample: on the start page, or "
+            "with **Open…** at the top of the rail.", 1,
+            done=_d_open,
+            questions=(Question(
+                "How many cases (claims) does the log hold?", _q_cases,
+                "The log card at the top of the rail gives three numbers: "
+                "cases, events and activities."),)),
+    Mission("columns", "open", "Check the log's columns",
+            "Open **Log columns & costs…** and look at how the log's columns "
+            "are read: who performs the work, and what it costs.", 2,
+            action=A("Open Log columns & costs…", window="cols"),
+            done=_d_open,
+            questions=(Question(
+                "Which attribute gives the performers drawn on the map?",
+                _q_performer_attr,
+                "The log card's second chip names it, with a tick."),)),
+    Mission("wide_table", "open", "Convert the wide claims table",
+            "Open the **ClaimsWide** sample: one row per claim, one "
+            "timestamp column per milestone. **Convert a wide table…** in "
+            "the Open window turns it into an event log.", 4,
+            action=A("Open…", window="open"), done=_d_wide, log=WIDE,
+            questions=(Question(
+                "How many events did the table's rows become?",
+                _q_wide_events,
+                "Each filled milestone of a row is one event: read the "
+                "events on the log card."),)),
+    # Prepare
+    Mission("complete_cases", "prepare", "Keep the complete cases",
+            "In **Filter the log…**, tab *Cleaning*, keep only the cases "
+            "that start with the usual first activity.", 3,
+            action=A("Open the Cleaning filters", window="filter",
+                     tab="cleaning"),
+            done=_d_endpoints,
+            questions=(Question(
+                "Which activity do most cases start with?", _q_top_start,
+                "The Cleaning tab lists the start activities with their "
+                "share of the cases."),)),
+    Mission("rename", "prepare", "Rename an activity",
+            "With **Rename activities…**, give one activity a clearer name. "
+            "The map and every table then use it.", 2,
+            action=A("Open Rename activities…", window="rename"),
+            done=_d_renamed),
+    Mission("pseudonymise", "prepare", "Pseudonymise the performers",
+            "In **Filter the log…**, tab *Privacy*, replace the performers' "
+            "names with pseudonyms, as you would before sharing a log.", 3,
+            action=A("Open the Privacy tab", window="filter", tab="privacy"),
+            done=_d_privacy),
+    # Mine
+    Mission("read_map", "mine", "Read the map",
+            "Look at the **Model** view. A task (a cross, in the UCM "
+            "notation) is an activity, a box around tasks is a performer, a "
+            "fork is a choice. The line above the map says how many cases "
+            "follow it exactly.", 3,
+            action=A("Open the Model view", view="Model"), done=_d_mined,
+            questions=(Question(
+                "How many cases fit the map exactly?", _q_fit,
+                "The sentence above the map starts with this number."),)),
+    Mission("noise", "mine", "Tune the noise threshold",
+            "Move the **Noise threshold** in the rail until at least "
+            f"{_pct(FIT_TARGET)} of the cases fit the map exactly. A lower "
+            "threshold keeps rarer behaviour: the map fits more cases and "
+            "grows.", 4,
+            action=A("Open the Model view", view="Model"), done=_d_fit),
+    Mission("maps", "mine", "Count the maps",
+            "A large model is cut into maps: a diamond-shaped **stub** on "
+            "one map opens another. Click a stub to visit its sub-map.", 3,
+            action=A("Open the Model view", view="Model"), done=_d_mined,
+            questions=(Question(
+                "How many maps is the model drawn on?", _q_maps,
+                "Scroll the Model view: each map has its title above it. "
+                "The view's first line counts them too."),)),
+    # Explain
+    Mission("slowest", "explain", "Find the slowest activity",
+            "Open **Performance overlay…** and colour the activities by a "
+            "time metric: the heat-map makes the slowest one the darkest.", 4,
+            action=A("Open Performance overlay…", window="overlay"),
+            done=_d_overlay,
+            questions=(Question(
+                "Which activity has the longest median time?", _q_slowest,
+                "Hover an activity for its numbers, or open the model as a "
+                "table and sort it by median time."),)),
+    Mission("price", "explain", "Price the process",
+            "In **Log columns & costs…**, choose the cost columns. Each "
+            "event then has a cost, and the map can show it.", 4,
+            action=A("Open Log columns & costs…", window="cols"),
+            done=_d_costs,
+            questions=(Question(
+                "Which activity accounts for most of the cost?", _q_costliest,
+                "Put *cost* on the activities in Performance overlay…, or "
+                "read *Costs by performer* under the map."),)),
+    Mission("performers", "explain", "Meet the performers",
+            "The **Organisation** view shows who hands work to whom, and "
+            "each performer's profile.", 3,
+            action=A("Open the Organisation view", view="Organisation"),
+            done=_d_view("Organisation", "the Organisation view was opened"),
+            questions=(Question(
+                "Which performer handles the most events?", _q_busiest,
+                "The Performers tab lists them with their events."),)),
+    # Compare
+    Mission("split", "compare", "Split by a case attribute",
+            "With **Split by attribute…**, mine one model per value of a "
+            "case attribute, for example the channel a claim came through.", 4,
+            action=A("Open Split by attribute…", window="split"),
+            done=_d_split),
+    Mission("family", "compare", "Compare the members of a family",
+            "The **Family** view puts one model per attribute value side by "
+            "side, and its Compare tab says what differs between two.", 5,
+            action=A("Open the Family view", view="Family"),
+            done=_d_view("Family", "the Family view was opened"),
+            questions=(Question(
+                "Which group's cases take longest, from first event to last?",
+                _q_effect,
+                "Next steps quotes the attribute value that changes the "
+                "cycle time most; the Compare tab shows it too."),)),
+    Mission("scenarios", "compare", "Replay the cases that do not fit",
+            "The **Scenarios** view turns the map into scenarios and shows "
+            "the cases that take a path the map does not draw.", 4,
+            action=A("Open the Scenarios view", view="Scenarios"),
+            done=_d_view("Scenarios", "the Scenarios view was opened")),
+    # Share
+    Mission("save", "share", "Save the project",
+            "**Save…** keeps every setting of this session in a project "
+            "file, or in a bundle with the log.", 2,
+            action=A("Open Save…", window="save"), done=_d_saved),
+    Mission("ucm", "share", "See the map as a Use Case Map",
+            "The Model view's toolbar switches between **BPMN** and **UCM**, "
+            "the notation jUCMNav opens. The same toolbar exports the map to "
+            "jUCMNav, BPMN, SVG or PNG.",
+            2, action=A("Open the Model view", view="Model"), done=_d_ucm),
+    Mission("dashboard", "share", "Start a dashboard",
+            "In **Dashboards**, **✦ Suggest** proposes dashboards from this "
+            "log. Keep one: it travels with the project.", 4,
+            action=A("Open the Dashboards view", view="Dashboards"),
+            done=_d_dashboard),
+)
+
+#: Longer questions on the same log, each needing several features.
+CASE_FILES: Tuple[Mission, ...] = (
+    Mission("case_slow", CASE, "The slow claims",
+            "Find where the time goes, then what is done twice.", 6,
+            action=A("Open Performance overlay…", window="overlay"),
+            done=_d_overlay,
+            story="Customers complain that some claims take far longer than "
+                  "others. The manager suspects one step, and some rework.",
+            features=("Performance overlay", "Heat-map", "Model table"),
+            questions=(
+                Question("Which activity has the longest median time?",
+                         _q_slowest,
+                         "The darkest activity on the heat-map."),
+                Question("Which activity is most often done again in the "
+                         "same case?", _q_rework,
+                         "Put *rework* on the activities in Performance "
+                         "overlay…."))),
+    Mission("case_unfit", CASE, "The claims that do not fit",
+            "Find out how many claims leave the drawn paths.", 6,
+            action=A("Open the Scenarios view", view="Scenarios"),
+            done=_d_view("Scenarios", "the Scenarios view was opened"),
+            story="The map looks tidy, but an auditor asks how many claims "
+                  "really followed it.",
+            features=("Model", "Scenarios", "Non-fitting cases"),
+            questions=(
+                Question("How many cases do not fit the map exactly?",
+                         _q_unfit,
+                         "The line above the map gives those that fit, out "
+                         "of all cases."),)),
+    Mission("case_cost", CASE, "What does a claim cost?",
+            "Price the process, then find where the money goes.", 8,
+            action=A("Open Log columns & costs…", window="cols"),
+            done=_d_costs,
+            story="Finance wants the cost of handling claims, by step and by "
+                  "performer.",
+            features=("Log columns & costs", "Costs by performer",
+                      "Performance overlay"),
+            questions=(
+                Question("Which activity accounts for most of the cost?",
+                         _q_costliest,
+                         "Put *cost* on the activities in Performance "
+                         "overlay…."),
+                Question("Which performer accounts for most of the cost?",
+                         _q_costly_performer,
+                         "*Costs by performer*, under the map, is sorted by "
+                         "cost."))),
+)
+
+ALL: Tuple[Mission, ...] = MISSIONS + CASE_FILES
+_BY_ID = {m.id: m for m in ALL}
+
+
+def by_id(mission_id: str) -> Optional[Mission]:
+    return _BY_ID.get(mission_id)
+
+
+def stage_missions(stage: str) -> List[Mission]:
+    return [m for m in ALL if m.stage == stage]
+
+
+def stage_label(stage: str) -> str:
+    return "Case file" if stage == CASE else dict(_guide.STAGES)[stage]
+
+
+# ---- facts --------------------------------------------------------------------
+
+def log_facts(df, cost_columns: Iterable[str] = (),
+              resource_attribute: Optional[str] = None,
+              calendar: Any = None) -> Dict[str, Any]:
+    """The ranked lists the questions read, from the log as the filters
+    leave it. The activity numbers are ``compute_performance_stats``'s, the
+    source of the Performance overlay, so the answers are the map's own.
+    Each list is optional: a failure leaves it out."""
+    out: Dict[str, Any] = {}
+    if df is None or not len(df):
+        return out
+    try:
+        from pm4py_ucm.algo.performance import compute_performance_stats
+        stats = compute_performance_stats(
+            df, cost_columns=list(cost_columns) or None,
+            resource_attribute=resource_attribute or None, calendar=calendar)
+    except Exception:
+        return out
+
+    def top(rows, n=4):
+        rows = [(str(k), float(v)) for k, v in rows
+                if v is not None and float(v) > 0]
+        rows.sort(key=lambda r: (-r[1], r[0]))
+        # A tie for the first place has no single right answer.
+        if len(rows) > 1 and rows[0][1] == rows[1][1]:
+            return ()
+        return tuple(rows[:n])
+
+    act = stats.activity
+    key = ("median_time" if any("median_time" in e for e in act.values())
+           else "sojourn_median_time")
+    out["tut_slowest"] = top((a, e.get(key)) for a, e in act.items())
+    out["tut_frequent"] = top((a, e.get("frequency")) for a, e in act.items())
+    out["tut_costliest"] = top(
+        (a, e.get("cost_total")) for a, e in act.items())
+    perf = stats.performers
+    out["tut_performers"] = top((p, e.get("events")) for p, e in perf.items())
+    out["tut_performer_cost"] = top(
+        (p, e.get("cost")) for p, e in perf.items())
+    return out
+
+
+def ask(m: Mission, f: Facts, index: int) -> Optional[Tuple[List[str], str]]:
+    """Question ``index`` of a mission: its options in a fixed order that
+    does not give the right one away, and the right one; ``None`` while the
+    facts cannot answer it."""
+    got = m.questions[index].choices(f)
+    if not got:
+        return None
+    options, right = list(got[0]), str(got[1])
+    options.sort(key=lambda o: hashlib.sha256(
+        f"{m.id}:{index}:{o}".encode("utf-8")).hexdigest())
+    return options, right
+
+
+def detected(m: Mission, f: Facts) -> Optional[str]:
+    """What the state check found ("" for a mission without one), or
+    ``None`` while the state is not reached."""
+    return "" if m.done is None else m.done(f)
+
+
+# ---- the learner's state ------------------------------------------------------
+
+#: The events of the activity log (#301).
+EVENTS = ("opened", "detected", "answered", "show_me", "skipped", "left",
+          "completed")
+
+
+def _now(now: Optional[_dt.datetime] = None) -> str:
+    t = now or _dt.datetime.now(_dt.timezone.utc)
+    return t.astimezone(_dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def new_state() -> Dict[str, Any]:
+    return {"v": 1, "learner": uuid.uuid4().hex[:12], "name": "",
+            "done": {}, "events": [], "active": None, "answers": {},
+            "detected": []}
+
+
+def record(state: Dict[str, Any], mission_id: str, event: str,
+           detail: str = "", now: Optional[_dt.datetime] = None) -> None:
+    m = by_id(mission_id)
+    state["events"].append({
+        "t": _now(now), "mission": mission_id,
+        "stage": stage_label(m.stage) if m else "", "event": event,
+        "detail": str(detail)})
+
+
+def start(state: Dict[str, Any], mission_id: str, now=None) -> None:
+    if by_id(mission_id) is None:
+        return
+    state["active"] = mission_id
+    state["answers"] = {}
+    state["detected"] = [d for d in state.get("detected", [])
+                         if d != mission_id]
+    record(state, mission_id, "opened", now=now)
+
+
+def leave(state: Dict[str, Any], now=None) -> None:
+    if state.get("active"):
+        record(state, state["active"], "left", now=now)
+    state["active"] = None
+
+
+def skip(state: Dict[str, Any], now=None) -> Optional[str]:
+    """Skip the running mission; returns the next one's id."""
+    cur = state.get("active")
+    if not cur:
+        return None
+    record(state, cur, "skipped", now=now)
+    state["active"] = None
+    nxt = next_mission(state, after=cur)
+    return nxt.id if nxt else None
+
+
+def is_done(state: Mapping[str, Any], mission_id: str) -> bool:
+    return mission_id in (state.get("done") or {})
+
+
+def answer(state: Dict[str, Any], f: Facts, index: int, choice: str,
+           now=None) -> Optional[bool]:
+    """Record an answer to question ``index`` of the running mission;
+    ``True`` when it is the right one."""
+    m = by_id(state.get("active") or "")
+    got = ask(m, f, index) if m and index < len(m.questions) else None
+    if not got:
+        return None
+    ok = str(choice) == got[1]
+    record(state, m.id, "answered",
+           f"q{index + 1}: {choice} ({'right' if ok else 'wrong'})", now=now)
+    state.setdefault("answers", {})[str(index)] = {
+        "choice": str(choice), "right": ok}
+    return ok
+
+
+def refresh(state: Dict[str, Any], f: Facts, now=None) -> Optional[str]:
+    """Called on every run: note a state the app has just detected, and
+    complete the running mission once its state holds and every question
+    is answered right. Returns the id of a mission completed now."""
+    m = by_id(state.get("active") or "")
+    if m is None:
+        return None
+    found = detected(m, f)
+    if found is None:
+        return None
+    if m.done is not None and m.id not in state.setdefault("detected", []):
+        state["detected"].append(m.id)
+        record(state, m.id, "detected", found, now=now)
+    answers = state.get("answers") or {}
+    if all((answers.get(str(i)) or {}).get("right")
+           for i in range(len(m.questions))):
+        state["done"][m.id] = _now(now)
+        record(state, m.id, "completed", now=now)
+        return m.id
+    return None
+
+
+def counts(state: Mapping[str, Any]) -> Tuple[int, int]:
+    return sum(1 for m in ALL if is_done(state, m.id)), len(ALL)
+
+
+def stage_counts(state: Mapping[str, Any], stage: str) -> Tuple[int, int]:
+    ms = stage_missions(stage)
+    return sum(1 for m in ms if is_done(state, m.id)), len(ms)
+
+
+def next_mission(state: Mapping[str, Any], after: Optional[str] = None
+                 ) -> Optional[Mission]:
+    """The first mission not done, looking after ``after`` first."""
+    ids = [m.id for m in ALL]
+    order = list(ALL)
+    if after in ids:
+        i = ids.index(after) + 1
+        order = order[i:] + order[:i]
+    return next((m for m in order if not is_done(state, m.id)
+                 and m.id != after), None)
+
+
+# ---- the progress file (#300) -------------------------------------------------
+# Lightly scrambled: compressed JSON in base64 behind a header line. It
+# keeps the file from being edited by accident. It is not a security
+# feature: there is no signature and nothing is verified.
+
+MAGIC = "PM4Py-UCM tutorial progress"
+
+
+def dump(state: Mapping[str, Any]) -> bytes:
+    keep = {k: state.get(k) for k in ("v", "learner", "name", "done",
+                                      "events")}
+    blob = base64.b64encode(zlib.compress(json.dumps(
+        keep, sort_keys=True).encode("utf-8"), 9)).decode("ascii")
+    lines = [blob[i:i + 76] for i in range(0, len(blob), 76)]
+    return (f"{MAGIC} {keep.get('v', 1)}\n" + "\n".join(lines)
+            + "\n").encode("ascii")
+
+
+def load(data: bytes) -> Dict[str, Any]:
+    """Read a progress file; ``ValueError`` (with a message for the user)
+    when it is not one, is damaged, or comes from a newer version."""
+    try:
+        text = data.decode("ascii")
+        head, _, body = text.partition("\n")
+    except Exception:
+        raise ValueError("This is not a tutorial progress file.")
+    if not head.startswith(MAGIC):
+        raise ValueError("This is not a tutorial progress file.")
+    try:
+        version = int(head[len(MAGIC):].strip() or 0)
+    except ValueError:
+        version = 0
+    if version > 1:
+        raise ValueError("This progress file was written by a newer version "
+                         "of the app.")
+    try:
+        raw = json.loads(zlib.decompress(base64.b64decode(
+            "".join(body.split()), validate=True)).decode("utf-8"))
+        state = new_state()
+        state["learner"] = str(raw["learner"])[:40]
+        state["name"] = str(raw.get("name") or "")[:80]
+        state["done"] = {str(k): str(v) for k, v in dict(raw["done"]).items()
+                         if by_id(str(k))}
+        state["events"] = [
+            {"t": str(e["t"]), "mission": str(e["mission"]),
+             "stage": str(e.get("stage", "")), "event": str(e["event"]),
+             "detail": str(e.get("detail", ""))}
+            for e in list(raw["events"]) if str(e.get("event")) in EVENTS]
+        return state
+    except Exception:
+        raise ValueError("This progress file is damaged and cannot be read.")
+
+
+def merge(state: Dict[str, Any], other: Mapping[str, Any]) -> int:
+    """Add a loaded state to ``state``; returns how many missions it added.
+    Events are merged without duplicates, so loading a file twice changes
+    nothing the second time."""
+    added = 0
+    for k, when in (other.get("done") or {}).items():
+        if k not in state["done"]:
+            state["done"][k] = when
+            added += 1
+        else:
+            state["done"][k] = min(state["done"][k], when)
+    if not state["events"] and other.get("learner"):
+        state["learner"] = other["learner"]     # carry on as that learner
+    if other.get("name") and not state.get("name"):
+        state["name"] = other["name"]
+    seen = {(e["t"], e["mission"], e["event"], e["detail"])
+            for e in state["events"]}
+    for e in other.get("events") or ():
+        key = (e["t"], e["mission"], e["event"], e["detail"])
+        if key not in seen:
+            seen.add(key)
+            state["events"].append(dict(e))
+    state["events"].sort(key=lambda e: e["t"])
+    return added
+
+
+# ---- the activity log and the summary (#301) ----------------------------------
+
+CSV_COLUMNS = ("learner", "mission", "stage", "event", "timestamp", "detail")
+
+
+def events_csv(state: Mapping[str, Any]) -> str:
+    """One row per event: the learner id is the case."""
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(CSV_COLUMNS)
+    for e in state.get("events") or ():
+        m = by_id(e["mission"])
+        w.writerow([state.get("learner", ""), m.title if m else e["mission"],
+                    e["stage"], e["event"], e["t"], e["detail"]])
+    return buf.getvalue()
+
+
+def mission_rows(state: Mapping[str, Any]) -> List[Dict[str, Any]]:
+    """One row per completed mission, derived from the events: its first
+    ``opened`` and its ``completed``, and the answers it took."""
+    rows = []
+    for mid, when in sorted((state.get("done") or {}).items(),
+                            key=lambda kv: kv[1]):
+        m = by_id(mid)
+        if m is None:
+            continue
+        ev = [e for e in state.get("events") or () if e["mission"] == mid
+              and e["t"] <= when]
+        opened = [e["t"] for e in ev if e["event"] == "opened"]
+        answers = [e for e in ev if e["event"] == "answered"]
+        rows.append({"mission": m.title, "stage": stage_label(m.stage),
+                     "start": opened[0] if opened else when, "end": when,
+                     "answers": len(answers),
+                     "wrong": sum(1 for e in answers
+                                  if e["detail"].endswith("(wrong)"))})
+    return rows
+
+
+def _when(iso: str) -> str:
+    return iso[:19].replace("T", " ")
+
+
+def summary_html(state: Mapping[str, Any], issued: Optional[str] = None
+                 ) -> str:
+    """A readable page of what was done, and when."""
+    e = _html.escape
+    done, total = counts(state)
+    tiles = "".join(
+        f"<div class='tile'>{e(label)}<b>{a} / {b}</b></div>"
+        for label, (a, b) in
+        [(lab, stage_counts(state, sid)) for sid, lab in _guide.STAGES]
+        + [("Case files", stage_counts(state, CASE))])
+    rows = "".join(
+        f"<tr><th scope='row'>{e(r['mission'])}</th><td>{e(r['stage'])}</td>"
+        f"<td>{e(_when(r['start']))}</td><td>{e(_when(r['end']))}</td>"
+        f"<td>{r['answers']}</td><td>{r['wrong']}</td></tr>"
+        for r in mission_rows(state))
+    badges = ", ".join(b[1] for b in BADGES if b[0] in earned(state)) or "none yet"
+    name = e(state.get("name") or "") or "&mdash;"
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>PM4Py-UCM tutorial summary</title>
+<style>
+body{{font-family:system-ui,sans-serif;color:#262730;max-width:760px;
+margin:32px auto;padding:0 20px}}
+h1{{font-size:26px;margin:4px 0 12px}} .k{{color:#4a2380;font-weight:700}}
+.m{{color:#5c5f6a;font-size:13px}}
+.who{{display:flex;gap:28px;flex-wrap:wrap;margin-bottom:14px}}
+.tiles{{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));
+gap:6px;margin-bottom:14px}}
+.tile{{border:1px solid #c9b3e8;border-radius:8px;padding:6px 4px;
+text-align:center;font-size:13px;background:#faf7fd}}
+.tile b{{display:block;font-size:16px;color:#4a2380}}
+table{{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}}
+th,td{{padding:5px 7px;text-align:left;border-bottom:1px solid #e6e4dd}}
+thead th{{background:#f5effc;color:#4a2380}}
+</style></head><body>
+<div class="k">PM4Py-UCM · tutorial summary</div>
+<h1>{done} of {total} completed</h1>
+<div class="who">
+<div><div class="m">Name (optional)</div><b>{name}</b></div>
+<div><div class="m">Learner id (random)</div><b>{e(str(state.get('learner', '')))}</b></div>
+<div><div class="m">Issued (UTC)</div><b>{e(_when(issued or _now()))}</b></div>
+</div>
+<div class="tiles">{tiles}</div>
+<p><b>Badges:</b> {e(badges)}</p>
+<h2 style="font-size:17px">What was done, and when</h2>
+<table><thead><tr><th scope="col">Activity</th><th scope="col">Stage</th>
+<th scope="col">Start (UTC)</th><th scope="col">End (UTC)</th>
+<th scope="col">Answers</th><th scope="col">Wrong</th></tr></thead>
+<tbody>{rows or '<tr><td>Nothing yet.</td><td></td><td></td><td></td><td></td><td></td></tr>'}</tbody></table>
+<p class="m">Times come from the clock of the computer that ran the app. The
+activity log (CSV) holds the same work as finer events, with the learner id
+as the case.</p>
+</body></html>
+"""
+
+
+# ---- badges and the journey picture (#299) ------------------------------------
+
+def _stage_done(stage: str):
+    return lambda s: stage_counts(s, stage)[0] == stage_counts(s, stage)[1]
+
+
+#: (id, title, how it is earned, icon as SVG paths on a 24 px grid, test).
+BADGES: Tuple[Tuple[str, str, str, str, Callable[[Mapping], bool]], ...] = (
+    ("opener", "Opener", "Finish the Open stage",
+     '<path d="M3 19V6h6l2 2h10v3"/><path d="M3 19l3-8h16l-3 8z"/>',
+     _stage_done("open")),
+    ("gardener", "Gardener", "Finish the Prepare stage",
+     '<path d="M12 21v-9"/><path d="M12 12c0-4-3-7-8-7 0 4 3 7 8 7z"/>'
+     '<path d="M12 15c0-3 3-5 7-5 0 3-3 5-7 5z"/>', _stage_done("prepare")),
+    ("cartographer", "Cartographer", "Finish the Mine stage",
+     '<path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/>',
+     _stage_done("mine")),
+    ("analyst", "Analyst", "Finish the Explain stage",
+     '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', _stage_done("explain")),
+    ("detective", "Detective", "Solve every case file",
+     '<circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/>',
+     _stage_done(CASE)),
+    ("storyteller", "Storyteller", "Finish the Share stage",
+     '<path d="M4 5h16v11H10l-6 4z"/><path d="M8 9h8M8 12h5"/>',
+     _stage_done("share")),
+)
+
+
+def earned(state: Mapping[str, Any]) -> List[str]:
+    return [b[0] for b in BADGES if b[4](state)]
+
+
+#: The tutorial's purple, light and dark: (pale, mid, ink, fill, on-fill,
+#: grey ink, path grey, text).
+PALETTE = {
+    "light": ("#f5effc", "#e4d6f5", "#4a2380", "#6b36a8", "#ffffff",
+              "#5c5f6a", "#c9ccd4", "#262730"),
+    "dark": ("#2a1f3d", "#3b2a5a", "#d9c2ff", "#b58cf0", "#1a0f2e",
+             "#a5a099", "#4a4f5a", "#f0eee9"),
+}
+
+
+def _two_lines(text: str, width: int) -> List[str]:
+    """``text`` on one line, or broken at a space into two."""
+    if len(text) <= width:
+        return [text]
+    cut = text.rfind(" ", 0, width + 1)
+    if cut <= 0:
+        cut = width
+    first, rest = text[:cut], text[cut:].strip()
+    return [first, rest if len(rest) <= width else rest[:width - 1] + "…"]
+
+
+def journey_svg(state: Mapping[str, Any], theme: str = "light") -> str:
+    """The tutorial as a Use Case Map: a start point, one cross
+    (responsibility) per stage with its missions under it, an end bar."""
+    pale, mid, ink, fill, _on, grey, line, text = PALETTE.get(
+        theme, PALETTE["light"])
+    e = _html.escape
+    stages = [(sid, lab) for sid, lab in _guide.STAGES] + [(CASE, "Case files")]
+    col, left, top = 150, 40, 70
+    width = left * 2 + col * len(stages)
+    rows = max(len(stage_missions(s)) for s, _ in stages)
+    step = 34                      # a mission: up to two lines of text
+    height = top + 44 + rows * step + 8
+    active = state.get("active")
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
+           f'height="{height}" viewBox="0 0 {width} {height}" '
+           f'font-family="sans-serif" role="img" '
+           f'aria-label="The tutorial journey">',
+           f'<rect width="{width}" height="{height}" rx="10" fill="{pale}"/>',
+           f'<line x1="{left}" y1="{top}" x2="{width - left}" y2="{top}" '
+           f'stroke="{line}" stroke-width="4"/>']
+    # Missions are taken in any order: a stage's stretch of the path turns
+    # purple when that stage is finished, wherever it is.
+    for i, (sid, _lab) in enumerate(stages):
+        a, b = stage_counts(state, sid)
+        if a == b:
+            out.append(f'<line x1="{left + col * i}" y1="{top}" '
+                       f'x2="{left + col * (i + 1)}" y2="{top}" '
+                       f'stroke="{fill}" stroke-width="4"/>')
+    out.append(f'<circle cx="{left}" cy="{top}" r="9" fill="{text}"/>')
+    out.append(f'<rect x="{width - left - 3}" y="{top - 15}" width="6" '
+               f'height="30" fill="{text}"/>')
+    for i, (sid, lab) in enumerate(stages):
+        cx = left + col * i + col / 2
+        a, b = stage_counts(state, sid)
+        colour = ink if a else grey
+        out.append(f'<text x="{cx}" y="{top - 30}" text-anchor="middle" '
+                   f'font-size="15" font-weight="700" fill="{colour}">'
+                   f'{e(lab)} {a}/{b}</text>')
+        s = 8
+        out.append(f'<path d="M{cx - s} {top - s}L{cx + s} {top + s}M{cx - s} '
+                   f'{top + s}L{cx + s} {top - s}" stroke="{colour}" '
+                   f'stroke-width="3.5" stroke-linecap="round"/>')
+        for j, m in enumerate(stage_missions(sid)):
+            y = top + 44 + j * step
+            done = is_done(state, m.id)
+            lines = _two_lines(("✓ " if done else "") + m.title, 22)
+            if m.id == active:
+                out.append(f'<rect x="{cx - col / 2 + 4}" y="{y - 14}" '
+                           f'width="{col - 8}" height="{step - 3}" rx="5" '
+                           f'fill="{mid}"/>')
+            for k, text_line in enumerate(lines):
+                out.append(
+                    f'<text x="{cx}" y="{y + k * 13}" text-anchor="middle" '
+                    f'font-size="11.5" '
+                    f'fill="{ink if done or m.id == active else grey}" '
+                    f'font-weight="{700 if m.id == active else 400}">'
+                    f'{e(text_line)}</text>')
+    out.append("</svg>")
+    return "".join(out)
+
+
+def badges_svg(state: Mapping[str, Any], theme: str = "light") -> str:
+    """The badges in a row: a drawn icon in a circle, filled when earned
+    and dashed when not, with its name and how to earn it."""
+    pale, _mid, ink, fill, on_fill, grey, _line, text = PALETTE.get(
+        theme, PALETTE["light"])
+    e = _html.escape
+    got = set(earned(state))
+    col, height = 150, 118
+    width = col * len(BADGES)
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
+           f'height="{height}" viewBox="0 0 {width} {height}" '
+           f'font-family="sans-serif" role="img" aria-label="Badges">']
+    for i, (bid, title, how, icon, _test) in enumerate(BADGES):
+        cx, cy, r = col * i + col / 2, 34, 24
+        has = bid in got
+        if has:
+            out.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{fill}"/>')
+        else:
+            out.append(f'<circle cx="{cx}" cy="{cy}" r="{r - 1}" fill="none" '
+                       f'stroke="{grey}" stroke-width="2" '
+                       f'stroke-dasharray="5 4"/>')
+        out.append(f'<g transform="translate({cx - 12} {cy - 12})" fill="none" '
+                   f'stroke="{on_fill if has else grey}" stroke-width="1.8" '
+                   f'stroke-linecap="round" stroke-linejoin="round">'
+                   f'{icon}</g>')
+        out.append(f'<text x="{cx}" y="80" text-anchor="middle" font-size="13" '
+                   f'font-weight="700" fill="{ink if has else text}">'
+                   f'{e(title)}{" ✓" if has else ""}</text>')
+        out.append(f'<text x="{cx}" y="98" text-anchor="middle" font-size="10.5" '
+                   f'fill="{grey}">{e(how)}</text>')
+    out.append("</svg>")
+    return "".join(out)

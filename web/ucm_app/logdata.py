@@ -808,6 +808,23 @@ def _guide_log_facts(log_bytes: bytes, log_kind: str, csv_columns,
 
 
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _tutorial_log_facts(log_bytes: bytes, log_kind: str, csv_columns,
+                        filter_spec: Tuple, _file_hash: str,
+                        cost_columns: Tuple = (), resource_attribute: str = "",
+                        calendar_json: str = ""):
+    """The ranked lists the tutorial's questions read (#294):
+    ``ucm_app.tutorial.log_facts`` on the log as ``filter_spec`` leaves it,
+    with the performer attribute, cost columns and calendar in force, so
+    the right answers are the numbers the views show."""
+    import json
+    from ucm_app.tutorial import log_facts
+    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
+                          _file_hash)
+    return log_facts(df, cost_columns, resource_attribute or None,
+                     json.loads(calendar_json) if calendar_json else None)
+
+
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _repeat_stats(log_bytes: bytes, log_kind: str, csv_columns,
                   filter_spec: Tuple, _file_hash: str,
                   activities: Optional[Tuple[str, ...]] = None,
