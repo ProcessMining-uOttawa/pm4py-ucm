@@ -542,3 +542,69 @@ def test_a_mission_never_replaces_an_open_log_unasked(page):
                  tries=8)
     _idle(page, timeout=240000)
     assert "replaces it" not in strip.first.inner_text()
+
+
+def _save_download(page, kind):
+    """What a Save download holds of the tutorial: ``(box ticked, whether
+    the file has the progress)``, the box read just before the click."""
+    import io
+    import zipfile
+    box = page.locator('[class*="st-key-save_tutorial"] input').first
+    dl = page.locator(f".st-key-save_{kind}_dl button:visible, "
+                      f".st-key-save_{kind}_dl a:visible")
+    dl.first.wait_for(timeout=120000)
+    _idle(page, timeout=120000)
+    ticked = box.is_checked()
+    with page.expect_download(timeout=60000) as got:
+        dl.first.click()
+    raw = got.value.path().read_bytes()
+    if kind == "bundle":
+        raw = zipfile.ZipFile(io.BytesIO(raw)).read("project.json")
+    _idle(page, timeout=120000)
+    return ticked, "tutorial" in json.loads(raw.decode("utf-8"))
+
+
+def test_a_project_holds_tutorial_progress_only_while_its_box_is_ticked(
+        page, tmp_path):
+    """*Include my tutorial progress* in Save… (release recheck,
+    2026-12-12): off by default; what a download holds follows the box as
+    it shows, also in a window opened again after a save with the box
+    ticked, whichever file is downloaded first."""
+    path = _progress_file(tmp_path)
+    _open_tutorial(page, tab="My journey")
+    page.locator(TUT_UPLOAD).set_input_files(str(path))
+    page.get_by_text("Loaded: 1 mission").first.wait_for(timeout=60000)
+    for _ in range(3):
+        # A window closed while its own run ends can be drawn once more.
+        _close_window(page)
+        _idle(page)
+        page.wait_for_timeout(1000)
+        if not page.get_by_role("dialog").count():
+            break
+    _open_claims(page)
+    save = page.locator(".st-key-save_btn button:visible")
+    box = page.locator('[class*="st-key-save_tutorial"] label')
+    close = page.locator(".st-key-save_close button")
+
+    def reopen():
+        _idle(page, timeout=120000)
+        _click_until(page, save, box)
+        _idle(page, timeout=120000)
+
+    def shut():
+        _idle(page, timeout=120000)
+        close.first.click()
+        page.get_by_role("dialog").first.wait_for(state="hidden",
+                                                  timeout=60000)
+
+    reopen()
+    assert _save_download(page, "settings") == (False, False)
+    for first, second in (("settings", "bundle"), ("bundle", "settings")):
+        box.first.click()
+        _idle(page, timeout=120000)
+        assert _save_download(page, "settings") == (True, True)
+        assert _save_download(page, "bundle") == (True, True)
+        shut()
+        reopen()                            # a new window: the box is clear
+        assert _save_download(page, first) == (False, False), first
+        assert _save_download(page, second) == (False, False), second

@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   question with predefined answers; the right answer is computed from the
   log, by the function the Performance overlay uses. Nothing forces the
   tutorial, and it is separate from Next steps (#294 to #298).
-- **My journey**: the tutorial drawn as a Use Case Map, and six badges
+- **My journey**: the tutorial drawn as a Use Case Map, and seven badges
   (#299).
 - **Progress file**, to carry progress to another browser or a later
   visit; a readable **summary**; and an **activity log** (CSV) of
@@ -41,6 +41,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it; two identical attempts in one second stay two through a merge. The
   mission on start and end activities, which changed nothing on this
   log, gives way to **Keep the main variants**.
+- Recheck (same day), all fixed: a Save window opened again after a save
+  with *Include my tutorial progress* ticked showed the box clear and
+  still put the progress in its first download; *Save the project*
+  counted a project that was opened; a wrong answer could become right
+  when the log changed; *Keep the main variants* took any variant filter;
+  *Start a dashboard* completed on a dashboard made earlier (it wants
+  one more); a loaded name was lost; a badge was announced again on a
+  replay; the Compare stage had no badge (**Comparer**). The family
+  question names the attribute ("Which product group's cases…").
 - A **"Did you know?" tip** whose feature has a mission links to that
   mission (#297).
 - **Check again**, in the mission strip, for a step done inside a view

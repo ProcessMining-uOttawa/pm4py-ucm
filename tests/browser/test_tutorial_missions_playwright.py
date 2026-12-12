@@ -306,8 +306,24 @@ def play_dashboard(page):
     _suggest_a_dashboard(page)
     # The dashboard lives in the browser: "Check again" has the app look.
     _idle(page)
-    _click_until(page, page.locator(".st-key-tut_small_check button"),
-                 _strip(page).get_by_text("Mission complete"), tries=8)
+    check = page.locator(".st-key-tut_small_check button")
+    _click_until(page, check, _strip(page).get_by_text("Mission complete"),
+                 tries=8)
+    _complete(page, "dashboard")
+    # Played again: the dashboard that exists is not this mission's work.
+    _start(page, "dashboard")
+    _go_view(page, "dashboard")
+    for _ in range(2):
+        _idle(page, timeout=240000)
+        check.first.click()
+        page.wait_for_timeout(2500)
+    _idle(page, timeout=240000)
+    text = _strip(page).first.inner_text()
+    assert "Not detected yet" in text and "Mission complete" not in text
+    _suggest_a_dashboard(page)              # one more
+    _idle(page)
+    _click_until(page, check, _strip(page).get_by_text("Mission complete"),
+                 tries=8)
     _complete(page, "dashboard")
 
 

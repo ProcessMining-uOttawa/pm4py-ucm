@@ -95,7 +95,8 @@ def claims_facts():
              table_pending=False, mined=True,
              fit_ratio=0.96, n_unfit=224, fit_total=5600, fit_cases=5376,
              n_maps=6, n_nodes=107,
-             performer_attr="org:role", variant_filter=True, renamed=True,
+             performer_attr="org:role", variant_filter=True,
+             variant_top=True, dashboards_before=0, renamed=True,
              privacy_on=True, privacy_performers=True, overlay_heat=True,
              cost_columns=COSTS,
              split_attr="Channel", ever_saved=True, notation="UCM",
@@ -502,3 +503,73 @@ def test_a_wrong_answer_gets_a_clue_and_a_mission_its_reason():
 def test_the_maps_mission_covers_both_notations():
     goal = t.by_id("maps").goal
     assert "stub" in goal and "call activity" in goal and "BPMN" in goal
+
+
+# ---- the recheck of 2026-12-12 ------------------------------------------------
+
+def test_a_wrong_choice_is_never_promoted_by_a_change_of_the_log():
+    """24 answered for a log of 5,600 cases is wrong, and stays wrong when
+    a filter later leaves 24 cases."""
+    before = {"has_log": True, "sample": t.SAMPLE, "n_cases": 5600,
+              "n_events": 78126, "n_activities": 25, "n_variants": 164}
+    after = dict(before, n_cases=24, n_events=300, n_activities=25,
+                 n_variants=9)
+    m = t.by_id("open_sample")
+    s = t.new_state()
+    t.start(s, m.id, now=_at(0))
+    assert t.answer(s, before, 0, "25", now=_at(1)) is False
+    assert t.ask(m, dict(after, n_cases=25), 0)[1] == "25"
+    assert not t.solved(s, m, dict(after, n_cases=25), 0)
+    assert t.refresh(s, dict(after, n_cases=25), now=_at(2)) is None
+    assert [e["event"] for e in s["events"]].count("completed") == 0
+
+
+def test_the_variants_mission_wants_the_most_frequent_ones():
+    m = t.by_id("variants")
+    f = {"has_log": True, "sample": t.SAMPLE, "variant_filter": True}
+    assert t.detected(m, dict(f, variant_top=False)) is None    # rank 2 only
+    assert t.detected(m, dict(f, variant_top=True))
+
+
+def test_the_dashboard_mission_wants_one_more_dashboard():
+    m = t.by_id("dashboard")
+    f = {"has_log": True, "sample": t.SAMPLE, "views_seen": ("Dashboards",)}
+    assert t.detected(m, dict(f, dashboards=1)) is None         # no count yet
+    assert t.detected(m, dict(f, dashboards=1, dashboards_before=1)) is None
+    assert t.detected(m, dict(f, dashboards=2, dashboards_before=1))
+    assert t.detected(m, dict(f, dashboards=1, dashboards_before=0))
+    assert t.detected(m, dict(f, dashboards=2, dashboards_before=1,
+                              views_seen=())) is None
+
+
+def test_every_stage_and_the_case_files_have_a_badge():
+    stages = set(g.STAGE_IDS) | {t.CASE}
+    assert set(t.BADGE_STAGE.values()) == stages
+    s = t.new_state()
+    for m in t.stage_missions("compare"):
+        s["done"][m.id] = "2026-12-09T14:00:00+00:00"
+    assert t.earned(s) == ["comparer"]
+
+
+def test_the_family_question_names_the_attribute(claims_facts):
+    f = dict(claims_facts, attribute_effect=(
+        "case:Product", "Home", "Travel", 9.0, 3.0, 3.0))
+    for mid, i in (("family", 0), ("case_split", 1)):
+        q = t.by_id(mid).questions[i]
+        assert t.question_text(q, f).startswith(
+            "Which product group's cases take longest")
+        assert t.question_text(q, {}) == q.text
+    q = t.by_id("slowest").questions[0]
+    assert t.question_text(q, f) == q.text
+
+
+def test_a_mission_that_left_the_catalogue_is_dropped_on_loading(
+        claims_facts):
+    """*Keep the complete cases* was in previews only (never released): a
+    progress file that has it loads without it, and without credit for
+    the mission that took its place."""
+    s = _some_progress(claims_facts)
+    s["done"]["complete_cases"] = "2026-12-09T14:00:00+00:00"
+    back = t.load(t.dump(s))
+    assert "complete_cases" not in back["done"]
+    assert not t.is_done(back, "variants")

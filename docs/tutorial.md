@@ -35,7 +35,8 @@ python -m streamlit run web/streamlit_app_v7.py
   saw and what you answered, why the feature matters, and where you stand
   in the stage. A stage finished earns a badge.
 - **My journey** (second tab of the window): the tutorial drawn as a Use
-  Case Map, six badges, and the files below.
+  Case Map, seven badges (one per stage, one for the case files), and
+  the files below.
 
 With no log open, starting a mission opens the claims sample. A log that
 is open is **never replaced by itself**, whichever way the mission starts
@@ -46,7 +47,14 @@ not on a log that shares its name. Three missions have you open a log
 yourself and never open one for you: *Open the claims sample*, *Convert
 the wide claims table* and the case file *A table that is not a log*.
 
-A question is answered on the log as it is now. An answer given before a
+Some missions want more than a state: *Keep the main variants* wants the
+most frequent ones (from rank 1), *Start a dashboard* one more dashboard
+than there was when the mission started, *Save the project* a download of
+this log's project (a project opened does not count), and a view counts
+as seen on the sample, not on another log.
+
+A question is answered on the log as it is now. A wrong answer stays
+wrong, whatever the log becomes. An answer given before a
 filter changed the numbers is asked again. With *Drop the cases on removed
 paths*, the counts of cases that fit are those of the cases the map was
 mined on, as the line above the map gives them.
@@ -172,6 +180,16 @@ In `app.py`: `_tut_tick` (once per run, before the view bar: detection and
 completion), `_tut_strip` (the mission above the view; an ordinary
 container, no overlay and no component), `_tut_dialog` (the window) and
 `_tut_invitation` (the start page).
+
+## Not for marking
+
+The tutorial is for learning, not for marking. The progress file is not
+signed, the checks can be satisfied in more than one way, and nothing
+stops a learner from trying every answer. The summary and the activity
+log say what was done; they are not evidence of who did it. A mission
+that leaves the catalogue is dropped from the files that hold it
+(*Keep the complete cases*, in previews of 0.10 only, gave way to *Keep
+the main variants*).
 
 ## Not built yet
 

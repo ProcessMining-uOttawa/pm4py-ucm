@@ -46,7 +46,8 @@ __all__ = ["SAMPLE", "WIDE", "Mission", "Question", "MISSIONS", "CASE_FILES",
            "leave", "refresh", "is_done", "counts", "next_mission", "dump",
            "load", "merge", "events_csv", "mission_rows", "summary_html",
            "BADGES", "earned", "journey_svg", "badges_svg", "EVENTS", "WHY",
-           "why", "solved", "retry", "praise", "performers_hidden"]
+           "why", "solved", "retry", "praise", "performers_hidden",
+           "question_text"]
 
 Facts = Mapping[str, Any]
 
@@ -68,6 +69,9 @@ class Question:
     text: str
     choices: Callable[[Facts], Optional[Tuple[Sequence[str], str]]]
     hint: str
+    #: The text when it names something of the log (the attribute whose
+    #: groups are compared); ``text`` is what it says without the facts.
+    wording: Optional[Callable[[Facts], Optional[str]]] = None
 
 
 @dataclass(frozen=True)
@@ -199,6 +203,19 @@ def _q_effect(f):
     return _distinct([e[2]], e[1]) if e else None
 
 
+def _w_effect(f):
+    e = f.get("attribute_effect")
+    if not e:
+        return None
+    return (f"Which {_bare(e[0]).lower()} group's cases take longest, from "
+            "first event to last?")
+
+
+def question_text(q: Question, f: Facts) -> str:
+    """The question as asked on these facts."""
+    return (q.wording(f) if q.wording else None) or q.text
+
+
 def _q_rework(f):
     top = f.get("rework_top")
     if not top:
@@ -272,8 +289,8 @@ def _d_wide(f):
 
 
 def _d_variants(f):
-    return ("only the chosen variants are kept" if f.get("variant_filter")
-            else None)
+    return ("only the most frequent variants are kept"
+            if f.get("variant_top") else None)
 
 
 def _d_renamed(f):
@@ -355,8 +372,12 @@ def _d_ucm(f):
 
 
 def _d_dashboard(f):
-    return ("a dashboard exists" if int(f.get("dashboards") or 0)
-            and _seen(f, "Dashboards") else None)
+    n, before = int(f.get("dashboards") or 0), f.get("dashboards_before")
+    # One more than when the mission started: a dashboard made earlier
+    # is not this mission's work.
+    if before is not None and n > int(before) and _seen(f, "Dashboards"):
+        return "a dashboard was added"
+    return None
 
 
 A = _guide.Action
@@ -397,8 +418,8 @@ MISSIONS: Tuple[Mission, ...] = (
     Mission("variants", "prepare", "Keep the main variants",
             "A variant is one order of activities that cases follow. In "
             "**Filter the log…**, tab *Variants*, keep the most frequent "
-            "ones: ask for the top variants covering **80** % of the cases, "
-            "then **Apply & re-mine**.", 3,
+            "ones, from rank 1 down: for example, ask for the top variants "
+            "covering **80** % of the cases. Then **Apply & re-mine**.", 3,
             action=A("Open the Variants filter", window="filter",
                      tab="variants"),
             done=_d_variants),
@@ -481,7 +502,8 @@ MISSIONS: Tuple[Mission, ...] = (
                 "Which group's cases take longest, from first event to last?",
                 _q_effect,
                 "Next steps quotes the attribute value that changes the "
-                "cycle time most; the Compare tab shows it too."),)),
+                "cycle time most; the Compare tab shows it too.",
+                wording=_w_effect),)),
     Mission("scenarios", "compare", "Replay the cases that do not fit",
             "The **Scenarios** view turns the map into scenarios and shows "
             "the cases that take a path the map does not draw.", 4,
@@ -499,7 +521,7 @@ MISSIONS: Tuple[Mission, ...] = (
             2, action=A("Open the Model view", view="Model"), done=_d_ucm),
     Mission("dashboard", "share", "Start a dashboard",
             "In **Dashboards**, **✦ Suggest** proposes dashboards from this "
-            "log. **Add** one, then **Check again** here: a dashboard lives "
+            "log. **Add** a new one, then **Check again** here: a dashboard lives "
             "in your browser, and the app looks when asked. It travels with "
             "the project.", 4,
             action=A("Open the Dashboards view", view="Dashboards"),
@@ -586,7 +608,7 @@ CASE_FILES: Tuple[Mission, ...] = (
                 Question("Which group's cases take longest, from first "
                          "event to last?", _q_effect,
                          "The Family view's Compare tab gives each "
-                         "member's cycle time."))),
+                         "member's cycle time.", wording=_w_effect))),
     Mission("case_wide", CASE, "A table that is not a log",
             "In **Open…**, choose the **ClaimsWide** sample, use its saved "
             "layout and open it as an event log. Then read what it "
@@ -898,7 +920,10 @@ def solved(state: Mapping[str, Any], m: Mission, f: Facts, index: int
     an answer given before a filter changed the numbers does not stand."""
     given = (state.get("answers") or {}).get(str(index)) or {}
     got = ask(m, f, index)
-    return bool(got) and bool(given) and str(given.get("choice")) == got[1]
+    # Right when it was given, and still right: a wrong choice that the
+    # log later makes right is not an answer.
+    return (bool(got) and bool(given.get("right"))
+            and str(given.get("choice")) == got[1])
 
 
 def refresh(state: Dict[str, Any], f: Facts, now=None) -> Optional[str]:
@@ -1180,6 +1205,11 @@ BADGES: Tuple[Tuple[str, str, str, str, Callable[[Mapping], bool]], ...] = (
      _stage_done("mine")),
     ("analyst", "Analyst", "Finish the Explain stage",
      '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', _stage_done("explain")),
+    ("comparer", "Comparer", "Finish the Compare stage",
+     '<rect x="3" y="5" width="8" height="14" rx="1"/>'
+     '<rect x="13" y="5" width="8" height="14" rx="1"/>'
+     '<path d="M5.5 9h3M5.5 12h3M15.5 9h3M15.5 15h3"/>',
+     _stage_done("compare")),
     ("detective", "Detective", "Solve every case file",
      '<circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/>',
      _stage_done(CASE)),
@@ -1192,7 +1222,8 @@ BADGES: Tuple[Tuple[str, str, str, str, Callable[[Mapping], bool]], ...] = (
 #: The stage whose completion earns each badge.
 BADGE_STAGE: Dict[str, str] = {
     "opener": "open", "gardener": "prepare", "cartographer": "mine",
-    "analyst": "explain", "detective": CASE, "storyteller": "share"}
+    "analyst": "explain", "comparer": "compare", "detective": CASE,
+    "storyteller": "share"}
 
 
 def earned(state: Mapping[str, Any]) -> List[str]:

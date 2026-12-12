@@ -2395,6 +2395,13 @@ except Exception:  # pragma: no cover
     _TUTBRIDGE_OK = False
 
 
+def _remember_saved(*args) -> None:
+    """A project download's callback: the project of the open log was
+    saved (the tutorial's *Save the project*), then as below."""
+    st.session_state["_tut_saved_hash"] = st.session_state.get("log_hash")
+    _remember_project(*args)
+
+
 def _remember_project(settings: bytes, title: str, log_name: str,
                       log_sha: str, bundle: bool = False) -> None:
     """Queue a project's settings for the browser's Recent list; the bridge
@@ -3867,6 +3874,10 @@ def _save_dialog(doc, dash_snapshot, requested: bool = True):
     (Streamlit shows one window at a time)."""
     from streamlit.errors import StreamlitAPIException
     ss = st.session_state
+    if not ss.get(_SAVE_OPEN):
+        # A window newly opened: its "Include my tutorial progress" box is
+        # a new widget, clear, whatever an earlier window's was.
+        ss["_save_open_n"] = int(ss.get("_save_open_n") or 0) + 1
     ss[_SAVE_OPEN] = True
     try:
         _save_window(doc, dash_snapshot)
@@ -4299,6 +4310,11 @@ def _tut_facts() -> Dict[str, Any]:
     if fit.get("total_cases"):
         f["fit_total"] = int(fit["total_cases"])
         f["fit_cases"] = int(fit.get("fitting_cases") or 0)
+    # Of this log, and of the tutorial's own: Next steps counts a project
+    # opened as saved, and a view seen on any log.
+    f["ever_saved"] = bool(file_hash) and ss.get("_tut_saved_hash") == file_hash
+    _ranks = dict(g.get("filter_spec") or ()).get("variant_ranks")
+    f["variant_top"] = bool(_ranks) and int(_ranks[0]) == 1
     f["privacy_performers"] = _tut.performers_hidden(
         dict(g.get("filter_spec") or ()).get("pseudonymise"),
         g.get("resource_attribute"))
@@ -4306,13 +4322,26 @@ def _tut_facts() -> Dict[str, Any]:
     # the bar is drawn, after the tick, and the strip would say "not
     # detected yet" on the very view the mission asked for until the next
     # click.
-    f["views_seen"] = tuple(sorted(
-        set(f.get("views_seen") or ()) | {_views.current(ss)}))
+    _seen_here = ss.setdefault("_tut_views", {}).setdefault(file_hash, set())
+    _seen_here.add(_views.current(ss))
+    f["views_seen"] = tuple(sorted(_seen_here))
     # Read before the view bar, where this run has not gathered the
     # dashboards yet: the bridge's last snapshot is in the session.
     _snap = ss.get("dashboards_snapshot") or {}
     f["dashboards"] = max(int(f.get("dashboards") or 0), len(
         ((_snap.get("registry") or {}).get("dashboards")) or ()))
+    # The dashboard mission wants one more than there were: the count is
+    # followed until the Dashboards view shows (a dashboard is added
+    # there), then kept.
+    _d = ss.get("_tut_dash")
+    if (_tut_state(create=False) or {}).get("active") == "dashboard":
+        if not _d or _d.get("log") != file_hash:
+            _d = ss["_tut_dash"] = {"log": file_hash, "armed": False,
+                                    "before": f["dashboards"]}
+        if not _d["armed"]:
+            _d["before"] = f["dashboards"]
+            _d["armed"] = _views.current(ss) == "Dashboards"
+        f["dashboards_before"] = _d["before"]
     # The ranked lists cost a pass over the log: only while a mission with
     # questions is running, and on the cases the map is about (without
     # those the infrequent paths dropped), like the overlay.
@@ -4404,6 +4433,9 @@ def _tut_start(mission_id: str) -> None:
     _tut.start(s, mission_id)
     ss["_tut_collapsed"] = False
     ss.pop("_tut_just_done", None)
+    if mission_id == "dashboard":
+        ss.pop("_tut_dash", None)
+        ss["dash_bridge_nonce"] = int(ss.get("dash_bridge_nonce", 0)) + 1
     if mission_id not in _tut.OPENS_ITS_LOG and "log_bytes" not in ss:
         _start_open_sample(m.log)
 
@@ -4472,11 +4504,15 @@ def _tut_tick(facts) -> None:
     checking = ss.pop("_tut_check", False)
     ss.pop(_TUT_RECHECK, None)
     if s:
+        had = set(_tut.earned(s))
         finished = _tut.refresh(s, facts)
         if finished:
             s["active"] = None
             ss["_tut_just_done"] = finished
-            ss["_tut_celebrate"] = finished
+            new = [b_[1] for b_ in _tut.BADGES
+                   if b_[0] in _tut.earned(s) and b_[0] not in had]
+            ss["_tut_new_badge"] = new[0] if new else None
+            ss["_tut_celebrate"] = time.time()
             try:
                 st.toast(f"{_tut.praise(s)} Mission complete: "
                          f"{_tut.by_id(finished).title}",
@@ -4527,24 +4563,28 @@ def _tut_strip(facts) -> None:
                 given = (s.get("answers") or {}).get(str(i)) or {}
                 if given.get("choice"):
                     got.append(f"you answered *{given['choice']}* to "
-                               f"“{q.text}”")
+                               f"“{_tut.question_text(q, facts)}”")
             if got:
                 st.markdown(":material/check_circle: " + "; ".join(got) + ".")
             if _tut.why(just):
                 st.markdown(f":material/lightbulb: **Why it matters.** "
                             f"{_tut.why(just)}")
-            badge = next((b_[1] for b_ in _tut.BADGES
-                          if _tut.BADGE_STAGE.get(b_[0]) == just.stage
-                          and b_[0] in _tut.earned(s)), None)
+            badge = ss.get("_tut_new_badge")
             st.markdown(
                 (f":material/military_tech: **New badge: {badge}.** "
                  if badge else "")
                 + f"{_tut.stage_label(just.stage)}: {a} of {b} · "
                 f"{done} of {total} in all"
                 + (" · the whole tutorial is done!" if done == total else ""))
-            if ss.pop("_tut_celebrate", None) == just.id and (
+            # Balloons for a badge, in the runs of the few seconds after
+            # the completion and never later: the first run is often
+            # replaced at once by another (a bridge's), which would take
+            # them away before they are seen.
+            if time.time() - float(ss.get("_tut_celebrate") or 0) < 4 and (
                     badge or done == total):
                 st.balloons()
+            else:
+                ss.pop("_tut_celebrate", None)
             nxt = _tut.next_mission(s, after=just.id)
             with st.container(horizontal=True, gap="small"):
                 if nxt is not None:
@@ -4587,8 +4627,8 @@ def _tut_strip(facts) -> None:
                     "it. Nothing is checked on another log.")
             st.button("Open the claims sample", key="tut_go_sample",
                       on_click=_start_open_sample, args=(m.log,))
-        found = _tut.detected(m, facts)
-        if m.done is not None:
+        found = None if wrong_log else _tut.detected(m, facts)
+        if m.done is not None and not wrong_log:
             st.markdown(
                 f":material/check_circle: Detected: {found}." if found
                 else ":material/pending: Not detected yet: the app checks "
@@ -4598,7 +4638,7 @@ def _tut_strip(facts) -> None:
         if found is not None and not wrong_log:
             for i, q in enumerate(m.questions):
                 got = _tut.ask(m, facts, i)
-                st.markdown(f"**{q.text}**")
+                st.markdown(f"**{_tut.question_text(q, facts)}**")
                 if got is None:
                     st.caption("The app cannot ask this on the log as it "
                                "is now. Skip the mission, or undo the last "
@@ -4741,9 +4781,10 @@ def _tut_dialog(facts) -> None:
                alt="Badges. Earned: " + (", ".join(got) or "none yet") + ".")
         st.markdown('<span class="pm-tut-k">Keep and share your progress'
                     "</span>", unsafe_allow_html=True)
-        st.caption("Progress is kept in this browser, and travels with a "
-                   "saved project. A progress file carries it to another "
-                   "browser or computer. "
+        st.caption("Progress is kept in this browser. A saved project "
+                   "carries it only when you tick *Include my tutorial "
+                   "progress* in **Save…**. A progress file carries it to "
+                   "another browser or computer. "
                    "The file is lightly scrambled so that it is not edited "
                    "by accident; it is not a security feature.")
         s["name"] = st.text_input(
@@ -4787,6 +4828,9 @@ def _tut_dialog(facts) -> None:
                 if ss.get("_tut_loaded") != mark:
                     ss["_tut_loaded_n"] = _tut.merge(s, other)
                     ss["_tut_loaded"] = mark
+                    # The name field shows the loaded name: its own kept
+                    # value would write the old one back.
+                    ss.pop("tut_name", None)
                     # The window only: an app rerun would close it before
                     # the line below is read.
                     st.rerun(scope="fragment")
@@ -4831,6 +4875,7 @@ def _tut_dialog(facts) -> None:
                 ss[_TUT_BROWSER_READ] = True
                 adopted = _tut.adopt(s, _tut.load(stored.encode("ascii")),
                                      own=True) is not None
+                ss.pop("tut_name", None)     # as after a loaded file
         except Exception:  # a bridge hiccup must never break the window
             pass
         if adopted:
@@ -4989,7 +5034,8 @@ def _save_window(doc, dash_snapshot):
     # The tutorial's progress names a learner: it travels only when asked.
     _ts = ss.get("_tut")
     if _tut.has_progress(_ts) and st.checkbox(
-            "Include my tutorial progress", value=False, key="save_tutorial",
+            "Include my tutorial progress", value=False,
+            key=f"save_tutorial_{int(ss.get('_save_open_n') or 0)}",
             help="Off: the files below hold nothing of the tutorial. On: "
                  "the settings file and the bundle (pseudonymised or not) "
                  "also hold your random learner id"
@@ -5014,7 +5060,7 @@ def _save_window(doc, dash_snapshot):
         st.download_button(
             "Download", data=settings, file_name=f"{stem}.ucmproj.json",
             mime="application/json", width="stretch", icon=":material/download:",
-            key="save_settings_dl", on_click=_remember_project,
+            key="save_settings_dl", on_click=_remember_saved,
             args=(settings, f"{stem}.ucmproj.json", log_name, file_hash,
                   False))
     with k_bundle.container(border=True):
@@ -5078,7 +5124,7 @@ def _save_window(doc, dash_snapshot):
             "Download", data=bundle, file_name=f"{stem}.ucmproj.zip",
             mime="application/zip", width="stretch", type="primary",
             icon=":material/download:", key="save_bundle_dl",
-            on_click=_remember_project,
+            on_click=_remember_saved,
             args=(settings, f"{stem}.ucmproj.zip", log_name, file_hash,
                   True))
     with k_py.container(border=True):
