@@ -245,7 +245,23 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   the END of `_tut_tick` so it stores what the run found; it answers once
   per page load and only when the browser holds unread progress, #282)
   and to the project as the top-level key `tutorial` (`ProjectDoc.extra`,
-  not the config: the drift guards and the parity corpus are untouched).
+  not the config: the drift guards and the parity corpus are untouched),
+  added by `_save_window` only when *Include my tutorial progress* is
+  ticked (off by default: it names a learner; so Recent holds none
+  either). The window draws its own bridge instance
+  (`tutorial_bridge_window`): a load or reset inside is written at once.
+  After the release review of 2026-12-12: a mission counts only on the
+  sample itself (`_tut_sample_label` compares bytes, `_tut_wide_hash`
+  for the converted wide sample; fact `sample`); `_tut_start` never
+  replaces an open log (the strip warns and offers it); fit questions
+  read the replay's `fit_total`/`fit_cases`, and the ranked lists leave
+  out the dropped cases and are computed only while a mission with
+  questions runs; `tutorial.solved` re-checks a kept answer against
+  today's facts; events carry an `id`; a reset rotates the uploader's
+  key (`_tut_upload_n`); `performers_hidden` for the privacy mission;
+  `WHY` + `praise` + `retry` for the feedback (Daniel: no flat "No",
+  congratulate, say why it matters); the complete-cases mission (moot on
+  this log) became `variants`.
   A project's progress is adopted only by a session with none or by the
   same learner (`tutorial.adopt`). The launcher watches `tutorial_bridge`
   too. Tokens `--pm-tut-*` (purple, light and dark); keys start with
@@ -264,7 +280,7 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   app once when the count differs from `_tut_recheck`. Journeys:
   `tests/browser/test_tutorial_missions_playwright.py` plays all 24 in one
   session (`ORDER`, held to the catalogue; `PM4PY_UCM_TUT_FROM` to start
-  at one), plus three in `test_journeys_playwright.py`. CI installs the
+  at one), plus five in `test_journeys_playwright.py`. CI installs the
   newest Streamlit allowed (1.68 in December 2026, 1.57 locally): find
   widgets by role and `.st-key-*`, never `data-baseweb`. Never click an
   answer while the app runs (after a filter it is mining): the click

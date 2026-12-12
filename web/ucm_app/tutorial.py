@@ -45,7 +45,8 @@ __all__ = ["SAMPLE", "WIDE", "Mission", "Question", "MISSIONS", "CASE_FILES",
            "detected", "new_state", "record", "start", "answer", "skip",
            "leave", "refresh", "is_done", "counts", "next_mission", "dump",
            "load", "merge", "events_csv", "mission_rows", "summary_html",
-           "BADGES", "earned", "journey_svg", "badges_svg", "EVENTS"]
+           "BADGES", "earned", "journey_svg", "badges_svg", "EVENTS", "WHY",
+           "why", "solved", "retry", "praise", "performers_hidden"]
 
 Facts = Mapping[str, Any]
 
@@ -148,18 +149,25 @@ def _q_wide_events(f):
                      _n(f["n_events"]), 3)
 
 
-def _q_top_start(f):
-    return _distinct([f.get("top_end"), f.get("top_activity")],
-                     f.get("top_start")) if f.get("top_start") else None
+def _fit_counts(f: Facts) -> Tuple[int, int]:
+    """``(cases replayed, cases that fit)``: the replay's two counts. Not
+    the log's case count: with *Drop the cases on removed paths* the map
+    is mined and replayed on fewer cases than the log holds."""
+    if f.get("fit_total") is not None:
+        return int(f["fit_total"]), int(f.get("fit_cases") or 0)
+    total = int(f.get("n_cases") or 0)          # facts without the replay's
+    return total, total - int(f.get("n_unfit") or 0)
 
 
 def _q_fit(f):
     fit = f.get("fit_ratio")
     if not f.get("mined") or fit is None:
         return None
-    return _distinct([_n(f.get("n_unfit") or 0), _n(f.get("n_cases") or 0)],
-                     _n(int(f.get("n_cases") or 0) - int(f.get("n_unfit") or 0)),
-                     2)
+    total, fitting = _fit_counts(f)
+    # Every number is the replay's own: the cases the map was mined on,
+    # which are fewer than the log's when infrequent paths dropped some.
+    return _distinct([_n(total - fitting), _n(total),
+                      _n(f.get("n_cases") or 0)], _n(fitting), 2)
 
 
 def _q_maps(f):
@@ -203,9 +211,8 @@ def _q_unfit(f):
     fit = f.get("fit_ratio")
     if not f.get("mined") or fit is None or not f.get("n_unfit"):
         return None
-    total = int(f.get("n_cases") or 0)
-    return _distinct([_n(total - int(f["n_unfit"])), _n(total)],
-                     _n(f["n_unfit"]), 3)
+    total, fitting = _fit_counts(f)
+    return _distinct([_n(fitting), _n(total)], _n(total - fitting), 3)
 
 
 def _bare(name: Any) -> str:
@@ -249,9 +256,9 @@ def _q_wide_cases(f):
 # ---- the state checks ---------------------------------------------------------
 
 def on_log(f: Facts, label: str) -> bool:
-    """Whether the open log is the bundled sample ``label``."""
-    return bool(f.get("has_log")) and str(f.get("log_name") or "").startswith(
-        label)
+    """Whether the open log is the bundled sample ``label``: the sample
+    itself (the app compares the bytes), not a log that shares its name."""
+    return bool(f.get("has_log")) and str(f.get("sample") or "") == label
 
 
 def _d_open(f):
@@ -264,8 +271,8 @@ def _d_wide(f):
     return None
 
 
-def _d_endpoints(f):
-    return ("a start or end activity is required" if f.get("endpoints_on")
+def _d_variants(f):
+    return ("only the chosen variants are kept" if f.get("variant_filter")
             else None)
 
 
@@ -273,8 +280,31 @@ def _d_renamed(f):
     return "an activity is renamed" if f.get("renamed") else None
 
 
+def performers_hidden(privacy: Any, performer_attr: Any) -> bool:
+    """Whether the privacy step (``pseudonymise`` of the filter spec)
+    replaces the values of the performer attribute: ``org:resource`` and
+    ``org:role`` have their own switch, any other attribute its row in
+    the table. Case IDs alone do not hide a performer."""
+    try:
+        d = dict(privacy or ())
+        actions = dict(d.get("attributes") or ())
+    except (TypeError, ValueError):
+        return False
+    names = [a.strip() for a in str(performer_attr or "").split(",")
+             if a.strip()]
+
+    def hidden(a: str) -> bool:
+        if a == "org:resource":
+            return bool(d.get("resources"))
+        if a == "org:role":
+            return bool(d.get("roles"))
+        return actions.get(a) in ("pseudonymise", "drop")
+    return bool(names) and all(hidden(a) for a in names)
+
+
 def _d_privacy(f):
-    return "the log is pseudonymised" if f.get("privacy_on") else None
+    return ("the performers on the map are pseudonyms"
+            if f.get("privacy_performers") else None)
 
 
 FIT_TARGET = 0.95
@@ -364,24 +394,24 @@ MISSIONS: Tuple[Mission, ...] = (
                 "Each filled milestone of a row is one event: read the "
                 "events on the log card."),)),
     # Prepare
-    Mission("complete_cases", "prepare", "Keep the complete cases",
-            "In **Filter the log…**, tab *Cleaning*, keep only the cases "
-            "that start with the usual first activity.", 3,
-            action=A("Open the Cleaning filters", window="filter",
-                     tab="cleaning"),
-            done=_d_endpoints,
-            questions=(Question(
-                "Which activity do most cases start with?", _q_top_start,
-                "The Cleaning tab lists the start activities with their "
-                "share of the cases."),)),
+    Mission("variants", "prepare", "Keep the main variants",
+            "A variant is one order of activities that cases follow. In "
+            "**Filter the log…**, tab *Variants*, keep the most frequent "
+            "ones: ask for the top variants covering **80** % of the cases, "
+            "then **Apply & re-mine**.", 3,
+            action=A("Open the Variants filter", window="filter",
+                     tab="variants"),
+            done=_d_variants),
     Mission("rename", "prepare", "Rename an activity",
             "With **Rename activities…**, give one activity a clearer name. "
             "The map and every table then use it.", 2,
             action=A("Open Rename activities…", window="rename"),
             done=_d_renamed),
     Mission("pseudonymise", "prepare", "Pseudonymise the performers",
-            "In **Filter the log…**, tab *Privacy*, replace the performers' "
-            "names with pseudonyms, as you would before sharing a log.", 3,
+            "In **Filter the log…**, tab *Privacy*, turn **Pseudonymise "
+            "this log** on. It replaces case IDs and resources at first: "
+            "also tick the box of the attribute the map's performers come "
+            "from (**Roles**, on this log), then **Apply & re-mine**.", 3,
             action=A("Open the Privacy tab", window="filter", tab="privacy"),
             done=_d_privacy),
     # Mine
@@ -402,7 +432,8 @@ MISSIONS: Tuple[Mission, ...] = (
             action=A("Open the Model view", view="Model"), done=_d_fit),
     Mission("maps", "mine", "Count the maps",
             "A large model is cut into maps: a diamond-shaped **stub** on "
-            "one map opens another. Click a stub to visit its sub-map.", 3,
+            "one map (or a green **call activity** on a BPMN diagram) opens "
+            "another. Click a stub to visit its sub-map.", 3,
             action=A("Open the Model view", view="Model"), done=_d_mined,
             questions=(Question(
                 "How many maps is the model drawn on?", _q_maps,
@@ -576,6 +607,90 @@ CASE_FILES: Tuple[Mission, ...] = (
 )
 
 ALL: Tuple[Mission, ...] = MISSIONS + CASE_FILES
+
+#: What a mission taught, and why the feature is worth knowing: shown when
+#: the mission completes.
+WHY: Dict[str, str] = {
+    "open_sample": "Cases, events and activities are the three numbers to "
+                   "read first on any log: they say how much evidence the "
+                   "map will rest on.",
+    "columns": "The map is only as good as the reading of the columns: the "
+               "performer attribute decides the boxes drawn around the "
+               "tasks, and the cost columns what a step costs.",
+    "wide_table": "Much process data sits in spreadsheets with one row per "
+                  "case. Converting it gives an event log without writing "
+                  "a line of code.",
+    "variants": "A few variants usually cover most cases. Keeping them "
+                "gives a map of the usual behaviour that is easy to read; "
+                "the rare variants can be studied apart.",
+    "rename": "Clear names make a map that others can read, and merging "
+              "two spellings of one activity removes a false choice.",
+    "pseudonymise": "A log names people. Pseudonyms let you share the "
+                    "model, a bundle or a dashboard without naming them. "
+                    "It is not anonymisation: rare paths can still point "
+                    "to someone.",
+    "read_map": "The number of cases that fit says how far to trust the "
+                "map: it draws the frequent behaviour, not every case.",
+    "noise": "The noise threshold trades simplicity for fit. A lower "
+             "threshold draws rarer paths; a higher one draws the main "
+             "road.",
+    "maps": "Sub-maps keep a large model readable: each map fits a screen, "
+            "and a stub or call activity is the door to the next one.",
+    "slowest": "A heat-map shows where the time goes at a glance, before "
+               "any table is read: the darkest step is where to look "
+               "first.",
+    "price": "Once events have a cost, every view can answer in money as "
+             "well as in time.",
+    "performers": "The work of a process is spread over performers: who "
+                  "carries the load is the first question on capacity.",
+    "split": "One log often holds several behaviours. Splitting by a case "
+             "attribute gives one model per group.",
+    "family": "Side by side, the members of a family show what a group "
+              "does differently, and what it costs in time.",
+    "scenarios": "The cases that leave the drawn paths are often the "
+                 "interesting ones: exceptions, rework, errors.",
+    "save": "A project file reopens the session as it was, and a bundle "
+            "carries the log with it: your analysis can be repeated and "
+            "shared.",
+    "ucm": "The same model reads as BPMN or as a Use Case Map, and opens "
+           "in jUCMNav for further modelling.",
+    "dashboard": "A dashboard keeps the numbers you care about in one "
+                 "place, and travels with the project.",
+    "case_slow": "A slow step and rework are the two usual causes of long "
+                 "cases, and the overlay finds both without a query.",
+    "case_unfit": "Knowing how many cases leave the map tells an auditor "
+                  "how much of the reality the picture leaves out.",
+    "case_cost": "The same cost reads by step and by performer: where the "
+                 "money goes, and who spends it.",
+    "case_handover": "Waiting often hides between two people rather than "
+                     "in a step. The hand-over network shows it.",
+    "case_split": "The advisor ranks the attributes by how much they "
+                  "change the behaviour, so a split rests on evidence "
+                  "rather than a guess.",
+    "case_wide": "A wide table becomes one case per row and one activity "
+                 "per milestone column: enough to mine a first map.",
+}
+
+
+def why(m: Mission) -> str:
+    """What the mission taught and why it matters."""
+    return WHY.get(m.id, "")
+
+
+def retry(choice: str, hint: str) -> str:
+    """What a wrong answer gets: encouragement and a clue, never a flat
+    no."""
+    return (f"Good try, but it is not *{choice}*. Here is a clue: {hint} "
+            "Have another go.")
+
+
+_PRAISE = ("Well done!", "Nicely done!", "Great work!", "Excellent!",
+           "You got it!", "Spot on!")
+
+
+def praise(state: Mapping[str, Any]) -> str:
+    """A word of congratulation, varied with the missions done."""
+    return _PRAISE[counts(state)[0] % len(_PRAISE)]
 #: The missions whose first step is opening a log: starting one does not
 #: open the claims sample.
 OPENS_ITS_LOG = ("open_sample", "wide_table", "case_wide")
@@ -586,7 +701,7 @@ _BY_ID = {m.id: m for m in ALL}
 #: the tip's source in ``ucm_app.tips.sources`` (a guide card's id, or an
 #: extra tip's index). A tip without a row has no link.
 TIP_MISSIONS: Dict[str, str] = {
-    "complete_cases": "complete_cases", "rename": "rename",
+    "main_variants": "variants", "rename": "rename",
     "pseudonymise": "pseudonymise", "performers": "columns",
     "map_costs": "price", "cost_hotspot": "price", "decompose": "maps",
     "heat_map": "slowest", "rework": "case_slow", "costs": "case_cost",
@@ -724,7 +839,7 @@ def record(state: Dict[str, Any], mission_id: str, event: str,
            detail: str = "", now: Optional[_dt.datetime] = None) -> None:
     m = by_id(mission_id)
     state["events"].append({
-        "t": _now(now), "mission": mission_id,
+        "id": uuid.uuid4().hex[:16], "t": _now(now), "mission": mission_id,
         "stage": stage_label(m.stage) if m else "", "event": event,
         "detail": str(detail)})
 
@@ -776,6 +891,16 @@ def answer(state: Dict[str, Any], f: Facts, index: int, choice: str,
     return ok
 
 
+def solved(state: Mapping[str, Any], m: Mission, f: Facts, index: int
+           ) -> bool:
+    """Whether question ``index`` is answered right **on the facts as they
+    are now**: the choice kept is compared with today's right answer, so
+    an answer given before a filter changed the numbers does not stand."""
+    given = (state.get("answers") or {}).get(str(index)) or {}
+    got = ask(m, f, index)
+    return bool(got) and bool(given) and str(given.get("choice")) == got[1]
+
+
 def refresh(state: Dict[str, Any], f: Facts, now=None) -> Optional[str]:
     """Called on every run: note a state the app has just detected, and
     complete the running mission once its state holds and every question
@@ -784,14 +909,14 @@ def refresh(state: Dict[str, Any], f: Facts, now=None) -> Optional[str]:
     if m is None:
         return None
     found = detected(m, f)
-    if found is None:
+    # On the mission's own sample only: a rename or a filter on another
+    # log is not this mission's work.
+    if found is None or not on_log(f, m.log):
         return None
     if m.done is not None and m.id not in state.setdefault("detected", []):
         state["detected"].append(m.id)
         record(state, m.id, "detected", found, now=now)
-    answers = state.get("answers") or {}
-    if all((answers.get(str(i)) or {}).get("right")
-           for i in range(len(m.questions))):
+    if all(solved(state, m, f, i) for i in range(len(m.questions))):
         state["done"][m.id] = _now(now)
         record(state, m.id, "completed", now=now)
         return m.id
@@ -863,7 +988,8 @@ def load(data: bytes) -> Dict[str, Any]:
         state["done"] = {str(k): str(v) for k, v in dict(raw["done"]).items()
                          if by_id(str(k))}
         state["events"] = [
-            {"t": str(e["t"]), "mission": str(e["mission"]),
+            {**({"id": str(e["id"])[:32]} if e.get("id") else {}),
+             "t": str(e["t"]), "mission": str(e["mission"]),
              "stage": str(e.get("stage", "")), "event": str(e["event"]),
              "detail": str(e.get("detail", ""))}
             for e in list(raw["events"]) if str(e.get("event")) in EVENTS]
@@ -872,10 +998,27 @@ def load(data: bytes) -> Dict[str, Any]:
         raise ValueError("This progress file is damaged and cannot be read.")
 
 
+def _event_keys(events: Iterable[Mapping[str, Any]]) -> List[Any]:
+    """One key per event, the same wherever the event travels: its id, or
+    for an event written before ids existed its content and its rank among
+    the identical ones of its file (two attempts in the same second are
+    two events)."""
+    seen: Dict[Any, int] = {}
+    keys: List[Any] = []
+    for e in events:
+        if e.get("id"):
+            keys.append(("id", e["id"]))
+            continue
+        base = (e["t"], e["mission"], e["event"], e["detail"])
+        seen[base] = seen.get(base, 0) + 1
+        keys.append((*base, seen[base]))
+    return keys
+
+
 def merge(state: Dict[str, Any], other: Mapping[str, Any]) -> int:
     """Add a loaded state to ``state``; returns how many missions it added.
-    Events are merged without duplicates, so loading a file twice changes
-    nothing the second time."""
+    Every event is kept once: loading a file twice changes nothing the
+    second time, and two identical attempts stay two."""
     added = 0
     for k, when in (other.get("done") or {}).items():
         if k not in state["done"]:
@@ -887,10 +1030,9 @@ def merge(state: Dict[str, Any], other: Mapping[str, Any]) -> int:
         state["learner"] = other["learner"]     # carry on as that learner
     if other.get("name") and not state.get("name"):
         state["name"] = other["name"]
-    seen = {(e["t"], e["mission"], e["event"], e["detail"])
-            for e in state["events"]}
-    for e in other.get("events") or ():
-        key = (e["t"], e["mission"], e["event"], e["detail"])
+    seen = set(_event_keys(state["events"]))
+    theirs = list(other.get("events") or ())
+    for e, key in zip(theirs, _event_keys(theirs)):
         if key not in seen:
             seen.add(key)
             state["events"].append(dict(e))
@@ -1010,11 +1152,11 @@ thead th{{background:#f5effc;color:#4a2380}}
 <h2 style="font-size:17px">What was done, and when</h2>
 <table><thead><tr><th scope="col">Activity</th><th scope="col">Stage</th>
 <th scope="col">Start (UTC)</th><th scope="col">End (UTC)</th>
-<th scope="col">Answers</th><th scope="col">Wrong</th></tr></thead>
+<th scope="col">Answers given</th><th scope="col">Wrong ones</th></tr></thead>
 <tbody>{rows or '<tr><td>Nothing yet.</td><td></td><td></td><td></td><td></td><td></td></tr>'}</tbody></table>
 <p class="m">Times come from the clock of the computer that ran the app. The
-activity log (CSV) holds the same work as finer events, with the learner id
-as the case.</p>
+activity log (CSV) holds the same work as finer events, each answer chosen
+among them, with the learner id as the case.</p>
 </body></html>
 """
 
@@ -1045,6 +1187,12 @@ BADGES: Tuple[Tuple[str, str, str, str, Callable[[Mapping], bool]], ...] = (
      '<path d="M4 5h16v11H10l-6 4z"/><path d="M8 9h8M8 12h5"/>',
      _stage_done("share")),
 )
+
+
+#: The stage whose completion earns each badge.
+BADGE_STAGE: Dict[str, str] = {
+    "opener": "open", "gardener": "prepare", "cartographer": "mine",
+    "analyst": "explain", "detective": CASE, "storyteller": "share"}
 
 
 def earned(state: Mapping[str, Any]) -> List[str]:

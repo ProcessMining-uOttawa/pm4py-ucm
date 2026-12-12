@@ -128,7 +128,7 @@ def _solve(page, mission_id, expected=()):
         for label in tries:
             one = answers.filter(has_text=re.compile(
                 rf"^\s*{re.escape(label)}\s*$"))
-            wrong = strip.get_by_text(f"Not {label}.")
+            wrong = strip.get_by_text(f"it is not {label}.")
             for _attempt in range(5):
                 # Never while the app runs (it may be mining again after a
                 # filter): a click then restarts the run and is lost.
@@ -168,12 +168,13 @@ def play_open_sample(page):
     _solve(page, "open_sample", expected=("5,600",))
 
 
-def play_questions_only(mission_id):
+def play_questions_only(mission_id, expected=()):
     """A mission whose state already holds on the open sample: its
-    questions are what is left."""
+    questions are what is left. ``expected``: the answers known for the
+    sample as it opens (the unit tests compute the others)."""
     def play(page):
         _start(page, mission_id)
-        _solve(page, mission_id)
+        _solve(page, mission_id, expected=expected)
     return play
 
 
@@ -239,15 +240,16 @@ def play_rename(page, tmp_path_factory):
     _complete(page, "rename")
 
 
-def play_complete_cases(page):
-    _start(page, "complete_cases")
-    starts = page.locator(".st-key-fw_starts input")
-    _go(page, "complete_cases", starts)
-    starts.first.click()
-    page.keyboard.press("Enter")            # the first, most frequent start
-    page.keyboard.press("Escape")
+def play_variants(page):
+    _start(page, "variants")
+    share = page.locator(".st-key-fw_vpct input")
+    _go(page, "variants", share)
+    share.first.fill("80")                  # the variants of 80 % of the cases
+    share.first.press("Enter")
+    _dialog(page).get_by_text(re.compile(
+        r"ranks 1–\d{1,2} cover")).first.wait_for(timeout=60000)
     _apply_filters(page)
-    _solve(page, "complete_cases")
+    _complete(page, "variants")
 
 
 def play_pseudonymise(page):
@@ -257,7 +259,19 @@ def play_pseudonymise(page):
     toggle.first.click()
     _idle(page)
     _apply_filters(page)
+    # Case IDs and resources only: the map's performers are roles, still
+    # named. The mission waits.
+    _idle(page, timeout=300000)
+    text = _strip(page).first.inner_text()
+    assert "Not detected yet" in text and "Mission complete" not in text
+    roles = page.locator(".st-key-fw_priv_roles label")
+    _go(page, "pseudonymise", roles)
+    roles.first.click()
+    _idle(page)
+    _apply_filters(page)
     _complete(page, "pseudonymise")
+    assert "the performers on the map are pseudonyms" in _strip(
+        page).first.inner_text()
 
 
 def play_noise(page):
@@ -381,8 +395,8 @@ def play_case_wide(page):
 #: The order of play, and each mission's journey.
 ORDER = (
     ("open_sample", play_open_sample),
-    ("columns", play_questions_only("columns")),
-    ("read_map", play_questions_only("read_map")),
+    ("columns", play_questions_only("columns", ("org:role",))),
+    ("read_map", play_questions_only("read_map", ("4,990",))),
     ("maps", play_questions_only("maps")),
     ("slowest", play_view("slowest", None)),
     ("price", play_view("price", None)),
@@ -396,7 +410,7 @@ ORDER = (
     ("save", play_save),
     ("dashboard", play_dashboard),
     ("rename", play_rename),
-    ("complete_cases", play_complete_cases),
+    ("variants", play_variants),
     ("pseudonymise", play_pseudonymise),
     ("noise", play_noise),
     ("family", play_view("family", None)),
@@ -421,9 +435,10 @@ def test_mission(page, tmp_path_factory, mission_id, play):
         play(page, tmp_path_factory)
     else:
         play(page)
-    # The window counts it.
+    # The window counts it: one more than before, exactly.
+    done = [m for m, _ in _PLAYED].index(mission_id) + 1
     counted = page.locator('[class*="st-key-tut_btn_"]').filter(
-        has_text=re.compile(r"\d+ of \d+"))
+        has_text=re.compile(rf"\b{done} of {len(t.ALL)}\b"))
     counted.first.wait_for(timeout=60000)
 
 

@@ -386,26 +386,35 @@ def _open_tutorial(page, tab=None):
         tabs.first.click()
 
 
-def test_tutorial_progress_loads_from_a_file_and_survives_a_reload(
-        page, tmp_path):
-    """The tutorial's progress (#299, #300): a progress file loaded under
-    *My journey* adds its missions; the browser keeps them through a page
-    reload; *Reset my progress…* forgets them there too."""
+TUT_UPLOAD = '[class*="st-key-tut_upload_"] input[type="file"]'
+
+
+def _progress_file(tmp_path):
+    """A progress file with one mission done (*Rename an activity*)."""
     import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "web"))
     from ucm_app import tutorial as t
     state = t.new_state()
     t.start(state, "rename")
-    assert t.refresh(state, {"renamed": True}) == "rename"
+    assert t.refresh(state, {"has_log": True, "sample": t.SAMPLE,
+                             "renamed": True}) == "rename"
     path = tmp_path / "pm4py-ucm-tutorial.progress"
     path.write_bytes(t.dump(state))
+    return path
+
+
+def test_tutorial_progress_loads_from_a_file_and_survives_a_reload(
+        page, tmp_path):
+    """The tutorial's progress (#299, #300): a progress file loaded under
+    *My journey* adds its missions; the browser keeps them through a page
+    reload; *Reset my progress…* forgets them there too."""
+    path = _progress_file(tmp_path)
 
     count = page.locator(".st-key-tut_count")
     _open_tutorial(page, tab="My journey")
     assert "0 of" in count.first.inner_text()
-    page.locator('.st-key-tut_upload input[type="file"]').set_input_files(
-        str(path))
+    page.locator(TUT_UPLOAD).set_input_files(str(path))
     page.get_by_text("Loaded: 1 mission").first.wait_for(timeout=60000)
     count.filter(has_text="1 of").first.wait_for(timeout=60000)
     # Closing the window runs the app: the button counts the mission and
@@ -426,8 +435,10 @@ def test_tutorial_progress_loads_from_a_file_and_survives_a_reload(
     _close_window(page)
     page.wait_for_function("k => localStorage.getItem(k) === null",
                            arg=TUT_KEY, timeout=60000)
-    assert "You have done" not in page.locator(
-        ".st-key-tut_invite").first.inner_text()
+    # Once the run that closing asks for is over: the browser's copy is
+    # cleared by the window itself, before that.
+    page.locator(".st-key-tut_invite").filter(
+        has_not_text="You have done").first.wait_for(timeout=60000)
 
 
 def test_a_tutorial_question_takes_a_wrong_then_the_right_answer(page):
@@ -452,7 +463,82 @@ def test_a_tutorial_question_takes_a_wrong_then_the_right_answer(page):
             rf"^\s*{re.escape(text)}\s*$"))
 
     _idle(page)
-    _click_until(page, exactly(wrong), strip.get_by_text(f"Not {wrong}"))
+    _click_until(page, exactly(wrong),
+                 strip.get_by_text(f"Good try, but it is not {wrong}."))
+    assert "Here is a clue" in strip.first.inner_text()
     _idle(page)
     _click_until(page, exactly("5,600"),
                  strip.get_by_text("Mission complete"))
+    # Why it counted, and why it matters.
+    text = strip.first.inner_text()
+    assert "you answered 5,600" in text and "Why it matters." in text
+    assert "Open: 1 of 3" in text
+
+
+def test_a_load_and_a_reset_are_kept_before_the_window_closes(page, tmp_path):
+    """What the Tutorial window loads or resets reaches the browser's copy
+    while the window is still open (release review, 2026-12-12): a page
+    reloaded with the window open keeps a loaded file, and a reset stays a
+    reset, also with the file still in the uploader."""
+    path = _progress_file(tmp_path)
+    count = page.locator(".st-key-tut_count")
+    _open_tutorial(page, tab="My journey")
+    page.locator(TUT_UPLOAD).set_input_files(str(path))
+    page.get_by_text("Loaded: 1 mission").first.wait_for(timeout=60000)
+    # Not closed: the window itself wrote it.
+    page.wait_for_function(
+        "k => (localStorage.getItem(k) || '').startsWith('PM4Py-UCM')",
+        arg=TUT_KEY, timeout=60000)
+    page.reload()
+    _open_tutorial(page, tab="My journey")
+    count.filter(has_text="1 of").first.wait_for(timeout=60000)
+
+    # The file again, left in the uploader; then a reset.
+    page.locator(TUT_UPLOAD).set_input_files(str(path))
+    page.get_by_text("Loaded: nothing new").first.wait_for(timeout=60000)
+    _idle(page)
+    page.get_by_text("Reset my progress").first.click()
+    page.locator(".st-key-tut_small_reset button").first.click()
+    count.filter(has_text="0 of").first.wait_for(timeout=60000)
+    page.wait_for_function("k => localStorage.getItem(k) === null",
+                           arg=TUT_KEY, timeout=60000)
+    _idle(page)
+    assert "0 of" in count.first.inner_text()       # not loaded again
+    page.reload()
+    _open_tutorial(page, tab="My journey")
+    _idle(page)
+    assert "0 of" in count.first.inner_text()
+    assert page.evaluate("k => localStorage.getItem(k)", TUT_KEY) is None
+
+
+def test_a_mission_never_replaces_an_open_log_unasked(page):
+    """A mission started while another log is open leaves that log alone
+    (release review, 2026-12-12): the strip names it, says to save first,
+    and only its button opens the claims sample."""
+    other = page.locator(".st-key-start_open_RefundProcess button")
+    other.first.wait_for(timeout=120000)
+    _idle(page)
+    # A table: the Open window asks about its columns first.
+    go = page.locator(".st-key-open_cols_go button")
+    _click_until(page, other, go, tries=10)
+    _idle(page, timeout=120000)
+    _click_until(page, go, page.locator(".st-key-model_toolbar"), tries=10)
+    _idle(page, timeout=240000)
+    opener = page.locator('[class*="st-key-tut_btn_"] button:visible')
+    row = page.locator('[class*="st-key-tut_m_columns"] button')
+    _click_until(page, opener, row)
+    assert "RefundProcess" in page.get_by_role("dialog").first.inner_text()
+    row.first.click()
+    strip = page.locator(".st-key-tut_strip")
+    strip.get_by_text("Opening the sample replaces it").first.wait_for(
+        timeout=120000)
+    _idle(page, timeout=240000)
+    text = strip.first.inner_text()
+    assert "RefundProcess" in text and "Save" in text
+    assert "Detected" not in text           # nothing is checked on this log
+    go = page.locator(".st-key-tut_go_sample button")
+    import re
+    _click_until(page, go, strip.get_by_text(re.compile("Detected: ")),
+                 tries=8)
+    _idle(page, timeout=240000)
+    assert "replaces it" not in strip.first.inner_text()

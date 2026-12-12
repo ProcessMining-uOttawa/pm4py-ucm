@@ -21,10 +21,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Progress file**, to carry progress to another browser or a later
   visit; a readable **summary**; and an **activity log** (CSV) of
   timestamped events that opens as an event log (#300, #301).
-- **Progress is kept** in the browser (it survives a page reload) and in a
-  saved project; *Reset my progress…* forgets it in both the session and
-  the browser. A project's progress is taken only by a session that has
-  none, or by the learner who saved it (#299).
+- **Progress is kept** in the browser (it survives a page reload), and in
+  a saved project when *Include my tutorial progress* is ticked in Save…
+  (off by default: it names a learner). *Reset my progress…* forgets it
+  in both the session and the browser. A project's progress is taken only
+  by a session that has none, or by the learner who saved it (#299).
+- **Kind feedback**: a wrong answer gets a clue and another go; a
+  completed mission is congratulated, with what the app saw, what was
+  answered, why the feature matters and the badge earned.
+- Review of the tutorial before the release (2026-12-12), all fixed:
+  the count of fitting cases was wrong once infrequent paths had dropped
+  cases (it mixed the log's count with the replay's); a mission never
+  replaces an open log by itself any more, and counts only on the sample
+  itself; a load or a reset in the window is written to the browser at
+  once, and a file left in the uploader is not loaded again after a
+  reset; *Pseudonymise the performers* wants the performers hidden, not
+  only the case IDs; an answer is asked again when the log changed under
+  it; two identical attempts in one second stay two through a merge. The
+  mission on start and end activities, which changed nothing on this
+  log, gives way to **Keep the main variants**.
 - A **"Did you know?" tip** whose feature has a mission links to that
   mission (#297).
 - **Check again**, in the mission strip, for a step done inside a view

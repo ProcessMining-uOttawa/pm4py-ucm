@@ -91,10 +91,13 @@ def claims_facts():
     f["split_verdict"] = ("Channel", "split or family")
     f["case_attributes"] = (("Channel", 3), ("Region", 4), ("Product", 5))
     # A session that has done everything, on this log.
-    f.update(log_name="ClaimsPaymentLog.zip", table_pending=False, mined=True,
-             fit_ratio=0.96, n_unfit=224, n_maps=6, n_nodes=107,
-             performer_attr="org:role", endpoints_on=True, renamed=True,
-             privacy_on=True, overlay_heat=True, cost_columns=COSTS,
+    f.update(log_name="ClaimsPaymentLog.zip", sample=t.SAMPLE,
+             table_pending=False, mined=True,
+             fit_ratio=0.96, n_unfit=224, fit_total=5600, fit_cases=5376,
+             n_maps=6, n_nodes=107,
+             performer_attr="org:role", variant_filter=True, renamed=True,
+             privacy_on=True, privacy_performers=True, overlay_heat=True,
+             cost_columns=COSTS,
              split_attr="Channel", ever_saved=True, notation="UCM",
              dashboards=1,
              views_seen=("Model", "Scenarios", "Family", "Organisation",
@@ -155,14 +158,13 @@ def test_the_advisor_question_names_its_first_attribute(claims_facts):
         o for o in options if o != right]
     f = dict(claims_facts, split_verdict=("case:Channel", "split"),
              case_attributes=(("Channel", 3), ("Region", 4)))
-    assert t.ask(t.by_id("case_split"), f, 0) == (
-        t.ask(t.by_id("case_split"), f, 0))
+    assert t.ask(t.by_id("case_split"), f, 0)[1] == "case:Channel"
     assert sorted(t.ask(t.by_id("case_split"), f, 0)[0]) == [
         "Region", "case:Channel"]
 
 
 def test_the_wide_case_file_reads_the_converted_log():
-    f = {"has_log": True, "log_name": "ClaimsWide.csv", "n_cases": 5600,
+    f = {"has_log": True, "sample": t.WIDE, "n_cases": 5600,
          "n_events": 40000, "n_activities": 9, "table_pending": False}
     m = t.by_id("case_wide")
     assert m.id in t.OPENS_ITS_LOG and t.detected(m, f)
@@ -178,7 +180,7 @@ def test_the_order_of_the_options_is_stable(claims_facts):
 def test_the_wide_mission_wants_the_wide_sample(claims_facts):
     m = t.by_id("wide_table")
     assert t.detected(m, claims_facts) is None
-    f = dict(claims_facts, log_name="ClaimsWide.csv", n_cases=400,
+    f = dict(claims_facts, sample=t.WIDE, n_cases=400,
              n_events=2000, n_activities=6)
     assert t.detected(m, f)
     assert t.ask(m, f, 0)[1] == "2,000"
@@ -379,3 +381,120 @@ def test_tips_link_only_to_missions_that_exist():
     wide = next(tip for tip in tips.all_tips() if "wide table" in tip)
     assert t.mission_for_tip(wide).id == "wide_table"
     assert t.mission_for_tip("not a tip") is None
+
+
+# ---- what the 0.10 release review found (2026-12-12) --------------------------
+
+def test_the_fit_counts_are_the_replays_own_after_cases_are_dropped(
+        claims_facts):
+    """With *Drop the cases on removed paths*, the map is mined and
+    replayed on fewer cases than the log holds: 5,600 in the log, 5,496
+    replayed, 598 of them not fitting. The answer is 4,898, not 5,002."""
+    f = dict(claims_facts, n_cases=5600, fit_total=5496, fit_cases=4898,
+             n_unfit=598, fit_ratio=4898 / 5496)
+    options, right = t.ask(t.by_id("read_map"), f, 0)
+    assert right == "4,898" and "5,002" not in options
+    assert set(options) == {"4,898", "598", "5,496", "5,600"}
+    options, right = t.ask(t.by_id("case_unfit"), f, 0)
+    assert right == "598" and set(options) == {"598", "4,898", "5,496"}
+    # Nothing dropped: the two totals are one.
+    f = dict(claims_facts, n_cases=5600, fit_total=5600, fit_cases=4990,
+             n_unfit=610)
+    assert t.ask(t.by_id("read_map"), f, 0)[1] == "4,990"
+
+
+def test_another_log_with_the_samples_name_earns_nothing(claims_facts):
+    """The open log must BE the sample (the app compares the bytes): a
+    file that shares its name, or any other log, completes no mission."""
+    other = dict(claims_facts, sample="", log_name="ClaimsPaymentLog_2026.csv")
+    assert not t.on_log(other, t.SAMPLE) and t.on_log(claims_facts, t.SAMPLE)
+    for mid in ("rename", "save", "open_sample"):
+        s = t.new_state()
+        t.start(s, mid, now=_at(0))
+        assert t.refresh(s, other, now=_at(1)) is None, mid
+        assert not s["done"] and "detected" not in [
+            e["event"] for e in s["events"]], mid
+    s = t.new_state()
+    t.start(s, "rename", now=_at(0))
+    assert t.refresh(s, claims_facts, now=_at(1)) == "rename"
+
+
+def test_an_answer_stands_only_while_it_is_still_right(claims_facts):
+    """A right answer given before a filter changed the numbers does not
+    complete the mission afterwards."""
+    m = t.by_id("case_cost")
+    before = dict(claims_facts, tut_costliest=(("A", 10.0), ("B", 5.0)),
+                  tut_performer_cost=(("P", 9.0), ("Q", 4.0)))
+    after = dict(before, tut_costliest=(("B", 9.0), ("A", 6.0)))
+    s = t.new_state()
+    t.start(s, m.id, now=_at(0))
+    assert t.answer(s, before, 0, "A", now=_at(1)) is True
+    assert t.solved(s, m, before, 0) and not t.solved(s, m, after, 0)
+    assert t.answer(s, after, 1, "P", now=_at(2)) is True
+    assert t.refresh(s, after, now=_at(3)) is None          # A no longer leads
+    assert t.answer(s, after, 0, "B", now=_at(4)) is True
+    assert t.refresh(s, after, now=_at(5)) == m.id
+
+
+def test_two_identical_attempts_stay_two_through_a_merge(claims_facts):
+    now = dt.datetime(2026, 12, 9, 14, 0, 0, 100000, tzinfo=dt.timezone.utc)
+    s = t.new_state()
+    t.start(s, "slowest", now=now)
+    options, right = t.ask(t.by_id("slowest"), claims_facts, 0)
+    wrong = next(o for o in options if o != right)
+    t.answer(s, claims_facts, 0, wrong, now=now)
+    t.answer(s, claims_facts, 0, wrong, now=now.replace(microsecond=850000))
+    assert len(s["events"]) == 3
+    assert len({e["id"] for e in s["events"]}) == 3
+    saved = t.load(t.dump(s))
+    mine = t.new_state()
+    t.merge(mine, saved)
+    assert len(mine["events"]) == 3
+    t.merge(mine, saved)                                    # a second import
+    assert len(mine["events"]) == 3
+    # A file written before events had an id: the same holds.
+    old = t.load(t.dump(s))
+    for e in old["events"]:
+        e.pop("id")
+    mine = t.new_state()
+    t.merge(mine, old)
+    t.merge(mine, old)
+    assert len(mine["events"]) == 3
+
+
+@pytest.mark.parametrize("privacy, attr, hidden", [
+    ({"cases": True, "resources": False, "roles": False}, "org:role", False),
+    ({"cases": True, "resources": True, "roles": False}, "org:role", False),
+    ({"cases": True, "resources": True, "roles": True}, "org:role", True),
+    ({"cases": True, "resources": True}, "org:resource", True),
+    ({"cases": True, "attributes": (("Team", "pseudonymise"),)}, "Team", True),
+    ({"cases": True, "attributes": (("Team", "bin"),)}, "Team", False),
+    ({"resources": True, "roles": False}, "org:resource, org:role", False),
+    (None, "org:role", False), ({"roles": True}, "", False),
+])
+def test_the_privacy_mission_wants_the_performers_hidden(privacy, attr,
+                                                         hidden):
+    """Pseudonymising the case IDs alone leaves the performers' names."""
+    spec = tuple(sorted(privacy.items())) if privacy else None
+    assert t.performers_hidden(spec, attr) is hidden
+    m = t.by_id("pseudonymise")
+    f = {"has_log": True, "sample": t.SAMPLE, "privacy_on": bool(privacy),
+         "privacy_performers": t.performers_hidden(spec, attr)}
+    assert (t.detected(m, f) is not None) is hidden
+
+
+def test_a_wrong_answer_gets_a_clue_and_a_mission_its_reason():
+    text = t.retry("Close Claim", "Look at the darkest activity.")
+    assert "Close Claim" in text and "Look at the darkest activity." in text
+    assert text.startswith("Good try") and "another go" in text
+    for m in t.ALL:
+        assert len(t.why(m)) > 40, f"{m.id}: no reason given"
+    assert set(t.WHY) == {m.id for m in t.ALL}
+    assert set(t.BADGE_STAGE) == {b[0] for b in t.BADGES}
+    s = t.new_state()
+    assert t.praise(s).endswith("!")
+
+
+def test_the_maps_mission_covers_both_notations():
+    goal = t.by_id("maps").goal
+    assert "stub" in goal and "call activity" in goal and "BPMN" in goal

@@ -811,15 +811,19 @@ def _guide_log_facts(log_bytes: bytes, log_kind: str, csv_columns,
 def _tutorial_log_facts(log_bytes: bytes, log_kind: str, csv_columns,
                         filter_spec: Tuple, _file_hash: str,
                         cost_columns: Tuple = (), resource_attribute: str = "",
-                        calendar_json: str = ""):
+                        calendar_json: str = "",
+                        dropped_case_ids: Tuple[str, ...] = ()):
     """The ranked lists the tutorial's questions read (#294):
     ``ucm_app.tutorial.log_facts`` on the log as ``filter_spec`` leaves it,
     with the performer attribute, cost columns and calendar in force, so
-    the right answers are the numbers the views show."""
+    the right answers are the numbers the views show. Without
+    ``dropped_case_ids``, the cases the *Infrequent paths* controls
+    dropped: the map and its overlay are not about them."""
     import json
     from ucm_app.tutorial import log_facts
-    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
-                          _file_hash)
+    df = _without_cases(_filtered_log_df(
+        log_bytes, log_kind, csv_columns, filter_spec, _file_hash),
+        dropped_case_ids)
     return log_facts(df, cost_columns, resource_attribute or None,
                      json.loads(calendar_json) if calendar_json else None)
 

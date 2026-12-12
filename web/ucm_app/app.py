@@ -3752,6 +3752,12 @@ def _open_wide_step():
         # The converted event log is the log of record from here on, as if
         # that CSV had been uploaded.
         _accept_log_bytes(got["name"], got["csv"])
+        # The tutorial's wide missions: this log is the bundled wide
+        # sample, converted (its bytes are new, its origin is not).
+        if _sample_has_layout(held["name"], held["data"]):
+            ss["_tut_wide_hash"] = ss.get("log_hash")
+        else:
+            ss.pop("_tut_wide_hash", None)
         _seed_csv_state(got["mapping"],
                         _normalise_log(got["name"], got["csv"])[3])
         _close_open_window(ss.get("log_name"))
@@ -4223,6 +4229,7 @@ _TUT_CSS = """
   padding:10px 14px}
 .st-key-tut_strip .pm-tut-k,.st-key-tut_invite .pm-tut-k,
 .pm-tut-k{color:var(--pm-tut-fg,#4a2380);font-weight:700}
+.pm-tut-big{font-size:1.15rem}
 [class*="st-key-tut_go_"] button,[class*="st-key-tut_small_"] button{
   border-color:var(--pm-tut-bd,#6b36a8);color:var(--pm-tut-fg,#4a2380)}
 [class*="st-key-tut_main_"] button{
@@ -4271,6 +4278,17 @@ def _tut_facts() -> Dict[str, Any]:
     except Exception:
         return {"has_log": True, "log_name": ss.get("log_name")}
     f.setdefault("log_name", ss.get("log_name"))
+    f["sample"] = _tut_sample_label()
+    m = g.get("mined") or {}
+    # The replay's own two counts: with *Drop the cases on removed paths*
+    # the map is mined and replayed on fewer cases than the log holds.
+    fit = m.get("fit") or {}
+    if fit.get("total_cases"):
+        f["fit_total"] = int(fit["total_cases"])
+        f["fit_cases"] = int(fit.get("fitting_cases") or 0)
+    f["privacy_performers"] = _tut.performers_hidden(
+        dict(g.get("filter_spec") or ()).get("pseudonymise"),
+        g.get("resource_attribute"))
     # The view this run shows counts as seen now: the guide notes it once
     # the bar is drawn, after the tick, and the strip would say "not
     # detected yet" on the very view the mission asked for until the next
@@ -4282,18 +4300,24 @@ def _tut_facts() -> Dict[str, Any]:
     _snap = ss.get("dashboards_snapshot") or {}
     f["dashboards"] = max(int(f.get("dashboards") or 0), len(
         ((_snap.get("registry") or {}).get("dashboards")) or ()))
+    # The ranked lists cost a pass over the log: only while a mission with
+    # questions is running, and on the cases the map is about (without
+    # those the infrequent paths dropped), like the overlay.
+    running = _tut.by_id((_tut_state(create=False) or {}).get("active") or "")
+    if running is None or not running.questions:
+        return f
     try:
         f.update(_tutorial_log_facts(
             log_bytes, log_kind, csv_columns, g.get("filter_spec") or (),
             file_hash, tuple(g.get("cost_columns") or ()),
             str(g.get("resource_attribute") or ""),
-            str(g.get("clock_calendar_json") or "")))
+            str(g.get("clock_calendar_json") or ""),
+            tuple(m.get("dropped_case_ids") or ())))
     except Exception:
         pass
     # The hand-over questions read the network the Organisation view
     # draws: only once that view asked for it (it is then cached).
     try:
-        m = g.get("mined") or {}
         if (ss.get(_handover_flag(file_hash)) and m.get("jucm")
                 and not g.get("split_attribute")
                 and str(g.get("resource_attribute") or "").strip()):
@@ -4306,6 +4330,34 @@ def _tut_facts() -> Dict[str, Any]:
     except Exception:
         pass
     return f
+
+
+def _tut_sample_label() -> str:
+    """The bundled sample the open log IS ("" for any other log): same
+    name and same bytes, as the project's own test, or the event log the
+    wide sample was converted to in this session. A log that only shares
+    a sample's name is not the sample."""
+    ss = st.session_state
+    if "log_bytes" not in ss:
+        return ""
+    name, fh = ss.get("log_name"), ss.get("log_hash")
+    if fh and ss.get("_tut_wide_hash") == fh:
+        return _tut.WIDE
+    for label, path in _sample_paths().items():
+        try:
+            if path.name == name and _sample_fingerprint(
+                    str(path), path.stat().st_mtime) == fh:
+                return label
+        except OSError:
+            continue
+    return ""
+
+
+def _tut_other_log(m) -> bool:
+    """Whether mission ``m`` runs on a sample and another log is open."""
+    ss = st.session_state
+    return ("log_bytes" in ss and m.id not in _tut.OPENS_ITS_LOG
+            and _tut_sample_label() != m.log)
 
 
 def _tut_ask() -> None:
@@ -4325,9 +4377,10 @@ def _tut_button(layout: str) -> None:
 
 
 def _tut_start(mission_id: str) -> None:
-    """Start a mission: it shows above the view. Every mission but the two
-    that are about opening a log first opens its sample when another log
-    (or none) is open."""
+    """Start a mission: it shows above the view. With no log open, every
+    mission but the three that are about opening one opens its sample. A
+    log that is open is never replaced here: the strip says so and offers
+    the sample, with a warning (the work on that log may not be saved)."""
     ss = st.session_state
     m = _tut.by_id(mission_id)
     if m is None:
@@ -4338,9 +4391,7 @@ def _tut_start(mission_id: str) -> None:
     _tut.start(s, mission_id)
     ss["_tut_collapsed"] = False
     ss.pop("_tut_just_done", None)
-    if mission_id not in _tut.OPENS_ITS_LOG and not _tut.on_log(
-            {"has_log": "log_bytes" in ss, "log_name": ss.get("log_name")},
-            m.log):
+    if mission_id not in _tut.OPENS_ITS_LOG and "log_bytes" not in ss:
         _start_open_sample(m.log)
 
 
@@ -4412,6 +4463,13 @@ def _tut_tick(facts) -> None:
         if finished:
             s["active"] = None
             ss["_tut_just_done"] = finished
+            ss["_tut_celebrate"] = finished
+            try:
+                st.toast(f"{_tut.praise(s)} Mission complete: "
+                         f"{_tut.by_id(finished).title}",
+                         icon=":material/celebration:")
+            except Exception:
+                pass
         elif checking and s.get("active"):
             # "Check again" and still nothing: what the browser holds (the
             # dashboards) reaches the app after this run. Its bridge runs
@@ -4442,10 +4500,38 @@ def _tut_strip(facts) -> None:
     with st.container(key="tut_strip"):
         if m is None:
             done, total = _tut.counts(s)
+            a, b = _tut.stage_counts(s, just.stage)
             st.markdown(
-                f'<span class="pm-tut-k">Mission complete</span> &nbsp; '
-                f"**{html.escape(just.title)}** &nbsp;·&nbsp; {done} of "
-                f"{total} done", unsafe_allow_html=True)
+                f'<span class="pm-tut-k pm-tut-big">:material/celebration: '
+                f"{_tut.praise(s)} Mission complete</span> &nbsp; "
+                f"**{html.escape(just.title)}**", unsafe_allow_html=True)
+            # Why it counted: what the app saw, and the answers given.
+            got = []
+            found = _tut.detected(just, facts)
+            if just.done is not None and found:
+                got.append(f"the app saw that {found}")
+            for i, q in enumerate(just.questions):
+                given = (s.get("answers") or {}).get(str(i)) or {}
+                if given.get("choice"):
+                    got.append(f"you answered *{given['choice']}* to "
+                               f"“{q.text}”")
+            if got:
+                st.markdown(":material/check_circle: " + "; ".join(got) + ".")
+            if _tut.why(just):
+                st.markdown(f":material/lightbulb: **Why it matters.** "
+                            f"{_tut.why(just)}")
+            badge = next((b_[1] for b_ in _tut.BADGES
+                          if _tut.BADGE_STAGE.get(b_[0]) == just.stage
+                          and b_[0] in _tut.earned(s)), None)
+            st.markdown(
+                (f":material/military_tech: **New badge: {badge}.** "
+                 if badge else "")
+                + f"{_tut.stage_label(just.stage)}: {a} of {b} · "
+                f"{done} of {total} in all"
+                + (" · the whole tutorial is done!" if done == total else ""))
+            if ss.pop("_tut_celebrate", None) == just.id and (
+                    badge or done == total):
+                st.balloons()
             nxt = _tut.next_mission(s, after=just.id)
             with st.container(horizontal=True, gap="small"):
                 if nxt is not None:
@@ -4479,8 +4565,13 @@ def _tut_strip(facts) -> None:
         wrong_log = (m.id not in _tut.OPENS_ITS_LOG
                      and not _tut.on_log(facts, m.log))
         if wrong_log:
-            st.caption(":material/info: This mission runs on the claims "
-                       "sample, and another log is open.")
+            if facts.get("has_log"):
+                st.markdown(
+                    ":material/warning: This mission runs on the claims "
+                    f"sample, and **{facts.get('log_name') or 'another log'}"
+                    "** is open. Opening the sample replaces it in this "
+                    "session: **Save…** your work first if you want to keep "
+                    "it. Nothing is checked on another log.")
             st.button("Open the claims sample", key="tut_go_sample",
                       on_click=_start_open_sample, args=(m.log,))
         found = _tut.detected(m, facts)
@@ -4503,7 +4594,7 @@ def _tut_strip(facts) -> None:
                     break
                 options, right = got
                 given = answers.get(str(i)) or {}
-                solved = bool(given.get("right"))
+                solved = _tut.solved(s, m, facts, i)
                 with st.container(horizontal=True, gap="small"):
                     for k, option in enumerate(options):
                         mark = "-right" if solved and option == right else ""
@@ -4512,10 +4603,17 @@ def _tut_strip(facts) -> None:
                             disabled=solved, on_click=_tut_answer,
                             args=(i, option))
                 if solved:
+                    st.markdown(f":material/check_circle: Right: "
+                                f"*{right}*.")
                     continue
-                if given:
-                    st.markdown(f":material/lightbulb: Not "
-                                f"*{given.get('choice')}*. {q.hint}")
+                if given and given.get("right"):
+                    st.markdown(
+                        ":material/sync: The log has changed since you "
+                        f"answered *{given.get('choice')}*: the numbers are "
+                        "not the same any more. Please answer again.")
+                elif given:
+                    st.markdown(":material/lightbulb: " + _tut.retry(
+                        str(given.get("choice")), q.hint))
                 open_question = True
                 break
         with st.container(horizontal=True, gap="small"):
@@ -4568,6 +4666,14 @@ def _tut_dialog(facts) -> None:
                     unsafe_allow_html=True)
     # Fixed labels: a tab whose label changes is a new tab to Streamlit,
     # and the window would jump back to the first one after a load.
+    if "log_bytes" in ss and _tut_sample_label() != _tut.SAMPLE:
+        st.caption(
+            f":material/info: The missions run on the claims sample, and "
+            f"**{ss.get('log_name')}** is open. Starting one does not "
+            "replace your log: the mission offers the sample, and says to "
+            "save your work first. Three missions have you open a log "
+            "yourself: *Open the claims sample*, *Convert the wide claims "
+            "table* and the case file *A table that is not a log*.")
     tab_m, tab_j = st.tabs(["Missions", "My journey"])
     with tab_m:
         cur = _tut.by_id(s.get("active") or "") or _tut.next_mission(s)
@@ -4581,14 +4687,6 @@ def _tut_dialog(facts) -> None:
                     unsafe_allow_html=True)
                 st.markdown(f"**{cur.title}** · about {cur.minutes} min")
                 st.caption(cur.story or cur.goal)
-                other = ("log_bytes" in ss and cur.id not in _tut.OPENS_ITS_LOG and not _tut.on_log(
-                        {"has_log": True, "log_name": ss.get("log_name")},
-                        cur.log))
-                if other:
-                    st.caption(
-                        f":material/warning: Starting opens the claims "
-                        f"sample in place of **{ss.get('log_name')}**. Save "
-                        "your work first if you want to keep it.")
                 if st.button("Continue" if running else "Start",
                              key="tut_main_start",
                              icon=":material/play_arrow:"):
@@ -4660,8 +4758,11 @@ def _tut_dialog(facts) -> None:
             help="One row per event (opened, answered, completed…), with "
                  "its time. The learner id is the case: logs collected "
                  "from a class open as one event log.")
-        up = st.file_uploader("Load a progress file…", key="tut_upload",
-                              type=None)
+        # A new uploader after a reset: the one that still held a file
+        # would load it again.
+        up = st.file_uploader(
+            "Load a progress file…", type=None,
+            key=f"tut_upload_{int(ss.get('_tut_upload_n') or 0)}")
         if up is not None:
             data = up.getvalue()
             mark = hashlib.sha256(data).hexdigest()
@@ -4690,7 +4791,36 @@ def _tut_dialog(facts) -> None:
                 ss["_tut_clear"] = uuid.uuid4().hex     # this browser's copy
                 ss.pop("_tut_just_done", None)
                 ss.pop("_tut_loaded", None)
+                ss.pop("tut_name", None)
+                ss["_tut_upload_n"] = int(ss.get("_tut_upload_n") or 0) + 1
                 st.rerun(scope="fragment")
+    # The browser's copy, written by the window itself: what was loaded,
+    # reset or named here is kept before the window says so, whether it is
+    # closed or the page reloaded next. (The app's own bridge, on the main
+    # path, does not run while only the window does.)
+    if _TUTBRIDGE_OK:
+        adopted = False
+        try:
+            # In a block of its own: the rule that hides a bridge hides the
+            # block around it, which would otherwise be the whole window.
+            with st.container():
+                value = _tutbridge.sync_progress(
+                    save=(_tut.dump(s).decode("ascii")
+                          if _tut.has_progress(s) else ""),
+                    clear_token=ss.get("_tut_clear", ""),
+                    have=bool(ss.get(_TUT_BROWSER_READ)),
+                    key="tutorial_bridge_window")
+            stored = _tutbridge.text(value)
+            if stored and not ss.get(_TUT_BROWSER_READ):
+                # The window was opened before the app had read what this
+                # browser holds: take it in here, like the app's bridge.
+                ss[_TUT_BROWSER_READ] = True
+                adopted = _tut.adopt(s, _tut.load(stored.encode("ascii")),
+                                     own=True) is not None
+        except Exception:  # a bridge hiccup must never break the window
+            pass
+        if adopted:
+            st.rerun(scope="fragment")
 
 
 def _tut_invitation() -> None:
@@ -4842,6 +4972,22 @@ def _save_window(doc, dash_snapshot):
     ss["_save_name_keep"] = name
     c_what.caption(_project_captures(doc, len(regs)))
     stem = _safe_download_name(name.strip() or "project", "")
+    # The tutorial's progress names a learner: it travels only when asked.
+    _ts = ss.get("_tut")
+    if _tut.has_progress(_ts) and st.checkbox(
+            "Include my tutorial progress", value=False, key="save_tutorial",
+            help="Off: the files below hold nothing of the tutorial. On: "
+                 "the settings file and the bundle (pseudonymised or not) "
+                 "also hold your random learner id"
+                 + (f", your name ({_ts.get('name')})" if _ts.get("name")
+                    else "")
+                 + ", the missions done and the timestamped history of "
+                 "what you did in the tutorial. Whoever opens the project "
+                 "with no progress of their own carries on as you. Leave it "
+                 "off for a project you hand out or submit."):
+        import dataclasses as _dc
+        doc = _dc.replace(doc, extra={
+            **(doc.extra or {}), "tutorial": _tut.dump(_ts).decode("ascii")})
 
     st.markdown("**Project — to resume later or share**")
     settings = _sessions.save_settings(doc)
@@ -9750,12 +9896,9 @@ with st.sidebar:
                 csv_columns=list(csv_columns) if csv_columns else None),
             config=_sessions.collect(_proj_values),
             dashboards=_dash_snapshot,
-            app_version=_version,
-            # The tutorial's progress travels with the project (#299),
-            # when there is any.
-            extra=({"tutorial": _tut.dump(
-                st.session_state["_tut"]).decode("ascii")}
-                if _tut.has_progress(st.session_state.get("_tut")) else {}))
+            # The tutorial's progress is added in the Save… window, and
+            # only when its box is ticked (#299).
+            app_version=_version)
     except Exception as _proj_exc:  # never let this break the rail
         _proj_error = _proj_exc
     _save_ctx.update(filter_spec=filter_spec, csv_columns=csv_columns,

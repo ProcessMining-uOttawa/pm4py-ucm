@@ -11,6 +11,12 @@ version, `ClaimsWide`, for the table conversion). It has its own button
 (purple, beside Next steps), its own window and its own state. Purple is
 the tutorial's colour and is used by nothing else in the app.
 
+To run it on your computer, from the repository:
+
+```
+python -m streamlit run web/streamlit_app_v7.py
+```
+
 ## For a learner
 
 - **Start page**: the card *Prefer to learn by doing?* opens the tutorial.
@@ -22,13 +28,28 @@ the tutorial's colour and is used by nothing else in the app.
   lets you try its feature, when there is one.
 - **A running mission** shows in a purple strip above the view: what to
   do, what the app has detected, and a question with a few answers to
-  choose from. *Collapse* folds it to one line; *Skip* goes to the next
-  mission; *Leave the tutorial* closes it and keeps your log as it is.
+  choose from. A wrong answer gets a clue and another go. *Collapse* folds
+  it to one line; *Skip* goes to the next mission; *Leave the tutorial*
+  closes it and keeps your log as it is.
+- **A completed mission** is congratulated: the strip says what the app
+  saw and what you answered, why the feature matters, and where you stand
+  in the stage. A stage finished earns a badge.
 - **My journey** (second tab of the window): the tutorial drawn as a Use
   Case Map, six badges, and the files below.
 
-Starting a mission opens the claims sample when another log is open; the
-window says so before you click.
+With no log open, starting a mission opens the claims sample. A log that
+is open is **never replaced by itself**, whichever way the mission starts
+(the window, *Skip*, *Next*): the strip names the open log, says to save
+your work first, and offers **Open the claims sample**. Until then nothing
+is checked: a mission counts only on the sample itself (the same bytes),
+not on a log that shares its name. Three missions have you open a log
+yourself and never open one for you: *Open the claims sample*, *Convert
+the wide claims table* and the case file *A table that is not a log*.
+
+A question is answered on the log as it is now. An answer given before a
+filter changed the numbers is asked again. With *Drop the cases on removed
+paths*, the counts of cases that fit are those of the cases the map was
+mined on, as the line above the map gives them.
 
 The app checks a mission whenever it runs, which is at every click. What
 happens inside a view without a click reaching the app (a dashboard added
@@ -41,19 +62,27 @@ Progress is kept in three places:
 
 - **this browser** (`localStorage`): it is still there after a page reload
   or on a later visit with the same browser;
-- **a saved project**: the settings file or the bundle carries it. Opening
-  a project brings its progress back when the session has none of its own,
-  or when the same learner saved it; somebody else's project does not
-  change yours;
+- **a saved project, when you ask for it**: *Include my tutorial progress*
+  in **Save…** is off by default. Ticked, the settings file and the bundle
+  (pseudonymised or not) carry your random learner id, the name you may
+  have typed, the missions done and their timestamped history. Opening
+  such a project brings its progress back when the session has none of
+  its own (which then carries on under that learner id), or when the same
+  learner saved it; somebody else's project does not change yours. Leave
+  the box unticked for a project you hand out to a class or submit;
 - **a progress file**, for another browser or computer.
 
-*Reset my progress…* forgets it in the session and in the browser, not in
-files already saved. Three downloads are under *My journey*:
+What the window loads, resets or names is written to the browser at once,
+before the window says so. *Reset my progress…* forgets it in the session
+and in the browser, not in files already saved, nor in a project of the
+browser's *Recent* list that was saved with the box ticked (*Clear this
+list*, in **Open…**, removes those). Three downloads are under *My
+journey*:
 
 | File | What it is |
 |---|---|
 | **Progress file** | What is done, and the events. Load it later, or in another browser, with *Load a progress file…*; loading adds to what is already done. |
-| **Summary** (HTML) | A readable page: counts per stage, badges, and one row per completed mission with its start, its end and its answers. Print it to PDF from the browser. |
+| **Summary** (HTML) | A readable page: counts per stage, badges, and one row per completed mission with its start, its end, and how many answers it took and how many were wrong. The answers themselves are in the activity log. Print it to PDF from the browser. |
 | **Activity log** (CSV) | One row per event, with its time. |
 
 The progress file is lightly scrambled (compressed, then base64) so that it
@@ -67,7 +96,9 @@ The events are `opened`, `detected` (the app saw the state the mission asks
 for), `answered` (with the choice, right or wrong), `show_me` (the
 mission's button was used), `skipped`, `left` and `completed`. The learner
 id is random; a name is optional and only printed on the summary. Times are
-those of the computer running the app, in UTC.
+those of the computer running the app, in UTC. Every event has an id of
+its own, so that two identical attempts in the same second stay two when
+files are merged, and loading a file twice adds nothing.
 
 Logs collected from a class, concatenated, open in PM4Py-UCM through the
 column mapping, with `learner` as the case and `timestamp` as the time:
@@ -98,20 +129,31 @@ a module without Streamlit, like `guide.py`:
   Nothing is typed in: the activity numbers come from
   `compute_performance_stats`, the source of the Performance overlay, on
   the log as the filters leave it;
-- a mission is complete when its state holds and its questions are
-  answered right.
+- a mission is complete when its state holds **on its own sample**
+  (`on_log`: the fact `sample`, which the app sets by comparing bytes) and
+  its questions are answered right **on the facts as they are now**
+  (`solved` compares the choice kept with today's right answer);
+- `WHY` says, per mission, why the feature matters (shown on completion);
+  a test wants one for every mission.
 
 The facts are those of Next steps (`_guide_facts` in `app.py`) plus the
-ranked lists of `tutorial.log_facts`, cached per filter
+replay's own counts (`fit_total`, `fit_cases`: not the log's case count,
+which is larger once infrequent paths dropped cases), whether the privacy
+step hides the performer attribute (`performers_hidden`), the ranked lists
+of `tutorial.log_facts`, cached per filter and without the dropped cases
 (`logdata._tutorial_log_facts`), and those of `tutorial.handover_facts`,
 read from the network the Organisation view draws once that view was
-opened.
+opened. The ranked lists are computed only while a mission with questions
+is running.
 
 The browser's copy goes through `web/tutorial_bridge`, a third invisible
 component like the recent-projects bridge. It answers once per page load,
 and only when the browser holds progress the app has not read (#282); a
-write is never acknowledged. In a project, the progress is the text of a
-progress file under the top-level key `tutorial`.
+write is never acknowledged. The Tutorial window draws a second instance
+of it, so that a load or a reset inside the window is written without
+waiting for the window to close. In a project, the progress is the text of
+a progress file under the top-level key `tutorial`, added by the Save…
+window when its box is ticked.
 
 `tutorial.TIP_MISSIONS` links a start-page tip to a mission, by the tip's
 source in `tips.sources()`; a test holds both ends to what exists.

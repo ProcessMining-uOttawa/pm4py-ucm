@@ -386,7 +386,10 @@ Two artifacts, one schema:
   unwrapped on upload, so the bundle holds the table itself); the zip's own
   DEFLATE does the compression, so there is no separate gzip step.
 
-`project.json`:
+`project.json` (the version 1 layout, as the V6 app wrote it; V7 writes
+`schema_version` 2 and refuses version 1, see §10; a V7 file may also hold
+a top-level `tutorial` string, the learner's progress, when the Save…
+window's box was ticked):
 
 ```jsonc
 {
