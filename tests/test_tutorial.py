@@ -364,6 +364,10 @@ def test_the_browser_bridge_keeps_text_only():
             / "index.html").read_text(encoding="utf-8")
     # One answer at most, and none for a write (#282).
     assert page.count("setValue({") == 1 and "if (!answered)" in page
+    # A render older than the last one acted on is ignored: an instance
+    # left behind cannot write back what another has reset.
+    assert "if (stale(a))" in page and page.index("if (stale(a))") < (
+        page.index("write(KEY, a.save)"))
 
 
 # ---- tips link to missions (#297) ---------------------------------------------

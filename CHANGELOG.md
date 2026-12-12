@@ -34,7 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cases (it mixed the log's count with the replay's); a mission never
   replaces an open log by itself any more, and counts only on the sample
   itself; a load or a reset in the window is written to the browser at
-  once, and a file left in the uploader is not loaded again after a
+  once (and a bridge left behind cannot write old progress back), and
+  a file left in the uploader is not loaded again after a
   reset; *Pseudonymise the performers* wants the performers hidden, not
   only the case IDs; an answer is asked again when the log changed under
   it; two identical attempts in one second stay two through a merge. The

@@ -2456,6 +2456,18 @@ def _run_recent_bridge() -> None:
 _TUT_PENDING, _TUT_BROWSER_READ = "_tut_pending", "_tut_browser_read"
 
 
+def _tut_bridge_rev(save: str, clear: str) -> Dict[str, Any]:
+    """The order of this session's bridge renders: its id, and a number
+    that grows whenever what is to be kept (or cleared) changes."""
+    ss = st.session_state
+    sid = ss.setdefault("_tut_sid", uuid.uuid4().hex[:12])
+    mark = hashlib.sha256(f"{clear}|{save}".encode("utf-8")).hexdigest()
+    if ss.get("_tut_rev_for") != mark:
+        ss["_tut_rev_for"] = mark
+        ss["_tut_rev"] = int(ss.get("_tut_rev") or 0) + 1
+    return {"session": sid, "seq": int(ss.get("_tut_rev") or 0)}
+
+
 @st.fragment
 def _run_tutorial_bridge() -> None:
     """Render the invisible tutorial bridge (#299): the browser keeps a
@@ -2467,7 +2479,8 @@ def _run_tutorial_bridge() -> None:
     save = _tut.dump(s).decode("ascii") if _tut.has_progress(s) else ""
     value = _tutbridge.sync_progress(
         save=save, clear_token=ss.get("_tut_clear", ""),
-        have=bool(ss.get(_TUT_BROWSER_READ)))
+        have=bool(ss.get(_TUT_BROWSER_READ)),
+        **_tut_bridge_rev(save, ss.get("_tut_clear", "")))
     if not ss.get(_BRIDGES_INLINE) and ss.get("_opening"):
         st.rerun()      # a click came in with the bridge's answer: see above
     stored = _tutbridge.text(value)
@@ -4804,12 +4817,13 @@ def _tut_dialog(facts) -> None:
             # In a block of its own: the rule that hides a bridge hides the
             # block around it, which would otherwise be the whole window.
             with st.container():
+                _save = (_tut.dump(s).decode("ascii")
+                         if _tut.has_progress(s) else "")
                 value = _tutbridge.sync_progress(
-                    save=(_tut.dump(s).decode("ascii")
-                          if _tut.has_progress(s) else ""),
-                    clear_token=ss.get("_tut_clear", ""),
+                    save=_save, clear_token=ss.get("_tut_clear", ""),
                     have=bool(ss.get(_TUT_BROWSER_READ)),
-                    key="tutorial_bridge_window")
+                    key="tutorial_bridge_window",
+                    **_tut_bridge_rev(_save, ss.get("_tut_clear", "")))
             stored = _tutbridge.text(value)
             if stored and not ss.get(_TUT_BROWSER_READ):
                 # The window was opened before the app had read what this

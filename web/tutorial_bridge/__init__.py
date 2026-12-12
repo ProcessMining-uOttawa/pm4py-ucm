@@ -36,7 +36,8 @@ def _declared():
 
 
 def sync_progress(*, save: str = "", clear_token: str = "",
-                  have: bool = False, key: str = "tutorial_bridge"
+                  have: bool = False, key: str = "tutorial_bridge",
+                  session: str = "", seq: int = 0
                   ) -> Optional[Dict[str, Any]]:
     """Render the invisible bridge.
 
@@ -50,11 +51,18 @@ def sync_progress(*, save: str = "", clear_token: str = "",
     acknowledged. Every answer asks for a rerun, and one that lands in the
     same instant as a click can cost that click (#282).
 
+    ``session`` and ``seq`` order the renders of one session (two
+    instances may be on the page, and Streamlit can render one again with
+    the arguments it had): the bridge ignores a render older than the last
+    one it acted on, so an instance left behind cannot write back what
+    another has reset.
+
     Returns ``{"text": ...}``, or ``None`` while there is nothing to read.
     """
     save = save if len(save) <= MAX_CHARS else ""
     return _declared()(save=save, clear_token=str(clear_token or ""),
-                      have=bool(have), key=key, default=None)
+                      have=bool(have), session=str(session or ""),
+                      seq=int(seq or 0), key=key, default=None)
 
 
 def text(value: Optional[Dict[str, Any]]) -> str:
