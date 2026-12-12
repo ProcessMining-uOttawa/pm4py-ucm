@@ -61,6 +61,17 @@ def _click_until(page, locator, appears, tries=6):
     raise AssertionError(page.locator("body").inner_text()[-1500:])
 
 
+def _idle(page, timeout=60000):
+    """Wait until the app is not running its script (best effort)."""
+    idle = page.locator(
+        '[data-testid="stApp"][data-test-script-state="notRunning"]')
+    try:
+        page.wait_for_timeout(300)
+        idle.first.wait_for(state="attached", timeout=timeout)
+    except Exception:   # noqa: BLE001 - an older Streamlit: go on
+        pass
+
+
 def _open_claims(page):
     """Open the claims sample from the start page; the model viewer's
     region, once the model is drawn."""
@@ -293,3 +304,307 @@ def test_projects_keep_their_dashboards_through_storage_and_reload(
     b = _saved_settings(page, "EUR")
     assert b["dashboards"]["registry"]["dashboards"][0]["name"] == \
         "Second board"
+
+
+def test_a_tutorial_mission_starts_and_completes(page):
+    """The tutorial (#293, #302): from the start page's invitation, a
+    mission started in the Tutorial window opens the claims sample and
+    shows in the purple strip above the view; it completes when the app
+    detects its state (here: the map switched to the UCM notation), and
+    the Tutorial button counts it."""
+    invite = page.locator(".st-key-tut_main_invite button")
+    invite.first.wait_for(timeout=120000)
+    mission = page.locator('[class*="st-key-tut_m_ucm"] button')
+    _click_until(page, invite, mission)
+    mission.first.click()
+    strip = page.locator(".st-key-tut_strip")
+    strip.first.wait_for(timeout=240000)
+    page.locator(".st-key-model_toolbar").first.wait_for(timeout=240000)
+    assert "See the map as a Use Case Map" in strip.first.inner_text()
+    done = strip.get_by_text("Mission complete")
+    # By role and text: Streamlit's radio is not the same element from
+    # one version to the next (1.57 and 1.68 differ), its label is.
+    radio = page.locator(".st-key-model_toolbar label").filter(
+        has=page.get_by_role("radio"))
+    deadline = time.monotonic() + 240
+    while not done.count():
+        # A pick that lands while the app reruns is lost and leaves the
+        # radio on UCM in the page (CI, 2026-12-11, all three engines):
+        # wait for the app to be idle, and pick BPMN again first when UCM
+        # already looks chosen.
+        _idle(page)
+        if done.count():
+            break
+        ucm = radio.filter(has_text="UCM").first
+        if ucm.locator("input").is_checked():
+            radio.filter(has_text="BPMN").first.click()
+            _idle(page)
+            ucm = radio.filter(has_text="UCM").first
+        ucm.click()
+        try:
+            done.first.wait_for(state="attached", timeout=20000)
+        except Exception:   # noqa: BLE001 - lost: pick again
+            pass
+        assert time.monotonic() < deadline, page.locator(
+            "body").inner_text()[-1500:]
+    counted = page.locator('[class*="st-key-tut_btn_wide"]', has_text="1 of")
+    counted.first.wait_for(timeout=60000)
+
+
+TUT_KEY = "pm4py-ucm:tutorial:v1"
+
+
+def _close_window(page):
+    """Close the open window with its own button, until it is gone. Not
+    Escape: with the focus in an uploader or a popover it closes that, or
+    nothing (Streamlit 1.68), and a first click may only close a popover."""
+    dialog = page.get_by_role("dialog")
+    close = page.locator('[data-testid="stDialog"] button[aria-label="Close"]')
+    deadline = time.monotonic() + 60
+    # A window closed in the instant its own rerun starts (after a load or
+    # a reset inside it) can lose the app's run that closing asks for: what
+    # it would have done then waits for the next click. A person takes
+    # longer than that to reach the button.
+    page.wait_for_timeout(1200)
+    while dialog.count():
+        _idle(page)
+        try:
+            close.first.click(timeout=5000)
+        except Exception:   # noqa: BLE001 - closed meanwhile
+            pass
+        page.wait_for_timeout(800)
+        assert time.monotonic() < deadline, "the window did not close"
+
+
+def _open_tutorial(page, tab=None):
+    invite = page.locator(".st-key-tut_main_invite button")
+    invite.first.wait_for(timeout=120000)
+    _idle(page)
+    tabs = page.get_by_role("tab", name="My journey")
+    _click_until(page, invite, tabs)
+    if tab:
+        tabs.first.click()
+
+
+TUT_UPLOAD = '[class*="st-key-tut_upload_"] input[type="file"]'
+
+
+def _progress_file(tmp_path):
+    """A progress file with one mission done (*Rename an activity*)."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "web"))
+    from ucm_app import tutorial as t
+    state = t.new_state()
+    t.start(state, "rename")
+    assert t.refresh(state, {"has_log": True, "sample": t.SAMPLE,
+                             "renamed": True}) == "rename"
+    path = tmp_path / "pm4py-ucm-tutorial.progress"
+    path.write_bytes(t.dump(state))
+    return path
+
+
+def test_tutorial_progress_loads_from_a_file_and_survives_a_reload(
+        page, tmp_path):
+    """The tutorial's progress (#299, #300): a progress file loaded under
+    *My journey* adds its missions; the browser keeps them through a page
+    reload; *Reset my progress…* forgets them there too."""
+    path = _progress_file(tmp_path)
+
+    count = page.locator(".st-key-tut_count")
+    _open_tutorial(page, tab="My journey")
+    assert "0 of" in count.first.inner_text()
+    page.locator(TUT_UPLOAD).set_input_files(str(path))
+    page.get_by_text("Loaded: 1 mission").first.wait_for(timeout=60000)
+    count.filter(has_text="1 of").first.wait_for(timeout=60000)
+    # Closing the window runs the app: the button counts the mission and
+    # the browser keeps it. Once the window's own rerun is over: closing
+    # it in the same instant can lose the app's run.
+    _close_window(page)
+    page.wait_for_function(
+        "k => (localStorage.getItem(k) || '').startsWith('PM4Py-UCM')",
+        arg=TUT_KEY, timeout=60000)
+    page.get_by_text("You have done 1 of").first.wait_for(timeout=60000)
+
+    page.reload()
+    _open_tutorial(page, tab="My journey")
+    count.filter(has_text="1 of").first.wait_for(timeout=60000)
+    page.get_by_text("Reset my progress").first.click()
+    page.locator(".st-key-tut_small_reset button").first.click()
+    count.filter(has_text="0 of").first.wait_for(timeout=60000)
+    _close_window(page)
+    page.wait_for_function("k => localStorage.getItem(k) === null",
+                           arg=TUT_KEY, timeout=60000)
+    # Once the run that closing asks for is over: the browser's copy is
+    # cleared by the window itself, before that.
+    page.locator(".st-key-tut_invite").filter(
+        has_not_text="You have done").first.wait_for(timeout=60000)
+
+
+def test_a_tutorial_question_takes_a_wrong_then_the_right_answer(page):
+    """A mission with a question (#294, #296): started from the Tutorial
+    window, *Open the claims sample* waits for the sample; its question
+    offers computed answers, a wrong one gets the hint, and the right one
+    (the log's 5,600 cases) completes the mission."""
+    _open_tutorial(page)
+    page.locator('[class*="st-key-tut_m_open_sample"] button').first.click()
+    strip = page.locator(".st-key-tut_strip")
+    strip.get_by_text("Not detected yet").first.wait_for(timeout=60000)
+    _open_claims(page)
+    answers = strip.locator('[class*="st-key-tut_ans_open_sample_0_"] button')
+    answers.first.wait_for(timeout=120000)
+    labels = [a.inner_text().strip() for a in answers.all()]
+    assert "5,600" in labels and 3 <= len(labels) <= 4, labels
+    wrong = next(x for x in labels if x != "5,600")
+    import re
+
+    def exactly(text):
+        return answers.filter(has_text=re.compile(
+            rf"^\s*{re.escape(text)}\s*$"))
+
+    _idle(page)
+    _click_until(page, exactly(wrong),
+                 strip.get_by_text(f"Good try, but it is not {wrong}."))
+    assert "Here is a clue" in strip.first.inner_text()
+    _idle(page)
+    _click_until(page, exactly("5,600"),
+                 strip.get_by_text("Mission complete"))
+    # Why it counted, and why it matters.
+    text = strip.first.inner_text()
+    assert "you answered 5,600" in text and "Why it matters." in text
+    assert "Open: 1 of 3" in text
+
+
+def test_a_load_and_a_reset_are_kept_before_the_window_closes(page, tmp_path):
+    """What the Tutorial window loads or resets reaches the browser's copy
+    while the window is still open (release review, 2026-12-12): a page
+    reloaded with the window open keeps a loaded file, and a reset stays a
+    reset, also with the file still in the uploader."""
+    path = _progress_file(tmp_path)
+    count = page.locator(".st-key-tut_count")
+    _open_tutorial(page, tab="My journey")
+    page.locator(TUT_UPLOAD).set_input_files(str(path))
+    page.get_by_text("Loaded: 1 mission").first.wait_for(timeout=60000)
+    # Not closed: the window itself wrote it.
+    page.wait_for_function(
+        "k => (localStorage.getItem(k) || '').startsWith('PM4Py-UCM')",
+        arg=TUT_KEY, timeout=60000)
+    page.reload()
+    _open_tutorial(page, tab="My journey")
+    count.filter(has_text="1 of").first.wait_for(timeout=60000)
+
+    # The file again, left in the uploader; then a reset.
+    page.locator(TUT_UPLOAD).set_input_files(str(path))
+    page.get_by_text("Loaded: nothing new").first.wait_for(timeout=60000)
+    _idle(page)
+    page.get_by_text("Reset my progress").first.click()
+    page.locator(".st-key-tut_small_reset button").first.click()
+    count.filter(has_text="0 of").first.wait_for(timeout=60000)
+    page.wait_for_function("k => localStorage.getItem(k) === null",
+                           arg=TUT_KEY, timeout=60000)
+    _idle(page)
+    assert "0 of" in count.first.inner_text()       # not loaded again
+    page.reload()
+    _open_tutorial(page, tab="My journey")
+    _idle(page)
+    assert "0 of" in count.first.inner_text()
+    assert page.evaluate("k => localStorage.getItem(k)", TUT_KEY) is None
+
+
+def test_a_mission_never_replaces_an_open_log_unasked(page):
+    """A mission started while another log is open leaves that log alone
+    (release review, 2026-12-12): the strip names it, says to save first,
+    and only its button opens the claims sample."""
+    other = page.locator(".st-key-start_open_RefundProcess button")
+    other.first.wait_for(timeout=120000)
+    _idle(page)
+    # A table: the Open window asks about its columns first.
+    go = page.locator(".st-key-open_cols_go button")
+    _click_until(page, other, go, tries=10)
+    _idle(page, timeout=120000)
+    _click_until(page, go, page.locator(".st-key-model_toolbar"), tries=10)
+    _idle(page, timeout=240000)
+    opener = page.locator('[class*="st-key-tut_btn_"] button:visible')
+    row = page.locator('[class*="st-key-tut_m_columns"] button')
+    _click_until(page, opener, row)
+    assert "RefundProcess" in page.get_by_role("dialog").first.inner_text()
+    row.first.click()
+    strip = page.locator(".st-key-tut_strip")
+    strip.get_by_text("Opening the sample replaces it").first.wait_for(
+        timeout=120000)
+    _idle(page, timeout=240000)
+    text = strip.first.inner_text()
+    assert "RefundProcess" in text and "Save" in text
+    assert "Detected" not in text           # nothing is checked on this log
+    go = page.locator(".st-key-tut_go_sample button")
+    import re
+    _click_until(page, go, strip.get_by_text(re.compile("Detected: ")),
+                 tries=8)
+    _idle(page, timeout=240000)
+    assert "replaces it" not in strip.first.inner_text()
+
+
+def _save_download(page, kind):
+    """What a Save download holds of the tutorial: ``(box ticked, whether
+    the file has the progress)``, the box read just before the click."""
+    import io
+    import zipfile
+    box = page.locator('[class*="st-key-save_tutorial"] input').first
+    dl = page.locator(f".st-key-save_{kind}_dl button:visible, "
+                      f".st-key-save_{kind}_dl a:visible")
+    dl.first.wait_for(timeout=120000)
+    _idle(page, timeout=120000)
+    ticked = box.is_checked()
+    with page.expect_download(timeout=60000) as got:
+        dl.first.click()
+    raw = got.value.path().read_bytes()
+    if kind == "bundle":
+        raw = zipfile.ZipFile(io.BytesIO(raw)).read("project.json")
+    _idle(page, timeout=120000)
+    return ticked, "tutorial" in json.loads(raw.decode("utf-8"))
+
+
+def test_a_project_holds_tutorial_progress_only_while_its_box_is_ticked(
+        page, tmp_path):
+    """*Include my tutorial progress* in Save… (release recheck,
+    2026-12-12): off by default; what a download holds follows the box as
+    it shows, also in a window opened again after a save with the box
+    ticked, whichever file is downloaded first."""
+    path = _progress_file(tmp_path)
+    _open_tutorial(page, tab="My journey")
+    page.locator(TUT_UPLOAD).set_input_files(str(path))
+    page.get_by_text("Loaded: 1 mission").first.wait_for(timeout=60000)
+    for _ in range(3):
+        # A window closed while its own run ends can be drawn once more.
+        _close_window(page)
+        _idle(page)
+        page.wait_for_timeout(1000)
+        if not page.get_by_role("dialog").count():
+            break
+    _open_claims(page)
+    save = page.locator(".st-key-save_btn button:visible")
+    box = page.locator('[class*="st-key-save_tutorial"] label')
+    close = page.locator(".st-key-save_close button")
+
+    def reopen():
+        _idle(page, timeout=120000)
+        _click_until(page, save, box)
+        _idle(page, timeout=120000)
+
+    def shut():
+        _idle(page, timeout=120000)
+        close.first.click()
+        page.get_by_role("dialog").first.wait_for(state="hidden",
+                                                  timeout=60000)
+
+    reopen()
+    assert _save_download(page, "settings") == (False, False)
+    for first, second in (("settings", "bundle"), ("bundle", "settings")):
+        box.first.click()
+        _idle(page, timeout=120000)
+        assert _save_download(page, "settings") == (True, True)
+        assert _save_download(page, "bundle") == (True, True)
+        shut()
+        reopen()                            # a new window: the box is clear
+        assert _save_download(page, first) == (False, False), first
+        assert _save_download(page, second) == (False, False), second

@@ -179,6 +179,7 @@ filtered cases, send the filtered log.
 | File | Event data | Names of people | Else |
 |---|---|---|---|
 | Settings only (`.ucmproj.json`) | none | those a cost model or a calendar names, and values a filter names | every setting; the privacy step, to reapply to your own copy of the log |
+| Any project file, with *Include my tutorial progress* ticked | as above | as above, plus the learner's optional name | plus the tutorial's progress: a random learner id, the missions done and their timestamped history |
 | Bundle, privacy off | the log as you opened it | as in the log | the settings |
 | Bundle, privacy on | the whole pseudonymised log, before the other filters | pseudonyms, in the log and in the cost model and calendars | the settings without the privacy step; never the mapping |
 | Filtered event log (XES, CSV) | the log after every filter and the pruning; pseudonymised when the step is on | as the step leaves them | nothing |
@@ -260,7 +261,13 @@ What the expiry does and does not do:
 - Results are shared between visitors only by content: another visitor
   gets yours only by uploading the very same file.
 - Recent projects and dashboards are kept in **your browser**
-  (`localStorage`), as settings without the log.
+  (`localStorage`), as settings without the log. So is the tutorial's
+  progress: the missions done, your own tutorial events with their
+  times, and the name you may have typed for the summary. A saved project
+  carries that progress only when *Include my tutorial progress* is ticked
+  in **Save…** (off by default): the settings file and the bundle, also a
+  pseudonymised one, then hold the learner id, that name and the history.
+  It says who did the tutorial, not anything about the log.
 
 Set `PM4PY_UCM_CACHE_TTL_MINUTES` to choose the expiry on any deployment
 (`0` = never). Without it: 120 minutes on Streamlit Community Cloud,

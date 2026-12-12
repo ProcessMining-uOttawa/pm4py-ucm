@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — a tutorial inside the web app (#293)
+
+- **Tutorial**, a purple button beside Next steps and a card on the start
+  page: 18 short missions over the six stages of the journey and six
+  case files, all on the insurance claims sample. A running mission shows
+  in a strip above the view, with what the app has detected and a
+  question with predefined answers; the right answer is computed from the
+  log, by the function the Performance overlay uses. Nothing forces the
+  tutorial, and it is separate from Next steps (#294 to #298).
+- **My journey**: the tutorial drawn as a Use Case Map, and seven badges
+  (#299).
+- **Progress file**, to carry progress to another browser or a later
+  visit; a readable **summary**; and an **activity log** (CSV) of
+  timestamped events that opens as an event log (#300, #301).
+- **Progress is kept** in the browser (it survives a page reload), and in
+  a saved project when *Include my tutorial progress* is ticked in Save…
+  (off by default: it names a learner). *Reset my progress…* forgets it
+  in both the session and the browser. A project's progress is taken only
+  by a session that has none, or by the learner who saved it (#299).
+- **Kind feedback**: a wrong answer gets a clue and another go; a
+  completed mission is congratulated, with what the app saw, what was
+  answered, why the feature matters and the badge earned.
+- Review of the tutorial before the release (2026-12-12), all fixed:
+  the count of fitting cases was wrong once infrequent paths had dropped
+  cases (it mixed the log's count with the replay's); a mission never
+  replaces an open log by itself any more, and counts only on the sample
+  itself; a load or a reset in the window is written to the browser at
+  once (and a bridge left behind cannot write old progress back), and
+  a file left in the uploader is not loaded again after a
+  reset; *Pseudonymise the performers* wants the performers hidden, not
+  only the case IDs; an answer is asked again when the log changed under
+  it; two identical attempts in one second stay two through a merge. The
+  mission on start and end activities, which changed nothing on this
+  log, gives way to **Keep the main variants**.
+- Recheck (same day), all fixed: a Save window opened again after a save
+  with *Include my tutorial progress* ticked showed the box clear and
+  still put the progress in its first download; *Save the project*
+  counted a project that was opened; a wrong answer could become right
+  when the log changed; *Keep the main variants* took any variant filter;
+  *Start a dashboard* completed on a dashboard made earlier (it wants
+  one more); a loaded name was lost; a badge was announced again on a
+  replay; the Compare stage had no badge (**Comparer**). The family
+  question names the attribute ("Which product group's cases…").
+- A **"Did you know?" tip** whose feature has a mission links to that
+  mission (#297).
+- **Check again**, in the mission strip, for a step done inside a view
+  (a dashboard added in the Dashboards view reaches the app at the next
+  click). A mission that asks for a view is detected on arriving there,
+  not one click later.
+- A browser journey plays **every mission and case file** (#302). The
+  journeys find Streamlit's widgets by role: they failed in CI only,
+  where a newer Streamlit draws tabs and radios differently.
+- `docs/tutorial.md` describes it, for learners and for maintainers.
+
 ### Fixed — the deployed app after an update (0.10.0rc6)
 
 - On a deployment that updates in place (Streamlit Community Cloud after

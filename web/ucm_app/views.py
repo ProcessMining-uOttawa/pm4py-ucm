@@ -260,6 +260,20 @@ CSS = """
         color: var(--pm-guide-fg, #3d2a00);
         border-color: var(--pm-guide-bd, #d9a400);
       }
+      /* The tutorial's button (#295): purple, the tutorial's own colour
+         (--pm-tut-*), used by nothing else in the app. */
+      [class*="st-key-tut_btn"] button {
+        min-height: 32px; height: 32px; padding: 0 14px;
+        background: var(--pm-tut-bg, #f5effc);
+        color: var(--pm-tut-fg, #4a2380);
+        border-color: var(--pm-tut-bd, #6b36a8);
+        font-weight: 600;
+      }
+      [class*="st-key-tut_btn"] button:hover {
+        background: var(--pm-tut-mid, #e4d6f5);
+        color: var(--pm-tut-fg, #4a2380);
+        border-color: var(--pm-tut-bd, #6b36a8);
+      }
       .st-key-viewbar_narrow { display: none; }
       @media (max-width: 640px) {
         .st-key-viewbar_wide { display: none !important; }

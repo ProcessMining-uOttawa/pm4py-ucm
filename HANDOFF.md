@@ -228,6 +228,63 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `_start_page` (samples via `_start_open_sample`, gallery crops of
   web/PM4Py-UCM-*.png at 16:9). docs table = `guide_journey_ucm.py --docs`
   (test-held).
+- **Tutorial** (#293, parts #294-#301; docs/tutorial.md): `ucm_app/tutorial.py`
+  (pure: MISSIONS, CASE_FILES, checks, the learner's state and events, the
+  progress file, summary, CSV, the journey and badge SVGs). App side:
+  `_tut_facts` (= `_guide_facts` + cached `logdata._tutorial_log_facts`),
+  `_tut_tick` once per run just BEFORE the view bar (so the purple button
+  counts a mission this run completed; the dashboards count is read from
+  the session there, since the rail's gather comes later), `_tut_strip`
+  under the view's title and at the top of the start page, `_tut_dialog`
+  (opened from `_tut_requested`, after the Save and Next steps windows:
+  one dialog at a time; `on_dismiss="rerun"`, and a load or a reset inside
+  reruns the window only, `scope="fragment"`: an app rerun closes it),
+  `_tut_invitation` on the start page. State = the plain dict `_tut` in
+  the session, copied (as the text of a progress file) to the browser by
+  `web/tutorial_bridge` (key `pm4py-ucm:tutorial:v1`; a fragment drawn at
+  the END of `_tut_tick` so it stores what the run found; it answers once
+  per page load and only when the browser holds unread progress, #282)
+  and to the project as the top-level key `tutorial` (`ProjectDoc.extra`,
+  not the config: the drift guards and the parity corpus are untouched),
+  added by `_save_window` only when *Include my tutorial progress* is
+  ticked (off by default: it names a learner; so Recent holds none
+  either). The window draws its own bridge instance
+  (`tutorial_bridge_window`): a load or reset inside is written at once.
+  After the release review of 2026-12-12: a mission counts only on the
+  sample itself (`_tut_sample_label` compares bytes, `_tut_wide_hash`
+  for the converted wide sample; fact `sample`); `_tut_start` never
+  replaces an open log (the strip warns and offers it); fit questions
+  read the replay's `fit_total`/`fit_cases`, and the ranked lists leave
+  out the dropped cases and are computed only while a mission with
+  questions runs; `tutorial.solved` re-checks a kept answer against
+  today's facts; events carry an `id`; a reset rotates the uploader's
+  key (`_tut_upload_n`); `performers_hidden` for the privacy mission;
+  `WHY` + `praise` + `retry` for the feedback (Daniel: no flat "No",
+  congratulate, say why it matters); the complete-cases mission (moot on
+  this log) became `variants`.
+  A project's progress is adopted only by a session with none or by the
+  same learner (`tutorial.adopt`). The launcher watches `tutorial_bridge`
+  too. Tokens `--pm-tut-*` (purple, light and dark); keys start with
+  `tut_` (`tut_main_*` filled, `tut_go_*` / `tut_small_*` outlined,
+  `tut_ans_*` answers, `tut_m_<id>` the window's missions, `tut_count`).
+  The window's tab labels are fixed: a label that changes is a new tab
+  and the window jumps back to the first. The default notation is BPMN,
+  so the notation mission asks for UCM. A question's options come from
+  the same ranking as its right answer; a tie for the first place asks
+  nothing. The hand-over questions read the Organisation view's network,
+  only once that view was opened. `TIP_MISSIONS` links start-page tips to
+  missions. The current view counts as seen in `_tut_facts`
+  (the guide notes it after the tick). **Check again** in the strip
+  (`_tut_check`) bumps `dash_bridge_nonce`: the dashboards bridge reads
+  the browser only when its arguments change, and its fragment reruns the
+  app once when the count differs from `_tut_recheck`. Journeys:
+  `tests/browser/test_tutorial_missions_playwright.py` plays all 24 in one
+  session (`ORDER`, held to the catalogue; `PM4PY_UCM_TUT_FROM` to start
+  at one), plus five in `test_journeys_playwright.py`. CI installs the
+  newest Streamlit allowed (1.68 in December 2026, 1.57 locally): find
+  widgets by role and `.st-key-*`, never `data-baseweb`. Never click an
+  answer while the app runs (after a filter it is mining): the click
+  restarts the run and is lost.
 - **Privacy** (#186): `pm4py_ucm.util.privacy` (public `pseudonymise`),
   spec key `pseudonymise` = sorted pairs (attributes, case_jitter, cases,
   resources, roles, seed, time_shift; seed kept only with case_jitter > 0,

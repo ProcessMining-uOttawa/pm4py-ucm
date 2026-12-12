@@ -70,6 +70,21 @@ def all_tips() -> Tuple[str, ...]:
     return tuple(uniq)
 
 
+def sources() -> dict:
+    """Where each tip comes from: a guide card's id, ``view:<name>`` or
+    ``extra:<index>``. The tutorial links a tip to a mission by it."""
+    out = {}
+    for r in _guide.RULES:
+        if r.id not in SKIP_RULES:
+            out.setdefault(_rule_tip(r), r.id)
+    for v, lines in _guide.VIEW_FEATURES.items():
+        for line in lines:
+            out.setdefault(_view_tip(v, line), f"view:{v}")
+    for i, t in enumerate(EXTRA):
+        out.setdefault(t, f"extra:{i}")
+    return out
+
+
 def plain(tip: str) -> str:
     """The tip without its Markdown emphasis (for length checks)."""
     return tip.replace("**", "").replace("*", "")
