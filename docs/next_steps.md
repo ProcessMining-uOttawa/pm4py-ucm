@@ -100,7 +100,7 @@ Generated from `RULES` (`python tools/guide_journey_ucm.py --docs` prints this t
 | Mine | Price the work with hourly rates | performers and durations, no cost | Cost model… | Model, Organisation, Dashboards |
 | Mine | See it in BPMN | a model is mined | Model |  |
 | Mine | See it as a Use Case Map | the model is shown in BPMN | Model |  |
-| Explain | Look at the cases that do not fit | fitness < 100% | Scenarios | Model |
+| Explain | Look at the cases that do not fit | fewer than 95% of the cases fit | Model |  |
 | Explain | See where the time goes | heat-map off | Performance overlay… | Model |
 | Explain | Price the process | cost columns mapped | Organisation | Model, Performance overlay…, Log columns & costs… |
 | Explain | Who hands work to whom | several performers | Organisation | Model |

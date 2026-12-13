@@ -234,8 +234,13 @@ def test_claims():
     # Nothing to clean: the guide goes straight to explaining the model.
     assert not {"complete_cases", "collapse_repeats", "simplify",
                 "rename", "segment"} & set(ids)
+    # The non-fitting card opens the Model view now, so the Scenarios
+    # view's own card (the main paths) has its place among the four.
     assert [c.id for c in g.suggest(s)] == ["non_fitting", "heat_map",
-                                            "costs", "dashboard"]
+                                            "costs", "top_variant"]
+    # At 95 % or more it is done, and says so.
+    assert "non_fitting" not in [c.id for c in g.suggest(
+        _mined(f, fit=0.96), 50)]
     assert f["slowest_activity"][0] == "Inform Customer"
     assert f["handover_top"][:2] == ("Claims Manager-000011", "System-000001")
     assert 11 <= f["variants_80"] <= 13
@@ -289,7 +294,7 @@ def test_every_stage_page_lists_all_its_steps():
     was done) or not needed yet (when it would be) — so the first stages
     can always be entered again, and every feature found."""
     f = dict(has_log=True, log_name="claims.zip", mined=True, renamed=True,
-             n_maps=3, views_seen=("Model", "Scenarios"))
+             n_maps=3, fit_ratio=0.97, views_seen=("Model", "Scenarios"))
     for sid in g.STAGE_IDS:
         page = g.stage_cards(f, sid)
         assert [r.id for r, _s, _t in page] == [r.id for r in g.RULES

@@ -277,7 +277,8 @@ def test_the_model_viewer_names_the_picture_and_takes_the_keyboard():
 
 
 def test_the_bridge_frames_declare_a_language_and_a_title():
-    for part in ("dashboards_bridge", "recent_bridge"):
+    for part in ("dashboards_bridge", "recent_bridge",
+                 "tutorial_bridge"):
         html = (ROOT / "web" / part / "frontend" / "index.html").read_text(
             encoding="utf-8")
         assert '<html lang="en">' in html and "<title>" in html

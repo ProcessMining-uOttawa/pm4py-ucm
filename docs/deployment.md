@@ -29,7 +29,7 @@ machine ([`web/README.md`](../web/README.md)).
 | An uploaded log, and the session's settings | the server process's memory, in that visitor's session | the browser tab is closed or the session times out |
 | What was computed from a log (the parsed log, models, statistics, exports being prepared) | the server process's memory, in Streamlit's cache, **keyed by the log's content and the settings** | the expiry you set (below), or the process stops |
 | Temporary files while a log is parsed or an export is written | the server's temporary folder | deleted as soon as they are read |
-| Recent projects (settings only, never a log) and the dashboards of a log | **the visitor's browser** (`localStorage`) | the visitor clears them |
+| Recent projects (settings only, never a log), the dashboards of a log, and the tutorial's progress | **the visitor's browser** (`localStorage`) | the visitor clears them (the tutorial's: *Reset my progress…*) |
 | Downloads (bundles, exports, the pseudonym mapping) | wherever the visitor saves them | out of the app's hands |
 
 Three consequences:

@@ -19,6 +19,23 @@ two journeys:
    page (they are still there), open project B on the same log, Save: the
    downloaded settings carry B's dashboard, not A's.
 
+The tutorial has its own (`docs/tutorial.md`): five short ones in the
+same file (a mission started from the start page, a question answered
+wrong then right, a progress file with a reload and a reset, a load and a
+reset kept while the window is still open, a mission that leaves another
+open log alone), and
+`test_tutorial_missions_playwright.py`, which plays **every mission and
+case file** in one browser session, one test per mission. A test holds its
+list to the catalogue. `PM4PY_UCM_TUT_FROM=<mission id>` plays from one
+mission on, for working on a single journey.
+
+**Selectors.** Find Streamlit's widgets by role (`get_by_role("tab")`,
+`"radio"`, `"slider"`) and by the app's own keys (`.st-key-…`), not by
+Streamlit's markup: CI installs the latest Streamlit the requirements
+allow, and between 1.57 and 1.68 tabs, radios and sliders stopped being
+Base Web elements (`data-baseweb` selectors then found nothing, in CI
+only).
+
 They are off by default. To run them:
 
 ```powershell

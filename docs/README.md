@@ -42,6 +42,7 @@ reading. Each says which it is under its title.
 | how to share a log or project without its case IDs and people's names | [`privacy.md`](privacy.md) |
 | what to provide yourself when you install the app for a team | [`deployment.md`](deployment.md) |
 | what 🧭 Next steps suggests, and how to change its rules | [`next_steps.md`](next_steps.md) |
+| the in-app tutorial: its missions, the progress file and the activity log | [`tutorial.md`](tutorial.md) |
 | how the Python object model fits together | [the class diagram](#the-ucm-class-diagram) |
 | how the packages, the web app and the external systems fit together, and where the design drifts | [`architecture/`](architecture/index.html) |
 | what the project is for, who wants what, and how each feature helps or hurts those goals | [`goals/`](goals/index.html) |
@@ -84,6 +85,7 @@ Notebooks: [`pm4py_ucm_tutorial.ipynb`](../demo/pm4py_ucm_tutorial.ipynb),
 | [`deployment.md`](deployment.md) | Guide (V7, #271) | Running the web app on a server of your own: what it does not provide (sign-in, separation between users, TLS, quotas, an audit log), what it keeps and where (the session, the shared cache, the browser), the settings an operator has (cache expiry, upload size), and what is the operator's to decide. | None: a statement of limits, checked by reading `web/ucm_app/hosting.py` and `.streamlit/config.toml` |
 | [`accessibility.md`](accessibility.md) | Audit and statement (V7) | The web app against WCAG 2.1 AA: what an axe-core scan and a keyboard pass found, what is ours and what is Streamlit's, a comparison with commercial tools, the first fixes, and a draft statement. | [`test_v7_smoke.py`](../tests/test_v7_smoke.py) (the rail's link) |
 | [`next_steps.md`](next_steps.md) | Guide (V7, #194) | The 🧭 Next steps window: the journey, the rule table (stages, conditions, evidence, actions), how to change order, wording, thresholds and granularity, and the journey drawn as a Use Case Map from the same table. | [`test_guide.py`](../tests/test_guide.py) |
+| [`tutorial.md`](tutorial.md) | Tutorial (V7, #293) | The in-app tutorial: missions and case files on the claims sample, the purple strip, My journey, the progress file, the summary and the activity log as an event log; how to add a mission. | [`test_tutorial.py`](../tests/test_tutorial.py) |
 | [`code_export.md`](code_export.md) | Design note (built in 0.7.3; the optional LLM comment pass is not) | Exporting a session as a runnable Python script or notebook: the registry → code mapping and the property that the script reproduces what the app showed. | [`test_sessions_codegen.py`](../tests/test_sessions_codegen.py) |
 
 Notebook: [`sessions_tutorial.ipynb`](../demo/sessions_tutorial.ipynb). The

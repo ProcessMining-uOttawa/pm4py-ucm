@@ -155,6 +155,7 @@ def _seen(f: Facts, view: str) -> bool:
 MANY_ACTIVITIES = 30          # more than this: suggest simplifying
 VARIANT_RATIO = 0.2           # variants > this share of cases: spaghetti
 MIN_VARIANTS = 20             # ...and at least this many variants
+FIT_TARGET = 0.95             # below this share of fitting cases: look
 RARE_ENDPOINT_SHARE = 0.05    # a start/end activity this rare looks cut
 MIN_CUT_SHARE = 0.01          # cases with a rare endpoint: at least this share
 MAX_CUT_SHARE = 0.3           # ...and at most this (more: many legitimate
@@ -249,10 +250,18 @@ def _decompose(f):
 
 def _non_fitting(f):
     fit = f.get("fit_ratio")
-    if f.get("mined") and fit is not None and fit < 1 and not _seen(
-            f, "Scenarios"):
+    if f.get("mined") and fit is not None and fit < FIT_TARGET:
         return (f"{_n(f.get('n_unfit'))} cases ({_pct(1 - fit)}) do not fit "
-                "the model exactly.")
+                "the model exactly: the line above the map counts those "
+                "that do. Lower the noise threshold to draw rarer paths, "
+                "and more cases fit.")
+    return None
+
+
+def _fits_enough(f):
+    fit = f.get("fit_ratio")
+    if f.get("mined") and fit is not None and fit >= FIT_TARGET:
+        return f"{_pct(fit)} of the cases fit the model exactly."
     return None
 
 
@@ -687,12 +696,11 @@ RULES: Tuple[Rule, ...] = (
          done=lambda f: "Shown as a UCM." if f.get("mined") and f.get("notation") != "BPMN" else None),
     # ---- Explain
     Rule("non_fitting", "explain", "Look at the cases that do not fit",
-         "They are exceptions, errors or a part of the process the map "
-         "leaves out.",
-         _non_fitting, Action("Scenarios view", view="Scenarios"),
-         condition='fitness < 100%',
-         done=lambda f: "Scenarios view visited." if _seen(f, "Scenarios") else None,
-         where=('Model',)),
+         "They are exceptions or errors, or the map leaves them out. A "
+         "lower noise threshold draws more of them.",
+         _non_fitting, Action("Model view", view="Model"),
+         condition=f'fewer than {FIT_TARGET:.0%} of the cases fit',
+         done=_fits_enough),
     Rule("heat_map", "explain", "See where the time goes",
          "A heat-map colours each activity by its time.",
          _heat_map, Action("Performance overlay…", window="overlay"),

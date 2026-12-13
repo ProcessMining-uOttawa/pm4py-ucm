@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>tutorial progress bridge</title></head>
+<body style="margin:0">
+<!--
+  The tutorial's progress kept in this browser (web/tutorial_bridge, #299).
+  Invisible: a transport, not UI. Keeps the text of one progress file in
+  localStorage (never a log) and posts it back once, when the app has not
+  read it yet. Hand-written component protocol, like the recent bridge.
+-->
+<script>
+(function () {
+  var KEY = "pm4py-ucm:tutorial:v1";
+  var DONE = "pm4py-ucm:tutorial:v1:cleared";
+
+  function post(type, extra) {
+    window.parent.postMessage(
+      Object.assign({ isStreamlitMessage: true, type: type }, extra || {}), "*");
+  }
+  function setValue(v) { post("streamlit:setComponentValue", { value: v, dataType: "json" }); }
+  function setHeight(h) { post("streamlit:setFrameHeight", { height: h }); }
+
+  function read(key) {
+    try { return localStorage.getItem(key) || ""; } catch (e) { return ""; }
+  }
+  function write(key, value) {
+    try { localStorage.setItem(key, value); return true; }
+    catch (e) { return false; }      // storage blocked or full: keep going
+  }
+  function remove(key) {
+    try { localStorage.removeItem(key); } catch (e) { /* blocked */ }
+  }
+
+  // Two instances of this bridge can be on the page (the app's and the
+  // Tutorial window's), and Streamlit may render one again with the
+  // arguments it had: an instance left behind would write back progress
+  // that the other has since reset. Each render carries the session's id
+  // and a number that only grows; what is older than the last one acted
+  // on, in the same session, is ignored.
+  var REV = "pm4py-ucm:tutorial:v1:rev";
+  function stale(a) {
+    if (!a.session) return false;
+    var m = read(REV).split(":");
+    return m[0] === a.session && Number(m[1]) > Number(a.seq || 0);
+  }
+  // A reset in ANOTHER tab of this browser. The token of the last reset
+  // is in localStorage (all tabs); the one this tab knows is in
+  // sessionStorage (this tab only, shared by its frames, kept through a
+  // reload). When they differ and the reset is not this session's own,
+  // the progress this tab holds is the one that was reset: it is not
+  // written, and the app is told, once, so that it forgets it too.
+  var BASE = "pm4py-ucm:tutorial:v1:base";
+  var CLR = "pm4py-ucm:tutorial:v1:did";
+  function sget(k) {
+    try { return sessionStorage.getItem(k); } catch (e) { return null; }
+  }
+  function sset(k, v) {
+    try { sessionStorage.setItem(k, v); } catch (e) { /* blocked */ }
+  }
+  function tabGet() { return sget(BASE); }
+  function tabSet(v) { sset(BASE, v); }
+  var toldReset = "";
+  var answered = false;
+
+  function onRender(ev) {
+    var d = ev.data;
+    if (!d || d.type !== "streamlit:render") return;
+    var a = d.args || {};
+    if (stale(a)) { setHeight(0); return; }
+    if (a.session) write(REV, a.session + ":" + Number(a.seq || 0));
+    // A reset of this session: once per token and per tab (a session
+    // keeps sending its last token, and must not undo a later reset or
+    // later progress of another tab).
+    if (a.clear_token && read(DONE) !== a.clear_token
+        && sget(CLR) !== a.clear_token) {
+      remove(KEY);
+      write(DONE, a.clear_token);
+      sset(CLR, a.clear_token);
+      tabSet("x" + a.clear_token);
+    }
+    var done = "x" + read(DONE);
+    if (tabGet() === null || a.reset_ack && done === "x" + a.reset_ack) {
+      tabSet(done);                 // this tab is up to date with the reset
+    } else if (tabGet() !== done) {
+      if (toldReset !== done) { toldReset = done; setValue({ reset: done.slice(1) }); }
+      setHeight(0);
+      return;
+    }
+    var stored = read(KEY);
+    if (stored && !a.have) {
+      // The app has not read what this browser holds: say it, once, and
+      // leave it as it is. Nothing stored: stay silent, since an answer
+      // asks the app for a rerun, and one sent in the same instant as a
+      // click can cost the click (#282).
+      if (!answered) { answered = true; setValue({ text: stored }); }
+    } else if (typeof a.save === "string" && a.save && a.save !== stored) {
+      write(KEY, a.save);          // never acknowledged
+    }
+    setHeight(0);
+  }
+
+  window.addEventListener("message", onRender);
+  post("streamlit:componentReady", { apiVersion: 1 });
+  setHeight(0);
+})();
+</script>
+</body>
+</html>
