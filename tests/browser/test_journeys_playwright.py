@@ -665,3 +665,86 @@ def test_a_reset_in_one_tab_is_not_undone_by_another(page, app_url, tmp_path):
     _open_tutorial(page, tab="My journey")
     _idle(page)
     assert "0 of" in count.first.inner_text()
+
+
+def test_two_learners_at_once_do_not_see_each_other(browser, app_url,
+                                                    tmp_path):
+    """Two browsers on one server at the same time (#309): the tutorial's
+    code is in a module that every session shares, so nothing of a learner
+    may live in it. One answers a question on the claims sample; the other,
+    with no log open, loads a progress file and then resets. Neither sees
+    the other's log, mission or progress. (Two tabs of one browser share
+    its storage and test synchronisation; two contexts test separation.)"""
+    import re
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "web"))
+    from ucm_app import tutorial as t
+
+    def learner():
+        ctx = browser.new_context(viewport={"width": 1440, "height": 1000})
+        p = ctx.new_page()
+        p.goto(app_url)
+        return ctx, p
+
+    def stored(p):
+        text = p.evaluate("k => localStorage.getItem(k)", TUT_KEY)
+        return t.load(text.encode("ascii")) if text else None
+
+    ctx_a, a = learner()
+    ctx_b, b = learner()
+    try:
+        # A starts a mission with a question; B opens its window meanwhile.
+        _open_tutorial(a)
+        a.locator('[class*="st-key-tut_m_open_sample"] button').first.click()
+        strip_a = a.locator(".st-key-tut_strip")
+        strip_a.get_by_text("Not detected yet").first.wait_for(timeout=60000)
+        _open_tutorial(b, tab="My journey")
+        count_b = b.locator(".st-key-tut_count")
+        assert "0 of" in count_b.first.inner_text()
+        assert not b.locator(".st-key-tut_strip").count()
+
+        # B loads someone's progress while A opens the sample and answers.
+        b.locator(TUT_UPLOAD).set_input_files(str(_progress_file(tmp_path)))
+        b.get_by_text("Loaded: 1 mission").first.wait_for(timeout=60000)
+        _open_claims(a)
+        answers = strip_a.locator(
+            '[class*="st-key-tut_ans_open_sample_0_"] button')
+        answers.first.wait_for(timeout=120000)
+        _idle(a)
+        _click_until(a, answers.filter(has_text=re.compile(r"^\s*5,600\s*$")),
+                     strip_a.get_by_text("Mission complete"))
+        a.wait_for_function(
+            "k => (localStorage.getItem(k) || '').startsWith('PM4Py-UCM')",
+            arg=TUT_KEY, timeout=60000)
+        b.wait_for_function(
+            "k => (localStorage.getItem(k) || '').startsWith('PM4Py-UCM')",
+            arg=TUT_KEY, timeout=60000)
+
+        # Each holds its own mission, under its own learner.
+        mine, theirs = stored(a), stored(b)
+        assert list(mine["done"]) == ["open_sample"]
+        assert list(theirs["done"]) == ["rename"]
+        assert mine["learner"] != theirs["learner"]
+        count_b.filter(has_text="1 of").first.wait_for(timeout=60000)
+        # B still has no log and no mission above its page.
+        assert not b.locator(".st-key-model_toolbar").count()
+        assert not b.locator(".st-key-tut_strip").count()
+
+        # B resets; A keeps what it did, in the page and after a reload.
+        _idle(b)
+        b.get_by_text("Reset my progress").first.click()
+        b.locator(".st-key-tut_small_reset button").first.click()
+        count_b.filter(has_text="0 of").first.wait_for(timeout=60000)
+        b.wait_for_function("k => localStorage.getItem(k) === null",
+                            arg=TUT_KEY, timeout=60000)
+        assert list(stored(a)["done"]) == ["open_sample"]
+        a.reload()
+        _open_tutorial(a, tab="My journey")
+        a.locator(".st-key-tut_count").filter(
+            has_text="1 of").first.wait_for(timeout=60000)
+        assert list(stored(a)["done"]) == ["open_sample"]
+        assert stored(b) is None
+    finally:
+        ctx_a.close()
+        ctx_b.close()
