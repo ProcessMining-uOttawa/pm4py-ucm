@@ -271,6 +271,63 @@ def test_the_hand_over_lists_wait_for_the_organisation_view():
     assert _facts(at)["tut_handover"][0][0] == "River → Lake"
 
 
+# ---- the lists are computed only when wanted ------------------------------------
+
+def _count(monkeypatch, module, name):
+    """Count the calls of a cached function of the app."""
+    import importlib
+    mod = importlib.import_module(module)
+    original, calls = getattr(mod, name), []
+
+    def counted(*args, **kwargs):
+        calls.append(name)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(mod, name, counted)
+    return calls
+
+
+@pytest.mark.parametrize("mission, wanted", [
+    (None, False), ("variants", False), ("slowest", True)])
+def test_the_ranked_lists_are_computed_only_for_a_mission_with_questions(
+        monkeypatch, mission, wanted):
+    # Not the absence of the lists: a list computed and thrown away.
+    ranked = _count(monkeypatch, "ucm_app.logdata", "_tutorial_log_facts")
+    network = _count(monkeypatch, "ucm_app.mining", "_handover_network")
+    at = _app()
+    if mission:
+        s = t.new_state()
+        t.start(s, mission)
+        at.session_state["_tut"] = s
+    _open(at)
+    _run(at)
+    assert bool(ranked) is wanted
+    # The hand-over network is nobody's until the Organisation view asks.
+    assert not network
+
+
+def test_a_second_look_in_the_same_run_records_nothing_more():
+    """The Tutorial window computes the facts again, after the tick."""
+    s = t.new_state()
+    t.start(s, "dashboard")
+    at = _app()
+    at.session_state["_tut"] = s
+    _open(at)
+    fh = at.session_state["log_hash"]
+    at.session_state["dashboards_snapshot"] = {
+        "registry": {"dashboards": [{}]}, "fh": fh}
+    _goto(at, "Dashboards")
+    armed = {"log": fh, "armed": True, "before": 1}
+    assert at.session_state["_tut_dash"] == armed
+    # One more dashboard, and the window opens in that run.
+    at.session_state["dashboards_snapshot"] = {
+        "registry": {"dashboards": [{}, {}]}, "fh": fh}
+    at.session_state["_tut_requested"] = True
+    _run(at)
+    assert at.session_state["_tut_dash"] == armed
+    assert at.session_state["_tut_views"] == {fh: {"Dashboards", "Model"}}
+    assert "_tut_requested" not in at.session_state
+
+
 # ---- Next steps' facts cannot be read -------------------------------------------
 
 def test_when_next_steps_facts_fail_nothing_is_recorded():
