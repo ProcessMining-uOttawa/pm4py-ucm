@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   named inputs. The app script says what it holds once per run, in a
   record (`guide.Run`), and neither Next steps nor the tutorial reads
   the script's global variables any more (#317).
+- The tutorial's module is five: the catalogue, the facts, the engine,
+  the progress file and what is shown of a learner's progress.
+  `from ucm_app import tutorial` reaches everything as before. A mission's
+  "why it matters" text and the tips that lead to it are part of its
+  entry (#308).
 
 ## [0.10.0rc7] — 2026-12-13 (release candidate)
 

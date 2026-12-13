@@ -132,8 +132,24 @@ column mapping, with `learner` as the case and `timestamp` as the time:
 
 ## For a maintainer
 
-The catalogue is data in [`web/ucm_app/tutorial.py`](../web/ucm_app/tutorial.py),
-a module without Streamlit, like `guide.py`:
+The tutorial's code has no Streamlit in it, like `guide.py`. It is
+imported under one name, `from ucm_app import tutorial`, and lives in five
+modules, each importing only from those before it:
+
+| Module | Holds |
+| --- | --- |
+| [`tutorial_catalogue.py`](../web/ucm_app/tutorial_catalogue.py) | The missions and case files as data, with their questions and state checks. |
+| [`tutorial_facts.py`](../web/ucm_app/tutorial_facts.py) | The facts they read: the ranked lists, and what a run observed. |
+| [`tutorial_engine.py`](../web/ucm_app/tutorial_engine.py) | The learner's state and its events: start, answer, skip, leave, completion. |
+| [`tutorial_progress.py`](../web/ucm_app/tutorial_progress.py) | The progress file, merging, and adoption from a project or the browser. |
+| [`tutorial_present.py`](../web/ucm_app/tutorial_present.py) | The activity log, the summary, the badges and the two pictures. |
+
+[`tutorial.py`](../web/ucm_app/tutorial.py) gathers their names. The app
+calls everything through it, so a test that replaces a function on
+`tutorial` replaces it for the app; the five modules call one another
+directly.
+
+The catalogue is data:
 
 - a `Mission` has a stage, an instruction, an optional button (a
   `guide.Action`: a view and/or a window), an optional **state check**
@@ -146,8 +162,9 @@ a module without Streamlit, like `guide.py`:
   (`on_log`: the fact `sample`, which the app sets by comparing bytes) and
   its questions are answered right **on the facts as they are now**
   (`solved` compares the choice kept with today's right answer);
-- `WHY` says, per mission, why the feature matters (shown on completion);
-  a test wants one for every mission.
+- a mission's `why` says why the feature matters (shown on completion; a
+  test wants one for every mission), and its `tips` name the start-page
+  tips that lead to it.
 
 The facts (`tutorial.facts`, see *The order of a run* below) are those of
 Next steps (`_guide_facts` in `app.py`) plus the
@@ -169,10 +186,14 @@ waiting for the window to close. In a project, the progress is the text of
 a progress file under the top-level key `tutorial`, added by the Save…
 window when its box is ticked.
 
-`tutorial.TIP_MISSIONS` links a start-page tip to a mission, by the tip's
-source in `tips.sources()`; a test holds both ends to what exists.
+A start-page tip leads to the mission that names it in `tips`, by the
+tip's source in `tips.sources()`; several tips may lead to one mission.
+`tutorial.TIP_MISSIONS` and `tutorial.WHY` are read from the missions; a
+test holds both ends of a link to what exists.
 
-To add a mission, add a row to `MISSIONS` or `CASE_FILES`.
+To add a mission, add one entry to `MISSIONS` or `CASE_FILES` in
+`tutorial_catalogue.py`: everything about it is in that entry (its badge
+follows from its stage).
 [`tests/test_tutorial.py`](../tests/test_tutorial.py) then checks, on the
 bundled sample, that its state can be reached, that each question has
 exactly one right answer among two to four options, and that its button

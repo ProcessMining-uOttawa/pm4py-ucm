@@ -230,7 +230,11 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   (test-held).
 - **Tutorial** (#293, parts #294-#301; docs/tutorial.md): `ucm_app/tutorial.py`
   (pure: MISSIONS, CASE_FILES, checks, the learner's state and events, the
-  progress file, summary, CSV, the journey and badge SVGs). App side:
+  progress file, summary, CSV, the journey and badge SVGs; since #308 it
+  only gathers the names of `tutorial_catalogue`, `tutorial_facts`,
+  `tutorial_engine`, `tutorial_progress` and `tutorial_present`, flat
+  siblings so that every scan of `ucm_app/*.py` still sees them, and a
+  mission's `why` and `tips` are in its own entry). App side:
   `_tut_facts` (= `_guide_facts` + cached `logdata._tutorial_log_facts`;
   since #306 it only gathers the inputs of the pure `tutorial.facts`,
   after `_tut_note_view` and `_tut_arm_dashboards` recorded what the

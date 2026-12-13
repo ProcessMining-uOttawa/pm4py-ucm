@@ -65,6 +65,13 @@ class Mission:
     #: A case file's story, and the features it needs.
     story: str = ""
     features: Tuple[str, ...] = ()
+    #: What it taught and why the feature is worth knowing: shown when the
+    #: mission completes.
+    why: str = ""
+    #: The "Did you know?" tips it lets a learner try (#297), each by its
+    #: source in ``ucm_app.tips.sources`` (a guide card's id, or an extra
+    #: tip's index). Several tips may lead to one mission.
+    tips: Tuple[str, ...] = ()
 
 
 # ---- helpers for the checks ---------------------------------------------------
@@ -369,7 +376,10 @@ MISSIONS: Tuple[Mission, ...] = (
             questions=(Question(
                 "How many cases (claims) does the log hold?", _q_cases,
                 "The log card at the top of the rail gives three numbers: "
-                "cases, events and activities."),)),
+                "cases, events and activities."),),
+            why=("Cases, events and activities are the three numbers to read "
+                 "first on any log: they say how much evidence the map will "
+                 "rest on.")),
     Mission("columns", "open", "Check the log's columns",
             "Open **Log columns & costs…** and look at how the log's columns "
             "are read: who performs the work, and what it costs.", 2,
@@ -378,7 +388,11 @@ MISSIONS: Tuple[Mission, ...] = (
             questions=(Question(
                 "Which attribute gives the performers drawn on the map?",
                 _q_performer_attr,
-                "The log card's second chip names it, with a tick."),)),
+                "The log card's second chip names it, with a tick."),),
+            why=("The map is only as good as the reading of the columns: the "
+                 "performer attribute decides the boxes drawn around the "
+                 "tasks, and the cost columns what a step costs."),
+            tips=("performers",)),
     Mission("wide_table", "open", "Convert the wide claims table",
             "In **Open…**, choose the **ClaimsWide** sample: one row per "
             "claim, one timestamp column per milestone. **Use the layout "
@@ -389,7 +403,11 @@ MISSIONS: Tuple[Mission, ...] = (
                 "How many events did the table's rows become?",
                 _q_wide_events,
                 "Each filled milestone of a row is one event: read the "
-                "events on the log card."),)),
+                "events on the log card."),),
+            why=("Much process data sits in spreadsheets with one row per "
+                 "case. Converting it gives an event log without writing a "
+                 "line of code."),
+            tips=("extra:0",)),
     # Prepare
     Mission("variants", "prepare", "Keep the main variants",
             "A variant is one order of activities that cases follow. In "
@@ -398,19 +416,30 @@ MISSIONS: Tuple[Mission, ...] = (
             "covering **80** % of the cases. Then **Apply & re-mine**.", 3,
             action=A("Open the Variants filter", window="filter",
                      tab="variants"),
-            done=_d_variants),
+            done=_d_variants,
+            why=("A few variants usually cover most cases. Keeping them gives "
+                 "a map of the usual behaviour that is easy to read; the rare "
+                 "variants can be studied apart."),
+            tips=("main_variants",)),
     Mission("rename", "prepare", "Rename an activity",
             "With **Rename activities…**, give one activity a clearer name. "
             "The map and every table then use it.", 2,
             action=A("Open Rename activities…", window="rename"),
-            done=_d_renamed),
+            done=_d_renamed,
+            why=("Clear names make a map that others can read, and merging "
+                 "two spellings of one activity removes a false choice."),
+            tips=("rename",)),
     Mission("pseudonymise", "prepare", "Pseudonymise the performers",
             "In **Filter the log…**, tab *Privacy*, turn **Pseudonymise "
             "this log** on. It replaces case IDs and resources at first: "
             "also tick the box of the attribute the map's performers come "
             "from (**Roles**, on this log), then **Apply & re-mine**.", 3,
             action=A("Open the Privacy tab", window="filter", tab="privacy"),
-            done=_d_privacy),
+            done=_d_privacy,
+            why=("A log names people. Pseudonyms let you share the model, a "
+                 "bundle or a dashboard without naming them. It is not "
+                 "anonymisation: rare paths can still point to someone."),
+            tips=("pseudonymise",)),
     # Mine
     Mission("read_map", "mine", "Read the map",
             "Look at the **Model** view. A task (a cross, in the UCM "
@@ -420,13 +449,18 @@ MISSIONS: Tuple[Mission, ...] = (
             action=A("Open the Model view", view="Model"), done=_d_mined,
             questions=(Question(
                 "How many cases fit the map exactly?", _q_fit,
-                "The sentence above the map starts with this number."),)),
+                "The sentence above the map starts with this number."),),
+            why=("The number of cases that fit says how far to trust the map: "
+                 "it draws the frequent behaviour, not every case.")),
     Mission("noise", "mine", "Tune the noise threshold",
             "Move the **Noise threshold** in the rail until at least "
             f"{_pct(FIT_TARGET)} of the cases fit the map exactly. A lower "
             "threshold keeps rarer behaviour: the map fits more cases and "
             "grows.", 4,
-            action=A("Open the Model view", view="Model"), done=_d_fit),
+            action=A("Open the Model view", view="Model"), done=_d_fit,
+            why=("The noise threshold trades simplicity for fit. A lower "
+                 "threshold draws rarer paths; a higher one draws the main "
+                 "road.")),
     Mission("maps", "mine", "Count the maps",
             "A large model is cut into maps: a diamond-shaped **stub** on "
             "one map (or a green **call activity** on a BPMN diagram) opens "
@@ -435,7 +469,11 @@ MISSIONS: Tuple[Mission, ...] = (
             questions=(Question(
                 "How many maps is the model drawn on?", _q_maps,
                 "Scroll the Model view: each map has its title above it. "
-                "The view's first line counts them too."),)),
+                "The view's first line counts them too."),),
+            why=("Sub-maps keep a large model readable: each map fits a "
+                 "screen, and a stub or call activity is the door to the next "
+                 "one."),
+            tips=("decompose",)),
     # Explain
     Mission("slowest", "explain", "Find the slowest activity",
             "Open **Performance overlay…** and colour the activities by a "
@@ -445,7 +483,11 @@ MISSIONS: Tuple[Mission, ...] = (
             questions=(Question(
                 "Which activity has the longest median time?", _q_slowest,
                 "Hover an activity for its numbers, or open the model as a "
-                "table and sort it by median time."),)),
+                "table and sort it by median time."),),
+            why=("A heat-map shows where the time goes at a glance, before "
+                 "any table is read: the darkest step is where to look "
+                 "first."),
+            tips=("heat_map",)),
     Mission("price", "explain", "Price the process",
             "In **Log columns & costs…**, choose the cost columns. Each "
             "event then has a cost, and the map can show it.", 4,
@@ -454,7 +496,10 @@ MISSIONS: Tuple[Mission, ...] = (
             questions=(Question(
                 "Which activity accounts for most of the cost?", _q_costliest,
                 "Put *cost* on the activities in Performance overlay…, or "
-                "read *Costs by performer* under the map."),)),
+                "read *Costs by performer* under the map."),),
+            why=("Once events have a cost, every view can answer in money as "
+                 "well as in time."),
+            tips=("map_costs", "cost_hotspot")),
     Mission("performers", "explain", "Meet the performers",
             "The **Organisation** view shows who hands work to whom, and "
             "each performer's profile.", 3,
@@ -462,13 +507,19 @@ MISSIONS: Tuple[Mission, ...] = (
             done=_d_view("Organisation", "the Organisation view was opened"),
             questions=(Question(
                 "Which performer handles the most events?", _q_busiest,
-                "The Performers tab lists them with their events."),)),
+                "The Performers tab lists them with their events."),),
+            why=("The work of a process is spread over performers: who "
+                 "carries the load is the first question on capacity."),
+            tips=("profile",)),
     # Compare
     Mission("split", "compare", "Split by a case attribute",
             "With **Split by attribute…**, mine one model per value of a "
             "case attribute, for example the channel a claim came through.", 4,
             action=A("Open Split by attribute…", window="split"),
-            done=_d_split),
+            done=_d_split,
+            why=("One log often holds several behaviours. Splitting by a case "
+                 "attribute gives one model per group."),
+            tips=("split_by",)),
     Mission("family", "compare", "Compare the members of a family",
             "The **Family** view puts one model per attribute value side by "
             "side, and its Compare tab says what differs between two.", 5,
@@ -479,31 +530,47 @@ MISSIONS: Tuple[Mission, ...] = (
                 _q_effect,
                 "Next steps quotes the attribute value that changes the "
                 "cycle time most; the Compare tab shows it too.",
-                wording=_w_effect),)),
+                wording=_w_effect),),
+            why=("Side by side, the members of a family show what a group "
+                 "does differently, and what it costs in time."),
+            tips=("effect", "family", "compare_pair")),
     Mission("scenarios", "compare", "Turn the map into scenarios",
             "The **Scenarios** view turns the map into scenarios: one per "
             "way through it, with the cases that take it. How many cases "
             "follow the map at all is said in the Model view, above the "
             "map.", 4,
             action=A("Open the Scenarios view", view="Scenarios"),
-            done=_d_view("Scenarios", "the Scenarios view was opened")),
+            done=_d_view("Scenarios", "the Scenarios view was opened"),
+            why=("A scenario is one way through the map, with the cases that "
+                 "take it: the main paths of the process, each one readable "
+                 "and replayable on its own."),
+            tips=("top_variant", "simulate")),
     # Share
     Mission("save", "share", "Save the project",
             "**Save…** keeps every setting of this session in a project "
             "file, or in a bundle with the log.", 2,
-            action=A("Open Save…", window="save"), done=_d_saved),
+            action=A("Open Save…", window="save"), done=_d_saved,
+            why=("A project file reopens the session as it was, and a bundle "
+                 "carries the log with it: your analysis can be repeated and "
+                 "shared."),
+            tips=("save",)),
     Mission("ucm", "share", "See the map as a Use Case Map",
             "The Model view's toolbar switches between **BPMN** and **UCM**, "
             "the notation jUCMNav opens. The same toolbar exports the map to "
             "jUCMNav, BPMN, SVG or PNG.",
-            2, action=A("Open the Model view", view="Model"), done=_d_ucm),
+            2, action=A("Open the Model view", view="Model"), done=_d_ucm,
+            why=("The same model reads as BPMN or as a Use Case Map, and "
+                 "opens in jUCMNav for further modelling.")),
     Mission("dashboard", "share", "Start a dashboard",
             "In **Dashboards**, **✦ Suggest** proposes dashboards from this "
             "log. **Add** a new one, then **Check again** here: a dashboard lives "
             "in your browser, and the app looks when asked. It travels with "
             "the project.", 4,
             action=A("Open the Dashboards view", view="Dashboards"),
-            done=_d_dashboard),
+            done=_d_dashboard,
+            why=("A dashboard keeps the numbers you care about in one place, "
+                 "and travels with the project."),
+            tips=("dashboard",)),
 )
 
 
@@ -523,7 +590,10 @@ CASE_FILES: Tuple[Mission, ...] = (
                 Question("Which activity is most often done again in the "
                          "same case?", _q_rework,
                          "Put *rework* on the activities in Performance "
-                         "overlay…."))),
+                         "overlay….")),
+            why=("A slow step and rework are the two usual causes of long "
+                 "cases, and the overlay finds both without a query."),
+            tips=("rework",)),
     Mission("case_unfit", CASE, "The claims that do not fit",
             "Find out how many claims leave the drawn paths: the line "
             "above the map, in the **Model** view, counts those that follow "
@@ -537,7 +607,10 @@ CASE_FILES: Tuple[Mission, ...] = (
                 Question("How many cases do not fit the map exactly?",
                          _q_unfit,
                          "In the Model view, the line above the map gives "
-                         "those that fit, out of all cases: subtract."),)),
+                         "those that fit, out of all cases: subtract."),),
+            why=("Knowing how many cases leave the map tells an auditor how "
+                 "much of the reality the picture leaves out."),
+            tips=("non_fitting",)),
     Mission("case_cost", CASE, "What does a claim cost?",
             "Price the process, then find where the money goes.", 8,
             action=A("Open Log columns & costs…", window="cols"),
@@ -554,7 +627,10 @@ CASE_FILES: Tuple[Mission, ...] = (
                 Question("Which performer accounts for most of the cost?",
                          _q_costly_performer,
                          "*Costs by performer*, under the map, is sorted by "
-                         "cost."))),
+                         "cost.")),
+            why=("The same cost reads by step and by performer: where the "
+                 "money goes, and who spends it."),
+            tips=("costs",)),
     Mission("case_handover", CASE, "Who waits for whom?",
             "Find the hand-over that happens most, then the one that makes "
             "work wait.", 6,
@@ -571,7 +647,10 @@ CASE_FILES: Tuple[Mission, ...] = (
                 Question("Of these frequent hand-overs, which has the "
                          "longest median delay?", _q_handover_slow,
                          "The hand-over table has a median delay column: "
-                         "sort it, or colour the network by delay."))),
+                         "sort it, or colour the network by delay.")),
+            why=("Waiting often hides between two people rather than in a "
+                 "step. The hand-over network shows it."),
+            tips=("handover", "handover_pair")),
     Mission("case_split", CASE, "One process or several?",
             "Ask the split advisor, then compare the groups.", 8,
             action=A("Open Split by attribute…", window="split"),
@@ -589,7 +668,11 @@ CASE_FILES: Tuple[Mission, ...] = (
                 Question("Which group's cases take longest, from first "
                          "event to last?", _q_effect,
                          "The Family view's Compare tab gives each "
-                         "member's cycle time.", wording=_w_effect))),
+                         "member's cycle time.", wording=_w_effect)),
+            why=("The advisor ranks the attributes by how much they change "
+                 "the behaviour, so a split rests on evidence rather than a "
+                 "guess."),
+            tips=("split_advisor",)),
     Mission("case_wide", CASE, "A table that is not a log",
             "In **Open…**, choose the **ClaimsWide** sample, use its saved "
             "layout and open it as an event log. Then read what it "
@@ -606,81 +689,23 @@ CASE_FILES: Tuple[Mission, ...] = (
                 Question("How many activities did the milestone columns "
                          "become?", _q_wide_activities,
                          "Each milestone column is one activity: the log "
-                         "card counts them."))),
+                         "card counts them.")),
+            why=("A wide table becomes one case per row and one activity per "
+                 "milestone column: enough to mine a first map.")),
 )
 
 
 ALL: Tuple[Mission, ...] = MISSIONS + CASE_FILES
 
 
-#: What a mission taught, and why the feature is worth knowing: shown when
-#: the mission completes.
-WHY: Dict[str, str] = {
-    "open_sample": "Cases, events and activities are the three numbers to "
-                   "read first on any log: they say how much evidence the "
-                   "map will rest on.",
-    "columns": "The map is only as good as the reading of the columns: the "
-               "performer attribute decides the boxes drawn around the "
-               "tasks, and the cost columns what a step costs.",
-    "wide_table": "Much process data sits in spreadsheets with one row per "
-                  "case. Converting it gives an event log without writing "
-                  "a line of code.",
-    "variants": "A few variants usually cover most cases. Keeping them "
-                "gives a map of the usual behaviour that is easy to read; "
-                "the rare variants can be studied apart.",
-    "rename": "Clear names make a map that others can read, and merging "
-              "two spellings of one activity removes a false choice.",
-    "pseudonymise": "A log names people. Pseudonyms let you share the "
-                    "model, a bundle or a dashboard without naming them. "
-                    "It is not anonymisation: rare paths can still point "
-                    "to someone.",
-    "read_map": "The number of cases that fit says how far to trust the "
-                "map: it draws the frequent behaviour, not every case.",
-    "noise": "The noise threshold trades simplicity for fit. A lower "
-             "threshold draws rarer paths; a higher one draws the main "
-             "road.",
-    "maps": "Sub-maps keep a large model readable: each map fits a screen, "
-            "and a stub or call activity is the door to the next one.",
-    "slowest": "A heat-map shows where the time goes at a glance, before "
-               "any table is read: the darkest step is where to look "
-               "first.",
-    "price": "Once events have a cost, every view can answer in money as "
-             "well as in time.",
-    "performers": "The work of a process is spread over performers: who "
-                  "carries the load is the first question on capacity.",
-    "split": "One log often holds several behaviours. Splitting by a case "
-             "attribute gives one model per group.",
-    "family": "Side by side, the members of a family show what a group "
-              "does differently, and what it costs in time.",
-    "scenarios": "A scenario is one way through the map, with the cases "
-                 "that take it: the main paths of the process, each one "
-                 "readable and replayable on its own.",
-    "save": "A project file reopens the session as it was, and a bundle "
-            "carries the log with it: your analysis can be repeated and "
-            "shared.",
-    "ucm": "The same model reads as BPMN or as a Use Case Map, and opens "
-           "in jUCMNav for further modelling.",
-    "dashboard": "A dashboard keeps the numbers you care about in one "
-                 "place, and travels with the project.",
-    "case_slow": "A slow step and rework are the two usual causes of long "
-                 "cases, and the overlay finds both without a query.",
-    "case_unfit": "Knowing how many cases leave the map tells an auditor "
-                  "how much of the reality the picture leaves out.",
-    "case_cost": "The same cost reads by step and by performer: where the "
-                 "money goes, and who spends it.",
-    "case_handover": "Waiting often hides between two people rather than "
-                     "in a step. The hand-over network shows it.",
-    "case_split": "The advisor ranks the attributes by how much they "
-                  "change the behaviour, so a split rests on evidence "
-                  "rather than a guess.",
-    "case_wide": "A wide table becomes one case per row and one activity "
-                 "per milestone column: enough to mine a first map.",
-}
+#: What each mission taught and why it matters, by mission id: read from
+#: the missions (``Mission.why``), which is where to change it.
+WHY: Dict[str, str] = {m.id: m.why for m in ALL}
 
 
 def why(m: Mission) -> str:
     """What the mission taught and why it matters."""
-    return WHY.get(m.id, "")
+    return m.why
 
 
 def retry(choice: str, hint: str) -> str:
@@ -698,21 +723,11 @@ OPENS_ITS_LOG = ("open_sample", "wide_table", "case_wide")
 _BY_ID = {m.id: m for m in ALL}
 
 
-#: The mission that lets a learner try a "Did you know?" tip (#297): by
-#: the tip's source in ``ucm_app.tips.sources`` (a guide card's id, or an
-#: extra tip's index). A tip without a row has no link.
+#: The mission that lets a learner try a "Did you know?" tip (#297), by
+#: the tip's source: read from the missions (``Mission.tips``), which is
+#: where to add a link. A tip no mission names has no link.
 TIP_MISSIONS: Dict[str, str] = {
-    "main_variants": "variants", "rename": "rename",
-    "pseudonymise": "pseudonymise", "performers": "columns",
-    "map_costs": "price", "cost_hotspot": "price", "decompose": "maps",
-    "heat_map": "slowest", "rework": "case_slow", "costs": "case_cost",
-    "non_fitting": "case_unfit", "top_variant": "scenarios",
-    "simulate": "scenarios", "handover": "case_handover",
-    "handover_pair": "case_handover", "profile": "performers",
-    "dashboard": "dashboard", "effect": "family", "family": "family",
-    "compare_pair": "family", "split_advisor": "case_split",
-    "split_by": "split", "save": "save", "extra:0": "wide_table",
-}
+    tip: m.id for m in ALL for tip in m.tips}
 
 
 def mission_for_tip(tip: str) -> Optional[Mission]:
