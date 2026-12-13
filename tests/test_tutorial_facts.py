@@ -8,6 +8,7 @@ cut from the source), and was kept unchanged when they became
 held by ``tests/test_v7_tutorial.py``.
 """
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -205,3 +206,24 @@ def test_the_baseline_starts_again_on_another_log():
     d = {"log": "h0", "armed": True, "before": 5}
     assert _step(d, 1, False) == {"log": "h1", "armed": False, "before": 1}
     assert _step(d, 1, True) == {"log": "h1", "armed": True, "before": 1}
+
+
+# ---- pure: what is handed in is left as it was ---------------------------------
+
+def test_the_baseline_leaves_the_previous_one_as_it_was():
+    previous = {"log": "h1", "armed": False, "before": 1}
+    original = deepcopy(previous)
+    d = _step(previous, 2, True)       # both the count and the flag move
+    assert d == {"log": "h1", "armed": True, "before": 2}
+    assert previous == original and d is not previous
+
+
+def test_the_facts_leave_next_steps_facts_as_they_were():
+    guide = deepcopy(GUIDE)
+    f = _facts(guide, lists={"tut_slowest": (("Assess", 9.0),)},
+               dashboards_stored=2, views_seen=("Model", "Scenarios"))
+    assert guide == GUIDE and f is not guide
+    # Each keeps its own answer on what was saved and seen.
+    assert (guide["ever_saved"], f["ever_saved"]) == (True, False)
+    assert (guide["views_seen"], f["views_seen"]) == (
+        ("Family",), ("Model", "Scenarios"))

@@ -161,6 +161,30 @@ def test_a_project_s_progress_reaches_a_fresh_session_after_the_facts():
     assert not [k for k in _facts(at) if k.startswith("tut_")]
 
 
+def test_a_project_s_progress_is_taken_in_between_the_facts_and_the_check(
+        monkeypatch):
+    """The order itself: the outcomes above would be the same if the
+    progress were taken in first (a progress file names no running
+    mission, and a merge keeps the one that runs)."""
+    calls = []
+
+    def trace(name):
+        original = getattr(t, name)
+
+        def traced(*args, **kwargs):
+            # Not the browser's copy, which the bridge takes in on its own.
+            if not (name == "adopt" and kwargs.get("own")):
+                calls.append(name)
+            return original(*args, **kwargs)
+        monkeypatch.setattr(t, name, traced)
+
+    for name in ("facts", "adopt", "refresh"):
+        trace(name)
+    at = _open(_app(), tutorial=_saved_progress())
+    assert list(at.session_state["_tut"]["done"]) == ["variants"]
+    assert calls[:3] == ["facts", "adopt", "refresh"], calls
+
+
 def test_the_learner_s_own_project_keeps_the_mission_that_runs():
     saved = _saved_progress()
     mine = dict(t.new_state(), learner=saved["learner"])
