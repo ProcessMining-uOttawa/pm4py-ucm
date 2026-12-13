@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0rc7] — 2026-12-13 (release candidate)
+
+The seventh release candidate of 0.10, a pre-release on `next`: rc6 plus
+the launcher fix for the deployed app (#292) and the in-app tutorial
+(#293, PR #303).
+
 ### Added — a tutorial inside the web app (#293)
 
 - **Tutorial**, a purple button beside Next steps and a card on the start
