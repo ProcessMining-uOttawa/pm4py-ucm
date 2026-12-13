@@ -17,7 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attribute. The suggestion is now kept with what it ran on (the filter,
   the log and its column mapping) and is said only for that; a window
   opened in the run that opens another log no longer shows the last log's
-  panel. Found by a review of #318; present since Next steps (0.10.0a2).
+  panel. The Split window's own panel says what the advisor has just
+  found: it used to show the result of the run before, so the first
+  opening still said *Ask the split advisor*, and an opening after a
+  filter changed named the earlier attribute. Found by reviews of #318
+  and #320; present since Next steps (0.10.0a2).
 
 ### Changed — inside the web app, nothing visible (#305)
 
