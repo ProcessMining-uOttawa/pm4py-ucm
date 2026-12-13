@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "web"))
 from sessions import LogRef, ProjectDoc  # noqa: E402
 from sessions.io import load, save_bundle  # noqa: E402
 from ucm_app import tutorial as t  # noqa: E402
+from ucm_app.tutorial_catalogue import _fit_counts  # noqa: E402
 
 APP = ROOT / "web" / "ucm_app" / "app.py"
 COLS = ["case", "step", "end", "", "worker", False, "start"]
@@ -143,7 +144,7 @@ def test_a_replay_on_fewer_cases_than_the_filtered_log():
     assert (f["n_cases"], f["fit_total"], f["fit_cases"]) == (37, 35, 30)
     assert f["n_unfit"] == 5
     assert f["fit_ratio"] == pytest.approx(30 / 35)
-    assert t._fit_counts(f) == (35, 30)
+    assert _fit_counts(f) == (35, 30)
 
 
 # ---- a project that carries progress -------------------------------------------
