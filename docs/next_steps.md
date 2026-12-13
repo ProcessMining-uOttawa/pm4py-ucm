@@ -63,6 +63,48 @@ Everything is in one table, `web/ucm_app/guide.py`:
 window or filter tab; every rule can fire; the rows follow the stages) and
 the rules on ClaimsPaymentLog, CitizenJourneys and Procure-to-Pay.
 
+## Where the facts come from
+
+The facts are a pure function, `guide.facts`: it takes the log's shape
+(`guide.log_facts`, cached per filter), what the run holds and what the
+session keeps as named arguments, and returns the mapping the rules read.
+It reads no session and no script variable
+([`tests/test_guide_facts.py`](../tests/test_guide_facts.py)).
+
+The app script says what it holds once, in a record, `guide.Run`: the
+log, the filter in force, this run's model and the settings it was mined
+with. `_guide_facts(run)` in `app.py` calls the two cached functions with
+it, adds what the session keeps, and calls `guide.facts`. A run computes
+the facts at up to three places, and each sees what the script holds
+there:
+
+| Where | For | What it sees |
+| --- | --- | --- |
+| Just before the view bar, in `_tut_facts` | the tutorial's tick | The model of this run. Not the dashboards, which the script gathers after the bar (`dash_snapshot` is empty in the record there; the tutorial counts them from the session). Not the view this run shows, which Next steps notes once the bar is drawn. |
+| After the project's settings are gathered | the Next steps window, when asked for; the Tutorial window, when asked for | The record completed with the dashboards, and the view shown. |
+| Under the view's title | the panel of the view, and the panels in the windows of the **next** run (`_guide_facts_last`) | The same. |
+
+The tutorial reads these facts and adds its own
+([tutorial.md](tutorial.md), *The order of a run*). The two share
+observations, not rules: a project saved or opened counts as saved here,
+while the tutorial's Save mission wants a download of this log's project.
+
+### Session keys
+
+Who owns each key of the session these facts touch, in the form of the
+table in [tutorial.md](tutorial.md) (both are parts of one table, to be
+reviewed as a whole in #315). All are per browser session; none is saved
+in a project.
+
+| Key | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- |
+| `_guide_views_seen` | The views shown in this session, on any log: a set. | The script, once the view bar is drawn. | `_guide_facts` (the fact `views_seen`). | The session; never reset, another log included. |
+| `_guide_ever_saved` | A project was saved or opened here. | `_remember_project` (a project download's callback; the Open window when it opens a project). | `_guide_facts` (the facts `ever_saved`, `saved`). | The session; never reset. |
+| `_guide_saved_fp` | The fingerprint of the settings when that happened. | `_remember_project`. | `_guide_facts` (the fact `saved`). | Replaced at each save or opening. |
+| `_guide_cfg_fp` | The fingerprint of the settings as they are. | The script, after gathering the project's settings. | `_remember_project`, `_guide_facts`. | Replaced on every run with a log. |
+| `_guide_split_verdict` | The split advisor's first suggestion: `(attribute, verdict, the filter it ran on)`. | The script, when the Split window opens. | `_guide_facts` (the fact `split_verdict`, only for the filter in force). | The session; replaced when the advisor runs again. |
+| `_guide_facts_last` | The facts computed under the view's title. | The script, on every run with a log. | `_guide_inline` (the panels of the views and of the windows). | Replaced on every run with a log; a run without one leaves the last in place. |
+
 ## The journey as a Use Case Map
 
 ```

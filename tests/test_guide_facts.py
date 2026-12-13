@@ -2,8 +2,10 @@
 
 Each row gives what the script and the session held and the facts the
 rules must then read. The table was written while the facts were computed
-inside the app script from its global variables, and was kept unchanged
-when they became :func:`ucm_app.guide.facts`: only the probe below changed.
+inside the app script from its global variables (its probe then ran that
+function, cut from the source), and was kept unchanged when they became
+:func:`ucm_app.guide.facts`. What the app does around that function is
+held by ``tests/test_v7_guide_facts.py``.
 """
 import sys
 from copy import deepcopy
@@ -13,7 +15,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "web"))
-sys.path.insert(0, str(ROOT))
+
+from ucm_app import guide  # noqa: E402  (no streamlit)
 
 LOG = {"has_log": True, "n_cases": 100, "n_events": 420, "n_activities": 7,
        "case_attributes": [("Channel", 3)], "table_pending": True}
@@ -28,42 +31,9 @@ MODEL = {"jucm": b"<urn/>", "n_maps": 3, "n_nodes": 41,
          "fit": {"total_cases": 80, "fitting_cases": 73}}
 
 
-# ---- the probe: the app script's function, cut from its source -----------------
+# ---- the probe ---------------------------------------------------------------
 
-def facts(log_facts, **k):
-    """Run the script's ``_guide_facts`` on a session and its globals."""
-    from tests.app_source import app_source
-    from ucm_app import costwin, filterwin
-    src = app_source()
-    code = src[src.index("def _guide_facts("):src.index(
-        "def _guide_inline(")]
-    ss = {"cfg_prune_on": k["prune_on"],
-          "_guide_views_seen": set(k["views_seen"]),
-          "_guide_split_verdict": k["split_verdict"],
-          "_guide_ever_saved": k["ever_saved"],
-          "_guide_saved_fp": k["saved_fingerprint"],
-          "_guide_cfg_fp": k["config_fingerprint"]}
-    if k["cost_model"]:
-        ss[costwin.KEY] = {"source": "model", "rows": []}
-
-    class _St:
-        session_state = ss
-
-    ns = dict(
-        st=_St, Dict=dict, Any=object, _fw=filterwin, _costwin=costwin,
-        _detect_family_attributes=lambda *a: [],
-        _guide_log_facts=lambda *a: dict(log_facts),
-        log_bytes=b"", log_kind="xes", csv_columns=None, file_hash="h1",
-        filter_spec=k["filter_spec"], cost_columns=k["cost_columns"],
-        mined=k["mined"], overlay_heatmap=k["overlay_heat"],
-        _dash_snapshot={"registry": {"dashboards": [
-            {} for _ in range(k["dashboards"])]}},
-        split_attribute=k["split_attr"],
-        resource_attribute=k["performer_attr"],
-        _cost_detected=k["cost_candidates"], notation=k["notation"],
-        log_name=k["log_name"])
-    exec(code, ns)
-    return ns["_guide_facts"]()
+facts = guide.facts
 
 
 # ---- the table ----------------------------------------------------------------

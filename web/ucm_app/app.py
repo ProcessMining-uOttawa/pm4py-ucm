@@ -3941,73 +3941,39 @@ def _project_captures(doc, n_dash: int) -> str:
 # already computed by this run, or cached: nothing costly happens when the
 # window opens), what a card's button does, and the window.
 
-def _guide_facts() -> Dict[str, Any]:
-    """The facts for the rules: the filtered log's shape (cached per
-    filter) and what this session has done."""
+def _guide_facts(run: "_guide.Run") -> Dict[str, Any]:
+    """The facts for the rules (``guide.facts``, which is pure): the
+    filtered log's shape (cached per filter), what the script holds at
+    this point of the run (``run``) and what this session has done."""
     ss = st.session_state
-    g = globals()
-    spec = dict(g.get("filter_spec") or ())
     try:
         attrs = tuple((r["attribute"], r["distinct"]) for r in
                       _detect_family_attributes(
-                          log_bytes, log_kind, csv_columns,
-                          g.get("filter_spec") or (), file_hash))
+                          run.log_bytes, run.log_kind, run.csv_columns,
+                          run.filter_spec or (), run.log_hash))
     except Exception:
         attrs = ()
     try:
-        f = dict(_guide_log_facts(log_bytes, log_kind, csv_columns,
-                                  g.get("filter_spec") or (), file_hash,
-                                  attrs, tuple(g.get("cost_columns") or ())))
+        log_facts = dict(_guide_log_facts(
+            run.log_bytes, run.log_kind, run.csv_columns,
+            run.filter_spec or (), run.log_hash, attrs,
+            tuple(run.cost_columns or ())))
     except Exception:
-        f = {"has_log": True}
-    m = g.get("mined") or {}
-    fit = m.get("fit") or {}
-    total = int(fit.get("total_cases") or 0)
-    fitting = int(fit.get("fitting_cases") or 0)
-    snap = g.get("_dash_snapshot") or {}
-    verdict = ss.get("_guide_split_verdict")
-    if verdict and verdict[2] != g.get("filter_spec"):
-        verdict = None             # the advisor ran on another population
-    f.update({
-        "table_pending": False,
-        "filters_on": _fw.n_filters(tuple(
-            (k, v) for k, v in spec.items() if k != "pseudonymise")),
-        "renamed": bool(spec.get("rename_map")),
-        "endpoints_on": bool(spec.get("start_activities")
-                             or spec.get("end_activities")),
-        "repeats_on": bool(spec.get("collapse_repeats")),
-        "activity_filter": bool(spec.get("activity_ranks")
-                                or spec.get("exclude_activities")
-                                or spec.get("activity_cap")),
-        "variant_filter": bool(spec.get("variant_ranks")
-                               or spec.get("variant_cap")),
-        "privacy_on": bool(spec.get("pseudonymise")),
-        "mined": bool(m.get("jucm")),
-        "fit_ratio": (fitting / total) if total else None,
-        "n_unfit": total - fitting,
-        "n_maps": int(m.get("n_maps") or 0),
-        "n_nodes": int(m.get("n_nodes") or 0),
-        "prune_on": bool(ss.get("cfg_prune_on")),
-        "overlay_heat": bool(g.get("overlay_heatmap")),
-        "cost_columns": tuple(g.get("cost_columns") or ()),
-        "cost_model": bool(_costwin.active(ss)),
-        "views_seen": tuple(sorted(ss.get("_guide_views_seen") or ())),
-        "dashboards": len(((snap.get("registry") or {}).get("dashboards"))
-                          or ()),
-        "split_attr": g.get("split_attribute"),
-        "split_verdict": verdict[:2] if verdict else None,
-        "time_filter": bool(spec.get("time_from") or spec.get("time_to")),
-        "cycle_filter": bool(spec.get("duration_pct")),
-        "attr_expr": spec.get("attr_expr"),
-        "performer_attr": str(g.get("resource_attribute") or "").strip(),
-        "cost_candidates": tuple(g.get("_cost_detected") or ()),
-        "notation": g.get("notation"),
-        "log_name": g.get("log_name"),
-        "ever_saved": bool(ss.get("_guide_ever_saved")),
-        "saved": bool(ss.get("_guide_ever_saved")) and (
-            ss.get("_guide_saved_fp") == ss.get("_guide_cfg_fp")),
-    })
-    return f
+        log_facts = {"has_log": True}
+    return _guide.facts(
+        log_facts, filter_spec=run.filter_spec, mined=run.mined,
+        dashboards=_guide.dashboards_in(run.dash_snapshot),
+        split_attr=run.split_attribute,
+        split_verdict=ss.get("_guide_split_verdict"),
+        performer_attr=run.resource_attribute,
+        overlay_heat=run.overlay_heatmap, cost_columns=run.cost_columns,
+        cost_candidates=run.cost_candidates,
+        cost_model=_costwin.active(ss), prune_on=ss.get("cfg_prune_on"),
+        notation=run.notation, log_name=run.log_name,
+        views_seen=ss.get("_guide_views_seen"),
+        ever_saved=ss.get("_guide_ever_saved"),
+        saved_fingerprint=ss.get("_guide_saved_fp"),
+        config_fingerprint=ss.get("_guide_cfg_fp"))
 
 
 def _guide_inline(ctx: str, here: Optional[str] = None) -> None:
@@ -4318,22 +4284,23 @@ def _tut_state(create: bool = True):
     return ss.get("_tut")
 
 
-def _tut_facts() -> Dict[str, Any]:
+def _tut_facts(run: Optional["_guide.Run"] = None) -> Dict[str, Any]:
     """The facts the missions read, for this run: those of 🧭 Next steps
     and the tutorial's own (``tutorial.facts``, which is pure). Here: what
-    the script and the session hold, the two things a run records (the view
-    it shows, the dashboard mission's baseline), and the lists, computed
-    only when wanted. No log: nothing but that."""
+    the script holds at this point of the run (``run``; none on the start
+    page) and what the session holds, the two things a run records (the
+    view it shows, the dashboard mission's baseline), and the lists,
+    computed only when wanted. No log: nothing but that."""
     ss = st.session_state
     if "log_bytes" not in ss:
         return {"has_log": False}
-    g = globals()
     try:
-        guide_facts = dict(_guide_facts())
+        guide_facts = dict(_guide_facts(run))
     except Exception:
         return {"has_log": True, "log_name": ss.get("log_name")}
-    spec = dict(g.get("filter_spec") or ())
-    m = g.get("mined") or {}
+    file_hash = run.log_hash
+    spec = dict(run.filter_spec or ())
+    m = run.mined or {}
     fit = m.get("fit") or {}
     state = _tut_state(create=False) or {}
     view = _views.current(ss)
@@ -4344,7 +4311,7 @@ def _tut_facts() -> Dict[str, Any]:
     stored = len(((_snap.get("registry") or {}).get("dashboards")) or ())
     before = _tut_arm_dashboards(
         state, file_hash, _tut.dashboards_count(guide_facts, stored), view)
-    lists, handover = _tut_lists(state, m)
+    lists, handover = _tut_lists(state, run)
     return _tut.facts(
         guide_facts, log_hash=file_hash, log_name=ss.get("log_name"),
         sample=_tut_sample_label(),
@@ -4357,7 +4324,7 @@ def _tut_facts() -> Dict[str, Any]:
         dashboards_stored=stored, dashboards_before=before,
         variant_ranks=spec.get("variant_ranks"),
         privacy=spec.get("pseudonymise"),
-        performer_attr=g.get("resource_attribute"),
+        performer_attr=run.resource_attribute,
         lists=lists, handover=handover)
 
 
@@ -4386,8 +4353,8 @@ def _tut_arm_dashboards(state, log_hash, count: int, view: str
     return d["before"]
 
 
-def _tut_lists(state, m) -> Tuple[Optional[Dict[str, Any]],
-                                  Optional[Dict[str, Any]]]:
+def _tut_lists(state, run: "_guide.Run"
+               ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """``(ranked lists, hand-over lists)``, each ``None`` when it is not
     computed. The ranked lists cost a pass over the log: only while a
     mission with questions is running, and on the cases the map is about
@@ -4395,29 +4362,32 @@ def _tut_lists(state, m) -> Tuple[Optional[Dict[str, Any]],
     if not _tut.wants_lists(state):
         return None, None
     ss = st.session_state
-    g = globals()
+    m = run.mined or {}
     lists = handover = None
     try:
         lists = _tutorial_log_facts(
-            log_bytes, log_kind, csv_columns, g.get("filter_spec") or (),
-            file_hash, tuple(g.get("cost_columns") or ()),
-            str(g.get("resource_attribute") or ""),
-            str(g.get("clock_calendar_json") or ""),
+            run.log_bytes, run.log_kind, run.csv_columns,
+            run.filter_spec or (), run.log_hash,
+            tuple(run.cost_columns or ()),
+            str(run.resource_attribute or ""),
+            str(run.clock_calendar_json or ""),
             tuple(m.get("dropped_case_ids") or ()))
     except Exception:
         pass
     # The hand-over questions read the network the Organisation view
     # draws: only once that view asked for it (it is then cached).
     try:
-        if (ss.get(_handover_flag(file_hash)) and m.get("jucm")
-                and not g.get("split_attribute")
-                and str(g.get("resource_attribute") or "").strip()):
+        if (ss.get(_handover_flag(run.log_hash)) and m.get("jucm")
+                and not run.split_attribute
+                and str(run.resource_attribute or "").strip()):
             paths = m.get("repaired_paths")
             handover = _tut.handover_facts(_handover_network(
-                log_bytes, log_kind, csv_columns, noise_threshold,
-                filter_spec, prune_spec, resource_attribute,
+                run.log_bytes, run.log_kind, run.csv_columns,
+                run.noise_threshold, run.filter_spec, run.prune_spec,
+                run.resource_attribute,
                 _arg_fingerprint(sorted(paths.items()) if paths else None),
-                paths, file_hash, cost_columns, clock_calendar_json))
+                paths, run.log_hash, run.cost_columns,
+                run.clock_calendar_json))
     except Exception:
         pass
     return lists, handover
@@ -7373,6 +7343,7 @@ with st.sidebar:
     # numeric columns named like a cost; a project keeps the choice.
     cost_columns: Tuple[str, ...] = ()
     _cost_opts: List[str] = []
+    _cost_detected: List[str] = []
     _cost_ready = ("log_bytes" in _ss and (
         _ss.get("log_kind") not in _TABLE_KINDS
         or _ss.get("applied_csv_columns") is not None))
@@ -9937,8 +9908,21 @@ def _guide_button(layout: str) -> None:
 
 # The tutorial (#293): check the running mission before the bar is drawn,
 # so its button counts a mission completed by this run.
+# What the script holds here, for the facts of the tutorial and of Next
+# steps (#317): said once, by name, rather than read from the script's
+# globals wherever a fact is computed. The dashboards are gathered further
+# down, after the view bar; the record is completed there.
+_run_here = _guide.Run(
+    log_bytes=log_bytes, log_kind=log_kind, csv_columns=csv_columns,
+    log_hash=file_hash, log_name=log_name, filter_spec=filter_spec,
+    mined=mined, noise_threshold=noise_threshold, prune_spec=prune_spec,
+    resource_attribute=resource_attribute, cost_columns=cost_columns,
+    cost_candidates=tuple(_cost_detected or ()),
+    clock_calendar_json=clock_calendar_json,
+    split_attribute=split_attribute, overlay_heatmap=overlay_heatmap,
+    notation=notation)
 try:
-    _tut_tick(_tut_facts())
+    _tut_tick(_tut_facts(_run_here))
 except Exception:  # the tutorial must never break the app
     pass
 with _viewbar_slot:
@@ -9953,6 +9937,7 @@ with st.sidebar:
     # mounted); the Save UI just reads it.
     _dash_snapshot = (st.session_state.get("dashboards_snapshot")
                       if _BRIDGE_OK else None)
+    _run_here = _run_here._replace(dash_snapshot=_dash_snapshot)
     _proj_doc = _proj_error = None
     try:
         # Every parameter bound to one widget in the registry is read
@@ -10036,10 +10021,10 @@ with st.sidebar:
         pass
     if st.session_state.pop("_guide_requested", False):
         st.session_state.pop("_tut_requested", None)
-        _guide_dialog(_guide_facts(), _view)
+        _guide_dialog(_guide_facts(_run_here), _view)
     elif st.session_state.pop("_tut_requested", False) and not (
             _save_asked or st.session_state.get(_SAVE_OPEN)):
-        _tut_dialog(_tut_facts())
+        _tut_dialog(_tut_facts(_run_here))
 
 # ---- Views -----------------------------------------------------------------
 # What a view is for sits behind the "?" of its first line (#269): as a
@@ -10062,7 +10047,7 @@ st.markdown(
 # panel under each view's title and by the panels in the windows (on the
 # next run, since those are drawn before this point).
 try:
-    st.session_state["_guide_facts_last"] = _guide_facts()
+    st.session_state["_guide_facts_last"] = _guide_facts(_run_here)
 except Exception:
     pass
 # The tutorial's mission, when one is running (#296): above the view.
