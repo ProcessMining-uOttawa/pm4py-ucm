@@ -116,3 +116,8 @@ def _performer_for_log(choice: str, log_columns, builtins):
         return None
     present = [b for b in builtins if b in log_columns]
     return present[0] if present else None
+
+#: Session key set while the app itself is drawing the invisible bridges
+#: (not a fragment's own run): read by the bridges' fragments in app.py
+#: and in tutorial_ui.py.
+_BRIDGES_INLINE = "_bridges_inline"
