@@ -829,6 +829,92 @@ def handover_facts(net) -> Dict[str, Any]:
     return out
 
 
+# What a run observed, as the facts the missions read (#306). Pure: the app
+# gathers the inputs, and writes what a run records (the view it shows, the
+# dashboard mission's baseline) in steps of its own before calling `facts`.
+
+def wants_lists(state: Optional[Mapping[str, Any]]) -> bool:
+    """Whether the ranked lists are needed: only while a mission with
+    questions runs, since they cost a pass over the log."""
+    running = by_id((state or {}).get("active") or "")
+    return running is not None and bool(running.questions)
+
+
+def dashboards_count(guide_facts: Mapping[str, Any], stored: Any) -> int:
+    """The dashboards there are: the larger of Next steps' count and the
+    count in the browser's last snapshot (``stored``). The tutorial looks
+    before the view bar, where a run has not gathered its dashboards yet."""
+    return max(int(guide_facts.get("dashboards") or 0), int(stored or 0))
+
+
+def dashboard_baseline(previous: Optional[Mapping[str, Any]], *,
+                       log_hash: Any, count: int,
+                       on_dashboards_view: bool) -> Dict[str, Any]:
+    """The next baseline of the dashboard mission, which wants one more
+    dashboard than there were: ``before`` follows the count until the
+    Dashboards view shows (a dashboard is added there), then is kept.
+    Another log starts again. ``previous`` is left as it is."""
+    if not previous or previous.get("log") != log_hash:
+        d = {"log": log_hash, "armed": False, "before": count}
+    else:
+        d = dict(previous)
+    if not d["armed"]:
+        d["before"] = count
+        d["armed"] = bool(on_dashboards_view)
+    return d
+
+
+def facts(guide_facts: Mapping[str, Any], *, log_hash: Any, log_name: Any,
+          sample: str, replay_total: Any, replay_fitting: Any,
+          saved_hash: Any, views_seen: Iterable[str], dashboards_stored: Any,
+          dashboards_before: Optional[int], variant_ranks: Any, privacy: Any,
+          performer_attr: Any, lists: Optional[Mapping[str, Any]] = None,
+          handover: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """The facts the missions read, for an open log: those of Next steps
+    (``guide_facts``, copied) and the tutorial's own.
+
+    - ``log_hash``, ``log_name``: the open log. ``sample``: the bundled
+      sample it is ("" for any other log).
+    - ``replay_total``, ``replay_fitting``: the replay's two counts, not
+      the log's case count (with *Drop the cases on removed paths* the map
+      is mined and replayed on fewer cases). No total, or zero: no replay,
+      and neither ``fit_total`` nor ``fit_cases`` is a fact. A total
+      without a fitting count reads as no case fitting.
+    - ``saved_hash``: the log whose project was last saved in this
+      session. ``ever_saved`` is about this log and this session: Next
+      steps counts a project opened as saved, the Save mission does not.
+    - ``views_seen``: the views seen on this log, the one this run shows
+      included (Next steps keeps its own, on any log).
+    - ``dashboards_stored``: see :func:`dashboards_count`.
+      ``dashboards_before``: the baseline (:func:`dashboard_baseline`)
+      while the dashboard mission runs, else ``None`` (not a fact then).
+    - ``variant_ranks``, ``privacy``: ``variant_ranks`` and
+      ``pseudonymise`` of the filter in force; ``performer_attr``: the
+      performer attribute.
+    - ``lists``, ``handover``: the ranked lists (:func:`log_facts`) and the
+      hand-over lists (:func:`handover_facts`) when the app computed them
+      (:func:`wants_lists`), added last and in that order.
+    """
+    f = dict(guide_facts)
+    f.setdefault("log_name", log_name)
+    f["sample"] = sample
+    if replay_total:
+        f["fit_total"] = int(replay_total)
+        f["fit_cases"] = int(replay_fitting or 0)
+    f["ever_saved"] = bool(log_hash) and saved_hash == log_hash
+    f["variant_top"] = bool(variant_ranks) and int(variant_ranks[0]) == 1
+    f["privacy_performers"] = performers_hidden(privacy, performer_attr)
+    f["views_seen"] = tuple(sorted(views_seen))
+    f["dashboards"] = dashboards_count(f, dashboards_stored)
+    if dashboards_before is not None:
+        f["dashboards_before"] = dashboards_before
+    if lists:
+        f.update(lists)
+    if handover:
+        f.update(handover)
+    return f
+
+
 def ask(m: Mission, f: Facts, index: int) -> Optional[Tuple[List[str], str]]:
     """Question ``index`` of a mission: its options in a fixed order that
     does not give the right one away, and the right one; ``None`` while the

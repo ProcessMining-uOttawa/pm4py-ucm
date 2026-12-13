@@ -2,8 +2,10 @@
 
 Each row gives what a run observed and the facts the missions must then
 read. The table was written against 0.10.0rc7, where the facts were
-computed inside the app script, and was kept unchanged when they became
-:func:`ucm_app.tutorial.facts`: only the three probes below changed.
+computed inside the app script (its three probes then ran that function,
+cut from the source), and was kept unchanged when they became
+:func:`ucm_app.tutorial.facts`. What the app does around that function is
+held by ``tests/test_v7_tutorial.py``.
 """
 import sys
 from pathlib import Path
@@ -12,7 +14,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "web"))
-sys.path.insert(0, str(ROOT))
 
 from ucm_app import tutorial as t  # noqa: E402  (no streamlit)
 
@@ -26,109 +27,11 @@ BASE = dict(log_hash="h1", log_name="claims.xes", sample="",
             performer_attr="", lists=None, handover=None)
 
 
-# ---- the three probes: rc7's function, cut from the app script ----------------
+# ---- the three probes -----------------------------------------------------------
 
-def _rc7(ss, glob, calls):
-    """Run rc7's ``_tut_facts`` on a session and the script's globals."""
-    from tests.app_source import app_source
-    from ucm_app import views
-    src = app_source()
-    code = src[src.index("def _tut_facts("):src.index(
-        "def _tut_sample_label(")]
-
-    class _St:
-        session_state = ss
-
-    class _Tut:
-        """The module, with the hand-over lists of the row."""
-        def __getattr__(self, name):
-            return getattr(t, name)
-
-        @staticmethod
-        def handover_facts(net):
-            return dict(net)
-
-    def lists(*args):
-        calls.append("lists")
-        return dict(glob["_lists"] or {})
-
-    def network(*args):
-        calls.append("handover")
-        return glob["_handover"]
-
-    guide = glob.pop("_guide")
-    ns = dict(
-        st=_St, Dict=dict, Any=object, _tut=_Tut(), _views=views,
-        _guide_facts=lambda: dict(guide),
-        _tut_sample_label=lambda: glob["_sample"],
-        _tut_state=lambda create=True: ss.get("_tut"),
-        _tutorial_log_facts=lists, _handover_network=network,
-        _handover_flag=lambda fh: f"ho_mined::{fh}",
-        _arg_fingerprint=lambda x: "fp",
-        log_bytes=b"", log_kind="xes", csv_columns=None,
-        noise_threshold=0.2, prune_spec=(), **glob)
-    exec(code, ns)
-    return ns["_tut_facts"]()
-
-
-def _session(k, active=None):
-    fit = {}
-    if k["replay_total"] is not None:
-        fit["total_cases"] = k["replay_total"]
-    if k["replay_fitting"] is not None:
-        fit["fitting_cases"] = k["replay_fitting"]
-    spec = tuple((a, b) for a, b in (("variant_ranks", k["variant_ranks"]),
-                                     ("pseudonymise", k["privacy"]))
-                 if b is not None)
-    wants = k["lists"] is not None or k["handover"] is not None
-    ss = {"log_bytes": b"", "log_name": k["log_name"],
-          "view": k["views_seen"][0],
-          "_tut_views": {k["log_hash"]: set(k["views_seen"])},
-          "_tut_saved_hash": k["saved_hash"],
-          "dashboards_snapshot": {"registry": {"dashboards": [
-              {} for _ in range(k["dashboards_stored"])]}}}
-    if k["dashboards_before"] is not None:
-        active = "dashboard"
-        ss["_tut_dash"] = {"log": k["log_hash"], "armed": True,
-                           "before": k["dashboards_before"]}
-    elif wants:
-        active = "case_handover"
-    if active is not None:
-        ss["_tut"] = dict(t.new_state(), active=active)
-    if k["handover"] is not None:
-        ss[f"ho_mined::{k['log_hash']}"] = True
-    glob = dict(
-        file_hash=k["log_hash"], filter_spec=spec,
-        mined={"fit": fit, "jucm": "<urn/>"},
-        resource_attribute=k["performer_attr"] or (
-            "org:role" if k["handover"] is not None else ""),
-        cost_columns=(), clock_calendar_json="", split_attribute=None,
-        _sample=k["sample"], _lists=k["lists"], _handover=k["handover"])
-    return ss, glob
-
-
-def facts(guide, **k):
-    ss, glob = _session(k)
-    return _rc7(ss, dict(glob, _guide=guide), [])
-
-
-def wants_lists(state):
-    ss, glob = _session(BASE)
-    ss["_tut"] = state
-    calls = []
-    _rc7(ss, dict(glob, _guide=GUIDE, _lists={}), calls)
-    return "lists" in calls
-
-
-def dashboard_baseline(previous, *, log_hash, count, on_dashboards_view):
-    ss, glob = _session(dict(BASE, log_hash=log_hash,
-                             dashboards_stored=count))
-    ss["_tut"] = dict(t.new_state(), active="dashboard")
-    ss["view"] = "Dashboards" if on_dashboards_view else "Model"
-    if previous is not None:
-        ss["_tut_dash"] = dict(previous)
-    _rc7(ss, dict(glob, _guide=GUIDE), [])
-    return ss["_tut_dash"]
+facts = t.facts
+wants_lists = t.wants_lists
+dashboard_baseline = t.dashboard_baseline
 
 
 # ---- the table ----------------------------------------------------------------

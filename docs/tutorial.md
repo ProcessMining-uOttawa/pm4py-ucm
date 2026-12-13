@@ -149,7 +149,8 @@ a module without Streamlit, like `guide.py`:
 - `WHY` says, per mission, why the feature matters (shown on completion);
   a test wants one for every mission.
 
-The facts are those of Next steps (`_guide_facts` in `app.py`) plus the
+The facts (`tutorial.facts`, see *The order of a run* below) are those of
+Next steps (`_guide_facts` in `app.py`) plus the
 replay's own counts (`fit_total`, `fit_cases`: not the log's case count,
 which is larger once infrequent paths dropped cases), whether the privacy
 step hides the performer attribute (`performers_hidden`), the ranked lists
@@ -185,6 +186,64 @@ In `app.py`: `_tut_tick` (once per run, before the view bar: detection and
 completion), `_tut_strip` (the mission above the view; an ordinary
 container, no overlay and no component), `_tut_dialog` (the window) and
 `_tut_invitation` (the start page).
+
+### The order of a run
+
+The facts are a pure function, `tutorial.facts`: it takes what a run
+observed as named arguments and returns the mapping the missions read.
+It reads no session and no script variable, so it is imported and tested
+on its own ([`tests/test_tutorial_facts.py`](../tests/test_tutorial_facts.py)).
+`_tut_facts` in `app.py` gathers its arguments. A run goes in this order,
+written `_tut_tick(_tut_facts())` in the script, once on the start page
+and once just before the view bar:
+
+1. **The facts.** `_tut_facts` returns `{"has_log": False}` with no log,
+   and two facts only when Next steps' facts cannot be read; in both cases
+   nothing is recorded. Otherwise it:
+   1. records the view this run shows (`_tut_note_view`), so that a
+      mission asking for a view sees it in the run that shows it;
+   2. counts the dashboards and, while the dashboard mission runs, keeps
+      its baseline (`_tut_arm_dashboards`, the rule being
+      `tutorial.dashboard_baseline`);
+   3. computes the ranked lists, and the hand-over lists under their own
+      conditions, only when `tutorial.wants_lists` says a mission with
+      questions is running (`_tut_lists`; both are cached);
+   4. calls `tutorial.facts`.
+2. **The tick.** `_tut_tick` keeps the facts for the strip and the answer
+   buttons, then takes in the progress an opened project carried
+   (`tutorial.adopt`), evaluates the running mission (`tutorial.refresh`),
+   and writes the browser's copy.
+3. **The strip**, drawn from the facts the tick kept.
+
+The facts are therefore computed on the session as the run found it,
+before a project's progress is taken in. A progress file names no running
+mission, so a fresh session that opens a project has none in that run or
+the next, and asks for no list; a learner who reopens their own project
+while a mission runs keeps that mission and its lists. This is the order
+0.10.0rc7 had, held by
+[`tests/test_v7_tutorial.py`](../tests/test_v7_tutorial.py); changing it
+is a change of behaviour, to be made on its own.
+
+The Tutorial window, when it opens, calls `_tut_facts` a second time in
+the same run, further down the script. The two steps that record are written
+so that a second call changes nothing.
+
+### Session keys
+
+Who owns each key of the session the facts touch (the table grows with
+every part of #305 and is reviewed as a whole in #315). A key is owned by
+the code that may write it; all are per browser session and none is saved
+in a project, except the progress in `_tut` when the Save… window is asked
+for it.
+
+| Key | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- |
+| `_tut` | The learner's progress and the running mission: a plain dict (`tutorial.new_state`). | `_tut_state` (created on first use), the callbacks of the strip and the window through the functions of `tutorial.py`, `_tut_tick`, the tutorial bridge (the browser's copy, once per page load). | Every `_tut_*` function; `_save_window` (the *Include my tutorial progress* box). | The session. Replaced by a new state on *Reset my progress…*, here or in another tab of the browser. |
+| `_tut_views` | The views seen, per log: `{log hash: set of view names}`. | `_tut_note_view` only. | `_tut_facts` (the fact `views_seen`). | The session; never reset, a reset of the progress included. Another log has its own set. |
+| `_tut_saved_hash` | The hash of the log whose project was last saved here. | `_remember_saved` (a project download's callback). | `_tut_facts` (the fact `ever_saved`). | The session; never reset. It stops counting when another log is opened, since it is compared with the open log's hash. |
+| `_tut_dash` | The dashboard mission's baseline: `{"log", "armed", "before"}`. | `_tut_arm_dashboards` only (the rule is `tutorial.dashboard_baseline`). | The same function (the fact `dashboards_before`). | From the first run of the dashboard mission. Removed when that mission starts (`_tut_start`); started again on another log. Left in place, unread, when the mission ends. |
+| `_tut_facts_last` | The facts of the last tick. | `_tut_tick` only, on every run. | `_tut_strip`, `_tut_answer`. | Replaced on every run. |
+| `dashboards_snapshot` | The browser's dashboards for the open log, as a project stores them. | The dashboards bridge (`_run_dashboards_bridge`): owned there, not by the tutorial. | Here, `_tut_facts`, for a count before the view bar; elsewhere the Save… window, Next steps and the hand-over dashboards. | Set to nothing when another log opens, until the bridge answers for it. |
 
 ## Not for marking
 

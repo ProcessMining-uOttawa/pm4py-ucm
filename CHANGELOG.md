@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — inside the web app, nothing visible (#305)
+
+- The facts the tutorial's missions read are a function of their own,
+  `ucm_app.tutorial.facts`, with named inputs; the app script keeps what a
+  run records (the view shown, the dashboard mission's baseline) as
+  separate steps. `docs/tutorial.md` gains the order of a run and the
+  start of a table of session keys and their owners (#306).
+
 ## [0.10.0rc7] — 2026-12-13 (release candidate)
 
 The seventh release candidate of 0.10, a pre-release on `next`: rc6 plus

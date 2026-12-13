@@ -231,7 +231,11 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
 - **Tutorial** (#293, parts #294-#301; docs/tutorial.md): `ucm_app/tutorial.py`
   (pure: MISSIONS, CASE_FILES, checks, the learner's state and events, the
   progress file, summary, CSV, the journey and badge SVGs). App side:
-  `_tut_facts` (= `_guide_facts` + cached `logdata._tutorial_log_facts`),
+  `_tut_facts` (= `_guide_facts` + cached `logdata._tutorial_log_facts`;
+  since #306 it only gathers the inputs of the pure `tutorial.facts`,
+  after `_tut_note_view` and `_tut_arm_dashboards` recorded what the
+  run records: docs/tutorial.md, *The order of a run* and the table of
+  session keys, to which every part of #305 adds its keys),
   `_tut_tick` once per run just BEFORE the view bar (so the purple button
   counts a mission this run completed; the dashboards count is read from
   the session there, since the rail's gather comes later), `_tut_strip`

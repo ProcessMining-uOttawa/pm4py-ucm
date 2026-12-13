@@ -4319,70 +4319,91 @@ def _tut_state(create: bool = True):
 
 
 def _tut_facts() -> Dict[str, Any]:
-    """The facts the missions read: those of 🧭 Next steps, plus the ranked
-    lists of the questions (cached per filter). No log: nothing but that."""
+    """The facts the missions read, for this run: those of 🧭 Next steps
+    and the tutorial's own (``tutorial.facts``, which is pure). Here: what
+    the script and the session hold, the two things a run records (the view
+    it shows, the dashboard mission's baseline), and the lists, computed
+    only when wanted. No log: nothing but that."""
     ss = st.session_state
     if "log_bytes" not in ss:
         return {"has_log": False}
     g = globals()
     try:
-        f = dict(_guide_facts())
+        guide_facts = dict(_guide_facts())
     except Exception:
         return {"has_log": True, "log_name": ss.get("log_name")}
-    f.setdefault("log_name", ss.get("log_name"))
-    f["sample"] = _tut_sample_label()
+    spec = dict(g.get("filter_spec") or ())
     m = g.get("mined") or {}
-    # The replay's own two counts: with *Drop the cases on removed paths*
-    # the map is mined and replayed on fewer cases than the log holds.
     fit = m.get("fit") or {}
-    if fit.get("total_cases"):
-        f["fit_total"] = int(fit["total_cases"])
-        f["fit_cases"] = int(fit.get("fitting_cases") or 0)
-    # Of this log, and of the tutorial's own: Next steps counts a project
-    # opened as saved, and a view seen on any log.
-    f["ever_saved"] = bool(file_hash) and ss.get("_tut_saved_hash") == file_hash
-    _ranks = dict(g.get("filter_spec") or ()).get("variant_ranks")
-    f["variant_top"] = bool(_ranks) and int(_ranks[0]) == 1
-    f["privacy_performers"] = _tut.performers_hidden(
-        dict(g.get("filter_spec") or ()).get("pseudonymise"),
-        g.get("resource_attribute"))
-    # The view this run shows counts as seen now: the guide notes it once
-    # the bar is drawn, after the tick, and the strip would say "not
-    # detected yet" on the very view the mission asked for until the next
-    # click.
-    _seen_here = ss.setdefault("_tut_views", {}).setdefault(file_hash, set())
-    _seen_here.add(_views.current(ss))
-    f["views_seen"] = tuple(sorted(_seen_here))
+    state = _tut_state(create=False) or {}
+    view = _views.current(ss)
+    seen = _tut_note_view(file_hash, view)
     # Read before the view bar, where this run has not gathered the
     # dashboards yet: the bridge's last snapshot is in the session.
     _snap = ss.get("dashboards_snapshot") or {}
-    f["dashboards"] = max(int(f.get("dashboards") or 0), len(
-        ((_snap.get("registry") or {}).get("dashboards")) or ()))
-    # The dashboard mission wants one more than there were: the count is
-    # followed until the Dashboards view shows (a dashboard is added
-    # there), then kept.
-    _d = ss.get("_tut_dash")
-    if (_tut_state(create=False) or {}).get("active") == "dashboard":
-        if not _d or _d.get("log") != file_hash:
-            _d = ss["_tut_dash"] = {"log": file_hash, "armed": False,
-                                    "before": f["dashboards"]}
-        if not _d["armed"]:
-            _d["before"] = f["dashboards"]
-            _d["armed"] = _views.current(ss) == "Dashboards"
-        f["dashboards_before"] = _d["before"]
-    # The ranked lists cost a pass over the log: only while a mission with
-    # questions is running, and on the cases the map is about (without
-    # those the infrequent paths dropped), like the overlay.
-    running = _tut.by_id((_tut_state(create=False) or {}).get("active") or "")
-    if running is None or not running.questions:
-        return f
+    stored = len(((_snap.get("registry") or {}).get("dashboards")) or ())
+    before = _tut_arm_dashboards(
+        state, file_hash, _tut.dashboards_count(guide_facts, stored), view)
+    lists, handover = _tut_lists(state, m)
+    return _tut.facts(
+        guide_facts, log_hash=file_hash, log_name=ss.get("log_name"),
+        sample=_tut_sample_label(),
+        # The replay's own two counts: with *Drop the cases on removed
+        # paths* the map is mined and replayed on fewer cases than the
+        # log holds.
+        replay_total=fit.get("total_cases"),
+        replay_fitting=fit.get("fitting_cases"),
+        saved_hash=ss.get("_tut_saved_hash"), views_seen=seen,
+        dashboards_stored=stored, dashboards_before=before,
+        variant_ranks=spec.get("variant_ranks"),
+        privacy=spec.get("pseudonymise"),
+        performer_attr=g.get("resource_attribute"),
+        lists=lists, handover=handover)
+
+
+def _tut_note_view(log_hash, view: str) -> Tuple[str, ...]:
+    """Record that this run shows ``view`` on this log, and return the
+    views seen on it. The view counts as seen now: the guide notes it once
+    the bar is drawn, after the tick, and the strip would say "not detected
+    yet" on the very view the mission asked for until the next click."""
+    seen = st.session_state.setdefault("_tut_views", {}).setdefault(
+        log_hash, set())
+    seen.add(view)
+    return tuple(sorted(seen))
+
+
+def _tut_arm_dashboards(state, log_hash, count: int, view: str
+                        ) -> Optional[int]:
+    """While the dashboard mission runs, keep its baseline
+    (``tutorial.dashboard_baseline``) in the session and return the count
+    it wants one more than; ``None`` for any other mission."""
+    if state.get("active") != "dashboard":
+        return None
+    ss = st.session_state
+    d = ss["_tut_dash"] = _tut.dashboard_baseline(
+        ss.get("_tut_dash"), log_hash=log_hash, count=count,
+        on_dashboards_view=view == "Dashboards")
+    return d["before"]
+
+
+def _tut_lists(state, m) -> Tuple[Optional[Dict[str, Any]],
+                                  Optional[Dict[str, Any]]]:
+    """``(ranked lists, hand-over lists)``, each ``None`` when it is not
+    computed. The ranked lists cost a pass over the log: only while a
+    mission with questions is running, and on the cases the map is about
+    (without those the infrequent paths dropped), like the overlay."""
+    if not _tut.wants_lists(state):
+        return None, None
+    ss = st.session_state
+    g = globals()
+    lists = handover = None
     try:
-        f.update(_tutorial_log_facts(
+        lists = _tutorial_log_facts(
             log_bytes, log_kind, csv_columns, g.get("filter_spec") or (),
             file_hash, tuple(g.get("cost_columns") or ()),
             str(g.get("resource_attribute") or ""),
             str(g.get("clock_calendar_json") or ""),
-            tuple(m.get("dropped_case_ids") or ())))
+            tuple(m.get("dropped_case_ids") or ()))
     except Exception:
         pass
     # The hand-over questions read the network the Organisation view
@@ -4392,14 +4413,14 @@ def _tut_facts() -> Dict[str, Any]:
                 and not g.get("split_attribute")
                 and str(g.get("resource_attribute") or "").strip()):
             paths = m.get("repaired_paths")
-            f.update(_tut.handover_facts(_handover_network(
+            handover = _tut.handover_facts(_handover_network(
                 log_bytes, log_kind, csv_columns, noise_threshold,
                 filter_spec, prune_spec, resource_attribute,
                 _arg_fingerprint(sorted(paths.items()) if paths else None),
-                paths, file_hash, cost_columns, clock_calendar_json)))
+                paths, file_hash, cost_columns, clock_calendar_json))
     except Exception:
         pass
-    return f
+    return lists, handover
 
 
 def _tut_sample_label() -> str:
