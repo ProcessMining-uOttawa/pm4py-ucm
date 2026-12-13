@@ -1,6 +1,6 @@
 # Test suite
 
-**2956 tests** across **107 modules**, grouped by area below. Counts are pytest-collected items (parametrised cases counted individually), so they match `pytest` exactly.
+**2963 tests** across **107 modules**, grouped by area below. Counts are pytest-collected items (parametrised cases counted individually), so they match `pytest` exactly.
 
 > Regenerate this file with `python tests/gen_readme.py` after adding or removing tests. Purposes are the first sentence of each module's docstring; edit the docstring, not this table.
 
@@ -84,7 +84,7 @@
 |  | [`test_export_check.py`](test_export_check.py) | The export check (#264): what a log about to be shared would show its recipient, and what in it could still point to a person. | 22 |
 |  | [`test_filter_window.py`](test_filter_window.py) | The *Filter the log…* window (#190): its pure helpers, the five time-window modes, and the order the filters apply in. | 33 |
 |  | [`test_guide.py`](test_guide.py) | 🧭 Next steps (#194): the rule table, the ordering, and the rules on the bundled samples (ClaimsPaymentLog, CitizenJourneys, Procure-to-Pay). | 22 |
-|  | [`test_guide_facts.py`](test_guide_facts.py) | The facts the Next steps rules read, as a table (#317). | 41 |
+|  | [`test_guide_facts.py`](test_guide_facts.py) | The facts the Next steps rules read, as a table (#317). | 42 |
 |  | [`test_handover.py`](test_handover.py) | Hand-over of work between performers (issue #161). | 18 |
 |  | [`test_handover_replay_details.py`](test_handover_replay_details.py) | Hand-over replay internals: the partial order of a parse, the LCS alignment of a repaired path, reading the log, and the counters of `discover_handover` (docs/metrics.md §10). | 24 |
 |  | [`test_handover_tables.py`](test_handover_tables.py) | Hand-over network: the result objects and the tables built from them. | 30 |
@@ -116,7 +116,7 @@
 |  | [`test_traversal_details.py`](test_traversal_details.py) | Details of traversal counting the main suite (``test_traversal.py``) leaves open: the bounds on alignment repair (docs/metrics.md §9.4) on a clock that does not move, the order sequences are aligned in, the fallback to the Petri-net search, the reuse of parse tables and repair hints, the ``"auto"`` budget, and loops with one or three children. | 28 |
 |  | [`test_tutorial.py`](test_tutorial.py) | The in-app tutorial (#293): the catalogue of missions (#294, #298), the learner's state and events (#301), the progress file (#300) and the journey pictures (#299), on the bundled claims sample. | 53 |
 |  | [`test_tutorial_facts.py`](test_tutorial_facts.py) | The facts the tutorial's missions read, as a table (#306). | 68 |
-|  | [`test_v7_guide_facts.py`](test_v7_guide_facts.py) | The Next steps facts in the real V7 app (Streamlit's test harness, #317). | 14 |
+|  | [`test_v7_guide_facts.py`](test_v7_guide_facts.py) | The Next steps facts in the real V7 app (Streamlit's test harness, #317). | 20 |
 |  | [`test_v7_launcher.py`](test_v7_launcher.py) | The V7 launcher's module refresh (web/streamlit_app_v7.py): a source change drops the cached helpers, but never while another session's run is importing or using them (the ``KeyError: 'ucm_app'`` race). | 8 |
 |  | [`test_v7_projects.py`](test_v7_projects.py) | Opening projects in the real V7 app (Streamlit's test harness). | 22 |
 |  | [`test_v7_smoke.py`](test_v7_smoke.py) | The V7 web app starts (web/streamlit_app_v7.py). | 11 |
@@ -126,8 +126,8 @@
 |  | [`test_wide_open.py`](test_wide_open.py) | The Open window's wide layout (#183): its pure helpers and the sample. | 6 |
 |  | [`test_windows.py`](test_windows.py) | The V7 window pattern (``web/ucm_app/windows.py``, #196): drafts seeded on open, committed on Apply, dropped on Cancel — tested on a plain dict, as the module is written to be. | 11 |
 |  | [`test_workflows.py`](test_workflows.py) | The CI workflows name every action by commit (#270). | 1 |
-| | _Other subtotal_ | | **1191** |
-| | **Total** | | **2956** |
+| | _Other subtotal_ | | **1198** |
+| | **Total** | | **2963** |
 
 See the repository [`README.md`](../README.md#testing) for how to run the suite, and [`docs/metrics.md`](../docs/metrics.md) for the metric definitions the validation tests enforce.
 

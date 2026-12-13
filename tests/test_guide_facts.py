@@ -194,3 +194,17 @@ def test_the_facts_leave_what_they_are_handed_as_it_was():
     log, model = deepcopy(LOG), deepcopy(MODEL)
     f = _facts(log, mined=model, filter_spec=SPEC)
     assert log == LOG and model == MODEL and f is not log
+
+
+def test_a_verdict_is_said_for_what_it_ran_on_and_nothing_else():
+    here = guide.population((), "h1", None)
+    assert here == HERE
+    v = ("Channel", "split", here)
+    assert guide.verdict_for(v, here) == ("Channel", "split")
+    assert guide.verdict_for(v, guide.population(SPEC, "h1", None)) is None
+    assert guide.verdict_for(v, guide.population((), "h2", None)) is None
+    assert guide.verdict_for(None, here) is None
+    # The window that asks and the facts of the run agree on what "here" is.
+    run = guide.Run(b"", "xes", None, "h1", "claims.xes", (), {}, 0.2, (),
+                    "", (), (), "", None, False, "BPMN")
+    assert run.population == here

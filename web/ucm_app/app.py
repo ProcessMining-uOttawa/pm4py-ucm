@@ -3965,7 +3965,7 @@ def _guide_facts(run: "_guide.Run") -> Dict[str, Any]:
         dashboards=_guide.dashboards_in(run.dash_snapshot),
         split_attr=run.split_attribute,
         split_verdict=ss.get("_guide_split_verdict"),
-        population=(run.filter_spec, run.log_hash, run.csv_columns),
+        population=run.population,
         performer_attr=run.resource_attribute,
         overlay_heat=run.overlay_heatmap, cost_columns=run.cost_columns,
         cost_candidates=run.cost_candidates,
@@ -3977,18 +3977,30 @@ def _guide_facts(run: "_guide.Run") -> Dict[str, Any]:
         config_fingerprint=ss.get("_guide_cfg_fp"))
 
 
-def _guide_inline(ctx: str, here: Optional[str] = None) -> None:
+def _guide_inline(ctx: str, here: Optional[str] = None, *,
+                  advised: Optional[Tuple] = None) -> None:
     """🧭 Next steps here (#194): the cards of this view or window — those
     that apply now with their evidence and button, then the others in one
     line each — from the facts the last run computed (nothing new is
     computed here). ``here`` is the window it is drawn in: a card that
-    opens another tab of the same window switches tab in place."""
+    opens another tab of the same window switches tab in place.
+
+    ``advised`` is given by the Split window: what the advisor has just
+    run on. That window opens before this run's facts exist, so its panel
+    shows only for facts about the same filter, log and columns, with the
+    advisor's verdict replaced by the one of this run (or by none)."""
     ss = st.session_state
     facts = ss.get("_guide_facts_last")
+    about = ss.get("_guide_facts_for")
     # Those of the open log only: a window drawn in the run that opens
     # another log would otherwise read the last log's.
-    if not facts or ss.get("_guide_facts_log") != ss.get("log_hash"):
+    if not facts or not about or about[1] != ss.get("log_hash"):
         return
+    if advised is not None:
+        if about != advised:
+            return
+        facts = dict(facts, split_verdict=_guide.verdict_for(
+            ss.get("_guide_split_verdict"), advised))
     rows = _guide.context_cards(facts, ctx)
     if not rows:
         return
@@ -9212,7 +9224,7 @@ _SPLIT_WINDOW = {"cfg_split_attr": _NONE_OPT}
 
 
 @st.dialog("Split by attribute", width="large")
-def _split_dialog(choices: Dict[str, int], current: str, rows):
+def _split_dialog(choices: Dict[str, int], current: str, rows, advised):
     st.caption(
         "For a log that mixes several processes — many services, products "
         "or case types in one file. With a split, the Model view mines "
@@ -9280,7 +9292,7 @@ def _split_dialog(choices: Dict[str, int], current: str, rows):
         help="(none) mines the whole log as one model. Opens on the "
              "advisor's top candidate while no split is set.")
     _win.buttons("split", _SPLIT_WINDOW, key_prefix="split_dlg")
-    _guide_inline("split", here="split")
+    _guide_inline("split", here="split", advised=advised)
 
 
 _split_label = (f"Split by: {_split_pick} ({_split_choices[_split_pick]} values)"
@@ -9299,11 +9311,12 @@ if _split_slot.button(_split_label, width="stretch", key="open_split",
         _split_rows = []
     # The advisor's top verdict, for 🧭 Next steps (it ran on this click).
     # Kept with what it ran on: said only for this filter, this log and
-    # these columns (`_guide_facts`).
+    # these columns (`guide.verdict_for`).
+    _split_about = _guide.population(filter_spec, file_hash, csv_columns)
     if _split_rows:
         st.session_state["_guide_split_verdict"] = (
             _split_rows[0]["attribute"], _split_rows[0]["verdict"],
-            (filter_spec, file_hash, csv_columns))
+            _split_about)
     else:
         st.session_state.pop("_guide_split_verdict", None)
     # Seed the dialog's pick on every open: the committed choice, or — with
@@ -9322,7 +9335,7 @@ if _split_slot.button(_split_label, width="stretch", key="open_split",
             break
     _win.open_drafts(st.session_state, "split", _SPLIT_WINDOW,
                      seed={"cfg_split_attr": _seed})
-    _split_dialog(_split_choices, _seed, _split_rows)
+    _split_dialog(_split_choices, _seed, _split_rows, _split_about)
 
 # ---- Cost screen: do not spend minutes on a log without asking -------------
 # Runs before mining because that is the only moment the choice is still
@@ -10054,7 +10067,7 @@ st.markdown(
 # next run, since those are drawn before this point).
 try:
     st.session_state["_guide_facts_last"] = _guide_facts(_run_here)
-    st.session_state["_guide_facts_log"] = file_hash
+    st.session_state["_guide_facts_for"] = _run_here.population
 except Exception:
     pass
 # The tutorial's mission, when one is running (#296): above the view.

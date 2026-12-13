@@ -263,3 +263,70 @@ def test_a_window_opened_with_another_log_says_nothing_of_the_last_one():
     at.session_state["_split_requested"] = True
     _open(at, data=_with("Region", lambda n: "North" if n <= 30 else "South"))
     assert not _says_channel(at)
+
+
+# ---- the Split window's own panel says what the advisor just found -------------
+# The window opens in the run the advisor runs in, before that run's facts are
+# computed: its panel reads the facts of the run before.
+
+def _two_attributes():
+    """Channel, which the advisor puts first, and Region."""
+    rows = _channel().decode().splitlines()
+    out = [rows[0] + ",Region"]
+    for row in rows[1:]:
+        n = int(row.split(",")[0][1:])
+        out.append(row + (",East" if n % 2 else ",West"))
+    return ("\n".join(out) + "\n").encode()
+
+
+def _window(at):
+    dialogs = at.get("dialog")
+    assert len(dialogs) == 1
+    return dialogs[0]
+
+
+def test_the_split_window_says_the_result_it_was_opened_with():
+    at = _ask_advisor(_open(_app(), data=_two_attributes()))
+    assert _verdicts(at)[0][0] == "Channel"
+    # Not "ask the split advisor", which the facts of the run before say.
+    assert _says_channel(_window(at))
+
+
+@pytest.mark.parametrize("change", ["filter", "columns", "empty", "error",
+                                    "same"])
+def test_the_split_window_says_nothing_the_advisor_no_longer_says(
+        change, monkeypatch):
+    from test_v7_tutorial import COLS
+    from ucm_app import mining
+    data = _two_attributes()
+    at = _ask_advisor(_open(_app(), data=data))
+    _run(at)
+    assert _says_channel(at)
+    fh = at.session_state["log_hash"]
+    # The window is asked for again, in a run where something changed.
+    at.session_state["_split_requested"] = True
+    if change == "filter":
+        _open(at, {"filter_spec": [["variant_ranks", [1, 1]]]}, data=data)
+    elif change == "columns":
+        cols = list(COLS)
+        cols[1] = "Channel"                 # Channel read as the activity
+        _open(at, data=data, cols=cols)
+    else:
+        if change != "same":
+            def advisor(*args, **kwargs):
+                if change == "error":
+                    raise RuntimeError("the advisor failed")
+                return []
+            monkeypatch.setattr(mining, "_split_suggestions", advisor)
+        _run(at)
+    assert at.session_state["log_hash"] == fh
+    assert _window(at)
+    if change == "same":
+        assert [v[0] for v in _verdicts(at)] == ["Channel", "Channel"]
+        assert _says_channel(_window(at))
+        return
+    if change in ("filter", "columns"):
+        assert [v[0] for v in _verdicts(at)] == ["Region", "Region"]
+    else:
+        assert _verdicts(at) == [None, None]
+    assert not _says_channel(at), _says_channel(at)

@@ -34,7 +34,8 @@ from typing import (Any, Callable, Dict, Iterable, List, Mapping, NamedTuple,
 
 __all__ = ["STAGES", "STAGE_DONE", "RULES", "Rule", "Action", "Card",
            "suggest", "stage_cards", "contexts", "context_cards", "WINDOWS", "journey", "stage_done", "log_facts", "VIEW_FEATURES", "LEARN",
-           "rule_by_id", "Run", "facts", "dashboards_in"]
+           "rule_by_id", "Run", "facts", "dashboards_in", "population",
+           "verdict_for"]
 
 Facts = Mapping[str, Any]
 
@@ -1061,6 +1062,29 @@ class Run(NamedTuple):
     notation: Any
     dash_snapshot: Optional[Mapping[str, Any]] = None
 
+    @property
+    def population(self) -> Tuple:
+        """What the facts of this run are about (:func:`population`)."""
+        return population(self.filter_spec, self.log_hash, self.csv_columns)
+
+
+def population(filter_spec: Any, log_hash: Any, csv_columns: Any) -> Tuple:
+    """What a result computed on the log is about: the filter in force, the
+    log and how its columns are read. Two results are comparable only when
+    these are equal; the name of the log, or the filter alone, is not
+    enough."""
+    return (filter_spec, log_hash, csv_columns)
+
+
+def verdict_for(split_verdict: Any, about: Any) -> Optional[Tuple]:
+    """``(attribute, verdict)`` of the split advisor's suggestion when it
+    ran on ``about`` (a :func:`population`), else ``None``.
+    ``split_verdict`` is ``(attribute, verdict, what it ran on)`` or
+    nothing."""
+    if not split_verdict or split_verdict[2] != about:
+        return None                # the advisor ran on another population
+    return tuple(split_verdict[:2])
+
 
 def dashboards_in(snapshot: Optional[Mapping[str, Any]]) -> int:
     """How many dashboards a snapshot of the browser's registry holds."""
@@ -1108,9 +1132,7 @@ def facts(log_facts: Mapping[str, Any], *, filter_spec: Any, mined: Any,
     fit = m.get("fit") or {}
     total = int(fit.get("total_cases") or 0)
     fitting = int(fit.get("fitting_cases") or 0)
-    verdict = split_verdict
-    if verdict and verdict[2] != population:
-        verdict = None             # the advisor ran on another population
+    verdict = verdict_for(split_verdict, population)
     f.update({
         "table_pending": False,
         "filters_on": _fw.n_filters(tuple(
@@ -1137,7 +1159,7 @@ def facts(log_facts: Mapping[str, Any], *, filter_spec: Any, mined: Any,
         "views_seen": tuple(sorted(views_seen or ())),
         "dashboards": int(dashboards or 0),
         "split_attr": split_attr,
-        "split_verdict": verdict[:2] if verdict else None,
+        "split_verdict": verdict,
         "time_filter": bool(spec.get("time_from") or spec.get("time_to")),
         "cycle_filter": bool(spec.get("duration_pct")),
         "attr_expr": spec.get("attr_expr"),
