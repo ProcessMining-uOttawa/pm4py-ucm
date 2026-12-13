@@ -21,8 +21,9 @@ from ucm_app import guide  # noqa: E402  (no streamlit)
 LOG = {"has_log": True, "n_cases": 100, "n_events": 420, "n_activities": 7,
        "case_attributes": [("Channel", 3)], "table_pending": True}
 SPEC = (("rename_map", (("A", "Assess"),)), ("pseudonymise", (("cases", True),)))
+HERE = ((), "h1", None)       # the filter, the log, its columns
 BASE = dict(filter_spec=(), mined=None, dashboards=0, split_attr=None,
-            split_verdict=None, performer_attr="", overlay_heat=False,
+            split_verdict=None, population=HERE, performer_attr="", overlay_heat=False,
             cost_columns=(), cost_candidates=(), cost_model=False,
             prune_on=False, notation="BPMN", log_name="claims.xes",
             views_seen=(), ever_saved=False, saved_fingerprint=None,
@@ -123,18 +124,23 @@ def test_what_the_model_of_this_run_says(mined, expected):
         assert f[key] == value, key
 
 
-@pytest.mark.parametrize("verdict, spec, expected", [
-    (None, (), None),
-    (("Channel", "split", ()), (), ("Channel", "split")),
-    (("Channel", "split", SPEC), SPEC, ("Channel", "split")),
+@pytest.mark.parametrize("ran_on, now, expected", [
+    (HERE, HERE, ("Channel", "split")),
+    ((SPEC, "h1", None), (SPEC, "h1", None), ("Channel", "split")),
     # The advisor ran on another population: its verdict is not said.
-    (("Channel", "split", ()), SPEC, None),
-    (("Channel", "split", SPEC), (), None),
+    (HERE, (SPEC, "h1", None), None),               # another filter
+    ((SPEC, "h1", None), HERE, None),
+    (HERE, ((), "h2", None), None),                 # another log
+    (HERE, ((), "h1", ("case", "step", "end")), None),   # other columns
+    # A verdict kept by an older run of the app, with the filter alone.
+    ((), HERE, None),
 ])
 def test_the_advisor_s_verdict_stands_for_its_own_population(
-        verdict, spec, expected):
-    f = _facts(split_verdict=verdict, filter_spec=spec)
+        ran_on, now, expected):
+    f = _facts(split_verdict=("Channel", "split", ran_on), population=now,
+               filter_spec=now[0])
     assert f["split_verdict"] == expected
+    assert _facts(split_verdict=None, population=now)["split_verdict"] is None
 
 
 def test_a_verdict_that_cannot_be_read_fails_the_facts():

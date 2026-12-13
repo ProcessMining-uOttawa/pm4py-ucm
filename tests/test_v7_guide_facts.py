@@ -101,12 +101,14 @@ def test_the_dashboards_the_browser_holds_are_counted():
 
 def test_the_advisor_s_verdict_is_said_for_the_filter_it_ran_on():
     at = _open(_app())
-    at.session_state["_guide_split_verdict"] = ("worker", "split", ())
+    ss = at.session_state
+    here = ((), ss["log_hash"], ss["applied_csv_columns"])
+    ss["_guide_split_verdict"] = ("worker", "split", here)
     _run(at)
     assert _guide(at)["split_verdict"] == ("worker", "split")
     assert _tut(at)["split_verdict"] == ("worker", "split")
-    at.session_state["_guide_split_verdict"] = (
-        "worker", "split", (("variant_ranks", (1, 2)),))
+    ss["_guide_split_verdict"] = (
+        "worker", "split", ((("variant_ranks", (1, 2)),),) + here[1:])
     _run(at)
     assert _guide(at)["split_verdict"] is None
 
@@ -168,3 +170,96 @@ def test_a_run_whose_mining_fails_computes_no_fact(monkeypatch):
     assert any("no model this run" in e.value for e in at.error)
     assert calls == []
     assert _guide(at) == before
+
+
+# ---- the split advisor's verdict belongs to the log it ran on -----------------
+
+def _with(column, value_of):
+    """The 37 cases with one more case attribute."""
+    from test_v7_tutorial import _csv
+    rows = _csv().decode().splitlines()
+    out = [rows[0] + "," + column]
+    for row in rows[1:]:
+        out.append(row + "," + value_of(int(row.split(",")[0][1:])))
+    return ("\n".join(out) + "\n").encode()
+
+
+def _channel():
+    return _with("Channel", lambda n: "Desk" if n <= 30 else "Web")
+
+
+def _ask_advisor(at):
+    at.session_state["_split_requested"] = True
+    return _run(at)
+
+
+def _verdicts(at):
+    return [_guide(at)["split_verdict"], _tut(at)["split_verdict"]]
+
+
+def _says_channel(at):
+    return [m.value for m in at.markdown
+            if "The advisor ran: *Channel*" in m.value]
+
+
+def test_the_verdict_stays_while_the_log_and_its_filter_do():
+    at = _ask_advisor(_open(_app(), data=_channel()))
+    _run(at)
+    assert [v[0] for v in _verdicts(at)] == ["Channel", "Channel"]
+    _goto(at, "Scenarios")
+    assert [v[0] for v in _verdicts(at)] == ["Channel", "Channel"]
+
+
+def test_another_log_without_the_attribute_has_no_verdict():
+    at = _ask_advisor(_open(_app(), data=_channel()))
+    _run(at)
+    first = at.session_state["log_hash"]
+    assert [v[0] for v in _verdicts(at)] == ["Channel", "Channel"]
+    _open(at)                               # the same cases, no Channel
+    assert at.session_state["log_hash"] != first
+    for _ in range(2):
+        assert "Channel" not in dict(_guide(at)["case_attributes"])
+        assert _verdicts(at) == [None, None]
+        assert not _says_channel(at)
+        _run(at)
+
+
+def test_another_log_with_the_attribute_waits_for_its_own_verdict():
+    at = _ask_advisor(_open(_app(), data=_channel()))
+    _run(at)
+    assert [v[0] for v in _verdicts(at)] == ["Channel", "Channel"]
+    # Another log, with a Channel of its own: the name alone says nothing.
+    other = _with("Channel", lambda n: "Desk" if n % 2 else "Web")
+    _open(at, data=other)
+    for _ in range(2):
+        assert "Channel" in dict(_guide(at)["case_attributes"])
+        assert _verdicts(at) == [None, None]
+        assert not _says_channel(at)
+        _run(at)
+    _ask_advisor(at)
+    _run(at)
+    now = at.session_state["_guide_split_verdict"]
+    assert _verdicts(at) == [tuple(now[:2]), tuple(now[:2])]
+
+
+def test_the_same_file_read_with_other_columns_has_no_verdict():
+    from test_v7_tutorial import COLS
+    at = _ask_advisor(_open(_app(), data=_channel()))
+    _run(at)
+    assert [v[0] for v in _verdicts(at)] == ["Channel", "Channel"]
+    # The same bytes, the performer column no longer mapped.
+    cols = list(COLS)
+    cols[4] = ""
+    _open(at, data=_channel(), cols=cols)
+    assert _verdicts(at) == [None, None]
+
+
+def test_a_window_opened_with_another_log_says_nothing_of_the_last_one():
+    at = _ask_advisor(_open(_app(), data=_channel()))
+    _run(at)
+    assert _says_channel(at)
+    # Another log, and the Split window asked for in the run that opens it:
+    # the window's panel reads the facts of the run before.
+    at.session_state["_split_requested"] = True
+    _open(at, data=_with("Region", lambda n: "North" if n <= 30 else "South"))
+    assert not _says_channel(at)

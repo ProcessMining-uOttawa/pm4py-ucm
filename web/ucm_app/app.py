@@ -3965,6 +3965,7 @@ def _guide_facts(run: "_guide.Run") -> Dict[str, Any]:
         dashboards=_guide.dashboards_in(run.dash_snapshot),
         split_attr=run.split_attribute,
         split_verdict=ss.get("_guide_split_verdict"),
+        population=(run.filter_spec, run.log_hash, run.csv_columns),
         performer_attr=run.resource_attribute,
         overlay_heat=run.overlay_heatmap, cost_columns=run.cost_columns,
         cost_candidates=run.cost_candidates,
@@ -3984,7 +3985,9 @@ def _guide_inline(ctx: str, here: Optional[str] = None) -> None:
     opens another tab of the same window switches tab in place."""
     ss = st.session_state
     facts = ss.get("_guide_facts_last")
-    if not facts:
+    # Those of the open log only: a window drawn in the run that opens
+    # another log would otherwise read the last log's.
+    if not facts or ss.get("_guide_facts_log") != ss.get("log_hash"):
         return
     rows = _guide.context_cards(facts, ctx)
     if not rows:
@@ -9295,10 +9298,14 @@ if _split_slot.button(_split_label, width="stretch", key="open_split",
     except Exception:
         _split_rows = []
     # The advisor's top verdict, for 🧭 Next steps (it ran on this click).
+    # Kept with what it ran on: said only for this filter, this log and
+    # these columns (`_guide_facts`).
     if _split_rows:
         st.session_state["_guide_split_verdict"] = (
             _split_rows[0]["attribute"], _split_rows[0]["verdict"],
-            filter_spec)
+            (filter_spec, file_hash, csv_columns))
+    else:
+        st.session_state.pop("_guide_split_verdict", None)
     # Seed the dialog's pick on every open: the committed choice, or — with
     # none set — the advisor's top distinct candidate, so Apply alone
     # takes the suggestion (the maintainer's request).
@@ -10047,6 +10054,7 @@ st.markdown(
 # next run, since those are drawn before this point).
 try:
     st.session_state["_guide_facts_last"] = _guide_facts(_run_here)
+    st.session_state["_guide_facts_log"] = file_hash
 except Exception:
     pass
 # The tutorial's mission, when one is running (#296): above the view.

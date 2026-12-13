@@ -1070,6 +1070,7 @@ def dashboards_in(snapshot: Optional[Mapping[str, Any]]) -> int:
 
 def facts(log_facts: Mapping[str, Any], *, filter_spec: Any, mined: Any,
           dashboards: int, split_attr: Any, split_verdict: Any,
+          population: Any,
           performer_attr: Any, overlay_heat: Any, cost_columns: Any,
           cost_candidates: Any, cost_model: Any, prune_on: Any,
           notation: Any, log_name: Any, views_seen: Iterable[str],
@@ -1086,8 +1087,11 @@ def facts(log_facts: Mapping[str, Any], *, filter_spec: Any, mined: Any,
       without a fitting count reads as no case fitting.
     - ``dashboards``: how many the browser holds (:func:`dashboards_in`).
     - ``split_attr``: the attribute the model is split by.
-      ``split_verdict``: ``(attribute, verdict, filter it ran on)`` from
-      the split advisor, said only for the filter in force.
+      ``split_verdict``: ``(attribute, verdict, what it ran on)`` from
+      the split advisor, said only while that is ``population``: the
+      filter in force, the log and how its columns are read. A verdict
+      on another log is not this log's, even for an attribute both
+      have.
     - ``performer_attr``, ``overlay_heat``, ``cost_columns``,
       ``cost_candidates``, ``cost_model`` (the rates price the events),
       ``prune_on``, ``notation``, ``log_name``: the settings in force.
@@ -1105,7 +1109,7 @@ def facts(log_facts: Mapping[str, Any], *, filter_spec: Any, mined: Any,
     total = int(fit.get("total_cases") or 0)
     fitting = int(fit.get("fitting_cases") or 0)
     verdict = split_verdict
-    if verdict and verdict[2] != filter_spec:
+    if verdict and verdict[2] != population:
         verdict = None             # the advisor ran on another population
     f.update({
         "table_pending": False,

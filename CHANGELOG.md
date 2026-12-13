@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The split advisor's suggestion was reported for the wrong log.** After
+  the advisor had run on one log, opening another log in the same session
+  left Next steps saying *The advisor ran: …* with the first log's
+  attribute, and the tutorial's case file *One process or several?*
+  accepted that attribute as the answer, even on a log that has no such
+  attribute. The suggestion is now kept with what it ran on (the filter,
+  the log and its column mapping) and is said only for that; a window
+  opened in the run that opens another log no longer shows the last log's
+  panel. Found by a review of #318; present since Next steps (0.10.0a2).
+
 ### Changed — inside the web app, nothing visible (#305)
 
 - The facts the tutorial's missions read are a function of their own,
