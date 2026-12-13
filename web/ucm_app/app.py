@@ -4307,8 +4307,7 @@ def _tut_facts(run: Optional["_guide.Run"] = None) -> Dict[str, Any]:
     seen = _tut_note_view(file_hash, view)
     # Read before the view bar, where this run has not gathered the
     # dashboards yet: the bridge's last snapshot is in the session.
-    _snap = ss.get("dashboards_snapshot") or {}
-    stored = len(((_snap.get("registry") or {}).get("dashboards")) or ())
+    stored = _guide.dashboards_in(ss.get("dashboards_snapshot"))
     before = _tut_arm_dashboards(
         state, file_hash, _tut.dashboards_count(guide_facts, stored), view)
     lists, handover = _tut_lists(state, run)

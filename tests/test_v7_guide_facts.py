@@ -115,3 +115,56 @@ def test_the_views_next_steps_has_seen_include_the_one_shown():
     at = _open(_app())
     _goto(at, "Scenarios")
     assert _guide(at)["views_seen"] == ("Model", "Scenarios")
+
+
+# ---- the three places of a run where the facts are computed -------------------
+
+def _trace(monkeypatch):
+    """Record what each call of ``guide.facts`` returned."""
+    from ucm_app import guide
+    original, calls = guide.facts, []
+
+    def traced(*args, **kwargs):
+        f = original(*args, **kwargs)
+        calls.append((f["dashboards"], f["views_seen"], f["mined"]))
+        return f
+    monkeypatch.setattr(guide, "facts", traced)
+    return calls
+
+
+def test_each_place_of_a_run_sees_what_the_script_holds_there(monkeypatch):
+    at = _open(_app())
+    at.session_state["dashboards_snapshot"] = {
+        "registry": {"dashboards": [{}, {}]},
+        "fh": at.session_state["log_hash"]}
+    calls = _trace(monkeypatch)
+    # Scenarios opens, and the Next steps window with it.
+    at.session_state["_guide_requested"] = True
+    _goto(at, "Scenarios")
+    assert calls == [
+        # Before the view bar, for the tutorial: the dashboards are not
+        # gathered yet (it counts them from the session), and Next steps
+        # has not noted the view this run shows.
+        (0, ("Model",), True),
+        # The Next steps window, then the facts under the view's title.
+        (2, ("Model", "Scenarios"), True),
+        (2, ("Model", "Scenarios"), True),
+    ]
+    assert _tut(at)["dashboards"] == 2
+    assert _tut(at)["views_seen"] == ("Model", "Scenarios")
+
+
+def test_a_run_whose_mining_fails_computes_no_fact(monkeypatch):
+    from ucm_app import mining
+    at = _open(_app())
+    before = _guide(at)
+    calls = _trace(monkeypatch)
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("no model this run")
+    monkeypatch.setattr(mining, "_mine", fail)
+    at.run()
+    # The script says so and stops before the tutorial and Next steps.
+    assert any("no model this run" in e.value for e in at.error)
+    assert calls == []
+    assert _guide(at) == before
