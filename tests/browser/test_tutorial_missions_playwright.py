@@ -443,16 +443,29 @@ _FROM = os.environ.get("PM4PY_UCM_TUT_FROM", "")
 _PLAYED = ORDER[[m for m, _ in ORDER].index(_FROM):] if _FROM else ORDER
 
 
+#: The missions completed in this session.
+_DONE = {}
+
+
 @pytest.mark.parametrize("mission_id,play", _PLAYED,
                          ids=[m for m, _ in _PLAYED])
 def test_mission(page, tmp_path_factory, mission_id, play):
     import inspect
+    # What the Tutorial button counts now (nothing done: no count), so
+    # that one mission can be run alone.
+    button = page.locator('[class*="st-key-tut_btn_"]')
+    before = 0
+    if button.count():
+        got = re.search(r"(\d+) of \d+", button.first.inner_text())
+        before = int(got.group(1)) if got else 0
+    replay = before and _DONE.get(mission_id)
     if "tmp_path_factory" in inspect.signature(play).parameters:
         play(page, tmp_path_factory)
     else:
         play(page)
     # The window counts it: one more than before, exactly.
-    done = [m for m, _ in _PLAYED].index(mission_id) + 1
+    done = before if replay else before + 1
+    _DONE[mission_id] = True
     counted = page.locator('[class*="st-key-tut_btn_"]').filter(
         has_text=re.compile(rf"\b{done} of {len(t.ALL)}\b"))
     counted.first.wait_for(timeout=60000)

@@ -207,8 +207,12 @@ def _w_effect(f):
     e = f.get("attribute_effect")
     if not e:
         return None
-    return (f"Which {_bare(e[0]).lower()} group's cases take longest, from "
-            "first event to last?")
+    # "Product_Group" reads "product group", not "product_group group".
+    name = " ".join(_bare(e[0]).replace("_", " ").lower().split())
+    if not name.endswith("group"):
+        name += " group"
+    return (f"Which {name}'s cases take longest, from first event to "
+            "last?")
 
 
 def question_text(q: Question, f: Facts) -> str:
@@ -324,7 +328,7 @@ def _d_privacy(f):
             if f.get("privacy_performers") else None)
 
 
-FIT_TARGET = 0.95
+FIT_TARGET = _guide.FIT_TARGET      # the same as Next steps' card
 
 
 def _d_fit(f):
@@ -504,9 +508,11 @@ MISSIONS: Tuple[Mission, ...] = (
                 "Next steps quotes the attribute value that changes the "
                 "cycle time most; the Compare tab shows it too.",
                 wording=_w_effect),)),
-    Mission("scenarios", "compare", "Replay the cases that do not fit",
-            "The **Scenarios** view turns the map into scenarios and shows "
-            "the cases that take a path the map does not draw.", 4,
+    Mission("scenarios", "compare", "Turn the map into scenarios",
+            "The **Scenarios** view turns the map into scenarios: one per "
+            "way through it, with the cases that take it. How many cases "
+            "follow the map at all is said in the Model view, above the "
+            "map.", 4,
             action=A("Open the Scenarios view", view="Scenarios"),
             done=_d_view("Scenarios", "the Scenarios view was opened")),
     # Share
@@ -546,17 +552,19 @@ CASE_FILES: Tuple[Mission, ...] = (
                          "Put *rework* on the activities in Performance "
                          "overlay…."))),
     Mission("case_unfit", CASE, "The claims that do not fit",
-            "Find out how many claims leave the drawn paths.", 6,
-            action=A("Open the Scenarios view", view="Scenarios"),
-            done=_d_view("Scenarios", "the Scenarios view was opened"),
+            "Find out how many claims leave the drawn paths: the line "
+            "above the map, in the **Model** view, counts those that follow "
+            "it.", 6,
+            action=A("Open the Model view", view="Model"),
+            done=_d_mined,
             story="The map looks tidy, but an auditor asks how many claims "
                   "really followed it.",
-            features=("Model", "Scenarios", "Non-fitting cases"),
+            features=("Model", "Fit", "Non-fitting cases"),
             questions=(
                 Question("How many cases do not fit the map exactly?",
                          _q_unfit,
-                         "The line above the map gives those that fit, out "
-                         "of all cases."),)),
+                         "In the Model view, the line above the map gives "
+                         "those that fit, out of all cases: subtract."),)),
     Mission("case_cost", CASE, "What does a claim cost?",
             "Price the process, then find where the money goes.", 8,
             action=A("Open Log columns & costs…", window="cols"),
@@ -669,8 +677,9 @@ WHY: Dict[str, str] = {
              "attribute gives one model per group.",
     "family": "Side by side, the members of a family show what a group "
               "does differently, and what it costs in time.",
-    "scenarios": "The cases that leave the drawn paths are often the "
-                 "interesting ones: exceptions, rework, errors.",
+    "scenarios": "A scenario is one way through the map, with the cases "
+                 "that take it: the main paths of the process, each one "
+                 "readable and replayable on its own.",
     "save": "A project file reopens the session as it was, and a bundle "
             "carries the log with it: your analysis can be repeated and "
             "shared.",

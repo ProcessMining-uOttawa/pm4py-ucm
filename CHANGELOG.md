@@ -49,7 +49,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   *Start a dashboard* completed on a dashboard made earlier (it wants
   one more); a loaded name was lost; a badge was announced again on a
   replay; the Compare stage had no badge (**Comparer**). The family
-  question names the attribute ("Which product group's cases…").
+  question names the attribute ("Which product group's cases…"). The
+  case file *The claims that do not fit* sends to the Model view, where
+  its answer is, and the Scenarios mission no longer promises the cases
+  that do not fit.
+
+- Second recheck: a reset made in one tab was undone by another tab of
+  the same browser that still held the progress (the tabs now agree on
+  the last reset); the family question read "product_group group's" on
+  the claims sample.
+
+### Changed — Next steps: the cases that do not fit
+
+- The card *Look at the cases that do not fit* sent to the Scenarios
+  view, which only counts those cases. It now shows while fewer than
+  95 % of the cases fit, opens the Model view, advises lowering the
+  noise threshold, and is done at 95 % or more. On the claims sample,
+  *Read the main paths* takes its former place among the suggestions.
+
+### Fixed — tables sorted times and costs as text
+
+- In the Organisation view (*Performers* and *Hand-offs table*) and in
+  the Scenarios view's cost tables, a click on a time or cost header
+  sorted the values as words ("7.6m" above "45.6m", "960" above
+  "8,110"). They are numbers again, shown through a format. The
+  hand-offs table's *From* and *To* are wide enough for the role names.
 - A **"Did you know?" tip** whose feature has a mission links to that
   mission (#297).
 - **Check again**, in the mission strip, for a step done inside a view

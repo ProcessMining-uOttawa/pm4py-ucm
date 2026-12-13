@@ -364,11 +364,15 @@ def test_the_browser_bridge_keeps_text_only():
     page = (ROOT / "web" / "tutorial_bridge" / "frontend"
             / "index.html").read_text(encoding="utf-8")
     # One answer at most, and none for a write (#282).
-    assert page.count("setValue({") == 1 and "if (!answered)" in page
+    assert page.count("setValue({ text:") == 1 and "if (!answered)" in page
     # A render older than the last one acted on is ignored: an instance
     # left behind cannot write back what another has reset.
     assert "if (stale(a))" in page and page.index("if (stale(a))") < (
         page.index("write(KEY, a.save)"))
+    # A reset made in another tab is reported, and nothing written.
+    assert page.index("setValue({ reset:") < page.index("write(KEY, a.save)")
+    assert tb.reset_token({"reset": "abc"}) == "abc"
+    assert tb.reset_token({"text": "abc"}) == "" and tb.reset_token(None) == ""
 
 
 # ---- tips link to missions (#297) ---------------------------------------------
@@ -561,6 +565,13 @@ def test_the_family_question_names_the_attribute(claims_facts):
         assert t.question_text(q, {}) == q.text
     q = t.by_id("slowest").questions[0]
     assert t.question_text(q, f) == q.text
+    # The claims sample's own attribute: no "product_group group".
+    q = t.by_id("family").questions[0]
+    for attr in ("Product_Group", "case:Product_Group", "product group"):
+        f = dict(claims_facts, attribute_effect=(attr, "Pet", "Property",
+                                                 9.0, 3.0, 3.0))
+        assert t.question_text(q, f).startswith(
+            "Which product group's cases take longest"), attr
 
 
 def test_a_mission_that_left_the_catalogue_is_dropped_on_loading(

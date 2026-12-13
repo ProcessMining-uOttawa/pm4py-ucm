@@ -81,7 +81,9 @@ Progress is kept in three places:
 - **a progress file**, for another browser or computer.
 
 What the window loads, resets or names is written to the browser at once,
-before the window says so. *Reset my progress…* forgets it in the session
+before the window says so. A reset reaches the other tabs of the same
+browser: a tab that still showed the progress forgets it at its next
+click, and does not write it back. *Reset my progress…* forgets it in the session
 and in the browser, not in files already saved, nor in a project of the
 browser's *Recent* list that was saved with the box ticked (*Clear this
 list*, in **Open…**, removes those). Three downloads are under *My
@@ -103,7 +105,10 @@ Columns: `learner`, `mission`, `stage`, `event`, `timestamp`, `detail`.
 The events are `opened`, `detected` (the app saw the state the mission asks
 for), `answered` (with the choice, right or wrong), `show_me` (the
 mission's button was used), `skipped`, `left` and `completed`. The learner
-id is random; a name is optional and only printed on the summary. Times are
+id is random; a name is optional, printed on the summary and kept with
+the progress (in the browser, in a progress file, and in a project saved
+with the box ticked). Like everything typed in the app, it is processed by
+the server that runs the app. Times are
 those of the computer running the app, in UTC. Every event has an id of
 its own, so that two identical attempts in the same second stay two when
 files are merged, and loading a file twice adds nothing.
@@ -119,7 +124,7 @@ column mapping, with `learner` as the case and `timestamp` as the time:
 | Case file | Features |
 |---|---|
 | The slow claims | Performance overlay, heat-map, rework |
-| The claims that do not fit | Scenarios, non-fitting cases |
+| The claims that do not fit | Model, fit, non-fitting cases |
 | What does a claim cost? | Log columns & costs, costs by performer |
 | Who waits for whom? | Organisation, hand-over network, delays |
 | One process or several? | Split advisor, Split by attribute, Family |

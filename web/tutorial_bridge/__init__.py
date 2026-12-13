@@ -37,7 +37,7 @@ def _declared():
 
 def sync_progress(*, save: str = "", clear_token: str = "",
                   have: bool = False, key: str = "tutorial_bridge",
-                  session: str = "", seq: int = 0
+                  session: str = "", seq: int = 0, reset_ack: str = ""
                   ) -> Optional[Dict[str, Any]]:
     """Render the invisible bridge.
 
@@ -57,12 +57,24 @@ def sync_progress(*, save: str = "", clear_token: str = "",
     one it acted on, so an instance left behind cannot write back what
     another has reset.
 
+    A reset made in another tab of the same browser is reported as
+    ``{"reset": token}`` (see :func:`reset_token`): this tab's progress
+    is the one that was reset, and the bridge does not write it back.
+    ``reset_ack`` is the token the app has acted on.
+
     Returns ``{"text": ...}``, or ``None`` while there is nothing to read.
     """
     save = save if len(save) <= MAX_CHARS else ""
     return _declared()(save=save, clear_token=str(clear_token or ""),
                       have=bool(have), session=str(session or ""),
-                      seq=int(seq or 0), key=key, default=None)
+                      seq=int(seq or 0), reset_ack=str(reset_ack or ""),
+                      key=key, default=None)
+
+
+def reset_token(value: Optional[Dict[str, Any]]) -> str:
+    """The token of a reset made in another tab, or ``""``."""
+    got = (value or {}).get("reset") if isinstance(value, dict) else None
+    return got if isinstance(got, str) and 0 < len(got) <= 64 else ""
 
 
 def text(value: Optional[Dict[str, Any]]) -> str:

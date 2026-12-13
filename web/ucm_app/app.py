@@ -485,16 +485,21 @@ def _scenario_cost_panel(costs: Dict[str, Any], mode: str, picks,
     if not costs:
         return
     if mode == "coverage":
+        # Numbers, shown through a format: as text, a click on a header
+        # sorted "960" above "8,110".
         rows = [{"Scenario": n, "Cases": costs[n]["cases"],
-                 "Cost per case": _fmt_cost_v(costs[n]["per_case"], currency),
-                 "Total": _fmt_cost_v(costs[n]["total"], currency),
-                 "Share of all cost": f"{costs[n]['share']:.0%}"}
+                 "Cost per case": costs[n]["per_case"],
+                 "Total": costs[n]["total"],
+                 "Share of all cost": costs[n]["share"]}
                 for n in picks if n in costs]
         if rows:
             st.markdown("**What these scenarios cost** :gray[(the whole cost "
                         "of their cases)]")
-            st.dataframe(pd.DataFrame(rows), hide_index=True,
-                         width="stretch")
+            _money = lambda v: _fmt_cost_v(v, currency)   # noqa: E731
+            st.dataframe(pd.DataFrame(rows).style.format(
+                {"Cost per case": _money, "Total": _money,
+                 "Share of all cost": "{:.0%}"}),
+                hide_index=True, width="stretch")
         return
     a, b = picks
     if a == b or a not in costs or b not in costs:
@@ -524,8 +529,10 @@ def _scenario_cost_panel(costs: Dict[str, Any], mode: str, picks,
             {"Where the difference comes from": x,
              "": {"only A": "only in A", "only B": "only in B",
                   "both": "in both"}.get(w, ""),
-             "B − A per case": _fmt_cost_v(d, currency)}
-            for x, d, w in cmp_["rows"]]), hide_index=True, width="stretch")
+             "B − A per case": d}
+            for x, d, w in cmp_["rows"]]).style.format(
+                {"B − A per case": lambda v: _fmt_cost_v(v, currency)}),
+            hide_index=True, width="stretch")
 
 
 def _scenario_jucm(synth_fingerprint: str, _ucm) -> bytes:
@@ -2475,6 +2482,22 @@ def _tut_bridge_rev(save: str, clear: str) -> Dict[str, Any]:
     return {"session": sid, "seq": int(ss.get("_tut_rev") or 0)}
 
 
+def _tut_other_tab_reset(value) -> bool:
+    """A reset made in another tab of this browser (the bridge says so):
+    this session forgets its progress too, once per reset. Without that,
+    the next thing done here would write the reset progress back."""
+    ss = st.session_state
+    token = _tutbridge.reset_token(value)
+    if not token or token in (ss.get("_tut_reset_ack"), ss.get("_tut_clear")):
+        return False
+    ss["_tut_reset_ack"] = token
+    ss["_tut"] = _tut.new_state()
+    for k in ("_tut_just_done", "_tut_loaded", "tut_name"):
+        ss.pop(k, None)
+    ss["_tut_upload_n"] = int(ss.get("_tut_upload_n") or 0) + 1
+    return True
+
+
 @st.fragment
 def _run_tutorial_bridge() -> None:
     """Render the invisible tutorial bridge (#299): the browser keeps a
@@ -2487,9 +2510,14 @@ def _run_tutorial_bridge() -> None:
     value = _tutbridge.sync_progress(
         save=save, clear_token=ss.get("_tut_clear", ""),
         have=bool(ss.get(_TUT_BROWSER_READ)),
+        reset_ack=ss.get("_tut_reset_ack", ""),
         **_tut_bridge_rev(save, ss.get("_tut_clear", "")))
     if not ss.get(_BRIDGES_INLINE) and ss.get("_opening"):
         st.rerun()      # a click came in with the bridge's answer: see above
+    if _tut_other_tab_reset(value):
+        if not ss.get(_BRIDGES_INLINE):
+            st.rerun()                  # the button and the strip follow
+        return
     stored = _tutbridge.text(value)
     if stored and not ss.get(_TUT_BROWSER_READ):
         ss[_TUT_BROWSER_READ] = True
@@ -4866,8 +4894,11 @@ def _tut_dialog(facts) -> None:
                 value = _tutbridge.sync_progress(
                     save=_save, clear_token=ss.get("_tut_clear", ""),
                     have=bool(ss.get(_TUT_BROWSER_READ)),
+                    reset_ack=ss.get("_tut_reset_ack", ""),
                     key="tutorial_bridge_window",
                     **_tut_bridge_rev(_save, ss.get("_tut_clear", "")))
+            if _tut_other_tab_reset(value):
+                adopted = True          # the window shows the reset
             stored = _tutbridge.text(value)
             if stored and not ss.get(_TUT_BROWSER_READ):
                 # The window was opened before the app had read what this
@@ -12225,20 +12256,27 @@ def _organisation_view() -> None:
                     "activity_pairs": "Mostly via",
                     "received_cost": "Cost of work received",
                     "cost_per_handover": "Cost per hand-off"})
-                for _c in ("Median delay", "P90 delay", "Mean delay"):
-                    _ho_show[_c] = _ho_show[_c].map(_fmt_duration_s)
+                # The delays and costs stay numbers, shown through a
+                # format: as text, a click on a header sorted them as
+                # words ("7.6m" above "45.6m").
+                _ho_fmt = {_c: _fmt_duration_s for _c in
+                           ("Median delay", "P90 delay", "Mean delay")}
                 if "Cost of work received" in _ho_show.columns:
                     # Next to the delays, so a slow AND expensive
                     # hand-over stands out.
                     _cols = list(_ho_show.columns)
                     for _cc in ("Cost per hand-off", "Cost of work received"):
-                        _ho_show[_cc] = _ho_show[_cc].map(
-                            lambda v: _fmt_cost_v(v, currency))
+                        _ho_fmt[_cc] = lambda v: _fmt_cost_v(v, currency)
                         _cols.insert(_cols.index("Mean delay") + 1,
                                      _cols.pop(_cols.index(_cc)))
                     _ho_show = _ho_show[_cols]
-                st.dataframe(_ho_show, hide_index=True, width="stretch",
-                             height=min(400, 38 + 35 * len(_ho_show)))
+                st.dataframe(
+                    _ho_show.style.format(_ho_fmt, na_rep="—"),
+                    hide_index=True, width="stretch",
+                    column_config={
+                        "From": st.column_config.Column(width="medium"),
+                        "To": st.column_config.Column(width="medium")},
+                    height=min(400, 38 + 35 * len(_ho_show)))
         _ho_stem = _safe_download_name(f"{Path(log_name).stem}_handover", "")
         hd1, hd2, hd3 = st.columns(3)
         if _ho_svg:
@@ -12319,9 +12357,9 @@ def _organisation_view() -> None:
                     help="The cost of the performer's own events (the "
                          "log's cost columns).")
             if _pdf["median_service_s"].notna().any():
-                _p_show["Median service"] = _pdf["median_service_s"].map(
-                    _fmt_duration_s)
-                _p_cfg["Median service"] = st.column_config.TextColumn(
+                # Seconds, shown through a format (see the hand-offs).
+                _p_show["Median service"] = _pdf["median_service_s"]
+                _p_cfg["Median service"] = st.column_config.Column(
                     help="Median start-to-completion time of the "
                          "performer's events.")
             _p_show["Hands work to most"] = [
@@ -12330,7 +12368,11 @@ def _organisation_view() -> None:
             _p_cfg["Hands work to most"] = st.column_config.TextColumn(
                 help="The performer it hands work to most often, and how "
                      "often, counted as in the network.")
-            st.dataframe(_p_show, hide_index=True, width="stretch",
+            st.dataframe(
+                _p_show.style.format(
+                    {"Median service": _fmt_duration_s}, na_rep="—")
+                if "Median service" in _p_show.columns else _p_show,
+                hide_index=True, width="stretch",
                          column_config=_p_cfg,
                          height=min(520, 38 + 35 * len(_p_show)))
             _busiest = max(_ho_net.edges.values(), key=lambda e: e.count,

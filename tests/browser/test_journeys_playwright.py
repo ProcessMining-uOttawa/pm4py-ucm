@@ -252,7 +252,7 @@ def _open_project(page, path):
     page.get_by_role("dialog").wait_for(state="hidden", timeout=60000)
 
 
-def _saved_settings(page, currency):
+def _saved_settings(page, currency, board=None):
     """The settings file Save downloads, once it is the open project's.
 
     The Save window is drawn in the run its button asked for and in no
@@ -260,9 +260,14 @@ def _saved_settings(page, currency):
     acknowledging a write) closes it. That can happen between seeing the
     Download button and clicking it (Firefox, CI, 2026-12-09: the click
     then waited 30 s for a button that was gone), so a click that finds
-    no button opens the window again."""
+    no button opens the window again.
+
+    With ``board``, also once the project's dashboards are back from the
+    browser: they are written there and read back after the project
+    opens, and a Save window opened before that holds none yet (WebKit,
+    CI, 2026-12-12, twice)."""
     from playwright.sync_api import TimeoutError as Timeout
-    deadline = time.monotonic() + 90
+    deadline = time.monotonic() + 150
     while True:
         dl = page.locator(".st-key-save_settings_dl button:visible, "
                           ".st-key-save_settings_dl a:visible")
@@ -276,7 +281,10 @@ def _saved_settings(page, currency):
                 "body").inner_text()[-1500:]
             continue
         saved = json.loads(got.value.path().read_text(encoding="utf-8"))
-        if saved["config"].get("currency") == currency:
+        boards = [d.get("name") for d in (((saved.get("dashboards") or {})
+                  .get("registry") or {}).get("dashboards") or [])]
+        if saved["config"].get("currency") == currency and (
+                board is None or board in boards):
             return saved
         assert time.monotonic() < deadline, saved
         page.keyboard.press("Escape")
@@ -292,7 +300,7 @@ def test_projects_keep_their_dashboards_through_storage_and_reload(
     _open_project(page, project_bundle(tmp_path, "CAD", "First board"))
     page.wait_for_function("k => localStorage.getItem(k) !== null",
                            arg=LOG_KEY, timeout=60000)
-    a = _saved_settings(page, "CAD")
+    a = _saved_settings(page, "CAD", "First board")
     assert a["dashboards"]["registry"]["dashboards"][0]["name"] == \
         "First board"
     page.keyboard.press("Escape")
@@ -301,7 +309,7 @@ def test_projects_keep_their_dashboards_through_storage_and_reload(
     stored = page.evaluate("k => localStorage.getItem(k)", LOG_KEY)
     assert stored and "First board" in stored, "storage lost on reload"
     _open_project(page, project_bundle(tmp_path, "EUR", "Second board"))
-    b = _saved_settings(page, "EUR")
+    b = _saved_settings(page, "EUR", "Second board")
     assert b["dashboards"]["registry"]["dashboards"][0]["name"] == \
         "Second board"
 
@@ -608,3 +616,52 @@ def test_a_project_holds_tutorial_progress_only_while_its_box_is_ticked(
         reopen()                            # a new window: the box is clear
         assert _save_download(page, first) == (False, False), first
         assert _save_download(page, second) == (False, False), second
+
+
+def test_a_reset_in_one_tab_is_not_undone_by_another(page, app_url, tmp_path):
+    """Two tabs of one browser (recheck, 2026-12-12): progress reset in
+    the first is not written back by the second, which still held it,
+    when something is edited there. The second tab forgets it too."""
+    path = _progress_file(tmp_path)
+    count = page.locator(".st-key-tut_count")
+    _open_tutorial(page, tab="My journey")
+    page.locator(TUT_UPLOAD).set_input_files(str(path))
+    page.get_by_text("Loaded: 1 mission").first.wait_for(timeout=60000)
+    page.wait_for_function(
+        "k => (localStorage.getItem(k) || '').startsWith('PM4Py-UCM')",
+        arg=TUT_KEY, timeout=60000)
+
+    other = page.context.new_page()
+    other.goto(app_url)
+    _open_tutorial(other, tab="My journey")
+    count2 = other.locator(".st-key-tut_count")
+    count2.filter(has_text="1 of").first.wait_for(timeout=60000)
+
+    _idle(page)
+    page.get_by_text("Reset my progress").first.click()
+    page.locator(".st-key-tut_small_reset button").first.click()
+    count.filter(has_text="0 of").first.wait_for(timeout=60000)
+    page.wait_for_function("k => localStorage.getItem(k) === null",
+                           arg=TUT_KEY, timeout=60000)
+
+    # The other tab still shows the mission. An edit there (the name)
+    # runs its window: it learns of the reset and writes nothing back.
+    _idle(other)
+    name = other.locator(".st-key-tut_name input").first
+    name.fill("Another tab")
+    name.press("Enter")
+    count2.filter(has_text="0 of").first.wait_for(timeout=60000)
+    _idle(other)
+    other.wait_for_timeout(2000)
+    stored = page.evaluate("k => localStorage.getItem(k)", TUT_KEY)
+    if stored:      # a name alone is not progress; a mission would be
+        import sys
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "web"))
+        from ucm_app import tutorial as t
+        assert not t.load(stored.encode("ascii"))["done"]
+    other.close()
+    page.reload()
+    _open_tutorial(page, tab="My journey")
+    _idle(page)
+    assert "0 of" in count.first.inner_text()

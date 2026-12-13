@@ -43,6 +43,23 @@
     var m = read(REV).split(":");
     return m[0] === a.session && Number(m[1]) > Number(a.seq || 0);
   }
+  // A reset in ANOTHER tab of this browser. The token of the last reset
+  // is in localStorage (all tabs); the one this tab knows is in
+  // sessionStorage (this tab only, shared by its frames, kept through a
+  // reload). When they differ and the reset is not this session's own,
+  // the progress this tab holds is the one that was reset: it is not
+  // written, and the app is told, once, so that it forgets it too.
+  var BASE = "pm4py-ucm:tutorial:v1:base";
+  var CLR = "pm4py-ucm:tutorial:v1:did";
+  function sget(k) {
+    try { return sessionStorage.getItem(k); } catch (e) { return null; }
+  }
+  function sset(k, v) {
+    try { sessionStorage.setItem(k, v); } catch (e) { /* blocked */ }
+  }
+  function tabGet() { return sget(BASE); }
+  function tabSet(v) { sset(BASE, v); }
+  var toldReset = "";
   var answered = false;
 
   function onRender(ev) {
@@ -51,9 +68,23 @@
     var a = d.args || {};
     if (stale(a)) { setHeight(0); return; }
     if (a.session) write(REV, a.session + ":" + Number(a.seq || 0));
-    if (a.clear_token && read(DONE) !== a.clear_token) {
+    // A reset of this session: once per token and per tab (a session
+    // keeps sending its last token, and must not undo a later reset or
+    // later progress of another tab).
+    if (a.clear_token && read(DONE) !== a.clear_token
+        && sget(CLR) !== a.clear_token) {
       remove(KEY);
       write(DONE, a.clear_token);
+      sset(CLR, a.clear_token);
+      tabSet("x" + a.clear_token);
+    }
+    var done = "x" + read(DONE);
+    if (tabGet() === null || a.reset_ack && done === "x" + a.reset_ack) {
+      tabSet(done);                 // this tab is up to date with the reset
+    } else if (tabGet() !== done) {
+      if (toldReset !== done) { toldReset = done; setValue({ reset: done.slice(1) }); }
+      setHeight(0);
+      return;
     }
     var stored = read(KEY);
     if (stored && !a.have) {
