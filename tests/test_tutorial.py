@@ -601,7 +601,13 @@ stage_label stage_missions start summary_html wants_lists why""".split()
 def test_everything_is_still_reached_through_the_one_module():
     missing = [n for n in NAMES if not hasattr(t, n)]
     assert not missing, missing
-    assert set(t.__all__) <= set(NAMES)
+    # The list it offers is that list, each name once, and nothing public
+    # is left out of it: a name dropped from ``__all__`` by accident would
+    # still be an attribute.
+    assert sorted(t.__all__) == sorted(NAMES)
+    assert len(set(t.__all__)) == len(t.__all__)
+    public = {n for n in vars(t) if not n.startswith("_")}
+    assert public - {"annotations"} == set(NAMES)
 
 
 def test_the_tips_lead_to_the_missions_they_led_to():
@@ -620,6 +626,18 @@ def test_the_tips_lead_to_the_missions_they_led_to():
         "split_by": "split", "save": "save", "extra:0": "wide_table"}
     # Several tips may lead to one mission.
     assert sum(1 for m in t.TIP_MISSIONS.values() if m == "family") == 3
+
+
+def test_each_tip_is_named_by_one_mission_only():
+    """Two missions naming one tip would not show in the lookup, which
+    keeps the last: count the claims, not the result."""
+    owners = {}
+    for m in t.ALL:
+        for tip in m.tips:
+            assert tip not in owners, (tip, owners.get(tip), m.id)
+            owners[tip] = m.id
+    assert owners == t.TIP_MISSIONS
+    assert len(owners) == sum(len(m.tips) for m in t.ALL) == 24
 
 
 #: A progress file as a preview of 0.10 wrote it: events without an id, a
