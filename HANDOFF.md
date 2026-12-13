@@ -1,4 +1,4 @@
-# Handoff — after 0.9.7, with web app V7 at 0.10.0rc6 on `next`
+# Handoff — after 0.9.7, with web app V7 at 0.10.0rc7 on `next`
 
 ## On the `next` branch: web app V7 (read this first when working on V7)
 
@@ -522,6 +522,29 @@ issues as after rc3. Next: the cut-over after 2026-12-13 (merge `next`
 into `main`, point the main app at V7, update both READMEs, deprecate V6,
 release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
 to PyPI or pointed at V7 before that date.
+
+**State after rc7** (2026-12-13): `next` is at 0.10.0rc7, a GitHub
+pre-release; `main` is at 0.9.7 and untouched; PyPI has 0.9.7. rc7 is rc6
+plus #292 (the launcher refreshes the bridges after an update) and #303,
+the **in-app tutorial** (#293; its section is further up). #303 went
+through three review rounds by Codex on 2026-12-12, all answered in the
+changelog; the maintainer's intention is that the tutorial is **not for
+marking**, and review points that assume grading are declined
+(docs/tutorial.md says so). The same PR made the Organisation and
+Scenarios tables sort times and costs as numbers (they were text: a
+number shown in a table stays a number, formatted with a Styler), and
+changed the Next steps card *Look at the cases that do not fit* (below
+95 % of fitting cases, opens the Model view; `guide.FIT_TARGET`, shared
+with the tutorial). Traps learned: a bridge drawn directly in a dialog
+hides the whole dialog (the CSS hides the block around a bridge frame:
+wrap it in `st.container()`); a keyed widget in a dialog keeps its value
+after the dialog closes while it draws clear when reopened (give each
+opening its own key, `_save_open_n`); two instances of one bridge, or
+two tabs, can write stale state back (renders are ordered per session,
+and a reset is shared by the tabs through `sessionStorage`); never run
+the suites while editing files (27 false failures). Not checked: the
+tutorial's browser storage on the hosted deployment, and the balloons
+timing (changed by reasoning). Next: the cut-over, due after 2026-12-13.
 
 **State after rc6** (2026-12-10): `next` is at 0.10.0rc6, a GitHub
 pre-release; `main` is at 0.9.7 and untouched; PyPI has 0.9.7. rc6 is rc5
