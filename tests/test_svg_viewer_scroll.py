@@ -48,18 +48,16 @@ from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package
 
 
 def _viewer_parts(src: str):
-    """``(template, viewer_function_source)`` from the app's source text."""
+    """``(template, viewer_function_source)``: the template from its file
+    (``ucm_app/assets/svg_viewer.html`` since #311), the function from the
+    app's source text."""
+    template = (_ROOT / "web" / "ucm_app" / "assets"
+                / "svg_viewer.html").read_text(encoding="utf-8")
     tree = ast.parse(src)
-    template = viewer = None
+    viewer = None
     for node in tree.body:
-        if (isinstance(node, ast.Assign)
-                and any(isinstance(t, ast.Name)
-                        and t.id == "_SVG_VIEWER_TEMPLATE"
-                        for t in node.targets)):
-            template = ast.literal_eval(node.value)
-        elif isinstance(node, ast.FunctionDef) and node.name == "_svg_viewer":
+        if isinstance(node, ast.FunctionDef) and node.name == "_svg_viewer":
             viewer = ast.get_source_segment(src, node)
-    assert template is not None, "_SVG_VIEWER_TEMPLATE not found"
     assert viewer is not None, "_svg_viewer not found"
     return template, viewer
 

@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "web"))          # the ``sessions`` package
 ASSETS = ROOT / "pm4py_ucm" / "algo" / "dashboards" / "assets"
 APP = ROOT / "web" / "ucm_app" / "app.py"
+#: The app's static text, in files since #311.
+APP_ASSETS = ROOT / "web" / "ucm_app" / "assets"
 _T0 = pd.Timestamp("2026-01-05 09:00")
 
 
@@ -262,7 +264,7 @@ def test_the_light_theme_primary_colour_carries_white_text():
 
 def test_the_model_viewer_names_the_picture_and_takes_the_keyboard():
     src = APP.read_text(encoding="utf-8")
-    tpl = src[src.index('_SVG_VIEWER_TEMPLATE = r"""'):src.index("def _svg_viewer(")]
+    tpl = (APP_ASSETS / "svg_viewer.html").read_text(encoding="utf-8")
     assert 'document.documentElement.lang = "en"' in tpl
     assert "document.title = label" in tpl
     assert 's.setAttribute("aria-label", label)' in tpl
@@ -350,7 +352,7 @@ def test_the_narrow_toolbar_hides_its_words_from_sight_only():
     """Below 760 px the Model toolbar drops its buttons' words, which
     would wrap one letter per line. ``display: none`` also took the
     buttons' names away from a screen reader: the words are clipped."""
-    src = APP.read_text(encoding="utf-8")
+    src = (APP_ASSETS / "app.css").read_text(encoding="utf-8")
     start = src.index("@container (max-width: 760px)")
     rule = src[start:src.index(".pm-log--empty", start)]
     assert "display: none" not in rule and "display:none" not in rule

@@ -90,6 +90,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `from ucm_app import tutorial` reaches everything as before. A mission's
   "why it matters" text and the tips that lead to it are part of its
   entry (#308).
+- The SVG viewer's page and the app's style sheet are files
+  (`web/ucm_app/assets/`), read when they change, and `app.py` is 590
+  lines shorter (11,338). `tests/test_app_size.py` holds what the plan
+  has gained: a ceiling on the script's length, no new `globals()`, a
+  list of the functions over 150 lines, no module importing the script,
+  no session state in a module variable, and no new test reading the
+  rebuilt source (#311).
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small

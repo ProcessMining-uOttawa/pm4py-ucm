@@ -228,6 +228,18 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `_start_page` (samples via `_start_open_sample`, gallery crops of
   web/PM4Py-UCM-*.png at 16:9). docs table = `guide_journey_ucm.py --docs`
   (test-held).
+- **Size guards and static text** (#311): `tests/test_app_size.py` holds a
+  ceiling on `app.py`'s lines (`APP_LINES`, to lower after each
+  extraction; the test also fails when it is more than 200 above the
+  script), the count of `globals()`, the list of functions over 150
+  lines (`LONG_FUNCTIONS`, with reasons; an entry that is no longer long
+  must be taken off), no module importing the script, no module changing
+  its own module-level value (`MODULE_STATE`), and the list of tests
+  that still read `tests/app_source.py` (`SOURCE_SLICING`, to shrink).
+  The SVG viewer's page and the main style sheet are
+  `ucm_app/assets/svg_viewer.html` and `app.css`, read by
+  `assets.text(name)` on their modification time (no restart needed
+  after editing one); tests read the files, not the script.
 - **Tutorial** (#293, parts #294-#301; docs/tutorial.md): `ucm_app/tutorial.py`
   (pure: MISSIONS, CASE_FILES, checks, the learner's state and events, the
   progress file, summary, CSV, the journey and badge SVGs; since #308 it

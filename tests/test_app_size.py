@@ -1,0 +1,239 @@
+"""Guards on the size and shape of the web app's code (#311, part of #305).
+
+The app script shrinks as features move out to modules that import and
+test on their own. These tests keep what has been gained: each holds a
+number or a list that may go down and not up without a stated reason.
+Raising one is allowed; it needs its reason in the pull request.
+
+They read the source with ``ast`` and import nothing of the app.
+"""
+import ast
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PKG = ROOT / "web" / "ucm_app"
+APP = PKG / "app.py"
+
+#: The app script's ceiling, in lines: a little above its size when this
+#: was last lowered (11,338 after #311), so that comments, annotations and
+#: clearer orchestration fit. Lower it after each extraction. A planning
+#: target, not a test: 500 to 1,500 lines.
+APP_LINES = 11_400
+#: Uses of ``globals()`` in the app script: two, neither to compute a fact
+#: (#317). None elsewhere in the package.
+APP_GLOBALS = 2
+#: A function longer than this is on the list below, with its reason.
+LONG = 150
+LONG_FUNCTIONS = {
+    # The app script: each waits for the issue that moves or cuts it.
+    ("app.py", "_organisation_view"): "moves whole in #313, then is cut up",
+    ("app.py", "_cost_model_window"): "the cost model window, #312",
+    ("app.py", "_wide_mapper"): "the wide-table mapper, #312",
+    ("app.py", "_save_window"): "project save, #314",
+    ("app.py", "_column_mapper"): "the column mapper, #312",
+    ("app.py", "_mine_family"): "a cached computation with its progress",
+    ("app.py", "_fw_privacy_tab"): "the Filters window, #312",
+    ("app.py", "_apply_project_config"): "project restore, #314",
+    # Moved whole out of the script (#309): cutting them up is a change of
+    # its own, with the tutorial's journeys as its check.
+    ("tutorial_ui.py", "_tut_dialog"): "the Tutorial window, three tabs",
+    ("tutorial_ui.py", "_tut_strip"): "the mission strip, its two states",
+    # Modules moved out of V6 as they were (#196).
+    ("logdata.py", "_apply_log_filters"):
+        "every filter stage in its order, which a test holds to the "
+        "window's tabs and to the exported script",
+    ("mining.py", "_mine"): "the cached mining, with its replay and progress",
+}
+#: Module-level values that a module itself changes, with the reason each
+#: is not a user's or a run's state. A module is imported once and shared
+#: by every session: nothing of a session may live in one.
+MODULE_STATE = {
+    ("assets.py", "_READ"): "files of the package, read once per change",
+}
+#: The test files that read the app's source rebuilt as one text
+#: (``tests/app_source.py``). No new one: a module is imported and tested
+#: directly. The list shrinks as #312 to #315 move what they cut out.
+SOURCE_SLICING = {
+    "test_bpmn_export.py", "test_bundled_csv_samples.py",
+    "test_complexity.py", "test_csv_timestamp_mapping.py",
+    "test_decomp_window.py", "test_input_edge_cases.py",
+    "test_overlay_window.py", "test_performer_candidates.py",
+    "test_quick_reductions.py", "test_registry_binding.py",
+    "test_session_param_drift.py", "test_sessions_codegen.py",
+    "test_sessions_registry.py", "test_svg_viewer_scroll.py",
+    "test_upload_edge_cases.py", "test_views.py", "test_xes_gz_upload.py",
+}
+
+_MUTATES = {"append", "add", "update", "setdefault", "pop", "clear",
+            "extend", "insert", "remove", "popitem", "discard"}
+
+
+def _modules():
+    return sorted(PKG.glob("*.py"))
+
+
+def _tree(path):
+    return ast.parse(path.read_text(encoding="utf-8"))
+
+
+def test_the_app_script_stays_under_its_ceiling():
+    lines = len(APP.read_text(encoding="utf-8").splitlines())
+    assert lines <= APP_LINES, (
+        f"app.py has {lines} lines, over its ceiling of {APP_LINES}: move "
+        "the new code to a module, or raise the ceiling with the reason.")
+    # A ceiling far above the script guards nothing: lower it.
+    assert APP_LINES - lines <= 200, (
+        f"app.py has {lines} lines: lower APP_LINES to about {lines + 60}.")
+
+
+def test_no_new_use_of_globals():
+    def count(path):
+        return sum(1 for n in ast.walk(_tree(path))
+                   if isinstance(n, ast.Call)
+                   and isinstance(n.func, ast.Name)
+                   and n.func.id == "globals")
+    assert count(APP) <= APP_GLOBALS
+    elsewhere = {p.name: count(p) for p in _modules() if p != APP}
+    assert not any(elsewhere.values()), elsewhere
+
+
+def test_a_long_function_is_a_documented_exception():
+    found = {}
+    for path in _modules():
+        for node in _tree(path).body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                size = node.end_lineno - node.lineno + 1
+                if size > LONG:
+                    found[(path.name, node.name)] = size
+    new = {k: v for k, v in found.items() if k not in LONG_FUNCTIONS}
+    assert not new, (
+        f"over {LONG} lines and not on the list: {new}. Cut it up, or add "
+        "it to LONG_FUNCTIONS with its reason (a function moved whole "
+        "counts).")
+    gone = sorted(k for k in LONG_FUNCTIONS if k not in found)
+    assert not gone, f"no longer over {LONG} lines: take off the list {gone}"
+    assert all(reason.strip() for reason in LONG_FUNCTIONS.values())
+
+
+def test_no_module_imports_the_app_script():
+    """The script uses the modules, never the other way round: a module
+    that imported it would run the whole app on import."""
+    for path in _modules():
+        for node in ast.walk(_tree(path)):
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+                assert "ucm_app.app" not in names, path.name
+            elif isinstance(node, ast.ImportFrom):
+                assert node.module != "ucm_app.app", path.name
+                if node.module == "ucm_app":
+                    assert "app" not in [a.name for a in node.names], (
+                        path.name)
+
+
+def _changed_module_values(path):
+    """Module-level names bound to a list, dict or set that the module
+    itself changes somewhere (an item set, a method that mutates), and the
+    names declared ``global``."""
+    tree = _tree(path)
+    tables = set()
+    for node in tree.body:
+        target = value = None
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target, value = node.target, node.value
+        if isinstance(target, ast.Name) and (
+                isinstance(value, (ast.Dict, ast.List, ast.Set, ast.ListComp,
+                                   ast.DictComp, ast.SetComp))
+                or (isinstance(value, ast.Call)
+                    and isinstance(value.func, ast.Name)
+                    and value.func.id in ("dict", "list", "set",
+                                          "defaultdict", "OrderedDict",
+                                          "deque"))):
+            tables.add(target.id)
+    changed = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Global):
+            changed.update(node.names)
+        elif isinstance(node, (ast.Assign, ast.Delete, ast.AugAssign)):
+            targets = (node.targets if not isinstance(node, ast.AugAssign)
+                       else [node.target])
+            for t in targets:
+                if (isinstance(t, ast.Subscript)
+                        and isinstance(t.value, ast.Name)
+                        and t.value.id in tables):
+                    changed.add(t.value.id)
+        elif (isinstance(node, ast.Call)
+              and isinstance(node.func, ast.Attribute)
+              and node.func.attr in _MUTATES
+              and isinstance(node.func.value, ast.Name)
+              and node.func.value.id in tables):
+            changed.add(node.func.value.id)
+    return changed
+
+
+def test_no_session_state_in_a_module_variable():
+    found = {(p.name, name) for p in _modules() if p != APP
+             for name in _changed_module_values(p)}
+    new = sorted(found - set(MODULE_STATE))
+    assert not new, (
+        f"a module changes its own module-level value: {new}. A module is "
+        "shared by every session: keep a session's state in "
+        "st.session_state, or add the name to MODULE_STATE with the reason "
+        "it is nobody's state.")
+    assert set(MODULE_STATE) <= found, "take what is gone off MODULE_STATE"
+
+
+def test_the_check_on_module_state_sees_what_it_should(tmp_path):
+    bad = tmp_path / "bad.py"
+    bad.write_text(
+        "SEEN = {}\nORDER = []\nFIXED = {'a': 1}\nN = 0\n"
+        "def note(k):\n    SEEN[k] = True\n    ORDER.append(k)\n"
+        "def bump():\n    global N\n    N += 1\n", encoding="utf-8")
+    assert _changed_module_values(bad) == {"SEEN", "ORDER", "N"}
+
+
+def test_no_new_test_reads_the_rebuilt_source():
+    using = {p.name for p in (ROOT / "tests").glob("test_*.py")
+             if "app_source" in p.read_text(encoding="utf-8")
+             and p.name != Path(__file__).name}
+    new = sorted(using - SOURCE_SLICING)
+    assert not new, (
+        f"{new} read the app's source through tests/app_source.py: import "
+        "the module that holds the code and test it directly.")
+    gone = sorted(SOURCE_SLICING - using)
+    assert not gone, f"no longer slicing: take off SOURCE_SLICING {gone}"
+
+
+def test_the_static_text_is_in_files_read_when_they_change(tmp_path,
+                                                           monkeypatch):
+    """The viewer's page and the style sheet (#311): files of the package,
+    read once and again only after a change, with one kind of line end."""
+    import os
+    import sys
+    sys.path.insert(0, str(ROOT / "web"))
+    from ucm_app import assets
+    for name in ("svg_viewer.html", "app.css"):
+        assert (assets.DIR / name).is_file()
+        assert "\r" not in assets.text(name)
+    viewer = assets.text("svg_viewer.html")
+    for mark in ("__HEIGHT__", "__LABEL_JSON__", "__SVG_B64__"):
+        assert mark in viewer
+    assert viewer.lstrip().startswith("<style>")
+    assert viewer.rstrip().endswith("</script>")
+    assert ".stApp { background: var(--pm-paper); }" in assets.text("app.css")
+    assert "<style" not in assets.text("app.css")
+    # A change shows at the next read, with no reload of the module.
+    monkeypatch.setattr(assets, "DIR", tmp_path)
+    monkeypatch.setattr(assets, "_READ", {})
+    page = tmp_path / "page.css"
+    page.write_bytes(b"a { color: red }\r\n")
+    assert assets.text("page.css") == "a { color: red }\n"
+    page.write_bytes(b"a { color: blue }\n")
+    stamp = page.stat().st_mtime + 5
+    os.utime(page, (stamp, stamp))
+    assert assets.text("page.css") == "a { color: blue }\n"
+    # The app reads both by name where it used to hold the text.
+    src = APP.read_text(encoding="utf-8")
+    assert '_assets.text("svg_viewer.html")' in src
+    assert '_assets.text("app.css")' in src

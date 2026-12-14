@@ -2,3 +2,5 @@
 # Without this, a fresh Windows checkout with core.autocrlf=true writes them
 # as CRLF and tests/test_decomposition.py::RegressionGuardTests fails.
 tests/fixtures/*.jucm text eol=lf
+# The app's static text (#311): one kind of line end on every platform.
+web/ucm_app/assets/* text eol=lf
