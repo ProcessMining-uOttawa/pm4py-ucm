@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "web"))
 
 from ucm_app import tutorial as t  # noqa: E402  (no streamlit)
+from ucm_app.tutorial_catalogue import _fit_counts  # noqa: E402
 
 GUIDE = {"has_log": True, "n_cases": 100, "n_unfit": 4, "fit_ratio": 0.96,
          "mined": True, "dashboards": 0, "views_seen": ("Family",),
@@ -76,10 +77,10 @@ def test_the_replay_s_two_counts(total, fitting, expected):
     f = _facts(replay_total=total, replay_fitting=fitting)
     if expected is None:
         assert "fit_total" not in f and "fit_cases" not in f
-        assert t._fit_counts(f) == (100, 96)
+        assert _fit_counts(f) == (100, 96)
     else:
         assert (f["fit_total"], f["fit_cases"]) == expected
-        assert t._fit_counts(f) == expected
+        assert _fit_counts(f) == expected
 
 
 def test_a_replay_on_fewer_cases_keeps_the_log_s_count_beside_it():

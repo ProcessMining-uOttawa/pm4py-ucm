@@ -584,3 +584,92 @@ def test_a_mission_that_left_the_catalogue_is_dropped_on_loading(
     back = t.load(t.dump(s))
     assert "complete_cases" not in back["done"]
     assert not t.is_done(back, "variants")
+
+
+# ---- one name to import, whatever the files behind it (#308) -----------------
+
+NAMES = """ALL BADGES BADGE_STAGE CASE CASE_FILES CSV_COLUMNS EVENTS FIT_TARGET
+Facts MAGIC MISSIONS Mission OPENS_ITS_LOG PALETTE Question SAMPLE
+TIP_MISSIONS WHY WIDE adopt answer ask badges_svg by_id counts
+dashboard_baseline dashboards_count detected dump earned events_csv facts
+handover_facts has_progress is_done journey_svg leave load log_facts merge
+mission_for_tip mission_rows new_state next_mission on_log performers_hidden
+praise question_text record refresh retry skip solved stage_counts
+stage_label stage_missions start summary_html wants_lists why""".split()
+
+
+def test_everything_is_still_reached_through_the_one_module():
+    missing = [n for n in NAMES if not hasattr(t, n)]
+    assert not missing, missing
+    # The list it offers is that list, each name once, and nothing public
+    # is left out of it: a name dropped from ``__all__`` by accident would
+    # still be an attribute.
+    assert sorted(t.__all__) == sorted(NAMES)
+    assert len(set(t.__all__)) == len(t.__all__)
+    public = {n for n in vars(t) if not n.startswith("_")}
+    assert public - {"annotations"} == set(NAMES)
+
+
+def test_the_tips_lead_to_the_missions_they_led_to():
+    """The links as they were when they were one table (0.10.0rc7): a
+    mission now names its tips, and the lookup by tip is derived."""
+    assert t.TIP_MISSIONS == {
+        "main_variants": "variants", "rename": "rename",
+        "pseudonymise": "pseudonymise", "performers": "columns",
+        "map_costs": "price", "cost_hotspot": "price", "decompose": "maps",
+        "heat_map": "slowest", "rework": "case_slow", "costs": "case_cost",
+        "non_fitting": "case_unfit", "top_variant": "scenarios",
+        "simulate": "scenarios", "handover": "case_handover",
+        "handover_pair": "case_handover", "profile": "performers",
+        "dashboard": "dashboard", "effect": "family", "family": "family",
+        "compare_pair": "family", "split_advisor": "case_split",
+        "split_by": "split", "save": "save", "extra:0": "wide_table"}
+    # Several tips may lead to one mission.
+    assert sum(1 for m in t.TIP_MISSIONS.values() if m == "family") == 3
+
+
+def test_each_tip_is_named_by_one_mission_only():
+    """Two missions naming one tip would not show in the lookup, which
+    keeps the last: count the claims, not the result."""
+    owners = {}
+    for m in t.ALL:
+        for tip in m.tips:
+            assert tip not in owners, (tip, owners.get(tip), m.id)
+            owners[tip] = m.id
+    assert owners == t.TIP_MISSIONS
+    assert len(owners) == sum(len(m.tips) for m in t.ALL) == 24
+
+
+#: A progress file as a preview of 0.10 wrote it: events without an id, a
+#: mission that has left the catalogue (``complete``), an event kind that no
+#: longer exists (``hinted``), and the same answer twice in one second.
+OLD_FILE = b"""PM4Py-UCM tutorial progress 1
+eNrNk8FKAzEQhl9lyUmxhUk0i829ZwW9iUjsjm0gm12T0ApL393MQmTDWlB66SVkJv/k+ydMBtZ0
+DpmqBrbp2t5ipIAJEPWSiyWHZ1gpkArgBiCtbFGxrkf3FjSpf9FCoQ22O2CIc52Y6I5JiHt0MSTd
+y8AajNpYqmH5hALiYkOp1oRgOpeT2Qzxot6Orh5SnhIz9L2SqwI95X1yVclFDVBdebPdxevCgHbh
+gP58C+UrXZ6FgpjH4gKQPxM65T167LXHU0j5N+TOuDkvD+8Ut/7qrTYnO6zP6/D/xOIfvSaNRe0d
++nFY+LvY3DZ3KD9qKne6HW980i2F+7Tnx2/+Zhbo
+"""
+
+
+def test_a_progress_file_of_an_earlier_preview_still_loads():
+    s = t.load(OLD_FILE)
+    assert (s["learner"], s["name"]) == ("a1b2c3d4e5f6", "Sam")
+    # The mission that left the catalogue is not counted as done ...
+    assert s["done"] == {"open_sample": "2026-12-10T09:00:00+00:00",
+                         "slowest": "2026-12-10T09:20:00+00:00"}
+    assert t.counts(s) == (2, len(t.ALL))
+    assert s["active"] is None and s["answers"] == {}
+    # ... its events stay in the activity log, an unknown kind does not.
+    assert [(e["mission"], e["event"]) for e in s["events"]] == [
+        ("open_sample", "opened"), ("open_sample", "answered"),
+        ("open_sample", "answered"), ("open_sample", "completed"),
+        ("complete", "completed"), ("slowest", "completed")]
+    assert not any("id" in e for e in s["events"])
+    # Two identical attempts stay two, and loading twice adds nothing.
+    mine = t.new_state()
+    assert t.merge(mine, s) == 2 and len(mine["events"]) == 6
+    assert t.merge(mine, t.load(OLD_FILE)) == 0 and len(mine["events"]) == 6
+    assert mine["learner"] == "a1b2c3d4e5f6"
+    assert "Sam" in t.summary_html(mine) and "complete" in t.events_csv(mine)
+    assert t.load(t.dump(mine))["done"] == s["done"]
