@@ -245,7 +245,13 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   still reads the calls. `curriculum/topics.toml` (#307, a pilot: one
   topic, hand-over) links missions and notebook exercises;
   `tools/curriculum.py --check` and tests/test_curriculum.py hold its
-  references, docs/curriculum.md explains it; #310 classifies the rest.
+  references, docs/curriculum.md explains it. Since #310 every mission
+  and exercise is in a topic, `curriculum/capabilities.toml` gives each
+  capability a teaching disposition, and every `guide.RULES` id and
+  `guide.VIEW_FEATURE_IDS` entry must be a source of one: a new card or
+  feature line fails `tests/test_curriculum.py` until registered
+  (`deferred` with a reason is fine). After any edit:
+  `python tools/curriculum.py --docs` (the index is test-held).
   The case file `case_clock` (working time) was the trial of #305's first
   checkpoint: a mission is one entry in `tutorial_catalogue.py`, a new
   observation goes in `tutorial_facts.py` (and one argument in

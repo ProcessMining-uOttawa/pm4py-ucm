@@ -34,7 +34,7 @@ from typing import (Any, Callable, Dict, Iterable, List, Mapping, NamedTuple,
 
 __all__ = ["STAGES", "STAGE_DONE", "RULES", "Rule", "Action", "Card",
            "suggest", "stage_cards", "contexts", "context_cards", "WINDOWS", "journey", "stage_done", "log_facts", "VIEW_FEATURES", "LEARN",
-           "rule_by_id", "Run", "facts", "dashboards_in", "population",
+           "rule_by_id", "VIEW_FEATURE_IDS", "Run", "facts", "dashboards_in", "population",
            "verdict_for"]
 
 Facts = Mapping[str, Any]
@@ -1335,6 +1335,20 @@ VIEW_FEATURES: Dict[str, Tuple[str, ...]] = {
         "Targets per widget, and custom metrics in the ƒ language.",
         "New dashboard, Load and Save: dashboards travel with the project.",
     ),
+}
+
+#: A stable id for each line of :data:`VIEW_FEATURES`, in the same order:
+#: what the curriculum's register of capabilities refers to
+#: (``view:<View>/<id>`` in curriculum/capabilities.toml), since neither a
+#: line's text nor its position is a name. A line added above needs an id
+#: here, and then a decision on how it is taught.
+VIEW_FEATURE_IDS: Dict[str, Tuple[str, ...]] = {
+    "Model": ("notation", "export", "hover", "performers-costs"),
+    "Scenarios": ("synthesize", "conditions", "simulate",
+                  "export-non-fitting"),
+    "Family": ("cells", "compare", "report"),
+    "Organisation": ("colour", "highlight", "profile"),
+    "Dashboards": ("suggest", "widgets", "targets-metrics", "load-save"),
 }
 
 _DOCS = "https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main"
