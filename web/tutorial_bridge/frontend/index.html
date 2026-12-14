@@ -37,10 +37,30 @@
   // that the other has since reset. Each render carries the session's id
   // and a number that only grows; what is older than the last one acted
   // on, in the same session, is ignored.
+  // The last one acted on is kept per TAB (sessionStorage, shared by the
+  // tab's frames, so by the app's instance and the window's): kept for the
+  // whole browser, a render in another tab replaced it, and a render left
+  // behind in this tab then wrote back the progress this tab had reset.
+  // Where the tab has no storage of its own, the browser's is used, as
+  // before.
   var REV = "pm4py-ucm:tutorial:v1:rev";
+  function tabStore() {
+    try { sessionStorage.getItem(REV); return sessionStorage; }
+    catch (e) { return null; }
+  }
+  function revGet() {
+    var s = tabStore();
+    if (!s) return read(REV);
+    try { return s.getItem(REV) || ""; } catch (e) { return ""; }
+  }
+  function revSet(v) {
+    var s = tabStore();
+    if (!s) { write(REV, v); return; }
+    try { s.setItem(REV, v); } catch (e) { /* full: keep going */ }
+  }
   function stale(a) {
     if (!a.session) return false;
-    var m = read(REV).split(":");
+    var m = revGet().split(":");
     return m[0] === a.session && Number(m[1]) > Number(a.seq || 0);
   }
   // A reset in ANOTHER tab of this browser. The token of the last reset
@@ -67,7 +87,7 @@
     if (!d || d.type !== "streamlit:render") return;
     var a = d.args || {};
     if (stale(a)) { setHeight(0); return; }
-    if (a.session) write(REV, a.session + ":" + Number(a.seq || 0));
+    if (a.session) revSet(a.session + ":" + Number(a.seq || 0));
     // A reset of this session: once per token and per tab (a session
     // keeps sending its last token, and must not undo a later reset or
     // later progress of another tab).
