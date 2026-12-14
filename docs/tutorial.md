@@ -173,8 +173,9 @@ which is larger once infrequent paths dropped cases), whether the privacy
 step hides the performer attribute (`performers_hidden`), the ranked lists
 of `tutorial.log_facts`, cached per filter and without the dropped cases
 (`logdata._tutorial_log_facts`), and those of `tutorial.handover_facts`,
-read from the network the Organisation view draws once that view was
-opened. The ranked lists are computed only while a mission with questions
+read from the network the Organisation view draws: once that view was
+opened, and in the run that shows it (the view mines the network further
+down the page than the mission's strip, so the tick asks for it first). The ranked lists are computed only while a mission with questions
 is running.
 
 Two instances of the bridge can be on a page, and Streamlit may render

@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Opening another log could stop the app on an error.** With a
+  business calendar on *Working time* and the Privacy step on, choosing
+  another log or project in **Open…** left the page on
+  `KeyError: log_bytes`. Found by the browser journeys once a mission set
+  a calendar; present since calendars met the Privacy step (0.10.0rc3).
+- **The case file *Who waits for whom?* could not ask its first
+  question.** Started before the Organisation view had been opened, it
+  detected the view and then said *The app cannot ask this on the log as
+  it is now*, leaving only Skip, until something else ran the app again.
+  The question is now asked as soon as the view opens. Reported by the
+  maintainer; present since the tutorial (0.10.0rc7).
 - **A reset of the tutorial's progress could come back.** With the app
   open in two tabs of one browser, progress reset in one tab could be
   written back by that same tab after the other tab had drawn its page.
