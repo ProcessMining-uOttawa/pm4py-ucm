@@ -44,7 +44,9 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parent.parent
-from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package, #196)
+#: The viewer's function is in ``ucm_app/ui.py`` since #313 (it left the
+#: app script with the first view): read there, no rebuilt source.
+_UI = _ROOT / "web" / "ucm_app" / "ui.py"
 
 
 def _viewer_parts(src: str):
@@ -64,7 +66,7 @@ def _viewer_parts(src: str):
 
 @pytest.fixture(scope="module")
 def parts():
-    return _viewer_parts(_APP.read_text(encoding="utf-8"))
+    return _viewer_parts(_UI.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")

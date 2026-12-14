@@ -105,6 +105,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   logic (#312); `app.py` is 9,945 lines. The session's keys and their
   owners are one page, `docs/session_keys.md`, which says of each value
   what it is about.
+- The Organisation view is `ucm_app/organisation_ui.py`, the first view
+  to leave the script (#313): it is handed what it needs in a record and
+  imports without the app. The model viewer's function moved to `ui.py`.
+  `app.py` is 9,538 lines.
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small

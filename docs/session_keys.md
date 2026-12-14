@@ -76,3 +76,12 @@ logic in `filterwin.py`.
 | `cfg_privacy_min_group` | the settings | The export check's smallest group. | Apply (the Privacy tab edits a draft of it); a project being opened. | `min_group()`, for the export check and the notes beside a comparison. | The session. Saved in a project. |
 | `fw_*` (`_FW_WIDGETS`) | the window, while it is open | The window's widgets: each is seeded from the draft before it is drawn. | The widgets. | Their callbacks, which write the draft. | Dropped by Reset, Cancel, Apply and each opening, so that the next draw seeds them again. |
 | `_filter_requested` | a run | The window is asked for (a Next steps card, a mission's button). | `guide_ui.do`, `tutorial_ui._tut_go`. | The script, which opens the window. | One run: removed when read. |
+
+## The Organisation view
+
+[`organisation_ui.py`](../web/ucm_app/organisation_ui.py) (#313). The view's two sticky widgets (`ho_colour`, what colours the hand-offs; `ho_min`, the smallest hand-over drawn) are kept by `state._sticky` under those keys, across views.
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `ho_mined::<log hash>` (`mining._handover_flag`) | a log (the key carries its hash) | The hand-over network was asked for on this log. | The Organisation view, when it draws; the Dashboards view's *Mine the hand-over network* button; a project being opened. | The tutorial's tick (the hand-over lists), the dashboards (the hand-over metrics). | The session; a project that does not ask for it removes it. Saved in a project, as `handover_mined`. |
+| `_cm_requested` | a run | The Cost model window is asked for (the *Rates & calendar* tab's button, the rail). | That button; the rail's button; a Next steps card. | The script, which opens the window. | One run: removed when read. |

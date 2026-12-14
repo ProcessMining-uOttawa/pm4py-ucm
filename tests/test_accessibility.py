@@ -273,7 +273,8 @@ def test_the_model_viewer_names_the_picture_and_takes_the_keyboard():
     assert 'stage.addEventListener("focusin"' in tpl
     assert 'link.setAttribute("aria-label"' in tpl
     # The label is embedded as a JSON string, closing tags defused.
-    assert '.replace("__LABEL_JSON__", _json.dumps(str(label))' in src
+    ui = (ROOT / "web" / "ucm_app" / "ui.py").read_text(encoding="utf-8")
+    assert '.replace("__LABEL_JSON__", _json.dumps(str(label))' in ui
     # The tools are no longer drawn at 55 % opacity (their text read 2.84:1).
     assert "opacity: .55" not in tpl
 
