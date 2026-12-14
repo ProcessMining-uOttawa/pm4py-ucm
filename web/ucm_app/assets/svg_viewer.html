@@ -375,12 +375,9 @@
   // #pm-stub-menu-N (open the plug-in picker). Suppressed after a drag so
   // panning never triggers a jump. Drag-start calls setPointerCapture(stage),
   // which retargets the click to #stage — so resolve the node by coordinates.
-  stage.addEventListener("click", (e) => {
-    if (moved > 6) return;
-    const hit = document.elementFromPoint(e.clientX, e.clientY) || e.target;
-    if (hit && hit.closest && hit.closest(".pm-menu")) return;
-    const a = hit && hit.closest ? hit.closest("a") : null;
-    if (!a) { highlight(null); return; }
+  // What a link does, however it was activated: ``x`` / ``y`` place the
+  // plug-in picker.
+  const activate = (a, e, x, y) => {
     const href = a.getAttribute("xlink:href") || a.getAttribute("href") || "";
     if (href.startsWith("#pm-performer-")) {
       e.preventDefault();
@@ -389,11 +386,33 @@
       highlight(m ? m[1] : null, href.slice(14));
     } else if (href.startsWith("#pm-stub-menu-")) {
       e.preventDefault();
-      showMenu(href, e.clientX, e.clientY);
+      showMenu(href, x, y);
     } else if (href.startsWith("#pm-map-")) {
       e.preventDefault();
       panTo(href);
     }
+  };
+  stage.addEventListener("click", (e) => {
+    // Assistive activation is a click without pointer coordinates
+    // (``detail`` 0): read the link it was sent to. A previous drag must
+    // not suppress it either.
+    if (e.detail !== 0 && moved > 6) return;
+    const hit = e.detail === 0 ? e.target
+      : document.elementFromPoint(e.clientX, e.clientY) || e.target;
+    if (hit && hit.closest && hit.closest(".pm-menu")) return;
+    const a = hit && hit.closest ? hit.closest("a") : null;
+    if (!a) { highlight(null); return; }
+    activate(a, e, e.clientX, e.clientY);
+  });
+  // Enter on a focused link, handled here: what a browser makes of the
+  // key on an SVG link differs (Firefox sends no such click), and none
+  // gives it a position.
+  stage.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey) return;
+    const a = e.target && e.target.closest ? e.target.closest("a") : null;
+    if (!a || a.closest(".pm-menu") || !svg.contains(a)) return;
+    const r = a.getBoundingClientRect();
+    activate(a, e, r.left + r.width / 2, r.top + r.height / 2);
   });
   window.addEventListener("resize", applyZoom);
 })();

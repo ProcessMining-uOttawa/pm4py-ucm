@@ -9,6 +9,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A time window could be applied with the mode chosen before.** In
+  **Filter the log…**, *Time*: after a range was set and then removed
+  (*Whole log*, or the two dates put back by hand), a mode picked next
+  was shown as chosen, but the next range took the earlier mode. A
+  window meant as *First event in the window* could be applied as
+  *Touching the window*, and keep cases that started before it. The
+  mode shown is now the mode applied. Found by a review of #327–#331;
+  present since the window (0.10.0a2).
+- **Next steps under the Model view: *Decomposition…* stopped on an
+  error.** The card's button raised a Streamlit exception and no window
+  opened. The cards under a view's title now act before the page is
+  drawn again. Found by the same review; present since those panels
+  (0.10.0a2).
+- **Dates entered in the wrong order** (a *To* before the *From*) were
+  read as the range between them, while the two boxes and the chart went
+  on showing them crossed. The boxes now show the range used.
+- **The day a case starts on could be missing from the Time tab.** With
+  start timestamps, an activity begun late one day and completed the
+  next made the case start a day before the earliest date offered; on a
+  log of one such day the tab said there was no window to choose.
+- **Enter on a performer of the hand-over network did nothing.** A
+  click highlighted the performer's hand-offs, the keyboard did not: the
+  viewer read the pointer's position, which a key press has not.
+- **A Filters draft could outlive its window.** A Next steps card that
+  opened another window from inside **Filter the log…** left the
+  unapplied changes in the session, where they stayed when another log
+  was opened (they were never applied to it). They are dropped, as the
+  window says, and so is any draft when another log opens.
+- The Organisation view's *Rates & calendar* tab said holidays and
+  calendars per role were to come; it now points to **Business
+  calendar…**. The hand-over network is announced under its own name
+  rather than as "Process model diagram".
+
 - **Opening another log could stop the app on an error.** With a
   business calendar on *Working time* and the Privacy step on, choosing
   another log or project in **Open…** left the page on

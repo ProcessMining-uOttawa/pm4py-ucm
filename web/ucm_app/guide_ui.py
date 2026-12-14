@@ -14,7 +14,7 @@ shared by every session.
 """
 from __future__ import annotations
 
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 import streamlit as st
 
@@ -25,7 +25,8 @@ from ucm_app.constants import _SAVE_OPEN
 
 
 def _guide_inline(ctx: str, here: Optional[str] = None, *,
-                  advised: Optional[Tuple] = None) -> None:
+                  advised: Optional[Tuple] = None,
+                  on_leave: Optional[Callable[[], None]] = None) -> None:
     """🧭 Next steps here (#194): the cards of this view or window — those
     that apply now with their evidence and button, then the others in one
     line each — from the facts the last run computed (nothing new is
@@ -76,16 +77,29 @@ def _guide_inline(ctx: str, here: Optional[str] = None, *,
                     c2.caption("this window")
                 elif here and a.view == here and not a.window:
                     c2.caption("this view")
+                elif here not in _guide.WINDOWS:
+                    # A view runs after the sidebar. Change its widget
+                    # values in the callback, before the next full run.
+                    c2.button(a.label, key=key, width="stretch",
+                              type="tertiary" if status != "now"
+                              else "secondary", on_click=_leave_and_do,
+                              args=(r.id, facts))
                 elif c2.button(a.label, key=key, width="stretch",
                                type="tertiary" if status != "now"
                                else "secondary"):
-                    ss.pop(_SAVE_OPEN, None)     # the button leaves Save…
-                    _guide_do(r.id, facts)
+                    if on_leave is not None:
+                        on_leave()
+                    _leave_and_do(r.id, facts)
                     st.rerun()
             if here and here in _guide.WINDOWS:
                 st.caption("A button that opens another window or view "
                            "leaves this one; changes not applied are "
                            "dropped.")
+
+
+def _leave_and_do(rule_id: str, facts) -> None:
+    st.session_state.pop(_SAVE_OPEN, None)
+    _guide_do(rule_id, facts)
 
 
 def _guide_do(rule_id: str, facts) -> None:

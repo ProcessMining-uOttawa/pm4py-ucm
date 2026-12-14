@@ -427,3 +427,66 @@ def test_the_split_window_s_panel_wants_the_same_filter_and_columns():
     assert _panel(_ui(advised=((), "h1", None), **kept))
     assert not _panel(_ui(advised=((("variant_ranks", (1, 1)),), "h1", None),
                           **kept))
+
+
+# ---- a card's button in the real app (the review of #327-#331) ------------------
+# The tests above draw the panel alone; the app draws the rail's widgets
+# before it, and a window may be open with a draft.
+
+def _press(at, key):
+    at.button(key=key).click()
+    return _run(at)
+
+
+def test_the_decomposition_card_under_the_model_opens_its_window():
+    """The card sets the Decomposition box to Custom. Under a view's title
+    the box is already drawn: its value can only change before the run,
+    in the button's callback (it raised
+    ``StreamlitAPIException``, and no window opened)."""
+    at = _open(_app())
+    before = at.session_state["cfg_decomp_preset"]
+    assert before != "Custom"
+    _press(at, "guide_here_Model_decompose")
+    assert at.session_state["cfg_decomp_preset"] == "Custom"
+    assert at.session_state["_decomp_revert"] == before
+    assert any(b.key == "decomp_cancel" for b in at.button)
+
+
+def test_a_card_under_a_view_still_changes_view():
+    at = _open(_app())
+    _press(at, "guide_here_Model_handover")
+    assert at.session_state["view"] == "Organisation"
+    assert any(m.label == "Hand-offs" for m in at.metric)
+
+
+def test_another_log_takes_no_filters_draft_with_it():
+    from ucm_app import filterwin as fw
+    from test_v7_tutorial import _csv
+    at = _open(_app())
+    first = at.session_state["log_hash"]
+    # A draft that nothing closed: whatever the way out, another log is
+    # not what it was about.
+    at.session_state[fw.DRAFT] = {"filters": {}, "mark": first}
+    _open(at, data=_csv().replace(b"River", b"Lake"))
+    assert at.session_state["log_hash"] != first
+    assert fw.DRAFT not in at.session_state
+
+
+def test_a_card_for_another_tab_of_the_window_keeps_the_draft():
+    from ucm_app import filterwin as fw
+    at = _open(_app())
+    _press(at, "open_filters")
+    at.session_state[fw.DRAFT]["mark"] = "edited"
+    _press(at, "guide_here_filter_main_variants")
+    assert at.session_state[fw.TAB] == "variants"
+    assert at.session_state[fw.DRAFT]["mark"] == "edited"
+
+
+def test_a_run_whose_facts_fail_keeps_no_advice_of_the_run_before():
+    at = _open(_app())
+    assert "_guide_facts_last" in at.session_state
+    # A verdict Next steps cannot read (it wants three items).
+    at.session_state["_guide_split_verdict"] = ("Channel",)
+    _run(at)
+    assert "_guide_facts_last" not in at.session_state
+    assert "_guide_facts_for" not in at.session_state

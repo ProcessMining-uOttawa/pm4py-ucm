@@ -242,9 +242,9 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   after editing one); tests read the files, not the script.
 - **The Organisation view** (#313, the pilot view):
   `ucm_app/organisation_ui.py`, `view(Inputs)`. `Inputs` is a NamedTuple
-  of 15 fields the script fills where it used to call the function; the
-  view unpacks it into the names its code used, so the body is the
-  script's, unchanged. The viewer (`_svg_viewer`, with its notes) and
+  of ten fields (the shared record `log`, then nine of its own) the
+  script fills where it used to call the function; the view unpacks it
+  into the names its code used, so the body is the script's, unchanged. The viewer (`_svg_viewer`, with its notes) and
   `_fmt_cost_v` / `_fmt_duration_s` moved to `ui.py`, so a view needs
   nothing of the script to draw a model. After the second checkpoint of
   #305 (decided 2026-12-14): the six fields every view repeats are one
@@ -264,12 +264,53 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   each value is about: add a moved feature's keys there.
 - **Next steps' interface** (#312, first step): `ucm_app/guide_ui.py`
   holds `_guide_inline`, `_guide_do`, `_guide_card`, `_guide_grid`,
-  `_guide_dialog` under their names, with `inline`, `dialog`, `do` as the
-  names the script uses; `_guide_facts(run)` stays in the script (it
+  `_guide_dialog` under their names; the script uses `inline` and
+  `dialog`, and `do` is there for a test and for the tutorial's
+  interface; `_guide_facts(run)` stays in the script (it
   calls a cached function defined there). `decomp.open_window(state,
   revert_to)` is what opens the decomposition window (the script's
   `_decomp_open` calls it); `_SAVE_OPEN` is in constants.py. A window
   that moves out next imports `guide_ui.inline` directly.
+- **Review of #327–#331** (Codex, 2026-12-14; files in
+  `qa-reports/2026-12-14-review-327-331/`): no regression from the five
+  moves; seven older defects fixed on top of them (changelog). What to
+  carry forward:
+  - **A card under a view's title acts in its button's callback**
+    (`guide_ui._leave_and_do`): the rail's widgets are drawn before the
+    view, so a card that sets one (Decomposition → Custom) cannot do it
+    in the body. A card inside a window still acts in the body and
+    reruns, after the window's `on_leave` (Filters passes its Cancel).
+    A window that moves out and keeps a draft passes its own.
+  - **A test that draws a panel alone cannot see the widgets the app
+    drew before it.** The decomposition card's isolated test passed for
+    two weeks while the real route raised. One test through the real app
+    per route that sets a widget's key.
+  - **The Time tab's mode is in the filters only with dates**; without,
+    it is the draft's `mode` (a preference). Both reset routes go
+    through `_clear_dates`.
+  - **`FILTERS` in tests/test_v7_windows.py draws the window on every
+    run**, so it cannot show that a draft was removed; `ONE_OPENING`
+    draws it from its opening to its Apply or Cancel. After a dialog
+    closes, AppTest (1.57) cannot draw its widgets again in the same
+    session: reopen in a fresh one that holds what was committed. In the
+    full app under AppTest 1.57, a button *inside* a window is handled
+    only if the run draws the window, and the app does not: test such a
+    button in the isolated harness.
+  - Guards added: relative imports of the script, mutable default
+    arguments, `log: OpenLog` by annotation. The module-state check is a
+    heuristic and says so.
+  - Not done, by choice: full keyboard navigation of the performer
+    picker; cutting the Organisation view into one renderer per tab (the
+    next change to that view); call-time lookup of the Filters window's
+    cached functions (plain imports stay the default).
+  - **Before moving a script-body view**, the review's checklist: list
+    the names the block assigns that are read later (also outside
+    `app.py`: parity reads `_proj_doc`, `mined`, `_filtered_log_df`,
+    `log_bytes`, `log_kind`, `csv_columns`, `filter_spec`, `file_hash`,
+    `_ft`; the project tests read `_proj_doc`), return what the script
+    must keep and bind it there under the same name, and make the
+    harness clear what it read before each run so that a value from the
+    run before cannot pass for this run's.
 - **Tutorial** (#293, parts #294-#301; docs/tutorial.md): `ucm_app/tutorial.py`
   (pure: MISSIONS, CASE_FILES, checks, the learner's state and events, the
   progress file, summary, CSV, the journey and badge SVGs; since #308 it

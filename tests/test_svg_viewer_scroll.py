@@ -175,3 +175,19 @@ def test_guard_fails_on_the_0_9_5_listener():
            '  }, { passive: false });')
     with pytest.raises(AssertionError):
         test_remainder_is_forwarded_to_the_page(old)
+
+
+def test_a_click_without_a_pointer_reads_the_link_that_has_the_focus(template):
+    """Enter on a focused performer is a click with no coordinates
+    (``detail`` 0): the handler looked the element up at (0, 0), found no
+    link and cleared the highlight (the review of #327). The browser
+    tests press the key; this holds the two lines."""
+    handler = template[template.index('stage.addEventListener("click"'):]
+    click = handler[:handler.index("highlight(null)")]
+    assert "e.detail === 0 ? e.target" in click
+    assert "e.detail !== 0 && moved > 6" in click
+    # ... and the key itself is handled: Firefox sends no click for Enter
+    # on an SVG link.
+    keys = handler[handler.index('stage.addEventListener("keydown"'):]
+    assert 'e.key !== "Enter"' in keys and "activate(a, e," in keys
+
