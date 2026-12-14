@@ -201,8 +201,8 @@ def _tut_facts(host: "Host", run: Optional[_guide.Run] = None
         guide_facts = dict(host.guide_facts(run))
     except Exception:
         return {"has_log": True, "log_name": ss.get("log_name")}
-    file_hash = run.log_hash
-    spec = dict(run.filter_spec or ())
+    file_hash = run.log.log_hash
+    spec = dict(run.log.filter_spec or ())
     m = run.mined or {}
     fit = m.get("fit") or {}
     state = _tut_state(create=False) or {}
@@ -273,8 +273,8 @@ def _tut_lists(state, run: _guide.Run, view: str
     _handover_network = _mining._handover_network
     try:
         lists = _tutorial_log_facts(
-            run.log_bytes, run.log_kind, run.csv_columns,
-            run.filter_spec or (), run.log_hash,
+            run.log.log_bytes, run.log.log_kind, run.log.csv_columns,
+            run.log.filter_spec or (), run.log.log_hash,
             tuple(run.cost_columns or ()),
             str(run.resource_attribute or ""),
             str(run.clock_calendar_json or ""),
@@ -288,17 +288,17 @@ def _tut_lists(state, run: _guide.Run, view: str
     # that the question could not be asked, and nothing ran the app again.
     # The network is the one the view is about to draw, mined once.
     try:
-        if ((ss.get(_handover_flag(run.log_hash)) or view == "Organisation")
+        if ((ss.get(_handover_flag(run.log.log_hash)) or view == "Organisation")
                 and m.get("jucm")
                 and not run.split_attribute
                 and str(run.resource_attribute or "").strip()):
             paths = m.get("repaired_paths")
             handover = _tut.handover_facts(_handover_network(
-                run.log_bytes, run.log_kind, run.csv_columns,
-                run.noise_threshold, run.filter_spec, run.prune_spec,
+                run.log.log_bytes, run.log.log_kind, run.log.csv_columns,
+                run.noise_threshold, run.log.filter_spec, run.prune_spec,
                 run.resource_attribute,
                 _arg_fingerprint(sorted(paths.items()) if paths else None),
-                paths, run.log_hash, run.cost_columns,
+                paths, run.log.log_hash, run.cost_columns,
                 run.clock_calendar_json))
     except Exception:
         pass

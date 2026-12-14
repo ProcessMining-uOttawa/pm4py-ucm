@@ -86,8 +86,9 @@ It reads no session and no script variable
 ([`tests/test_guide_facts.py`](../tests/test_guide_facts.py)).
 
 The app script says what it holds once, in a record, `guide.Run`: the
-log, the filter in force, this run's model and the settings it was mined
-with. `_guide_facts(run)` in `app.py` calls the two cached functions with
+log and the filter in force (themselves one small record,
+`inputs.OpenLog`, which every view is handed too), this run's model and
+the settings it was mined with. `_guide_facts(run)` in `app.py` calls the two cached functions with
 it, adds what the session keeps, and calls `guide.facts`. A run computes
 the facts at up to three places, and each sees what the script holds
 there:

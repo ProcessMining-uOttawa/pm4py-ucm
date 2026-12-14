@@ -108,7 +108,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Organisation view is `ucm_app/organisation_ui.py`, the first view
   to leave the script (#313): it is handed what it needs in a record and
   imports without the app. The model viewer's function moved to `ui.py`.
-  `app.py` is 9,538 lines.
+  `app.py` is 9,538 lines. The open log and the filter in force, which
+  every view needs, are one small record (`inputs.OpenLog`) that the
+  facts' record and the view's record both hold.
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small

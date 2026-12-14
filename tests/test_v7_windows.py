@@ -124,13 +124,16 @@ ORGANISATION = """
 import hashlib
 import streamlit as st
 from ucm_app import organisation_ui as ui
+from ucm_app.inputs import OpenLog
 
 ss = st.session_state
 data = ss["data"]
 ui.view(ui.Inputs(
-    log_bytes=data, log_kind="csv", csv_columns=tuple(ss["cols"]),
-    file_hash=hashlib.sha256(data).hexdigest()[:16], log_name="cases.csv",
-    filter_spec=(), mined={"jucm": b"<urn/>", "repaired_paths": None},
+    log=OpenLog(
+        log_bytes=data, log_kind="csv", csv_columns=tuple(ss["cols"]),
+        log_hash=hashlib.sha256(data).hexdigest()[:16],
+        log_name="cases.csv", filter_spec=()),
+    mined={"jucm": b"<urn/>", "repaired_paths": None},
     noise_threshold=0.2, prune_spec=(),
     resource_attribute=ss.get("performer", "org:resource"),
     cost_columns=(), log_cost_columns=(), currency="",
@@ -162,10 +165,12 @@ def test_the_organisation_view_imports_without_the_app():
     import importlib
     ui = importlib.import_module("ucm_app.organisation_ui")
     assert callable(ui.view)
-    assert ui.Inputs._fields[:6] == (
-        "log_bytes", "log_kind", "csv_columns", "file_hash", "log_name",
-        "filter_spec")
-    assert len(ui.Inputs._fields) == 15
+    # The open log is the record every view shares; the rest is the
+    # view's own.
+    assert ui.Inputs._fields == (
+        "log", "mined", "noise_threshold", "prune_spec",
+        "resource_attribute", "cost_columns", "log_cost_columns",
+        "currency", "clock_calendar_json", "split_attribute")
 
 
 def test_the_organisation_view_draws_from_what_it_is_handed():

@@ -205,6 +205,8 @@ def test_a_verdict_is_said_for_what_it_ran_on_and_nothing_else():
     assert guide.verdict_for(v, guide.population((), "h2", None)) is None
     assert guide.verdict_for(None, here) is None
     # The window that asks and the facts of the run agree on what "here" is.
-    run = guide.Run(b"", "xes", None, "h1", "claims.xes", (), {}, 0.2, (),
-                    "", (), (), "", None, False, "BPMN")
+    from ucm_app.inputs import OpenLog
+    log = OpenLog(b"", "xes", None, "h1", "claims.xes", ())
+    run = guide.Run(log, {}, 0.2, (), "", (), (), "", None, False, "BPMN")
+    assert run.log is log and run.dash_snapshot is None
     assert run.population == here

@@ -17,6 +17,7 @@ import pandas as pd
 import streamlit as st
 
 from ucm_app import costwin as _costwin
+from ucm_app.inputs import OpenLog
 from ucm_app import mining as _mining
 from ucm_app.logio import _arg_fingerprint, _safe_download_name
 from ucm_app.mining import _handover_flag, _pin_target_picker
@@ -25,17 +26,10 @@ from ucm_app.ui import _fmt_cost_v, _fmt_duration_s, _svg_viewer
 
 
 class Inputs(NamedTuple):
-    """What the Organisation view needs of the script: the log, the filter
-    in force, this run's model and the settings it was mined with. The
-    first five and the filter are also the key of most cached functions;
-    whether the views share a record for those is for the plan's second
-    checkpoint (#305)."""
-    log_bytes: bytes
-    log_kind: str
-    csv_columns: Any
-    file_hash: str
-    log_name: str
-    filter_spec: Tuple
+    """What the Organisation view needs of the script: the open log with
+    the filter in force (the record every view shares), this run's model
+    and the settings it was mined with."""
+    log: OpenLog
     mined: Mapping[str, Any]            # this run's mining result
     noise_threshold: float
     prune_spec: Tuple
@@ -49,9 +43,10 @@ class Inputs(NamedTuple):
 
 def _organisation_view(inputs: "Inputs") -> None:
     # What the script handed in, under the names the view's code uses.
-    (log_bytes, log_kind, csv_columns, file_hash, log_name, filter_spec,
-     mined, noise_threshold, prune_spec, resource_attribute, cost_columns,
-     log_cost_columns, currency, clock_calendar_json,
+    (log_bytes, log_kind, csv_columns, file_hash, log_name,
+     filter_spec) = inputs.log
+    (_, mined, noise_threshold, prune_spec, resource_attribute,
+     cost_columns, log_cost_columns, currency, clock_calendar_json,
      split_attribute) = inputs
     # Looked up at each call, by their own names: a test may replace them,
     # and tools/cache_audit.py reads calls by name.
