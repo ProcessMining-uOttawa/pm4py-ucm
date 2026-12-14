@@ -96,3 +96,14 @@ logic in `filterwin.py`.
 | `pending_pin` | the open log in this project | A widget to pin to a dashboard: a fresh id, the widget, the dashboard's name. | The Model and Organisation views' pin buttons. | Here: spliced into the cached page, outside its cache key. The page skips an id it has applied. | Replaced on the next pin. Cleared on a log change or project restore. |
 | `_dash_gen` | the session | How many times a project's dashboards were written to the browser. | The dashboards bridge. | Here: appended to the page so that it loads again once per restore. | The session. |
 | `family_result`, `family_fp` | a log (dropped when another opens) | The mined family. | The Family view. | The script's `_dash_family_report`, which the view calls for the session report's Family section. | See the Family view (not listed yet, #315). |
+
+## The Scenarios view
+
+[`scenarios_ui.py`](../web/ucm_app/scenarios_ui.py) (#313), with the synthesis and the simulation. Its settings are sticky widgets (`cfg_scn_*`, kept by `state._sticky`, saved in a project); the Simulation tab's choices are the sticky `sim_*`, which the Export menu reads with the tab closed (`_sim_selection`).
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `synth_result` | a log with its filter, its columns and the synthesis settings (`synth_fp` names them) | The last synthesis: the model with its scenarios, the tables, the counts. | The view, on *Synthesize scenarios*. | The view (its tabs and the Export menu). | Removed by the view as soon as `synth_fp` is not the fingerprint of what is on screen: another log, filter or setting. |
+| `synth_fp` | the same | The fingerprint of what `synth_result` was computed from. | The view, with `synth_result`. | The view. | Replaced by the next synthesis. |
+| `scn_tab` | the session | The open tab. | `st.tabs`; a project being opened; an old view name (`views.ALIASES`). | The view. | The session (sticky, not saved). |
+

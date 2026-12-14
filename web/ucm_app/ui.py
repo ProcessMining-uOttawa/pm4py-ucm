@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import html
 import json as _json
+from typing import Optional
 
 import pandas as pd
 import streamlit as st
@@ -153,3 +154,61 @@ def _fmt_duration_s(seconds) -> str:
     if days >= 500:
         return f"{sign}{days / 365.25:.1f}y"
     return f"{sign}{days:.0f}d" if days >= 100 else f"{sign}{days:.1f}d"
+
+
+class _ProgressUI:
+    """A ``progress_callback(stage, done, total)`` that shows a fraction and
+    a remaining-time estimate in an ``st.status`` container's label.
+
+    The long pipeline loops (case replay, per-cell family mining, umbrella
+    replay, family statistics) accept this callback and fire it with known
+    totals, so the label reads ``stage — done/total · about … left`` rather
+    than a bare spinner. Repaints are throttled to ~3/second — every update
+    is a websocket message, and unthrottled per-item updates would slow down
+    the very work being measured.
+
+    It updates the status *label* rather than drawing a ``st.progress`` bar
+    on purpose: these callbacks fire inside ``@st.cache_data`` miners
+    (``_mine`` / ``_synthesize`` / ``_mine_family``), and creating a child
+    element on the caller's ``st.status`` block is recorded for cache replay
+    and then fails on a cache hit (``CacheReplayClosureError`` — the external
+    block no longer exists). ``status.update(label=…)`` mutates the status
+    itself and replays safely, the same way ``_phase`` does. Pass instances
+    in under a leading-underscore parameter so they stay out of the cache
+    keys (same convention as ``_status``)."""
+
+    def __init__(self, container) -> None:
+        self._container = container
+        self._stage: Optional[str] = None
+        self._t0 = 0.0
+        self._last_paint = 0.0
+
+    def __call__(self, stage: str, done: int, total: int) -> None:
+        import time as _time
+        now = _time.time()
+        if stage != self._stage:
+            self._stage, self._t0 = stage, now
+            self._last_paint = 0.0
+        if done < total and now - self._last_paint < 0.35:
+            return
+        self._last_paint = now
+        pct = int(round(100 * (done / total))) if total else 100
+        text = f"{stage} — {done:,}/{total:,} ({pct}%)"
+        if 0 < done < total:
+            elapsed = now - self._t0
+            remaining = elapsed * (total - done) / done
+            text += f" · about {_fmt_duration_s(remaining)} left"
+        # Update the status LABEL (replay-safe); do NOT create a child
+        # element on the caller's st.status block — see the class docstring.
+        self._container.update(label=text)
+
+
+#: Green / orange frames for an A / B pair of pickers (the colours of
+#: scenario_coverage.COLOR_A / COLOR_B, lightened on a dark theme).
+_AB_PICK_CSS = (
+    "<style>"
+    ".st-key-{a} [data-baseweb='select'] > div {{ border: 2px solid #145a32; }}"
+    ".st-key-{b} [data-baseweb='select'] > div {{ border: 2px solid #c2680a; }}"
+    ".st-key-{a} label p {{ color: var(--pm-a, #145a32); font-weight: 600; }}"
+    ".st-key-{b} label p {{ color: var(--pm-b, #c2680a); font-weight: 600; }}"
+    "</style>")

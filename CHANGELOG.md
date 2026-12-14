@@ -163,6 +163,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rather than a function. It returns the fact table its page was built
   from, which the script keeps under the name it had. `app.py` is 9,201
   lines (#313).
+- The Scenarios view is `ucm_app/scenarios_ui.py`, with the synthesis,
+  the simulation and their cached helpers, which nothing else used.
+  `app.py` is 8,304 lines (#313).
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small
