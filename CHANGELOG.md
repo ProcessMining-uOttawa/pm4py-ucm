@@ -166,6 +166,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Scenarios view is `ucm_app/scenarios_ui.py`, with the synthesis,
   the simulation and their cached helpers, which nothing else used.
   `app.py` is 8,304 lines (#313).
+- The Model view is `ucm_app/model_ui.py`: the counts, the notes on the
+  replay, the toolbar, the diagram and its downloads. The mining stays
+  in the script, since every view reads its result. The heat-map
+  palettes' names are in `ui.py`. `app.py` is 7,910 lines (#313).
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small

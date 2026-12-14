@@ -107,3 +107,12 @@ logic in `filterwin.py`.
 | `synth_fp` | the same | The fingerprint of what `synth_result` was computed from. | The view, with `synth_result`. | The view. | Replaced by the next synthesis. |
 | `scn_tab` | the session | The open tab. | `st.tabs`; a project being opened; an old view name (`views.ALIASES`). | The view. | The session (sticky, not saved). |
 
+## The Model view
+
+[`model_ui.py`](../web/ucm_app/model_ui.py) (#313). The view draws; the script mines (`mined`, read by every view) and hands the result over. Its toolbar's notation and height are sticky widgets (`cfg_notation`, `model_svg_height`). The files behind *Prepare PNG…*, *Prepare BPMN…* and *.jucm with scenarios…* are built on the click and kept by the cached functions of `mining.py`, not in the session.
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `pending_pin` | the open log in this project | See the Dashboards view. | Here, *Pin ▦*. | The Dashboards view. | See the Dashboards view. |
+| `goto_view` | a run | The view asked for. | Here, the pointer to the Organisation view and the pin; Next steps; the tutorial. | `views.apply_request`, before the bar. | One run: removed when read. |
+

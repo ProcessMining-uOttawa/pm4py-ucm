@@ -15,10 +15,10 @@ PKG = ROOT / "web" / "ucm_app"
 APP = PKG / "app.py"
 
 #: The app script's ceiling, in lines: a little above its size when this
-#: was last lowered (8,305 after the Scenarios view left, #313), so
+#: was last lowered (7,910 after the Model view left, #313), so
 #: that comments, annotations and clearer orchestration fit. Lower it after
 #: each extraction. A planning target, not a test: 500 to 1,500 lines.
-APP_LINES = 8_360
+APP_LINES = 7_960
 #: Uses of ``globals()`` in the app script: two, neither to compute a fact
 #: (#317). None elsewhere in the package.
 APP_GLOBALS = 2
@@ -47,6 +47,8 @@ LONG_FUNCTIONS = {
     # statements are the script's, in the script's order.
     ("dashboards_ui.py", "_dashboards_view"):
         "the Dashboards view: one page built from one fact table",
+    ("model_ui.py", "_model_view"):
+        "the Model view: counts, notes, toolbar, diagram and downloads",
     ("scenarios_ui.py", "_scenarios_view"):
         "the Scenarios view: its settings, three tabs and the Export menu",
     # Modules moved out of V6 as they were (#196).
@@ -353,7 +355,8 @@ def test_the_shared_record_stays_the_open_log_and_its_filter():
     for module, record in (("guide.py", "Run"),
                            ("organisation_ui.py", "Inputs"),
                            ("dashboards_ui.py", "Inputs"),
-                           ("scenarios_ui.py", "Inputs")):
+                           ("scenarios_ui.py", "Inputs"),
+                           ("model_ui.py", "Inputs")):
         own = fields(module, record)
         assert own[0] == "log", (module, own)
         assert not set(own) & set(shared), (module, own)
