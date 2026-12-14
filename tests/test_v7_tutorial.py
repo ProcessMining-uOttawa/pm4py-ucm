@@ -533,3 +533,27 @@ def test_when_next_steps_facts_fail_nothing_is_recorded():
     _open(at)
     assert _facts(at) == {"has_log": True, "log_name": "cases.csv"}
     assert not _has(at, "_tut_views") and not _has(at, "_tut_dash")
+
+
+# ---- opening another log with the working clock and the privacy step on --------
+
+def test_another_log_opens_with_the_working_clock_and_privacy_on():
+    """Met by the missions' journey once a mission set a business calendar
+    (the review of the first checkpoint, #305): the run that lets the Open
+    window go draws the page with no log, and the rail, translating the
+    calendar for the privacy step, read the log it did not have. The page
+    stopped on a KeyError."""
+    from pm4py_ucm.util.timing import BusinessCalendar
+    week = BusinessCalendar(
+        week={day: "09:00-17:00" for day in range(5)}).to_dict()
+    at = _open(_app(), {
+        "business_calendar": week, "clock": "working",
+        "filter_spec": [["pseudonymise", [["resources", True]]]]})
+    assert at.session_state["cfg_clock"] == "working"
+    assert _facts(at)["privacy_on"] is True
+    # A log was chosen in the Open window: the next run only lets it go.
+    at.session_state["_opening"] = "another.csv"
+    _run(at)
+    assert "log_bytes" in at.session_state
+    _run(at)
+    assert _facts(at)["has_log"] is True
