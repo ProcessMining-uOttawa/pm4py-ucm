@@ -246,6 +246,12 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   topic, hand-over) links missions and notebook exercises;
   `tools/curriculum.py --check` and tests/test_curriculum.py hold its
   references, docs/curriculum.md explains it; #310 classifies the rest.
+  The case file `case_clock` (working time) was the trial of #305's first
+  checkpoint: a mission is one entry in `tutorial_catalogue.py`, a new
+  observation goes in `tutorial_facts.py` (and one argument in
+  `tutorial_ui._tut_facts`), a window a button opens must be in
+  `guide.WINDOWS`, a question answers nothing on empty facts, and its
+  journey goes in `ORDER`; `app.py` and the engine did not change.
   The tick runs before the view: a fact a view computes during its
   own run is not there for the strip above it in that run (the hand-over
   lists were not, and the case file was stuck on Skip); `_tut_lists`

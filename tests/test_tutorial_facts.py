@@ -26,7 +26,8 @@ BASE = dict(log_hash="h1", log_name="claims.xes", sample="",
             replay_total=None, replay_fitting=None, saved_hash=None,
             views_seen=("Model",), dashboards_stored=0,
             dashboards_before=None, variant_ranks=None, privacy=None,
-            performer_attr="", lists=None, handover=None)
+            performer_attr="", working_clock=False, lists=None,
+            handover=None)
 
 
 # ---- the three probes -----------------------------------------------------------
@@ -125,6 +126,14 @@ def test_the_privacy_step_hides_the_performers(privacy, attr, expected):
     assert f["privacy_performers"] is expected
 
 
+def test_the_clock_in_force_is_a_fact():
+    assert _facts()["working_clock"] is False
+    assert _facts(working_clock=True)["working_clock"] is True
+    # Left out by a caller that knows nothing of clocks: around the clock.
+    known = {k: v for k, v in BASE.items() if k != "working_clock"}
+    assert facts(GUIDE, **known)["working_clock"] is False
+
+
 def test_the_views_seen_are_this_log_s_not_next_steps():
     f = _facts(views_seen=("Model", "Scenarios", "Dashboards"))
     assert f["views_seen"] == ("Dashboards", "Model", "Scenarios")
@@ -164,7 +173,7 @@ def test_the_keys_are_the_ones_the_missions_read():
     f = _facts(replay_total=80, replay_fitting=73, dashboards_before=0)
     assert set(f) == set(GUIDE) | {
         "sample", "fit_total", "fit_cases", "variant_top",
-        "privacy_performers", "dashboards_before"}
+        "privacy_performers", "working_clock", "dashboards_before"}
 
 
 # ---- the lists are asked for only while a mission with questions runs ---------

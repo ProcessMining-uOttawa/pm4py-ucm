@@ -43,6 +43,16 @@ def log_facts(df, cost_columns: Iterable[str] = (),
     key = ("median_time" if any("median_time" in e for e in act.values())
            else "sojourn_median_time")
     out["tut_slowest"] = top((a, e.get(key)) for a, e in act.items())
+    if calendar is not None and out["tut_slowest"]:
+        # On the working clock (a calendar is given only then): the same
+        # activity around the clock, for the question that compares them.
+        try:
+            name, working = out["tut_slowest"][0]
+            wall = compute_performance_stats(df).activity[name].get(key)
+            if wall is not None and float(wall) > 0:
+                out["tut_slowest_clocks"] = (name, working, float(wall))
+        except Exception:
+            pass
     out["tut_frequent"] = top((a, e.get("frequency")) for a, e in act.items())
     out["tut_costliest"] = top(
         (a, e.get("cost_total")) for a, e in act.items())
@@ -117,7 +127,7 @@ def facts(guide_facts: Mapping[str, Any], *, log_hash: str,
           views_seen: Iterable[str], dashboards_stored: int,
           dashboards_before: Optional[int],
           variant_ranks: Optional[Sequence[Any]], privacy: Any,
-          performer_attr: Optional[str],
+          performer_attr: Optional[str], working_clock: bool = False,
           lists: Optional[Mapping[str, Any]] = None,
           handover: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The facts the missions read, for an open log: those of Next steps
@@ -140,7 +150,8 @@ def facts(guide_facts: Mapping[str, Any], *, log_hash: str,
       while the dashboard mission runs, else ``None`` (not a fact then).
     - ``variant_ranks``, ``privacy``: ``variant_ranks`` and
       ``pseudonymise`` of the filter in force; ``performer_attr``: the
-      performer attribute.
+      performer attribute. ``working_clock``: durations are counted in
+      the business calendar's working time.
     - ``lists``, ``handover``: the ranked lists (:func:`log_facts`) and the
       hand-over lists (:func:`handover_facts`) when the app computed them
       (:func:`wants_lists`), added last and in that order.
@@ -154,6 +165,7 @@ def facts(guide_facts: Mapping[str, Any], *, log_hash: str,
     f["ever_saved"] = bool(log_hash) and saved_hash == log_hash
     f["variant_top"] = bool(variant_ranks) and int(variant_ranks[0]) == 1
     f["privacy_performers"] = performers_hidden(privacy, performer_attr)
+    f["working_clock"] = bool(working_clock)
     f["views_seen"] = tuple(sorted(views_seen))
     f["dashboards"] = dashboards_count(f, dashboards_stored)
     if dashboards_before is not None:

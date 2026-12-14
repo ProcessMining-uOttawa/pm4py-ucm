@@ -49,3 +49,19 @@ path = "demo/pm4py_ucm_tutorial.ipynb"
 cell = "ex-main-6-q"
 relationship = "complementary"
 note = "The exercise explains the counting on four hand-made cases; the case file reads the claims sample, ranks only its four most frequent hand-overs and compares the median delays of those four."
+
+[[topic]]
+id = "working-time"
+title = "Working time and elapsed time"
+objectives = [
+    "Tell a duration around the clock from a duration in working time, and say which one a number is.",
+    "Work out the working time between two timestamps on a business calendar.",
+    "Compare the steps of a process on the working clock.",
+]
+missions = ["case_clock"]
+
+[[topic.notebook]]
+path = "demo/costs_tutorial.ipynb"
+cell = "ex-cost-1-q"
+relationship = "equivalent"
+note = "The case file's first question is the exercise's second: the same week, the same two timestamps and the same library call give the same 2 hours. The exercise's holiday and the case file's question on the claims sample have no counterpart on the other side."

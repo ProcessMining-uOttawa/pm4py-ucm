@@ -19,8 +19,8 @@ from ucm_app import tutorial as t  # noqa: E402
 from ucm_app import views  # noqa: E402
 
 SAMPLES = ROOT / "web" / "samples"
-WINDOWS = {"open", "save", "cols", "cm", "filter", "rename", "overlay",
-           "split", "decomp"}
+WINDOWS = {"open", "save", "cols", "cm", "cal", "filter", "rename",
+           "overlay", "split", "decomp"}
 COSTS = ("FixedCost", "ResourceCost")
 
 
@@ -87,6 +87,11 @@ def claims_facts():
     import pm4py_ucm
     tree = pm4py.discover_process_tree_inductive(df, noise_threshold=0.2)
     f["_net"] = pm4py_ucm.discover_handover(df, "org:role", tree=tree)
+    # The slowest activity on both clocks, as with the working clock on.
+    from pm4py_ucm.util.timing import BusinessCalendar
+    week = BusinessCalendar.preset("Mon\u2013Fri 09:00\u201317:00").to_dict()
+    f["tut_slowest_clocks"] = t.log_facts(
+        df, COSTS, "org:role", week)["tut_slowest_clocks"]
     f.update(t.handover_facts(f["_net"]))
     f["split_verdict"] = ("Channel", "split or family")
     f["case_attributes"] = (("Channel", 3), ("Region", 4), ("Product", 5))
@@ -96,6 +101,7 @@ def claims_facts():
              fit_ratio=0.96, n_unfit=224, fit_total=5600, fit_cases=5376,
              n_maps=6, n_nodes=107,
              performer_attr="org:role", variant_filter=True,
+             working_clock=True,
              variant_top=True, dashboards_before=0, renamed=True,
              privacy_on=True, privacy_performers=True, overlay_heat=True,
              cost_columns=COSTS,
@@ -678,3 +684,77 @@ def test_a_progress_file_of_an_earlier_preview_still_loads():
     assert mine["learner"] == "a1b2c3d4e5f6"
     assert "Sam" in t.summary_html(mine) and "complete" in t.events_csv(mine)
     assert t.load(t.dump(mine))["done"] == s["done"]
+
+
+# ---- working time (the checkpoint's trial case file, #305) --------------------
+
+def _two_clock_log():
+    """Worked out by hand. Three cases, each *Assess* then *Pay*, with start
+    and end times. *Assess* runs from Friday 6 March 2026 at 16:00 to
+    Monday 9 March at 10:00: 66 hours around the clock, and on a calendar
+    of weekdays from 09:00 to 17:00 the last hour of Friday and the first
+    of Monday, 2 hours. *Pay* runs on the Monday from 11:00 to 12:00: one
+    hour on either clock."""
+    import pandas as pd
+    rows = []
+    for case in ("c1", "c2", "c3"):
+        rows.append((case, "Assess", "2026-03-06 16:00", "2026-03-09 10:00"))
+        rows.append((case, "Pay", "2026-03-09 11:00", "2026-03-09 12:00"))
+    df = pd.DataFrame(rows, columns=["case:concept:name", "concept:name",
+                                     "start_timestamp", "time:timestamp"])
+    for col in ("start_timestamp", "time:timestamp"):
+        df[col] = pd.to_datetime(df[col], utc=True)
+    return df
+
+
+def test_the_slowest_activity_on_both_clocks_by_hand():
+    from pm4py_ucm.util.timing import BusinessCalendar
+    week = BusinessCalendar(
+        week={day: "09:00-17:00" for day in range(5)}).to_dict()
+    df = _two_clock_log()
+    # Around the clock: no comparison is computed.
+    wall = t.log_facts(df)
+    assert wall["tut_slowest"][0] == ("Assess", 66 * 3600.0)
+    assert "tut_slowest_clocks" not in wall
+    # On the working clock: the same activity, on both.
+    working = t.log_facts(df, calendar=week)
+    assert working["tut_slowest"][0] == ("Assess", 2 * 3600.0)
+    assert working["tut_slowest_clocks"] == ("Assess", 7200.0, 237600.0)
+
+
+def test_the_working_time_case_file_on_the_hand_made_log():
+    m = t.by_id("case_clock")
+    # The first question needs no log: 2 working hours, against 66 around
+    # the clock, 18 with the weekend alone taken out, 16 for two full days.
+    assert t.ask(m, {}, 0) is None
+    options, right = t.ask(m, {"has_log": True}, 0)
+    assert right == "2 h" and sorted(options) == ["16 h", "18 h", "2 h",
+                                                  "66 h"]
+    f = {"has_log": True, "sample": t.SAMPLE, "working_clock": True,
+         "tut_slowest_clocks": ("Assess", 7200.0, 237600.0)}
+    options, right = t.ask(m, f, 1)
+    # 2 h; 66 h = 2.8 d unchanged; 5/7 of it = 2.0 d; a third of it = 22 h.
+    assert right == "2.0 h"
+    assert sorted(options) == ["2.0 d", "2.0 h", "2.8 d", "22 h"]
+    assert t.question_text(m.questions[1], f) == (
+        "Assess is the slowest activity: around the clock, its median time "
+        "is 2.8 d. What is it on the working clock?")
+    assert t.detected(m, f) == "durations are counted on the working clock"
+
+
+def test_the_working_time_question_waits_for_the_working_clock():
+    m = t.by_id("case_clock")
+    both = {"tut_slowest_clocks": ("Assess", 7200.0, 237600.0)}
+    assert t.detected(m, dict(both, working_clock=False)) is None
+    assert t.ask(m, dict(both, working_clock=False), 1) is None
+    assert t.ask(m, {"working_clock": True}, 1) is None
+    # Until then it is asked without naming the activity.
+    assert t.question_text(m.questions[1], {}) == m.questions[1].text
+
+
+def test_on_the_claims_sample_working_time_is_no_fixed_share(claims_facts):
+    name, working, wall = claims_facts["tut_slowest_clocks"]
+    assert name == claims_facts["tut_slowest"][0][0]
+    assert 0 < working < wall
+    options, right = t.ask(t.by_id("case_clock"), claims_facts, 1)
+    assert right == g._dur(working) and len(options) == 4

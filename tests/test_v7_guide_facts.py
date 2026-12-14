@@ -52,7 +52,8 @@ def test_the_tutorial_reads_the_same_observations_before_the_bar(plain):
     _, guide, tut = plain
     # Its own: the tutorial's facts, and its rule on what was saved.
     own = {"sample", "fit_total", "fit_cases", "variant_top",
-           "privacy_performers", "ever_saved", "views_seen", "dashboards"}
+           "privacy_performers", "working_clock", "ever_saved", "views_seen",
+           "dashboards"}
     assert set(tut) - set(guide) <= own
     for key in set(guide) - own:
         assert tut[key] == guide[key], key

@@ -22,7 +22,7 @@ python -m streamlit run web/streamlit_app_v7.py
 - **Start page**: the card *Prefer to learn by doing?* opens the tutorial.
   Nothing forces it.
 - **Tutorial window**: the six stages of the journey (Open, Prepare, Mine,
-  Explain, Compare, Share), three missions each, then six case files. Take
+  Explain, Compare, Share), three missions each, then seven case files. Take
   them in any order.
 - **A "Did you know?" tip** on the start page links to the mission that
   lets you try its feature, when there is one.
@@ -128,6 +128,7 @@ column mapping, with `learner` as the case and `timestamp` as the time:
 | What does a claim cost? | Log columns & costs, costs by performer |
 | Who waits for whom? | Organisation, hand-over network, delays |
 | One process or several? | Split advisor, Split by attribute, Family |
+| Working days or calendar days? | Business calendar, Durations on Working time |
 | A table that is not a log | Convert a wide table (`ClaimsWide`) |
 
 ## For a maintainer

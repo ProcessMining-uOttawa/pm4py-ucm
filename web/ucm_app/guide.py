@@ -907,8 +907,8 @@ def stage_cards(f: Facts, sid: str) -> List[Tuple[Rule, str, str]]:
 
 
 #: Every context a card can belong to: the views, then the windows.
-WINDOWS = ("open", "cols", "cm", "filter", "rename", "overlay", "split",
-           "decomp", "save")
+WINDOWS = ("open", "cols", "cm", "cal", "filter", "rename", "overlay",
+           "split", "decomp", "save")
 
 
 def contexts(r: Rule) -> Tuple[str, ...]:

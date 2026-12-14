@@ -375,6 +375,26 @@ def play_split(page):
     _complete(page, "split", timeout=480000)
 
 
+def play_case_clock(page):
+    """Business calendar… › the preset of weekdays › Apply, then Durations
+    on Working time in the rail."""
+    _start(page, "case_clock")
+    apply = page.locator(".st-key-cal_apply button")
+    _go(page, "case_clock", apply)
+    _dialog(page).get_by_role("button", name="Use it").first.click()
+    _idle(page, timeout=120000)
+    apply.first.click(timeout=120000)
+    _dialog(page).first.wait_for(state="hidden", timeout=120000)
+    _idle(page, timeout=240000)
+    working = page.locator(".st-key-cfg_clock").get_by_text(
+        "Working time", exact=True)
+    detected = _strip(page).get_by_text(
+        "durations are counted on the working clock")
+    _click_until(page, working, detected)
+    # The first answer is the notebook's: 2 working hours.
+    _solve(page, "case_clock", ("2 h",))
+
+
 def play_wide_table(page):
     _start(page, "wide_table")
     _convert_the_wide_table(page, "wide_table")
@@ -432,6 +452,7 @@ ORDER = (
     ("family", play_view("family", None)),
     ("case_split", play_case_split),
     ("split", play_split),
+    ("case_clock", play_case_clock),
     ("wide_table", play_wide_table),
     ("case_wide", play_case_wide),
 )
