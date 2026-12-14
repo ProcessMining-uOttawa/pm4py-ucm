@@ -53,9 +53,34 @@ def mission_ids() -> List[str]:
     return [m.id for m in tutorial.ALL]
 
 
-def _cells(notebook: Path) -> List[str]:
+def _cells(notebook: Path) -> List[Dict[str, Any]]:
+    """The cells of a notebook; ``ValueError`` when it has none to read."""
     nb = json.loads(notebook.read_text(encoding="utf-8"))
-    return [str(c.get("id") or "") for c in nb.get("cells", [])]
+    cells = nb.get("cells") if isinstance(nb, dict) else None
+    if not isinstance(cells, list) or not all(
+            isinstance(c, dict) for c in cells):
+        raise ValueError("it has no list of cells")
+    return cells
+
+
+def _is_question(cell: Dict[str, Any]) -> bool:
+    """An exercise's question: a Markdown cell whose id is ``ex-…-q``, the
+    naming the notebooks' exercises follow (#267)."""
+    cid = cell.get("id")
+    return (isinstance(cid, str) and cid.startswith("ex-")
+            and cid.endswith("-q") and cell.get("cell_type") == "markdown")
+
+
+def _strings(table: Dict[str, Any], key: str, where: str, out: List[str]
+             ) -> List[str]:
+    """``table[key]`` as a list of strings; a problem and nothing when it
+    is anything else (a lone string, a number, a nested list)."""
+    value = table.get(key, [])
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return value
+    out.append(f"{where}: {key} is a list of ids in quotes, for example "
+               f"{key} = [\"an-id\"] (found {value!r}).")
+    return []
 
 
 def _cycle(graph: Dict[str, List[str]]) -> Optional[List[str]]:
@@ -86,14 +111,16 @@ def _cycle(graph: Dict[str, List[str]]) -> Optional[List[str]]:
 def problems(data: Dict[str, Any], root: Path = ROOT,
              missions: Optional[Iterable[str]] = None) -> List[str]:
     """What is wrong with the catalogue ``data``: one sentence per problem,
-    naming the topic and what to change; empty when it is sound.
+    naming the topic and what to change; empty when it is sound. It never
+    raises on what a TOML file can hold: a wrong shape is a problem too.
     ``root`` is where notebook paths start; ``missions`` the mission ids
     that exist (read from the app's catalogue when not given)."""
     known = set(mission_ids() if missions is None else missions)
     out: List[str] = []
-    topics = data.get("topic")
+    topics = data.get("topic") if isinstance(data, dict) else None
     if not isinstance(topics, list) or not topics:
-        return ["The catalogue has no topic: add a [[topic]] entry."]
+        return ["The catalogue has no topic: add a [[topic]] entry (two "
+                "pairs of brackets)."]
     extra = sorted(set(data) - {"topic"})
     if extra:
         out.append(f"Unknown top-level key {extra[0]!r}: topics are "
@@ -101,9 +128,14 @@ def problems(data: Dict[str, Any], root: Path = ROOT,
     seen: Dict[str, int] = {}
     graph: Dict[str, List[str]] = {}
     for n, topic in enumerate(topics, 1):
+        if not isinstance(topic, dict):
+            out.append(f"Topic number {n}: write it as a [[topic]] entry "
+                       f"with its keys below (found {topic!r}).")
+            continue
         tid = topic.get("id")
-        where = f"Topic {tid!r}" if tid else f"Topic number {n}"
-        if not isinstance(tid, str) or not _ID.match(tid):
+        where = (f"Topic {tid!r}" if isinstance(tid, str) and tid
+                 else f"Topic number {n}")
+        if not isinstance(tid, str) or not _ID.fullmatch(tid):
             out.append(f"{where}: give it an id in lower case, words "
                        "joined by hyphens (for example \"hand-over\").")
             tid = None
@@ -115,30 +147,52 @@ def problems(data: Dict[str, Any], root: Path = ROOT,
         for key in sorted(set(topic) - TOPIC_KEYS):
             out.append(f"{where}: unknown key {key!r} (known: "
                        f"{', '.join(sorted(TOPIC_KEYS))}).")
-        if not str(topic.get("title") or "").strip():
-            out.append(f"{where}: give it a title.")
+        title = topic.get("title")
+        if not isinstance(title, str) or not title.strip():
+            out.append(f"{where}: give it a title, a few words in quotes.")
         objectives = topic.get("objectives")
         if (not isinstance(objectives, list) or not objectives
                 or not all(isinstance(o, str) and o.strip()
                            for o in objectives)):
             out.append(f"{where}: give it at least one objective, a "
                        "sentence saying what a learner can do afterwards.")
-        wanted = topic.get("prerequisites") or []
+        wanted = _strings(topic, "prerequisites", where, out)
         if tid:
-            graph[tid] = [str(p) for p in wanted]
-        for mission in topic.get("missions") or []:
+            graph[tid] = wanted
+        named = _strings(topic, "missions", where, out)
+        for mission in named:
             if mission not in known:
                 out.append(
                     f"{where}: there is no mission {mission!r} in the "
                     "tutorial's catalogue (web/ucm_app/"
                     "tutorial_catalogue.py). Correct the id, or remove it "
                     "if the mission is gone.")
-        links = topic.get("notebook") or []
-        if not (topic.get("missions") or links):
+        links = topic.get("notebook", [])
+        if not isinstance(links, list) or not all(
+                isinstance(link, dict) for link in links):
+            out.append(f"{where}: write each notebook link as a "
+                       "[[topic.notebook]] entry, with two pairs of "
+                       "brackets (one pair makes a single table, not a "
+                       "list of links).")
+            links = []
+        if not (named or links):
             out.append(f"{where}: it names no mission and no notebook "
                        "exercise; a topic teaches somewhere.")
+        linked = set()
         for link in links:
             out.extend(_link_problems(where, link, root))
+            path, cell = link.get("path"), link.get("cell")
+            if link.get("relationship") == "equivalent" and not named:
+                out.append(f"{where}: an equivalent exercise is equivalent "
+                           "to a mission, and the topic names none. Name "
+                           "the mission, or choose another relationship.")
+            if isinstance(path, str) and isinstance(cell, str):
+                target = (Path(path).as_posix(), cell)
+                if target in linked:
+                    out.append(f"{where}: {path} {cell!r} is linked twice. "
+                               "An exercise has one relationship in a "
+                               "topic: keep one link.")
+                linked.add(target)
     for tid, wanted in graph.items():
         for p in wanted:
             if p not in graph:
@@ -159,14 +213,27 @@ def _link_problems(where: str, link: Dict[str, Any], root: Path
         out.append(f"{where}: unknown key {key!r} in a notebook link "
                    f"(known: {', '.join(sorted(LINK_KEYS))}).")
     rel = link.get("relationship")
-    if rel not in RELATIONSHIPS:
+    if not isinstance(rel, str) or rel not in RELATIONSHIPS:
         out.append(f"{where}: a notebook link needs a relationship, one of "
                    f"{', '.join(RELATIONSHIPS)} (found {rel!r}).")
     path, cell = link.get("path"), link.get("cell")
-    if not path or not cell:
-        out.append(f"{where}: a notebook link needs a path and a cell.")
+    if not all(isinstance(v, str) and v.strip() for v in (path, cell)):
+        out.append(f"{where}: a notebook link needs a path and a cell, "
+                   "each in quotes.")
         return out
-    notebook = root / str(path)
+    # The link travels with the repository: a path from its root, to a
+    # file inside it.
+    try:
+        notebook = (root / path).resolve()
+        inside = (not Path(path).is_absolute()
+                  and notebook.is_relative_to(root.resolve()))
+    except (OSError, RuntimeError, ValueError):
+        inside = False
+    if not inside:
+        out.append(f"{where}: give the notebook by its path from the "
+                   f"repository's root, to a file inside it (found "
+                   f"{path!r}).")
+        return out
     if not notebook.is_file():
         out.append(f"{where}: there is no notebook {path}. Correct the "
                    "path (from the repository's root), or remove the link.")
@@ -176,17 +243,23 @@ def _link_problems(where: str, link: Dict[str, Any], root: Path
     except (ValueError, OSError) as exc:
         out.append(f"{where}: {path} cannot be read as a notebook ({exc}).")
         return out
-    if cell not in cells:
-        near = sorted(c for c in cells if c.endswith("-q"))
+    found = [c for c in cells if c.get("id") == cell]
+    if not found:
+        near = sorted(c["id"] for c in cells if _is_question(c))
         out.append(
             f"{where}: {path} has no cell with the id {cell!r}. If the "
             "exercise was removed, remove this link; if it was replaced, "
             "name the new question cell (the notebook's question cells: "
             f"{', '.join(near) or 'none'}).")
-    elif not str(cell).endswith("-q"):
-        out.append(f"{where}: {cell!r} in {path} is not a question cell; "
-                   "link the exercise by its question (the id ends in "
-                   "\"-q\").")
+    elif len(found) > 1:
+        out.append(f"{where}: {path} has {len(found)} cells with the id "
+                   f"{cell!r}. Give each cell its own id in the notebook; "
+                   "the link must lead to one.")
+    elif not _is_question(found[0]):
+        out.append(f"{where}: {cell!r} in {path} is not an exercise's "
+                   "question. Link the exercise by its question: a "
+                   "Markdown cell whose id starts with \"ex-\" and ends "
+                   "with \"-q\".")
     return out
 
 
@@ -195,17 +268,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--check", action="store_true",
                     help="exit 1 when the catalogue has a problem")
     args = ap.parse_args(argv)
-    data = load()
+    try:
+        data = load()
+    except (OSError, ValueError) as exc:    # unreadable, or not TOML
+        print(f"PROBLEM: {CATALOGUE.name} cannot be read: {exc}")
+        return 1
     found = problems(data)
     for line in found:
         print("PROBLEM:", line)
-    if not args.check or not found:
-        for topic in data.get("topic", []):
-            links = topic.get("notebook") or []
-            print(f"{topic.get('id')}: {topic.get('title')}; "
-                  f"{len(topic.get('missions') or [])} mission(s), "
-                  f"{len(links)} notebook exercise(s)")
-    return 1 if (args.check and found) else 0
+    if found:                               # no listing of a broken file
+        return 1 if args.check else 0
+    for topic in data.get("topic", []):
+        links = topic.get("notebook") or []
+        print(f"{topic.get('id')}: {topic.get('title')}; "
+              f"{len(topic.get('missions') or [])} mission(s), "
+              f"{len(links)} notebook exercise(s)")
+    return 0
 
 
 if __name__ == "__main__":

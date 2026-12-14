@@ -52,7 +52,20 @@ note = "…"                      # why that relationship (optional)
 
 An exercise is linked by the **id of its question cell**, not by its
 heading: rewording the heading keeps the link, and removing the cell
-breaks it.
+breaks it. Four rules keep a link meaning one thing:
+
+- the path starts at the repository's root and stays inside it, so that
+  the link works on every machine;
+- the cell is the exercise's question: a Markdown cell whose id is
+  `ex-…-q`, found once in the notebook;
+- an exercise has one link, so one relationship, in a topic (it may be
+  linked from several topics);
+- an `equivalent` link needs a mission in the same topic to be equivalent
+  to. When an exercise is equivalent to one of several missions, give
+  that pair a topic of its own.
+
+A link that passes leads to the right cell. Whether the exercise still
+teaches the topic is for a reader to judge.
 
 ## Keeping it sound
 
@@ -69,6 +82,9 @@ It checks that topic ids are unique and well formed, that prerequisites
 name topics and do not go in a circle, that every mission, notebook and
 cell named exists, and that each link has one of the four relationships.
 Each problem is one sentence that names the topic and says what to change.
+A slip while editing gets a message too, not a traceback: one pair of
+brackets where two are needed, a single id where a list is, a file that
+is not valid TOML.
 For a cell that is gone, it lists the notebook's question cells, so that
 the link can be pointed at the exercise that replaced it.
 
