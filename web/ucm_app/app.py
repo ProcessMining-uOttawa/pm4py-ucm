@@ -1666,6 +1666,8 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
     # ... and a Filters draft left behind is about the previous log
     # (``filterwin.DRAFT``; each opening drops the window's widgets).
     st.session_state.pop("_fw_draft", None)
+    # The next log has a different browser registry of applied pin ids.
+    st.session_state.pop("pending_pin", None)
     # ... and the split names one of its attributes.
     st.session_state.pop("cfg_split_attr", None)
     st.session_state.pop("_keep::cfg_split_attr", None)
@@ -1779,6 +1781,8 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     """Seed session_state from a project's config. Returns human notes about
     anything only partially applied."""
     ss = st.session_state
+    # Restoring even the same bytes starts with the project's dashboards.
+    ss.pop("pending_pin", None)
     pr = {}          # restore slot for value=/default= widgets (see _rv)
     notes = []
     # Every parameter bound to one widget in the registry (its key, sticky

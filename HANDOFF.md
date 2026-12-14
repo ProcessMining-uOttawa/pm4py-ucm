@@ -292,7 +292,14 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   *About these numbers* text is an f-string with lines at column 0, so
   `textwrap.dedent` / `indent` cannot be used on a block that holds one.
   The parity harness now forgets `p_doc`, `p_jucm`, `p_log`, `p_facts`
-  before each run. Next by size: Model, Scenarios, Family; each assigns
+  before each run. **The cached page's key must hold every input of the
+  table** (`table_inputs`; the table itself is not hashed): a review of
+  #333 found the page of another name, currency or column mapping
+  served from the cache while `_ft` was right, so parity passed. Where
+  a Python result is shown through another cache, test what the page
+  holds, without clearing the cache between two renders
+  (`_page` in tests/test_v7_windows.py). `pending_pin` is dropped when
+  another log is accepted and when a project is restored. Next by size: Model, Scenarios, Family; each assigns
   far more names than Dashboards did, so do the inventory first.
 - **Review of #327–#331** (Codex, 2026-12-14; files in
   `qa-reports/2026-12-14-review-327-331/`): no regression from the five

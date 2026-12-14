@@ -205,11 +205,12 @@ def _dashboard_html_cached(_table, specs_json: str, name: str,
                            renders: Tuple[Tuple[str, str], ...],
                            storage_key: str, read_only: bool,
                            theme: str,
+                           table_inputs: Tuple,
                            model_svg: Tuple[Tuple[str, str], ...],
                            family_report: str = "",
                            filter_spec: Tuple = (),
                            suggestions_json: str = "[]",
-                           behaviour_noise: Optional[float] = None,
+                           behaviour_noise: Optional[Tuple] = None,
                            handover_svg: str = "") -> str:
     """The dashboard artifact.
 
@@ -225,7 +226,12 @@ def _dashboard_html_cached(_table, specs_json: str, name: str,
     the mined structure and the performer colours); a key should not depend on
     another argument's incidental correlation to be sound.
 
-    ``behaviour_noise`` is in the key for the same reason: the table's
+    ``table_inputs`` holds the remaining fact-table arguments, including
+    the column mapping and display name. Neither suggestions nor a model
+    rendering necessarily changes when the table changes.
+
+    ``behaviour_noise`` (the noise threshold and the pruning, as a pair)
+    is in the key for the same reason: the table's
     behavioural-variant axis depends on the miner's noise threshold (see
     ``_fact_table``), and nothing else here does.
     """
@@ -261,6 +267,7 @@ def _dashboards_view(inputs: "Inputs"):
     # What the script handed in, under the names the view's code uses.
     (log_bytes, log_kind, csv_columns, file_hash, log_name,
      filter_spec) = inputs.log
+    log_name = log_name or "log"
     (_, mined, noise_threshold, prune_spec, resource_attribute,
      cost_columns, currency, clock_calendar_json, split_attribute,
      _replay_ok, _theme, model_heat, family_report) = inputs
@@ -377,6 +384,8 @@ def _dashboards_view(inputs: "Inputs"):
     _html = _dashboard_html_cached(
         _ft, _specs_json, "Overview",
         tuple(sorted(_renders.items())), file_hash, False, _theme,
+        (log_kind, csv_columns, log_name, _ho_fp, cost_columns, currency,
+         clock_calendar_json),
         tuple(sorted(_model_svgs.items())),
         _family_report_html,
         # The fact table is built from the FILTERED log; the file hash above
@@ -393,7 +402,7 @@ def _dashboards_view(inputs: "Inputs"):
     # key — it would miss every time and rebuild a 1 MB document for
     # nothing. Splice it into the cached config instead. The island skips
     # ids it has already applied, so re-sending the same one across
-    # reruns is harmless; it stays until the log or the theme changes.
+    # reruns is harmless. A log change or project restore retires it.
     _pin = st.session_state.get("pending_pin")
     if _pin:
         _html = _html.replace(

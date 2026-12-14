@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The Dashboards page could show the figures of a table it was not
+  built from.** The page is kept between runs, and what identified it
+  left out part of what its figures depend on. The same file opened
+  under another name showed the first name, in another person's session
+  too on a shared server; a change of currency, or of the column a time
+  is read from, left the earlier figures on the page while everything
+  else in the app had moved on. Found by a review of #333; present since
+  the dashboards.
+- **A widget pinned to a dashboard could be created in the next
+  project.** A pin made in the Model or the Organisation view waited for
+  the Dashboards page, and went on waiting when another log or project
+  was opened, whose dashboards then gained the widget. It is dropped
+  when another log is accepted and when a project is opened. Found by
+  the same review.
 - **A time window could be applied with the mode chosen before.** In
   **Filter the log…**, *Time*: after a range was set and then removed
   (*Whole log*, or the two dates put back by hand), a mode picked next

@@ -548,3 +548,69 @@ def test_a_network_that_failed_once_is_mined_on_the_next_run(monkeypatch):
     _clean(at.run())
     assert {m.label: m.value for m in at.metric}["Performers"] == "4"
     assert len(calls) >= 2
+
+
+# ---- the page shows the table it was handed (the review of #333) ---------------
+# The page is cached, and its table is not part of the cache's key: every
+# input of the table must be. No cache is cleared between two renders here.
+
+def _page(**session):
+    """The view drawn alone; what its page holds, and what its table
+    holds, as the page serialises a table."""
+    import json
+    import re
+    source = DASHBOARDS.replace(
+        'log_name="cases.csv"', 'log_name=ss.get("name", "cases.csv")'
+    ).replace('currency=""', 'currency=ss.get("currency", "")')
+    assert source.count('ss.get("name"') == 1
+    assert source.count('ss.get("currency"') == 1
+    source += ('\npayload = table.to_payload()\n'
+               'ss["log"], ss["buffers"] = payload["log"], '
+               'payload["buffers"]\n')
+    at = AppTest.from_string(source, default_timeout=300)
+    at.session_state["data"] = session.pop("data", None) or _csv()
+    at.session_state["cols"] = session.pop("cols", None) or list(COLS)
+    for key, value in session.items():
+        at.session_state[key] = value
+    _clean(at.run())
+    pages = [f.proto.srcdoc for f in at.get("iframe")
+             if 'id="pm-data"' in f.proto.srcdoc]
+    assert len(pages) == 1
+    shown = json.loads(re.search(r'id="pm-data">(.*?)</script>', pages[0],
+                                 re.S).group(1))["payload"]
+    return at.session_state, shown
+
+
+def test_the_page_names_the_log_it_was_handed_not_the_one_before():
+    """The same bytes under two names (two people, one server): the
+    second page carried the first one's file name."""
+    _page(name="first-reviewed.csv")
+    ss, shown = _page(name="second-reviewed.csv")
+    assert shown["log"] == ss["log"]
+    assert shown["log"]["name"] == "second-reviewed"
+
+
+def test_the_page_follows_the_currency():
+    _page(name="money.csv", currency="CAD")
+    ss, shown = _page(name="money.csv", currency="EUR")
+    assert shown["log"] == ss["log"]
+
+
+def test_the_page_follows_the_column_mapping():
+    """Ten cases that end at noon, two start columns with the same times
+    in opposite orders: the figures of the whole log are the same, each
+    case's are not, and the page kept the first mapping's."""
+    lines = ["case,step,end,worker,start,other"]
+    lines += [f"c{i},A,2026-03-02 12:00,Alice,2026-03-02 11:{i:02d},"
+              f"2026-03-02 11:{11 - i:02d}" for i in range(1, 11)]
+    data = ("\n".join(lines) + "\n").encode()
+    _, first = _page(data=data)
+    ss, shown = _page(data=data, cols=list(COLS)[:-1] + ["other"])
+    assert ss["buffers"] != first["buffers"]
+    assert shown["buffers"] == ss["buffers"]
+
+
+def test_the_dashboards_view_draws_a_log_without_a_name():
+    ss, shown = _page(name=None)
+    assert shown["log"]["name"] == "log"
+

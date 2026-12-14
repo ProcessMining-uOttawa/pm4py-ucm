@@ -93,7 +93,6 @@ logic in `filterwin.py`.
 | Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
 | --- | --- | --- | --- | --- | --- |
 | `ho_mined::<log hash>` | a log | See the Organisation view. | Here, the *Mine the hand-over network* button. | Here, through `mining._handover_net_for_dashboard`. | See the Organisation view. |
-| `pending_pin` | a log and a theme (the page it is spliced into) | A widget to pin to a dashboard: a fresh id, the widget, the dashboard's name. | The Model, Scenarios and Organisation views' pin buttons. | Here: spliced into the cached page, outside its cache key. The page skips an id it has applied. | Stays until another pin replaces it. |
+| `pending_pin` | the open log in this project | A widget to pin to a dashboard: a fresh id, the widget, the dashboard's name. | The Model and Organisation views' pin buttons. | Here: spliced into the cached page, outside its cache key. The page skips an id it has applied. | Replaced on the next pin. Cleared on a log change or project restore. |
 | `_dash_gen` | the session | How many times a project's dashboards were written to the browser. | The dashboards bridge. | Here: appended to the page so that it loads again once per restore. | The session. |
 | `family_result`, `family_fp` | a log (dropped when another opens) | The mined family. | The Family view. | The script's `_dash_family_report`, which the view calls for the session report's Family section. | See the Family view (not listed yet, #315). |
-

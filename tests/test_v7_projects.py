@@ -422,3 +422,34 @@ def test_the_fact_table_is_this_project_s_and_only_on_the_dashboards():
     assert at.session_state["view"] == "Model"
     assert "facts" not in at.session_state
 
+
+def _pin_in_the_page(at):
+    import json
+    import re
+    pages = [f.proto.srcdoc for f in at.get("iframe")
+             if 'id="pm-data"' in f.proto.srcdoc]
+    assert len(pages) == 1
+    return json.loads(re.search(r'id="pm-data">(.*?)</script>', pages[0],
+                                re.S).group(1))["pendingPin"]
+
+
+@pytest.mark.parametrize("cases", [8, 12])
+def test_a_pin_waiting_for_one_project_is_not_made_in_the_next(cases):
+    """A widget pinned from the Model view waits in the session for the
+    Dashboards page. It went on waiting through the opening of another
+    project, whose page then made the widget (the review of #333), on
+    another log (12 cases) and on the same one (8)."""
+    at = _facts_harness()
+    _on_dashboards(at, "a.csv", _cases(8))
+    pin = {"id": "old", "dashboard": "Overview",
+           "spec": {"id": "pin-old", "metric": "duration", "viz": "model",
+                    "title": "Old model"}}
+    at.session_state["pending_pin"] = pin
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    # An ordinary rerun still delivers it.
+    assert _pin_in_the_page(at) == pin
+    _on_dashboards(at, "b.csv", _cases(cases))
+    assert _pin_in_the_page(at) is None
+    assert "pending_pin" not in at.session_state
+
