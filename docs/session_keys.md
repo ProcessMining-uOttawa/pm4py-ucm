@@ -116,3 +116,14 @@ logic in `filterwin.py`.
 | `pending_pin` | the open log in this project | See the Dashboards view. | Here, *Pin ▦*. | The Dashboards view. | See the Dashboards view. |
 | `goto_view` | a run | The view asked for. | Here, the pointer to the Organisation view and the pin; Next steps; the tutorial. | `views.apply_request`, before the bar. | One run: removed when read. |
 
+## The Family view
+
+[`family_ui.py`](../web/ucm_app/family_ui.py) (#313), with the family's mining, renderings and report. The attribute pickers and the open tab are sticky widgets (`family_attr1`, `family_attr2`, `family_tab`); the Compare tab's two cells and the cell pickers are widgets of the view.
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `family_result` | a log with its filter and the family's settings (`family_fp` names them) | The mined family, its statistics and what it was mined with. | The view's Cells tab, on its button, and once on its own for a project that holds a family (`_family_auto_mine`, set by the script when a project is opened). | The view's tabs; the script's `_dash_family_report` (the session report's Family section). | Dropped when another log opens (`_accept_log_bytes`); by the script when the family's base changes (`family_base_fp`: the log, the filter, the mining settings, the replay, the pruning), on any view; and by the Cells tab when its own fingerprint, which adds the attributes and their values, is no longer the one kept. |
+| `family_fp` | the same | The fingerprint of what `family_result` was mined from. | The Cells tab, with `family_result`. | The view; the cached report and renderings, as their key. | Removed by the Cells tab with `family_result`. |
+| `family_base_fp` | the session | The fingerprint of what any family of this log would be mined from, the attributes apart. | The script, on every run with a log. | The script. | Replaced on every run. |
+| `family_attrs_mined` | the mined family | The attributes it was mined with. | The Cells tab, with `family_result`. | The view, to say so when the pickers have moved on. | Replaced by the next mining. |
+
