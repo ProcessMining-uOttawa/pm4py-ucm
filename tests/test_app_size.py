@@ -244,3 +244,24 @@ def test_the_static_text_is_in_files_read_when_they_change(tmp_path,
     assert '_SVG_VIEWER_ASSET = "svg_viewer.html"' in ui
     assert "_assets.text(_SVG_VIEWER_ASSET)" in ui
     assert '_assets.text("app.css")' in src
+
+
+def test_the_shared_record_stays_the_open_log_and_its_filter():
+    """``inputs.OpenLog`` is what every view is handed (#313): the log and
+    the filter in force, six fields. A setting, a model or anything one
+    view alone needs goes in that view's own record. Adding a field here
+    is how a small shared record becomes the catch-all the plan forbids:
+    it needs its reason in the pull request, like the other guards."""
+    import sys
+    sys.path.insert(0, str(ROOT / "web"))
+    from ucm_app import guide, inputs, organisation_ui
+    assert inputs.OpenLog._fields == (
+        "log_bytes", "log_kind", "csv_columns", "log_hash", "log_name",
+        "filter_spec")
+    # The module is pure: values handed over, no Streamlit.
+    source = (PKG / "inputs.py").read_text(encoding="utf-8")
+    assert "streamlit" not in source.split('"""', 2)[2]
+    # Both consumers hold it rather than repeat its fields.
+    for record in (guide.Run, organisation_ui.Inputs):
+        assert record._fields[0] == "log", record
+        assert not set(record._fields) & set(inputs.OpenLog._fields), record

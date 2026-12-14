@@ -32,6 +32,8 @@ from dataclasses import dataclass, field
 from typing import (Any, Callable, Dict, Iterable, List, Mapping, NamedTuple,
                     Optional, Tuple)
 
+from ucm_app.inputs import OpenLog
+
 __all__ = ["STAGES", "STAGE_DONE", "RULES", "Rule", "Action", "Card",
            "suggest", "stage_cards", "contexts", "context_cards", "WINDOWS", "journey", "stage_done", "log_facts", "VIEW_FEATURES", "LEARN",
            "rule_by_id", "VIEW_FEATURE_IDS", "Run", "facts", "dashboards_in", "population",
@@ -1043,13 +1045,9 @@ class Run(NamedTuple):
     run's model and the settings it was mined with. Built by the script,
     where each of these is a variable; a field is what the script holds
     *at that point* (before the view bar it has not gathered the
-    dashboards yet: ``dash_snapshot`` is ``None`` there)."""
-    log_bytes: bytes
-    log_kind: str
-    csv_columns: Any
-    log_hash: str
-    log_name: Any
-    filter_spec: Tuple
+    dashboards yet: ``dash_snapshot`` is ``None`` there). The log and the
+    filter are the record every view shares (``inputs.OpenLog``)."""
+    log: OpenLog
     mined: Mapping[str, Any]            # this run's mining result
     noise_threshold: float
     prune_spec: Tuple
@@ -1065,7 +1063,8 @@ class Run(NamedTuple):
     @property
     def population(self) -> Tuple:
         """What the facts of this run are about (:func:`population`)."""
-        return population(self.filter_spec, self.log_hash, self.csv_columns)
+        log = self.log
+        return population(log.filter_spec, log.log_hash, log.csv_columns)
 
 
 def population(filter_spec: Any, log_hash: Any, csv_columns: Any) -> Tuple:

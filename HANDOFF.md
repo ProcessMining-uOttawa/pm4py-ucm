@@ -246,10 +246,12 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   view unpacks it into the names its code used, so the body is the
   script's, unchanged. The viewer (`_svg_viewer`, with its notes) and
   `_fmt_cost_v` / `_fmt_duration_s` moved to `ui.py`, so a view needs
-  nothing of the script to draw a model. **Stop here for the second
-  checkpoint of #305** before the next view: whether the five fields
-  every view repeats (log bytes, kind, columns, hash, filter) become one
-  shared record is to be decided there, not by repeating this.
+  nothing of the script to draw a model. After the second checkpoint of
+  #305 (decided 2026-12-14): the six fields every view repeats are one
+  record, `inputs.OpenLog` (log bytes, kind, columns, hash, name, filter),
+  built once by the script (`_log_here`) and held as `log` by `guide.Run`
+  and by each view's own `Inputs`. Nothing else goes in it: a test holds
+  its six fields. A view's own needs go in its own record.
 - **The Filters window** (#312): `ucm_app/filterwin_ui.py`, 36
   definitions moved under their names (`window`, `open_drafts`,
   `min_group`, `privacy_switch`, `formula_reference` for the script). It

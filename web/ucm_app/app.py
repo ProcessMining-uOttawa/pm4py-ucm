@@ -90,6 +90,7 @@ from ucm_app import decomp as _decomp
 from ucm_app import filterwin as _fw
 from ucm_app import filterwin_ui as _filterui
 from ucm_app import guide as _guide
+from ucm_app import inputs as _inputs
 from ucm_app import guide_ui as _guideui
 from ucm_app import organisation_ui as _orgui
 from ucm_app import wide as _wide
@@ -3189,19 +3190,19 @@ def _guide_facts(run: "_guide.Run") -> Dict[str, Any]:
     try:
         attrs = tuple((r["attribute"], r["distinct"]) for r in
                       _detect_family_attributes(
-                          run.log_bytes, run.log_kind, run.csv_columns,
-                          run.filter_spec or (), run.log_hash))
+                          run.log.log_bytes, run.log.log_kind, run.log.csv_columns,
+                          run.log.filter_spec or (), run.log.log_hash))
     except Exception:
         attrs = ()
     try:
         log_facts = dict(_guide_log_facts(
-            run.log_bytes, run.log_kind, run.csv_columns,
-            run.filter_spec or (), run.log_hash, attrs,
+            run.log.log_bytes, run.log.log_kind, run.log.csv_columns,
+            run.log.filter_spec or (), run.log.log_hash, attrs,
             tuple(run.cost_columns or ())))
     except Exception:
         log_facts = {"has_log": True}
     return _guide.facts(
-        log_facts, filter_spec=run.filter_spec, mined=run.mined,
+        log_facts, filter_spec=run.log.filter_spec, mined=run.mined,
         dashboards=_guide.dashboards_in(run.dash_snapshot),
         split_attr=run.split_attribute,
         split_verdict=ss.get("_guide_split_verdict"),
@@ -3210,7 +3211,7 @@ def _guide_facts(run: "_guide.Run") -> Dict[str, Any]:
         overlay_heat=run.overlay_heatmap, cost_columns=run.cost_columns,
         cost_candidates=run.cost_candidates,
         cost_model=_costwin.active(ss), prune_on=ss.get("cfg_prune_on"),
-        notation=run.notation, log_name=run.log_name,
+        notation=run.notation, log_name=run.log.log_name,
         views_seen=ss.get("_guide_views_seen"),
         ever_saved=ss.get("_guide_ever_saved"),
         saved_fingerprint=ss.get("_guide_saved_fp"),
@@ -7117,9 +7118,11 @@ def _guide_button(layout: str) -> None:
 # steps (#317): said once, by name, rather than read from the script's
 # globals wherever a fact is computed. The dashboards are gathered further
 # down, after the view bar; the record is completed there.
-_run_here = _guide.Run(
+_log_here = _inputs.OpenLog(
     log_bytes=log_bytes, log_kind=log_kind, csv_columns=csv_columns,
-    log_hash=file_hash, log_name=log_name, filter_spec=filter_spec,
+    log_hash=file_hash, log_name=log_name, filter_spec=filter_spec)
+_run_here = _guide.Run(
+    log=_log_here,
     mined=mined, noise_threshold=noise_threshold, prune_spec=prune_spec,
     resource_attribute=resource_attribute, cost_columns=cost_columns,
     cost_candidates=tuple(_cost_detected or ()),
@@ -9338,8 +9341,7 @@ if _view == "Family":
 
 if _view == "Organisation":
     _orgui.view(_orgui.Inputs(
-        log_bytes=log_bytes, log_kind=log_kind, csv_columns=csv_columns,
-        file_hash=file_hash, log_name=log_name, filter_spec=filter_spec,
+        log=_log_here,
         mined=mined, noise_threshold=noise_threshold, prune_spec=prune_spec,
         resource_attribute=resource_attribute, cost_columns=cost_columns,
         log_cost_columns=log_cost_columns, currency=currency,
