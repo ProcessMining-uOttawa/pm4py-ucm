@@ -331,3 +331,99 @@ def test_the_split_window_says_nothing_the_advisor_no_longer_says(
     else:
         assert _verdicts(at) == [None, None]
     assert not _says_channel(at), _says_channel(at)
+
+
+# ---- the interface by itself (#312) --------------------------------------------
+# guide_ui.py takes the facts it shows: the window and the panel are drawn
+# here from a few lines, with no app, log or mining.
+
+GUIDE_UI = """
+import streamlit as st
+from ucm_app import guide_ui as ui
+
+ss = st.session_state
+if ss.get("show") == "window":
+    ui.dialog(ss["facts"], "Model")
+else:
+    ui.inline(ss.get("ctx", "Model"), here=ss.get("here", "Model"),
+              advised=ss.get("advised"))
+"""
+A_LOG = {"has_log": True, "n_cases": 100, "n_events": 420,
+         "n_activities": 7, "n_variants": 12, "mined": False,
+         "views_seen": (), "case_attributes": [("Channel", 3)]}
+
+
+def _ui(**session):
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_string(GUIDE_UI, default_timeout=60)
+    for key, value in session.items():
+        at.session_state[key] = value
+    return _run(at)
+
+
+def test_the_window_draws_from_the_facts_it_is_handed():
+    from ucm_app import guide
+    cards = guide.suggest(A_LOG, 4)
+    assert cards
+    at = _ui(show="window", facts=A_LOG)
+    assert len(at.get("dialog")) == 1
+    keys = {b.key for b in at.button}
+    assert "guide_stage_now" in keys
+    assert {f"guide_stage_{sid}" for sid, _ in guide.STAGES} <= keys
+    assert {f"guide_go_{c.rule.id}" for c in cards} <= keys
+
+
+def test_a_card_s_button_asks_for_its_view_or_window():
+    from ucm_app import guide
+    card = guide.suggest(A_LOG, 4)[0]
+    action = card.rule.action
+    at = _ui(show="window", facts=A_LOG)
+    at.button(key=f"guide_go_{card.rule.id}").click().run()
+    ss = at.session_state
+    assert action.view or action.window
+    if action.view:
+        assert ss["goto_view"] == action.view
+    if action.window and action.window != "decomp":
+        assert ss[f"_{action.window}_requested"] is True
+
+
+def test_the_decomposition_card_opens_its_window_with_drafts():
+    """The one window a card does not open by a flag alone: it seeds the
+    window's drafts and keeps the choice to go back to."""
+    from ucm_app import decomp, guide_ui
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_string(
+        "import streamlit as st\n"
+        "from ucm_app import guide_ui as ui\n"
+        "if st.button('go', key='go'):\n"
+        "    ui.do('decompose', {})\n", default_timeout=60)
+    at.session_state["cfg_decomp_preset"] = "auto"
+    _run(at)
+    at.button(key="go").click().run()
+    ss = at.session_state
+    assert ss["_decomp_requested"] is True
+    assert ss["_decomp_revert"] == "auto"
+    assert ss["cfg_decomp_preset"] == "Custom"
+    assert decomp.WINDOW_DEFAULTS and guide_ui.do is not None
+
+
+def _panel(at):
+    return [e.label for e in at.expander if "Next steps here" in e.label]
+
+
+def test_the_panel_shows_the_kept_facts_of_the_open_log_only():
+    kept = dict(_guide_facts_last=dict(A_LOG, mined=True),
+                _guide_facts_for=((), "h1", None))
+    assert _panel(_ui(log_hash="h1", **kept))
+    # Another log is open: the kept facts are not about it.
+    assert not _panel(_ui(log_hash="h2", **kept))
+    # Nothing kept yet (the first run with a log): no panel.
+    assert not _panel(_ui(log_hash="h1"))
+
+
+def test_the_split_window_s_panel_wants_the_same_filter_and_columns():
+    kept = dict(_guide_facts_last=dict(A_LOG, mined=True), log_hash="h1",
+                _guide_facts_for=((), "h1", None), ctx="split", here="split")
+    assert _panel(_ui(advised=((), "h1", None), **kept))
+    assert not _panel(_ui(advised=((("variant_ranks", (1, 1)),), "h1", None),
+                          **kept))
