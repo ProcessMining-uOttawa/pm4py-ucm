@@ -537,6 +537,16 @@ def _log_filter_options(log_bytes: bytes, log_kind: str, csv_columns,
     acts = list(df["concept:name"].value_counts().index)
     ts = pd.to_datetime(df["time:timestamp"], utc=True, errors="coerce")
     dmin = ts.min()
+    if "start_timestamp" in df.columns:
+        # A case starts at its earliest valid start (``timing.case_bounds``:
+        # a start after its completion, or missing, counts as the
+        # completion), which can be a day before the first completion.
+        # The earliest of them needs no grouping by case.
+        start = pd.to_datetime(df["start_timestamp"], utc=True,
+                               errors="coerce")
+        earliest = start.where(start <= ts, ts).min()
+        if pd.notna(earliest) and (pd.isna(dmin) or earliest < dmin):
+            dmin = earliest
     dmax = ts.max()
     return (acts,
             None if pd.isna(dmin) else dmin.date().isoformat(),

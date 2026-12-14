@@ -191,3 +191,209 @@ def test_the_organisation_view_says_what_it_cannot_do():
     at = _organisation(split="case:region")
     assert any("Not available on a split model" in i.value for i in at.info)
     assert _asked_for_the_network() not in at.session_state
+
+
+def test_the_view_hands_its_cached_functions_the_log_it_was_given(monkeypatch):
+    """Each value of the shared record reaches both cached functions in
+    its own place (the review of #331): a swap of two fields of the same
+    type would mine another population without failing anything."""
+    import hashlib
+    from ucm_app import mining
+    seen = {}
+    for name in ("_handover_network", "_performer_profile"):
+        def spy(*args, _name=name, _real=getattr(mining, name)):
+            seen[_name] = args
+            return _real(*args)
+        monkeypatch.setattr(mining, name, spy)
+    spec = (("variant_ranks", (1, 3)),)
+    at = AppTest.from_string(
+        ORGANISATION.replace("filter_spec=()", f"filter_spec={spec!r}"),
+        default_timeout=300)
+    at.session_state["data"] = _csv()
+    at.session_state["cols"] = list(COLS)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    fh = hashlib.sha256(_csv()).hexdigest()[:16]
+    assert set(seen) == {"_handover_network", "_performer_profile"}
+    for args in seen.values():
+        assert args[:3] == (_csv(), "csv", tuple(COLS))
+        assert args[4] == spec and args[9] == fh
+        assert "cases.csv" not in args      # a name is no identity
+
+
+def test_the_organisation_view_draws_a_log_without_a_name():
+    """``OpenLog.log_name`` may be ``None``; the view names its downloads
+    ``log`` then (the review of #331: it raised a TypeError)."""
+    assert 'log_name="cases.csv"' in ORGANISATION
+    at = AppTest.from_string(
+        ORGANISATION.replace('log_name="cases.csv"', "log_name=None"),
+        default_timeout=300)
+    at.session_state["data"] = _csv()
+    at.session_state["cols"] = list(COLS)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert any(b.key == "ho_pin_go" for b in at.button)
+
+
+# ---- the Time tab between two valid states (the review of #327-#331) ------------
+
+def _five_days() -> bytes:
+    """Five cases, one a day, each of one activity that starts at 10:00
+    and completes at 12:00."""
+    return b"case,step,end,worker,start\n" + b"".join(
+        f"c{i},A,2026-03-0{i} 12:00,Alice,2026-03-0{i} 10:00\n".encode()
+        for i in range(1, 6))
+
+
+def _clean(at):
+    assert not at.exception, [e.value for e in at.exception]
+    return at
+
+
+def _time_tab(script=FILTERS):
+    at = AppTest.from_string(script, default_timeout=120)
+    at.session_state["data"] = _five_days()
+    at.session_state["cols"] = list(COLS)
+    at.session_state["open"] = True
+    at.session_state[fw.TAB] = "time"
+    return _clean(at.run())
+
+
+def _day(n):
+    from datetime import date
+    return date(2026, 3, n)
+
+
+def test_a_mode_chosen_after_whole_log_is_the_one_a_new_range_takes():
+    """It used to be the mode of the range before: *Whole log* removed the
+    dates and left that mode with the filters, where it won over the one
+    chosen next."""
+    at = _time_tab()
+    _clean(at.date_input(key="fw_to").set_value(_day(3)).run())
+    assert at.session_state[fw.DRAFT]["filters"]["time_mode"] \
+        == fw.DEFAULT_TIME_MODE
+    _clean(at.button(key="fw_whole").click().run())
+    assert "time_mode" not in at.session_state[fw.DRAFT]["filters"]
+    _clean(at.button(key="fw_mode_events").click().run())
+    _clean(at.date_input(key="fw_to").set_value(_day(4)).run())
+    assert at.session_state[fw.DRAFT]["filters"]["time_mode"] == "events"
+
+
+def test_a_mode_chosen_on_the_whole_range_is_the_one_applied():
+    """The same through the date boxes: back to the whole range by hand,
+    another mode, a new range, Apply."""
+    at = _time_tab()
+    _clean(at.date_input(key="fw_to").set_value(_day(3)).run())
+    _clean(at.date_input(key="fw_to").set_value(_day(5)).run())
+    _clean(at.button(key="fw_mode_case_started").click().run())
+    _clean(at.date_input(key="fw_from").set_value(_day(2)).run())
+    _clean(at.button(key="fw_apply").click().run())
+    committed = dict(at.session_state[fw.COMMITTED])
+    assert committed["time_mode"] == "case_started"
+    assert committed["time_from"].startswith("2026-03-02")
+
+
+def test_a_whole_range_keeps_the_mode_as_a_preference_only():
+    at = _time_tab()
+    _clean(at.button(key="fw_mode_events").click().run())
+    _clean(at.date_input(key="fw_to").set_value(_day(3)).run())
+    _clean(at.button(key="fw_whole").click().run())
+    draft = at.session_state[fw.DRAFT]
+    assert draft["filters"] == {} and draft["mode"] == "events"
+
+
+def test_crossed_dates_are_shown_as_they_are_used():
+    """*To* before *From* is read as the range between the two; the boxes
+    now show that range (they kept the crossed dates, and so did the
+    chart)."""
+    at = _time_tab()
+    _clean(at.date_input(key="fw_to").set_value(_day(2)).run())
+    _clean(at.date_input(key="fw_from").set_value(_day(4)).run())
+    draft = at.session_state[fw.DRAFT]["filters"]
+    assert (draft["time_from"][:10], draft["time_to"][:10]) == (
+        "2026-03-02", "2026-03-04")
+    for widget, key in (("fw_from", "time_from"), ("fw_to", "time_to")):
+        assert at.date_input(key=widget).value.isoformat() == draft[key][:10]
+
+
+def test_the_day_a_case_starts_on_can_be_chosen():
+    """An activity that starts at 23:00 and completes after midnight: the
+    case starts the day before its only timestamp, and *First event in
+    the window* reads that start."""
+    import hashlib
+    from ucm_app.logdata import _log_filter_options
+    data = (b"case,step,end,worker,start\n"
+            b"c1,A,2026-03-02 00:01,Alice,2026-03-01 23:00\n")
+    options = _log_filter_options(
+        data, "csv", tuple(COLS), (), hashlib.sha256(data).hexdigest()[:16],
+        ())
+    assert options[1:3] == ("2026-03-01", "2026-03-02")
+
+
+# ---- one opening of the window, as the app draws it ----------------------------
+
+#: The window drawn only from its opening to its Apply or Cancel, as the
+#: script does; ``FILTERS`` draws it on every run, so a draft is seeded
+#: again after a button and a test cannot see that it was removed.
+ONE_OPENING = FILTERS.replace(
+    "if ss.pop(\"open\", False):\n    ui.open_drafts()\nui.window({",
+    "if ss.pop(\"open\", False):\n    ui.open_drafts()\n"
+    "ss[\"drawn\"] = fw.DRAFT in ss\n"
+    "if ss[\"drawn\"]:\n  ui.window({").replace(
+    "\n})\n", "\n  })\n")
+
+
+def test_the_one_opening_script_is_the_window_s_own():
+    assert ONE_OPENING != FILTERS and "if ss[\"drawn\"]:" in ONE_OPENING
+    compile(ONE_OPENING, "one_opening", "exec")
+
+
+@pytest.mark.parametrize("button, kept", [("fw_apply", True),
+                                          ("fw_cancel", False)])
+def test_a_closed_window_leaves_no_draft_and_opens_on_what_is_committed(
+        button, kept):
+    at = _time_tab(ONE_OPENING)
+    _clean(at.date_input(key="fw_to").set_value(_day(3)).run())
+    assert at.session_state[fw.DRAFT]["filters"]["time_to"]
+    _clean(at.button(key=button).click().run())
+    if at.session_state["drawn"]:        # a button that asks for a rerun
+        _clean(at.run())
+    ss = at.session_state
+    assert fw.DRAFT not in ss and not ss["drawn"]
+    committed = dict(ss[fw.COMMITTED]) if fw.COMMITTED in ss else {}
+    assert ("time_to" in committed) is kept
+    # The next opening, in a session that holds what this one committed
+    # (the harness keeps a copy of a closed dialog's widgets and cannot
+    # draw them again in the same session).
+    again = AppTest.from_string(ONE_OPENING, default_timeout=120)
+    again.session_state["data"] = _five_days()
+    again.session_state["cols"] = list(COLS)
+    again.session_state["open"] = True
+    again.session_state[fw.TAB] = "time"
+    if committed:
+        again.session_state[fw.COMMITTED] = committed
+    _clean(again.run())
+    assert again.session_state[fw.DRAFT]["filters"] == committed
+    assert again.date_input(key="fw_to").value == _day(3 if kept else 5)
+
+
+def test_a_card_that_leaves_the_window_drops_its_draft():
+    """*Changes not applied are dropped*, the window says under its Next
+    steps cards. A card that opens another window left the draft in the
+    session instead (the review of #327-#331): nothing called Cancel."""
+    import hashlib
+    fh = hashlib.sha256(_five_days()).hexdigest()[:16]
+    at = AppTest.from_string(ONE_OPENING, default_timeout=120)
+    ss = at.session_state
+    ss["data"], ss["cols"], ss["open"] = _five_days(), list(COLS), True
+    ss["log_hash"] = fh
+    ss["_guide_facts_last"] = {
+        "has_log": True, "n_cases": 5, "n_events": 5, "n_activities": 1,
+        "n_variants": 1, "mined": True, "views_seen": ("Model",)}
+    ss["_guide_facts_for"] = ((), fh, tuple(COLS))
+    _clean(at.run())
+    assert fw.DRAFT in at.session_state
+    _clean(at.button(key="guide_here_filter_rename").click().run())
+    ss = at.session_state
+    assert ss["_rename_requested"] is True
+    assert fw.DRAFT not in ss and not ss["drawn"]

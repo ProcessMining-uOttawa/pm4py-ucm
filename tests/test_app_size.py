@@ -120,25 +120,102 @@ def test_a_long_function_is_a_documented_exception():
     assert all(reason.strip() for reason in LONG_FUNCTIONS.values())
 
 
+def _imports_the_script(tree) -> bool:
+    """Whether a module's source imports the app script, in any of the
+    forms an import takes: ``import ucm_app.app``, ``from ucm_app.app
+    import x``, ``from ucm_app import app``, and the relative ``from .
+    import app`` and ``from .app import x``."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            if any(a.name == "ucm_app.app" or a.name.startswith("ucm_app.app.")
+                   for a in node.names):
+                return True
+        elif isinstance(node, ast.ImportFrom):
+            names = [a.name for a in node.names]
+            if node.level:                       # relative, from the package
+                if node.module == "app" or (node.module is None
+                                            and "app" in names):
+                    return True
+            elif node.module == "ucm_app.app" or (node.module == "ucm_app"
+                                                  and "app" in names):
+                return True
+    return False
+
+
 def test_no_module_imports_the_app_script():
     """The script uses the modules, never the other way round: a module
     that imported it would run the whole app on import."""
     for path in _modules():
-        for node in ast.walk(_tree(path)):
-            if isinstance(node, ast.Import):
-                names = [a.name for a in node.names]
-                assert "ucm_app.app" not in names, path.name
-            elif isinstance(node, ast.ImportFrom):
-                assert node.module != "ucm_app.app", path.name
-                if node.module == "ucm_app":
-                    assert "app" not in [a.name for a in node.names], (
-                        path.name)
+        assert not _imports_the_script(_tree(path)), path.name
+
+
+def test_the_check_on_imports_sees_every_form():
+    for line in ("import ucm_app.app", "import ucm_app.app as a",
+                 "from ucm_app.app import x", "from ucm_app import ui, app",
+                 "from . import app", "from .app import x",
+                 "def f():\n    from . import app"):
+        assert _imports_the_script(ast.parse(line)), line
+    for line in ("import ucm_app.ui", "from ucm_app import ui",
+                 "from . import ui", "from .ui import app_bar",
+                 "from ucm_app.application import x"):
+        assert not _imports_the_script(ast.parse(line)), line
+
+
+def _mutable_defaults(tree):
+    """The functions (methods and nested ones too) with a list, a dict or
+    a set as a parameter's default: one object, made at import and shared
+    by every call and so by every session."""
+    made = (ast.List, ast.Dict, ast.Set, ast.ListComp, ast.DictComp,
+            ast.SetComp)
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                 ast.Lambda)):
+            continue
+        for default in node.args.defaults + [
+                d for d in node.args.kw_defaults if d is not None]:
+            if isinstance(default, made) or (
+                    isinstance(default, ast.Call)
+                    and isinstance(default.func, ast.Name)
+                    and default.func.id in ("dict", "list", "set",
+                                            "defaultdict", "OrderedDict",
+                                            "deque")):
+                found.append(getattr(node, "name", "<lambda>"))
+    return found
+
+
+def test_no_function_has_a_mutable_default():
+    """The check on module state below does not see a default argument:
+    this one does (the review of #327). The script is included."""
+    found = {(p.name, name) for p in _modules()
+             for name in _mutable_defaults(_tree(p))}
+    assert not found, (
+        f"a default made once and shared by every session: {sorted(found)}."
+        " Use None and make the value in the body.")
+
+
+def test_the_check_on_defaults_sees_what_it_should():
+    bad = ast.parse(
+        "def a(x=[]): pass\n"
+        "def b(*, x={}): pass\n"
+        "class C:\n    def c(self, x=set()): pass\n"
+        "def d():\n    def e(x=dict()): pass\n"
+        "def fine(x=(), y=None, z='', n=0, t=tuple()): pass\n")
+    assert sorted(_mutable_defaults(bad)) == ["a", "b", "c", "e"]
 
 
 def _changed_module_values(path):
     """Module-level names bound to a list, dict or set that the module
     itself changes somewhere (an item set, a method that mutates), and the
-    names declared ``global``."""
+    names declared ``global``.
+
+    A heuristic, not a proof. It reads top-level bindings and direct
+    changes by name. It does not follow a value through another name
+    (``t = TABLE; t[k] = v``), an attribute of a module-level object, or a
+    value handed to a function that changes it; a new module-level
+    singleton and a new ``st.cache_resource`` are for the review, and what
+    two sessions share is checked for real by the two-context journey of
+    the browser tests."""
     tree = _tree(path)
     tables = set()
     for node in tree.body:
@@ -272,3 +349,7 @@ def test_the_shared_record_stays_the_open_log_and_its_filter():
         own = fields(module, record)
         assert own[0] == "log", (module, own)
         assert not set(own) & set(shared), (module, own)
+        # ... and as that record, not as anything named ``log``.
+        node = next(n for n in _tree(PKG / module).body
+                    if isinstance(n, ast.ClassDef) and n.name == record)
+        assert ast.unparse(node.body[1].annotation) == "OpenLog", module

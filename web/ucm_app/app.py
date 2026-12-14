@@ -1855,6 +1855,9 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
     # names of the previous log, so they mean nothing on the next one.
     st.session_state.pop("_variant_cap", None)
     st.session_state.pop("_activity_cap", None)
+    # ... and a Filters draft left behind is about the previous log
+    # (``filterwin.DRAFT``; each opening drops the window's widgets).
+    st.session_state.pop("_fw_draft", None)
     # ... and the split names one of its attributes.
     st.session_state.pop("cfg_split_attr", None)
     st.session_state.pop("_keep::cfg_split_attr", None)
@@ -7258,7 +7261,10 @@ try:
     st.session_state["_guide_facts_last"] = _guide_facts(_run_here)
     st.session_state["_guide_facts_for"] = _run_here.population
 except Exception:
-    pass
+    # No facts for this run: the panels show nothing rather than the
+    # advice of an earlier run on the same log.
+    st.session_state.pop("_guide_facts_last", None)
+    st.session_state.pop("_guide_facts_for", None)
 # The tutorial's mission, when one is running (#296): above the view.
 try:
     _tutui.strip(st.session_state.get("_tut_facts_last") or {}, _tut_host)

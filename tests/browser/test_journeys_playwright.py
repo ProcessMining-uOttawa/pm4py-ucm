@@ -870,3 +870,123 @@ def test_the_hand_over_case_file_asks_once_its_view_is_open(page):
     _idle(page, timeout=240000)
     assert 2 <= answers.count() <= 4
     assert "cannot ask this" not in strip.first.inner_text()
+
+
+def test_enter_on_a_performer_highlights_it_as_a_click_does(browser,
+                                                            monkeypatch):
+    """The viewer's page by itself, on a two-performer network: Enter on
+    the focused performer is a click without coordinates, and used to
+    clear the highlight instead of setting it (the review of #327)."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "web"))
+    from pm4py_ucm.algo.handover import (HandoverEdge, HandoverNetwork,
+                                         PerformerStats)
+    from pm4py_ucm.visualization.handover import handover_svg
+    from playwright.sync_api import expect
+    from ucm_app import ui
+
+    net = HandoverNetwork(
+        performers={p: PerformerStats(p, 3, 3) for p in ("Alice", "Bob")},
+        edges={("Alice", "Bob"): HandoverEdge("Alice", "Bob", 3, 3)})
+    pages = []
+    monkeypatch.setattr(ui, "_embed_html",
+                        lambda html, **kw: pages.append(html))
+    ui._svg_viewer(handover_svg(net, node_urls=True), resizable=False,
+                   label="Hand-over network")
+    ctx = browser.new_context(viewport={"width": 800, "height": 700})
+    try:
+        p = ctx.new_page()
+        p.set_content(pages[0])
+        assert p.title() == "Hand-over network"
+        link = p.locator("g.pm-perf a").first
+        note = p.locator("#pm-hl-note")
+        link.click()
+        expect(note).to_be_visible()
+        by_pointer = note.inner_text()
+        link.click()
+        expect(note).to_be_hidden()
+        link.focus()
+        link.press("Enter")
+        expect(note).to_be_visible()
+        assert note.inner_text() == by_pointer
+        # A drag before it must not swallow the key either.
+        link.press("Enter")
+        expect(note).to_be_hidden()
+        box = p.locator("#stage").bounding_box()
+        p.mouse.move(box["x"] + 30, box["y"] + 30)
+        p.mouse.down()
+        p.mouse.move(box["x"] + 90, box["y"] + 80, steps=4)
+        p.mouse.up()
+        link.focus()
+        link.press("Enter")
+        expect(note).to_be_visible()
+    finally:
+        ctx.close()
+
+
+def _card(page, panel, rule):
+    """The button of a Next steps card in the panel ``panel`` (a view's or
+    a window's), its expander opened first."""
+    box = page.locator(f".st-key-guide_here_{panel}")
+    box.first.wait_for(timeout=120000)
+    button = page.locator(f".st-key-guide_here_{panel}_{rule} button")
+    if not (button.count() and button.first.is_visible()):
+        box.locator("summary").first.click()
+    button.first.wait_for(timeout=30000)
+    return button
+
+
+def test_next_steps_under_a_view_can_set_what_the_rail_has_drawn(page):
+    """*Decomposition…* under the Model view sets the rail's Decomposition
+    box to Custom and opens the window. The box is drawn before the view:
+    the card raised a Streamlit exception and nothing opened (the review
+    of #327-#331; a test that drew the panel alone could not see it).
+    Cancel puts the box back, Apply keeps Custom."""
+    _open_claims(page)
+    _idle(page, timeout=240000)
+    window = page.get_by_role("dialog")
+    error = page.locator('[data-testid="stException"]')
+    box = page.locator(".st-key-cfg_decomp_preset")
+    before = box.first.inner_text()
+    assert "Custom" not in before
+
+    _click_until(page, _card(page, "Model", "decompose"),
+                 window.get_by_text("Custom decomposition"))
+    assert not error.count()
+    window.locator(".st-key-decomp_cancel button").first.click()
+    window.first.wait_for(state="detached", timeout=60000)
+    _idle(page, timeout=240000)
+    assert not error.count()
+    assert box.first.inner_text() == before
+
+    _click_until(page, _card(page, "Model", "decompose"),
+                 window.get_by_text("Custom decomposition"))
+    window.locator(".st-key-decomp_apply button").first.click()
+    window.first.wait_for(state="detached", timeout=60000)
+    page.locator(".st-key-model_toolbar").first.wait_for(timeout=240000)
+    _idle(page, timeout=240000)
+    assert not error.count()
+    assert "Custom" in box.first.inner_text()
+
+
+def test_a_card_inside_a_window_leaves_it_for_another(page):
+    """From **Filter the log…**, the card *Rename…* closes that window and
+    opens the other, and the Filters window opens again afterwards as on
+    a first opening."""
+    _open_claims(page)
+    _idle(page, timeout=240000)
+    window = page.get_by_role("dialog")
+    error = page.locator('[data-testid="stException"]')
+    _click_until(page, page.locator(".st-key-open_filters button"),
+                 window.locator(".st-key-fw_apply"))
+    _click_until(page, _card(page, "filter", "rename"),
+                 window.locator('[class*="st-key-guide_here_rename"]'))
+    assert not window.locator(".st-key-fw_apply").count()
+    assert not error.count()
+    page.keyboard.press("Escape")
+    window.first.wait_for(state="detached", timeout=60000)
+    _idle(page, timeout=240000)
+    _click_until(page, page.locator(".st-key-open_filters button"),
+                 window.locator(".st-key-fw_apply"))
+    assert not error.count()

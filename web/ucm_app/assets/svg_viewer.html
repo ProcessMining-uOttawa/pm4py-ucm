@@ -376,8 +376,11 @@
   // panning never triggers a jump. Drag-start calls setPointerCapture(stage),
   // which retargets the click to #stage — so resolve the node by coordinates.
   stage.addEventListener("click", (e) => {
-    if (moved > 6) return;
-    const hit = document.elementFromPoint(e.clientX, e.clientY) || e.target;
+    // Keyboard and assistive activation have no pointer coordinates.
+    // A previous drag must not suppress the focused link either.
+    if (e.detail !== 0 && moved > 6) return;
+    const hit = e.detail === 0 ? e.target
+      : document.elementFromPoint(e.clientX, e.clientY) || e.target;
     if (hit && hit.closest && hit.closest(".pm-menu")) return;
     const a = hit && hit.closest ? hit.closest("a") : null;
     if (!a) { highlight(null); return; }

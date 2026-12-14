@@ -984,9 +984,18 @@ def _fw_time_tab(ctx, dspec) -> None:
         except ValueError:
             return default
 
+    def _clear_dates():
+        # No dates, no time filter: the mode chosen is kept as the draft's
+        # preference only, so that a mode picked next is the one a new
+        # range takes (the mode left with the filters used to win).
+        draft = _fw_draft()
+        if "time_mode" in draft["filters"]:
+            draft["mode"] = draft["filters"].pop("time_mode")
+        for key in ("time_from", "time_to"):
+            _fw_set(key, None)
+
     def _whole():
-        for _k in ("time_from", "time_to"):
-            _fw_set(_k, None)
+        _clear_dates()
         st.session_state["fw_from"], st.session_state["fw_to"] = lo_d, hi_d
     c1, c2, c3 = st.columns([1, 1, 0.55], vertical_alignment="bottom")
     c3.button("Whole log", key="fw_whole", width="stretch",
@@ -997,9 +1006,9 @@ def _fw_time_tab(ctx, dspec) -> None:
         t = st.session_state.get("fw_to") or hi_d
         if f > t:
             f, t = t, f
+        st.session_state["fw_from"], st.session_state["fw_to"] = f, t
         if (f, t) == (lo_d, hi_d):
-            _fw_set("time_from", None)
-            _fw_set("time_to", None)
+            _clear_dates()
         else:
             _fw_set("time_from", f.strftime("%Y-%m-%d 00:00:00"))
             _fw_set("time_to", t.strftime("%Y-%m-%d 23:59:59"))
@@ -1245,7 +1254,7 @@ def _filter_window(ctx) -> None:
         "{background:var(--pm-view-bg,#e3f1e7);color:var(--pm-view-fg,#1e6b3a);"
         "border-color:var(--pm-view-bd,#2e8b57);font-weight:600}"
         "</style>")
-    _guideui.inline("filter", here="filter")
+    _guideui.inline("filter", here="filter", on_leave=_filter_cancel)
 
 
 # ---- what the app script uses --------------------------------------------------

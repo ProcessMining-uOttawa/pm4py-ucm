@@ -45,6 +45,7 @@ def _organisation_view(inputs: "Inputs") -> None:
     # What the script handed in, under the names the view's code uses.
     (log_bytes, log_kind, csv_columns, file_hash, log_name,
      filter_spec) = inputs.log
+    log_name = log_name or "log"
     (_, mined, noise_threshold, prune_spec, resource_attribute,
      cost_columns, log_cost_columns, currency, clock_calendar_json,
      split_attribute) = inputs
@@ -153,7 +154,7 @@ def _organisation_view(inputs: "Inputs") -> None:
             st.warning(f"Could not draw the network: {_ho_exc}")
         if _ho_svg:
             _svg_viewer(_ho_svg, height=560, key="handover_svg",
-                        resizable=False)
+                        resizable=False, label="Hand-over network")
         st.caption(
             "Edges are hand-offs between different performers, counted "
             "along the replayed model for "
@@ -364,9 +365,8 @@ def _org_rates_tab(log_cost_columns) -> None:
               icon=":material/payments:", key="org_cm_btn",
               type="primary" if not model else "secondary",
               on_click=lambda: st.session_state.update(_cm_requested=True))
-    st.caption(":material/calendar_month: Holidays and per-role calendars "
-               "come later with the business calendar; the cost model's "
-               "working hours are its simple preset.")
+    st.caption(":material/calendar_month: Set holidays and calendars per "
+               "role or resource in Business calendar… in the sidebar.")
 
 
 # ---- what the app script uses --------------------------------------------------
