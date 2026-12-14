@@ -1,8 +1,9 @@
-"""The app's windows drawn by themselves (Streamlit's test harness, #312).
+"""The app's windows and views drawn by themselves (Streamlit's test
+harness, #312 and #313).
 
-A window that left the app script is a module with a function that takes
-what it needs. These tests draw each one from a few lines, on a small log,
-with no app around it: its tabs, its draft and what Apply commits.
+A window or a view that left the app script is a module with a function
+that takes what it needs. These tests draw each one from a few lines, on a
+small log, with no app around it.
 
 Needs Streamlit and the app's requirements: CI runs this file in the
 ``v7-app`` job.
@@ -115,3 +116,73 @@ def test_reset_clears_the_draft_and_commits_nothing():
     ss = at.session_state
     assert ss[fw.DRAFT]["filters"] == {}
     assert dict(ss[fw.COMMITTED]) == committed
+
+
+# ---- the Organisation view (#313) ----------------------------------------------
+
+ORGANISATION = """
+import hashlib
+import streamlit as st
+from ucm_app import organisation_ui as ui
+
+ss = st.session_state
+data = ss["data"]
+ui.view(ui.Inputs(
+    log_bytes=data, log_kind="csv", csv_columns=tuple(ss["cols"]),
+    file_hash=hashlib.sha256(data).hexdigest()[:16], log_name="cases.csv",
+    filter_spec=(), mined={"jucm": b"<urn/>", "repaired_paths": None},
+    noise_threshold=0.2, prune_spec=(),
+    resource_attribute=ss.get("performer", "org:resource"),
+    cost_columns=(), log_cost_columns=(), currency="",
+    clock_calendar_json="", split_attribute=ss.get("split")))
+"""
+
+
+def _organisation(**session):
+    at = AppTest.from_string(ORGANISATION, default_timeout=300)
+    at.session_state["data"] = _csv()
+    at.session_state["cols"] = list(COLS)
+    for key, value in session.items():
+        at.session_state[key] = value
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    return at
+
+
+def _asked_for_the_network():
+    """The session key the view sets for this log (by name: the harness's
+    session has no list of its keys in every Streamlit version)."""
+    import hashlib
+    from ucm_app.mining import _handover_flag
+    return _handover_flag(hashlib.sha256(_csv()).hexdigest()[:16])
+
+
+def test_the_organisation_view_imports_without_the_app():
+    """The goal #313 measures: the module of a view imports by itself."""
+    import importlib
+    ui = importlib.import_module("ucm_app.organisation_ui")
+    assert callable(ui.view)
+    assert ui.Inputs._fields[:6] == (
+        "log_bytes", "log_kind", "csv_columns", "file_hash", "log_name",
+        "filter_spec")
+    assert len(ui.Inputs._fields) == 15
+
+
+def test_the_organisation_view_draws_from_what_it_is_handed():
+    at = _organisation()
+    shown = {m.label: m.value for m in at.metric}
+    # River, Lake, Hill and Pond: one performer per activity.
+    assert shown["Performers"] == "4"
+    assert int(shown["Hand-offs"].replace(",", "")) > 0
+    # Opening the view is the request to mine the network, for this log.
+    assert at.session_state[_asked_for_the_network()] is True
+    assert any("Rates & calendar" in tab.label for tab in at.tabs)
+
+
+def test_the_organisation_view_says_what_it_cannot_do():
+    at = _organisation(performer="")
+    assert any("needs a performer attribute" in i.value for i in at.info)
+    assert not at.metric
+    at = _organisation(split="case:region")
+    assert any("Not available on a split model" in i.value for i in at.info)
+    assert _asked_for_the_network() not in at.session_state

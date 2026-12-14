@@ -15,10 +15,10 @@ PKG = ROOT / "web" / "ucm_app"
 APP = PKG / "app.py"
 
 #: The app script's ceiling, in lines: a little above its size when this
-#: was last lowered (9,945 after the Filters window left, #312), so that
-#: comments, annotations and clearer orchestration fit. Lower it after
+#: was last lowered (9,538 after the Organisation view left, #313), so
+#: that comments, annotations and clearer orchestration fit. Lower it after
 #: each extraction. A planning target, not a test: 500 to 1,500 lines.
-APP_LINES = 10_010
+APP_LINES = 9_600
 #: Uses of ``globals()`` in the app script: two, neither to compute a fact
 #: (#317). None elsewhere in the package.
 APP_GLOBALS = 2
@@ -26,7 +26,6 @@ APP_GLOBALS = 2
 LONG = 150
 LONG_FUNCTIONS = {
     # The app script: each waits for the issue that moves or cuts it.
-    ("app.py", "_organisation_view"): "moves whole in #313, then is cut up",
     ("app.py", "_cost_model_window"): "the cost model window, #312",
     ("app.py", "_wide_mapper"): "the wide-table mapper, #312",
     ("app.py", "_save_window"): "project save, #314",
@@ -40,6 +39,10 @@ LONG_FUNCTIONS = {
     # Moved whole with the Filters window (#312).
     ("filterwin_ui.py", "_fw_privacy_tab"):
         "the Privacy tab: its switches, its table and the smallest group",
+    # Moved whole as the first view (#313): cut up after the plan's second
+    # checkpoint has settled what a view is handed.
+    ("organisation_ui.py", "_organisation_view"):
+        "the Organisation view, its three tabs",
     # Modules moved out of V6 as they were (#196).
     ("logdata.py", "_apply_log_filters"):
         "every filter stage in its order, which a test holds to the "
@@ -62,7 +65,7 @@ SOURCE_SLICING = {
     "test_overlay_window.py", "test_performer_candidates.py",
     "test_quick_reductions.py", "test_registry_binding.py",
     "test_session_param_drift.py", "test_sessions_codegen.py",
-    "test_sessions_registry.py", "test_svg_viewer_scroll.py",
+    "test_sessions_registry.py",
     "test_upload_edge_cases.py", "test_views.py", "test_xes_gz_upload.py",
 }
 
@@ -237,5 +240,7 @@ def test_the_static_text_is_in_files_read_when_they_change(tmp_path,
     assert assets.text("page.css") == "a { color: blue }\n"
     # The app reads both by name where it used to hold the text.
     src = APP.read_text(encoding="utf-8")
-    assert '_assets.text("svg_viewer.html")' in src
+    ui = (PKG / "ui.py").read_text(encoding="utf-8")
+    assert '_SVG_VIEWER_ASSET = "svg_viewer.html"' in ui
+    assert "_assets.text(_SVG_VIEWER_ASSET)" in ui
     assert '_assets.text("app.css")' in src

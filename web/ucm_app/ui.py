@@ -7,8 +7,12 @@ from __future__ import annotations
 
 import base64
 import html
+import json as _json
 
+import pandas as pd
 import streamlit as st
+
+from ucm_app import assets as _assets
 
 
 def _embed_html(html: str, *, height: int, scrolling: bool = False) -> None:
@@ -48,3 +52,104 @@ def _image(data, alt: str = "") -> None:
         f'style="width:100%; height:auto; display:block;" '
         f'alt="{html.escape(alt, quote=True)}" />',
         unsafe_allow_html=True)
+
+
+#: The inline SVG viewer. Plain template (``__HEIGHT__`` / ``__SVG_B64__``
+#: replaced at call time) rather than an f-string, so the CSS/JS braces need
+#: no doubling. The diagram is sized in real pixels and the stage scrolls
+#: (``overflow: auto``): the scrollbars therefore reflect the diagram's
+#: actual size and grow / shrink as the diagram is zoomed — a plain CSS
+#: ``transform: scale`` would leave the scrollbars stuck at the unzoomed
+#: size. Ctrl/Cmd + wheel (which is also what a trackpad pinch sends) zooms
+#: toward the cursor, as do the − / + / Fit buttons; dragging pans, and a
+#: stub click scrolls to its plug-in.
+#:
+#: A PLAIN wheel must never be swallowed: it scrolls the stage and, at the
+#: stage's end, goes on to the Streamlit page. The viewer is routinely as
+#: tall as the window (the height slider goes to 1600 px), so a viewer that
+#: swallows the plain wheel — as this one did up to 0.9.2, zooming on every
+#: notch — leaves no wheel route to the rest of the diagram or to the
+#: download row under it. Hence no ``preventDefault`` on a plain wheel the
+#: stage can take, no ``overscroll-behavior: contain``, and ``touch-action:
+#: pan-x pan-y`` rather than ``none`` so a finger can still scroll the page
+#: through the viewer.
+#:
+#: Leaving the hand-off to the browser's own scroll chaining is not enough
+#: (0.9.3–0.9.5): Chrome latches a wheel gesture to the scroller it starts
+#: on, and once the stage reaches its end the rest of that gesture is
+#: dropped, not chained — with the diagram a few pixels taller than the
+#: stage, every gesture over it died at once and the page seemed stuck
+#: (the built-in Chromium of the desktop app chains; desktop Chrome 158
+#: does not). So the listener keeps the gesture's own running target for
+#: the stage (Chrome scrolls smoothly, so ``scrollTop`` lags the ticks
+#: already queued) and, for the part the stage cannot take, cancels the
+#: event and scrolls the nearest scrollable ancestor of the iframe itself
+#: — Streamlit's main section. ``tests/test_svg_viewer_scroll.py`` pins
+#: all of it.
+_SVG_VIEWER_ASSET = "svg_viewer.html"
+
+
+def _svg_viewer(svg: str, *, height: int = 620, key: str = "svgview",
+                resizable: bool = True,
+                label: str = "Process model diagram") -> None:
+    """Show an SVG model inline with scrollbars, zoom and drag-to-pan.
+
+    SVG is the on-screen default: it stays crisp at any zoom and its text
+    is selectable. It is embedded through ``st.iframe`` (Streamlit's
+    markdown sanitiser strips raw ``<svg>``) and carried base64-encoded so
+    nothing in the diagram — a stray ``</script>`` in a label, a non-ASCII
+    map name — can break the surrounding HTML. The SVG fits the width on
+    load; Ctrl/Cmd + wheel or the − / + / Fit buttons zoom, dragging pans,
+    and the stage scrolls, so the scrollbars track the zoomed diagram's real
+    size. A plain wheel scrolls the stage and then the page (see
+    the notes above :data:`_SVG_VIEWER_ASSET` for why it must).
+
+    ``label`` names the picture for assistive technology (the frame's
+    title, the SVG's and the scrollable region's label): say what it shows.
+
+    ``resizable`` adds a slim height control so the viewer window can be made
+    taller or shorter. The chosen height persists (keyed on ``key``) so it
+    survives the reruns a plain drag-resize of the ``st.iframe`` would lose —
+    Streamlit re-applies the iframe's fixed height on every rerun.
+    """
+    if resizable:
+        height = st.slider(
+            "Diagram height (px)", min_value=320, max_value=1600,
+            value=height, step=40, key=f"{key}_height",
+            help="Resize the diagram window vertically. The choice sticks "
+                 "for this view.")
+    b64 = base64.b64encode(svg.encode("utf-8")).decode("ascii")
+    _embed_html(
+        _assets.text(_SVG_VIEWER_ASSET)
+        .replace("__HEIGHT__", str(height))
+        .replace("__LABEL_JSON__", _json.dumps(str(label)).replace("</", "<\\/"))
+        .replace("__SVG_B64__", b64),
+        height=height + 6,
+    )
+
+
+def _fmt_cost_v(value, currency: str = "") -> str:
+    """A cost figure for Streamlit tables: two decimals, separators, the
+    currency label after it; an em dash for a missing value."""
+    from pm4py_ucm.algo.cost import format_cost
+    if value is None or pd.isna(value):
+        return "—"
+    return format_cost(float(value), currency)
+
+
+def _fmt_duration_s(seconds) -> str:
+    """Humanized duration for Streamlit tables (mirrors the report)."""
+    if seconds is None or pd.isna(seconds):
+        return "—"
+    s = abs(float(seconds))
+    sign = "-" if seconds < 0 else ""
+    if s < 60:
+        return f"{sign}{s:.0f}s"
+    if s < 3600:
+        return f"{sign}{s / 60:.1f}m"
+    if s < 86400:
+        return f"{sign}{s / 3600:.1f}h"
+    days = s / 86400
+    if days >= 500:
+        return f"{sign}{days / 365.25:.1f}y"
+    return f"{sign}{days:.0f}d" if days >= 100 else f"{sign}{days:.1f}d"
