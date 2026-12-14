@@ -51,5 +51,7 @@ def test_the_link_points_at_the_section_that_exists():
 
 
 def test_the_compare_view_shows_them():
-    app = (ROOT / "web" / "ucm_app" / "app.py").read_text(encoding="utf-8")
-    assert "_compare.comparison_notes(" in app
+    # The Compare tab is in the Family view's module since #313.
+    view = (ROOT / "web" / "ucm_app" / "family_ui.py").read_text(
+        encoding="utf-8")
+    assert "_compare.comparison_notes(" in view
