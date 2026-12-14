@@ -235,7 +235,11 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   since #306 it only gathers the inputs of the pure `tutorial.facts`,
   after `_tut_note_view` and `_tut_arm_dashboards` recorded what the
   run records: docs/tutorial.md, *The order of a run* and the table of
-  session keys, to which every part of #305 adds its keys),
+  session keys, to which every part of #305 adds its keys; since #317
+  `_guide_facts(run)` and `_tut_facts(run)` take `guide.Run`, the record
+  the script builds just before the view bar (`_run_here`, completed with
+  the dashboards after it) and `guide.facts` is pure: a new fact that
+  needs a script variable gets a field there, never `globals()`),
   `_tut_tick` once per run just BEFORE the view bar (so the purple button
   counts a mission this run completed; the dashboards count is read from
   the session there, since the rail's gather comes later), `_tut_strip`

@@ -193,9 +193,13 @@ The facts are a pure function, `tutorial.facts`: it takes what a run
 observed as named arguments and returns the mapping the missions read.
 It reads no session and no script variable, so it is imported and tested
 on its own ([`tests/test_tutorial_facts.py`](../tests/test_tutorial_facts.py)).
-`_tut_facts` in `app.py` gathers its arguments. A run goes in this order,
-written `_tut_tick(_tut_facts())` in the script, once on the start page
-and once just before the view bar:
+`_tut_facts(run)` in `app.py` gathers its arguments: from the session, and
+from `run`, the record in which the script says what it holds at that
+point (`guide.Run`; see [next_steps.md](next_steps.md), *Where the facts
+come from*). No fact is read from the script's global variables. A run
+goes in this order, written `_tut_tick(_tut_facts(...))` in the script,
+once on the start page (no log, no record) and once just before the view
+bar:
 
 1. **The facts.** `_tut_facts` returns `{"has_log": False}` with no log,
    and two facts only when Next steps' facts cannot be read; in both cases
@@ -231,7 +235,8 @@ so that a second call changes nothing.
 ### Session keys
 
 Who owns each key of the session the facts touch (the table grows with
-every part of #305 and is reviewed as a whole in #315). A key is owned by
+every part of #305 and is reviewed as a whole in #315; the keys of Next
+steps are in [next_steps.md](next_steps.md)). A key is owned by
 the code that may write it; all are per browser session and none is saved
 in a project, except the progress in `_tut` when the Save… window is asked
 for it.

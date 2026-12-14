@@ -29,12 +29,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import (Any, Callable, Dict, Iterable, List, Mapping, Optional,
-                    Tuple)
+from typing import (Any, Callable, Dict, Iterable, List, Mapping, NamedTuple,
+                    Optional, Tuple)
 
 __all__ = ["STAGES", "STAGE_DONE", "RULES", "Rule", "Action", "Card",
            "suggest", "stage_cards", "contexts", "context_cards", "WINDOWS", "journey", "stage_done", "log_facts", "VIEW_FEATURES", "LEARN",
-           "rule_by_id"]
+           "rule_by_id", "Run", "facts", "dashboards_in"]
 
 Facts = Mapping[str, Any]
 
@@ -1029,6 +1029,121 @@ def log_facts(df, case_attributes: Iterable[Tuple[str, int]] = (),
                         if "org:resource" in d.columns else 0)
     f["case_attributes"] = [(str(a), int(n)) for a, n in case_attributes]
     f.update(_context_facts(d, f, list(cost_columns)))
+    return f
+
+
+# What a run holds, as the facts the rules read (#317). Pure: the app script
+# says what it holds at one point of a run (`Run`), adds what the session
+# keeps, and `facts` returns the mapping. Nothing here reads the script.
+
+class Run(NamedTuple):
+    """What the app script holds at one point of a run, for the facts of
+    Next steps and of the tutorial: the log, the filter in force, this
+    run's model and the settings it was mined with. Built by the script,
+    where each of these is a variable; a field is what the script holds
+    *at that point* (before the view bar it has not gathered the
+    dashboards yet: ``dash_snapshot`` is ``None`` there)."""
+    log_bytes: bytes
+    log_kind: str
+    csv_columns: Any
+    log_hash: str
+    log_name: Any
+    filter_spec: Tuple
+    mined: Mapping[str, Any]            # this run's mining result
+    noise_threshold: float
+    prune_spec: Tuple
+    resource_attribute: Any             # the performer attribute
+    cost_columns: Tuple[str, ...]
+    cost_candidates: Tuple[str, ...]    # columns that look like costs
+    clock_calendar_json: str
+    split_attribute: Optional[str]
+    overlay_heatmap: bool
+    notation: Any
+    dash_snapshot: Optional[Mapping[str, Any]] = None
+
+
+def dashboards_in(snapshot: Optional[Mapping[str, Any]]) -> int:
+    """How many dashboards a snapshot of the browser's registry holds."""
+    return len((((snapshot or {}).get("registry") or {}).get("dashboards"))
+               or ())
+
+
+def facts(log_facts: Mapping[str, Any], *, filter_spec: Any, mined: Any,
+          dashboards: int, split_attr: Any, split_verdict: Any,
+          performer_attr: Any, overlay_heat: Any, cost_columns: Any,
+          cost_candidates: Any, cost_model: Any, prune_on: Any,
+          notation: Any, log_name: Any, views_seen: Iterable[str],
+          ever_saved: Any, saved_fingerprint: Any,
+          config_fingerprint: Any) -> Dict[str, Any]:
+    """The facts the rules read, for an open log: the log's shape
+    (``log_facts``, from :func:`log_facts`, copied) and what the run and
+    the session say.
+
+    - ``filter_spec``: the filter in force, as pairs. A rename and the
+      privacy step are told apart from the filters.
+    - ``mined``: this run's mining result, or nothing. A model without a
+      replay, or a replay of no case, gives no ``fit_ratio``; a total
+      without a fitting count reads as no case fitting.
+    - ``dashboards``: how many the browser holds (:func:`dashboards_in`).
+    - ``split_attr``: the attribute the model is split by.
+      ``split_verdict``: ``(attribute, verdict, filter it ran on)`` from
+      the split advisor, said only for the filter in force.
+    - ``performer_attr``, ``overlay_heat``, ``cost_columns``,
+      ``cost_candidates``, ``cost_model`` (the rates price the events),
+      ``prune_on``, ``notation``, ``log_name``: the settings in force.
+    - ``views_seen``: the views this session has shown, on any log.
+    - ``ever_saved``: a project was saved or opened in this session;
+      ``saved`` also wants the settings unchanged since
+      (``saved_fingerprint`` against ``config_fingerprint``).
+    """
+    from ucm_app import filterwin as _fw
+
+    f = dict(log_facts)
+    spec = dict(filter_spec or ())
+    m = mined or {}
+    fit = m.get("fit") or {}
+    total = int(fit.get("total_cases") or 0)
+    fitting = int(fit.get("fitting_cases") or 0)
+    verdict = split_verdict
+    if verdict and verdict[2] != filter_spec:
+        verdict = None             # the advisor ran on another population
+    f.update({
+        "table_pending": False,
+        "filters_on": _fw.n_filters(tuple(
+            (k, v) for k, v in spec.items() if k != "pseudonymise")),
+        "renamed": bool(spec.get("rename_map")),
+        "endpoints_on": bool(spec.get("start_activities")
+                             or spec.get("end_activities")),
+        "repeats_on": bool(spec.get("collapse_repeats")),
+        "activity_filter": bool(spec.get("activity_ranks")
+                                or spec.get("exclude_activities")
+                                or spec.get("activity_cap")),
+        "variant_filter": bool(spec.get("variant_ranks")
+                               or spec.get("variant_cap")),
+        "privacy_on": bool(spec.get("pseudonymise")),
+        "mined": bool(m.get("jucm")),
+        "fit_ratio": (fitting / total) if total else None,
+        "n_unfit": total - fitting,
+        "n_maps": int(m.get("n_maps") or 0),
+        "n_nodes": int(m.get("n_nodes") or 0),
+        "prune_on": bool(prune_on),
+        "overlay_heat": bool(overlay_heat),
+        "cost_columns": tuple(cost_columns or ()),
+        "cost_model": bool(cost_model),
+        "views_seen": tuple(sorted(views_seen or ())),
+        "dashboards": int(dashboards or 0),
+        "split_attr": split_attr,
+        "split_verdict": verdict[:2] if verdict else None,
+        "time_filter": bool(spec.get("time_from") or spec.get("time_to")),
+        "cycle_filter": bool(spec.get("duration_pct")),
+        "attr_expr": spec.get("attr_expr"),
+        "performer_attr": str(performer_attr or "").strip(),
+        "cost_candidates": tuple(cost_candidates or ()),
+        "notation": notation,
+        "log_name": log_name,
+        "ever_saved": bool(ever_saved),
+        "saved": bool(ever_saved) and saved_fingerprint == config_fingerprint,
+    })
     return f
 
 

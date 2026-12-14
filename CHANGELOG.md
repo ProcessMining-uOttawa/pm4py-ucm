@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run records (the view shown, the dashboard mission's baseline) as
   separate steps. `docs/tutorial.md` gains the order of a run and the
   start of a table of session keys and their owners (#306).
+- The facts the Next steps rules read are `ucm_app.guide.facts`, with
+  named inputs. The app script says what it holds once per run, in a
+  record (`guide.Run`), and neither Next steps nor the tutorial reads
+  the script's global variables any more (#317).
 
 ## [0.10.0rc7] — 2026-12-13 (release candidate)
 
