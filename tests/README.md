@@ -1,6 +1,6 @@
 # Test suite
 
-**2730 tests** across **101 modules**, grouped by area below. Counts are pytest-collected items (parametrised cases counted individually), so they match `pytest` exactly.
+**2894 tests** across **105 modules**, grouped by area below. Counts are pytest-collected items (parametrised cases counted individually), so they match `pytest` exactly.
 
 > Regenerate this file with `python tests/gen_readme.py` after adding or removing tests. Purposes are the first sentence of each module's docstring; edit the docstring, not this table.
 
@@ -58,15 +58,16 @@
 |  | [`test_sessions_codegen.py`](test_sessions_codegen.py) | Tests for the Python code exporter (``web/sessions/codegen.py``). | 78 |
 |  | [`test_sessions_registry.py`](test_sessions_registry.py) | Tests for the Session Parameter Registry (``web/sessions/registry.py``). | 17 |
 | | _Sessions (save / share / resume) subtotal_ | | **124** |
-| **Browser journeys** | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 4 |
+| **Browser journeys** | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 12 |
 |  | [`browser/test_journeys_safari.py`](browser/test_journeys_safari.py) | The browser journeys in the real Safari (macOS), through Selenium and ``safaridriver``. | 2 |
-| | _Browser journeys subtotal_ | | **6** |
+| | _Browser journeys subtotal_ | | **14** |
 | **Progress / infrastructure** | [`test_architecture_layers.py`](test_architecture_layers.py) | The package's layering stays what ``docs/architecture/index.html`` says it is. | 2 |
 |  | [`test_docs_pages.py`](test_docs_pages.py) | The two generated overviews in ``docs/`` are well formed and up to date. | 3 |
 |  | [`test_progress.py`](test_progress.py) | Tests for the progress-reporting layer and the vectorized DataFrame resource miner. | 15 |
 |  | [`test_release_consistency.py`](test_release_consistency.py) | Drift guards for the things a release has to keep true. | 11 |
 | | _Progress / infrastructure subtotal_ | | **31** |
-| **Other** | [`test_accessibility.py`](test_accessibility.py) | Accessibility changes that followed the audit (docs/accessibility.md). | 34 |
+| **Other** | [`browser/test_tutorial_missions_playwright.py`](browser/test_tutorial_missions_playwright.py) | Every mission and case file of the tutorial, played in a browser (#302). | 25 |
+|  | [`test_accessibility.py`](test_accessibility.py) | Accessibility changes that followed the audit (docs/accessibility.md). | 34 |
 |  | [`test_benchmark_tool.py`](test_benchmark_tool.py) | tools/benchmark.py (#266): its synthetic logs have the shapes they claim, its comparison with a baseline reads right, and one tiny run goes from the log to the bundle. | 7 |
 |  | [`test_bundled_csv_samples.py`](test_bundled_csv_samples.py) | The CSV logs bundled in ``web/samples`` must mine straight after *Load sample*: the column auto-detection has to land on the case, activity and timestamp columns without the user touching the mapping. | 3 |
 |  | [`test_business_calendar.py`](test_business_calendar.py) | The business calendar — stage 2 of cost analysis (issue #175). | 45 |
@@ -112,16 +113,19 @@
 |  | [`test_table_formats.py`](test_table_formats.py) | Event logs as Excel workbooks and Parquet files (issue #162). | 12 |
 |  | [`test_tips.py`](test_tips.py) | The start page's "Did you know?" line: tips drawn from the guide. | 4 |
 |  | [`test_traversal_details.py`](test_traversal_details.py) | Details of traversal counting the main suite (``test_traversal.py``) leaves open: the bounds on alignment repair (docs/metrics.md §9.4) on a clock that does not move, the order sequences are aligned in, the fallback to the Petri-net search, the reuse of parse tables and repair hints, the ``"auto"`` budget, and loops with one or three children. | 28 |
-|  | [`test_v7_launcher.py`](test_v7_launcher.py) | The V7 launcher's module refresh (web/streamlit_app_v7.py): a source change drops the cached helpers, but never while another session's run is importing or using them (the ``KeyError: 'ucm_app'`` race). | 7 |
+|  | [`test_tutorial.py`](test_tutorial.py) | The in-app tutorial (#293): the catalogue of missions (#294, #298), the learner's state and events (#301), the progress file (#300) and the journey pictures (#299), on the bundled claims sample. | 50 |
+|  | [`test_tutorial_facts.py`](test_tutorial_facts.py) | The facts the tutorial's missions read, as a table (#306). | 68 |
+|  | [`test_v7_launcher.py`](test_v7_launcher.py) | The V7 launcher's module refresh (web/streamlit_app_v7.py): a source change drops the cached helpers, but never while another session's run is importing or using them (the ``KeyError: 'ucm_app'`` race). | 8 |
 |  | [`test_v7_projects.py`](test_v7_projects.py) | Opening projects in the real V7 app (Streamlit's test harness). | 22 |
 |  | [`test_v7_smoke.py`](test_v7_smoke.py) | The V7 web app starts (web/streamlit_app_v7.py). | 11 |
+|  | [`test_v7_tutorial.py`](test_v7_tutorial.py) | The tutorial's facts in the real V7 app (Streamlit's test harness, #306). | 12 |
 |  | [`test_views.py`](test_views.py) | The view registry behind the V7 view bar (``web/ucm_app/views.py``, #187). | 12 |
 |  | [`test_wide_logs.py`](test_wide_logs.py) | Wide logs (#183): one row per case, a timestamp column per milestone. | 18 |
 |  | [`test_wide_open.py`](test_wide_open.py) | The Open window's wide layout (#183): its pure helpers and the sample. | 6 |
 |  | [`test_windows.py`](test_windows.py) | The V7 window pattern (``web/ucm_app/windows.py``, #196): drafts seeded on open, committed on Apply, dropped on Cancel — tested on a plain dict, as the module is written to be. | 11 |
 |  | [`test_workflows.py`](test_workflows.py) | The CI workflows name every action by commit (#270). | 1 |
-| | _Other subtotal_ | | **973** |
-| | **Total** | | **2730** |
+| | _Other subtotal_ | | **1129** |
+| | **Total** | | **2894** |
 
 See the repository [`README.md`](../README.md#testing) for how to run the suite, and [`docs/metrics.md`](../docs/metrics.md) for the metric definitions the validation tests enforce.
 
