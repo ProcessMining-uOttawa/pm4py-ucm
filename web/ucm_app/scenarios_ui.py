@@ -395,6 +395,7 @@ def _scenarios_view(inputs: "Inputs") -> None:
     # What the script handed in, under the names the view's code uses.
     (log_bytes, log_kind, csv_columns, file_hash, log_name,
      filter_spec) = inputs.log
+    log_name = log_name or "log"
     (_, mined, noise_threshold, prune_spec, resource_attribute,
      effective_min_support, cost_columns, currency, decomposition_preset,
      decomposition_spec, split_attribute, style, overlay_heatmap) = inputs

@@ -341,6 +341,26 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     script function), `move_view.py` with one configuration per view,
     `verify_move.py` (the comparison), `check_unbound.py`. They will
     serve for the windows.
+  - **A kept family has two guards, and both must name every input**
+    (the review of #334–#336): the script's `_family_base_fp` runs on
+    every view and drops `family_result`; the Cells tab's `_family_fp`
+    adds the attributes and runs only when that tab is drawn. The base
+    lacked the cost columns and the calendar (the Dashboards' session
+    report showed a stale family); the tab's lacked the replay (a second
+    family got the first one's kept drawings, since the renderers trust
+    the fingerprint and do not hash the family). A project restore drops
+    the family, its fingerprint and `family_attrs_mined`, even on the
+    same bytes. **To do before cutting the view per tab: one base
+    identity built once, extended with the partition settings**, with a
+    test that every mining input changes it and a visual setting does
+    not. `tests/test_v7_family.py` goes from the Family view to the
+    Dashboards and back; a tab tested alone would have shown none of the
+    five.
+  - Also from that review, not done: `_detect_family_attributes` belongs
+    in `logdata.py` (move it the next time it changes); the two
+    assignments of Pillow's pixel limit (script, `mining.py`) want one
+    place; a V7 behavioural test that the synthesis forwards the
+    decomposition (`test_release_consistency.py` reads the V6 shim).
   - Tests that read a view's code out of the script read its module now
     (`test_views.py`, `test_accessibility.py`).
   - **Left as it is, to do next in each view:** all three are listed

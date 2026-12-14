@@ -702,6 +702,10 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     ss = st.session_state
     # Restoring even the same bytes starts with the project's dashboards.
     ss.pop("pending_pin", None)
+    # The restored project may define a different family on the same log.
+    # Only show it after its own Cells tab has mined it.
+    for key in ("family_result", "family_fp", "family_attrs_mined"):
+        ss.pop(key, None)
     pr = {}          # restore slot for value=/default= widgets (see _rv)
     notes = []
     # Every parameter bound to one widget in the registry (its key, sticky
@@ -5768,7 +5772,8 @@ except Exception as exc:
 _family_base_fp = _arg_fingerprint(
     file_hash, log_kind, csv_columns, noise_threshold, decomposition_spec,
     resource_attribute, effective_min_support, overlay_nodes, overlay_edges,
-    filter_spec,
+    # The dashboard report consumes the statistics even outside Family.
+    filter_spec, cost_columns, clock_calendar_json,
     # The replay decision changes what a family contains (per-cell traversal
     # counts present or absent), so a family mined under the old answer must
     # not read as fresh after the answer changes.
@@ -6089,7 +6094,7 @@ def _dash_family_report() -> str:
     if _fam and _fam.get("stats") is not None:
         _fr_bytes, _fr_err = _build_family_report(
             st.session_state.get("family_fp", ""), style,
-            _fam["family"], _fam["stats"],
+            _fam["family"], _fam["stats"], currency=currency,
             **_view_heat_args(),
         )
         if _fr_bytes is not None:

@@ -804,6 +804,7 @@ def _family_view(inputs: "Inputs") -> None:
     # What the script handed in, under the names the view's code uses.
     (log_bytes, log_kind, csv_columns, file_hash, log_name,
      filter_spec) = inputs.log
+    log_name = log_name or "log"
     (_, noise_threshold, prune_spec, _replay_ok, resource_attribute,
      effective_min_support, decomposition_spec, cost_columns, currency,
      clock_calendar_json, notation, style, overlay_nodes, overlay_edges,
@@ -1089,7 +1090,8 @@ def _family_view(inputs: "Inputs") -> None:
                         noise_threshold, decomposition_spec,
                         resource_attribute, effective_min_support,
                         overlay_nodes, overlay_edges, filter_spec, prune_spec,
-                        cost_columns, clock_calendar_json,
+                        # Cached renderings depend on per-cell traversal.
+                        cost_columns, clock_calendar_json, _replay_ok,
                     )
                     stashed_family_fp = st.session_state.get("family_fp")
                     family_params_changed = (

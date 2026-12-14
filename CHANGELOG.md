@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A family mined again could be drawn as the one before.** With
+  traversal figures on the model, a family mined with the replay and
+  then again with the replay dropped showed the first family's grid: the
+  two had the same identity for the kept drawings. The replay is part of
+  it now. Found by a review of #334–#336; older than those changes.
+- **The session report could show a family's old costs and times.** A
+  family mined with a cost column, or on the clock's time, stayed in the
+  Dashboards' session report after the column was removed or the working
+  clock switched on. Such a family is now set aside until it is mined
+  again, as after any other change to what it is mined from.
+- **A family from the project opened before.** Opening another project
+  on the same log, one that defines no family, left the first project's
+  family in the Dashboards' session report. A project now starts without
+  one, and mines its own.
+- **The family's report inside the session report had no currency.**
+- The Model view, the Scenarios view after a synthesis and the Family
+  view's Compare tab now draw a log that has no name.
+
 - **The Dashboards page could show the figures of a table it was not
   built from.** The page is kept between runs, and what identified it
   left out part of what its figures depend on. The same file opened
