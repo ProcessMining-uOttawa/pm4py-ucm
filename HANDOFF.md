@@ -264,8 +264,9 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   each value is about: add a moved feature's keys there.
 - **Next steps' interface** (#312, first step): `ucm_app/guide_ui.py`
   holds `_guide_inline`, `_guide_do`, `_guide_card`, `_guide_grid`,
-  `_guide_dialog` under their names, with `inline`, `dialog`, `do` as the
-  names the script uses; `_guide_facts(run)` stays in the script (it
+  `_guide_dialog` under their names; the script uses `inline` and
+  `dialog`, and `do` is there for a test and for the tutorial's
+  interface; `_guide_facts(run)` stays in the script (it
   calls a cached function defined there). `decomp.open_window(state,
   revert_to)` is what opens the decomposition window (the script's
   `_decomp_open` calls it); `_SAVE_OPEN` is in constants.py. A window

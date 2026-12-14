@@ -948,7 +948,14 @@ def test_next_steps_under_a_view_can_set_what_the_rail_has_drawn(page):
     window = page.get_by_role("dialog")
     error = page.locator('[data-testid="stException"]')
     box = page.locator(".st-key-cfg_decomp_preset")
-    before = box.first.inner_text()
+
+    def chosen():
+        # The box's label and its value: shown as text by one Streamlit,
+        # as an input's value by another.
+        return box.first.evaluate(
+            "e => e.innerText + ' | ' + [...e.querySelectorAll('input')]"
+            ".map(i => i.value).join(' ')")
+    before = chosen()
     assert "Custom" not in before
 
     _click_until(page, _card(page, "Model", "decompose"),
@@ -958,7 +965,7 @@ def test_next_steps_under_a_view_can_set_what_the_rail_has_drawn(page):
     window.first.wait_for(state="detached", timeout=60000)
     _idle(page, timeout=240000)
     assert not error.count()
-    assert box.first.inner_text() == before
+    assert chosen() == before
 
     _click_until(page, _card(page, "Model", "decompose"),
                  window.get_by_text("Custom decomposition"))
@@ -967,7 +974,7 @@ def test_next_steps_under_a_view_can_set_what_the_rail_has_drawn(page):
     page.locator(".st-key-model_toolbar").first.wait_for(timeout=240000)
     _idle(page, timeout=240000)
     assert not error.count()
-    assert "Custom" in box.first.inner_text()
+    assert "Custom" in chosen(), chosen()
 
 
 def test_a_card_inside_a_window_leaves_it_for_another(page):

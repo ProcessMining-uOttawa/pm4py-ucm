@@ -397,3 +397,71 @@ def test_a_card_that_leaves_the_window_drops_its_draft():
     ss = at.session_state
     assert ss["_rename_requested"] is True
     assert fw.DRAFT not in ss and not ss["drawn"]
+
+
+# ---- kept from the review of #327-#331 -----------------------------------------
+
+def _spanning() -> bytes:
+    """Four cases; ``c1`` starts on 1 March and ends on the 3rd, the
+    others start and end on one day (the 3rd, 4th and 5th)."""
+    rows = ["case,step,end,worker,start",
+            "c1,A,2026-03-01 12:00,Alice,2026-03-01 10:00",
+            "c1,B,2026-03-03 12:00,Alice,2026-03-03 10:00"]
+    rows += [f"c{i},A,2026-03-0{i + 1} 12:00,Alice,2026-03-0{i + 1} 10:00"
+             for i in (2, 3, 4)]
+    return ("\n".join(rows) + "\n").encode()
+
+
+def test_the_cases_kept_are_those_of_the_mode_shown():
+    """The defect behind the first finding, in cases: a window from 2
+    March applied as *First event in the window* must leave out the case
+    that started on the 1st, which *Touching the window* (the mode of the
+    range before) keeps."""
+    import hashlib
+    from ucm_app.logdata import _filtered_log_df
+    data = _spanning()
+    at = AppTest.from_string(FILTERS, default_timeout=120)
+    at.session_state["data"], at.session_state["cols"] = data, list(COLS)
+    at.session_state["open"] = True
+    at.session_state[fw.TAB] = "time"
+    _clean(at.run())
+    _clean(at.date_input(key="fw_to").set_value(_day(4)).run())
+    _clean(at.button(key="fw_whole").click().run())
+    _clean(at.button(key="fw_mode_case_started").click().run())
+    _clean(at.date_input(key="fw_from").set_value(_day(2)).run())
+    _clean(at.button(key="fw_apply").click().run())
+    committed = dict(at.session_state[fw.COMMITTED])
+
+    def kept(filters):
+        df = _filtered_log_df(
+            data, "csv", tuple(COLS), fw.build_spec({}, None, None, filters),
+            hashlib.sha256(data).hexdigest()[:16])
+        return (sorted(df["case:concept:name"].unique()), len(df))
+
+    assert kept(committed) == (["c2", "c3", "c4"], 3)
+    # What the same dates gave under the mode that used to stay behind.
+    assert kept(dict(committed, time_mode="traces_intersecting")) == (
+        ["c1", "c2", "c3", "c4"], 5)
+
+
+def test_a_network_that_failed_once_is_mined_on_the_next_run(monkeypatch):
+    """The view records the request before it mines. A computation that
+    fails leaves the request in place and nothing cached: the next run
+    mines again (the review of #330)."""
+    from ucm_app import mining
+    real, calls = mining._handover_network, []
+
+    def flaky(*args):
+        calls.append(len(calls))
+        if len(calls) == 1:
+            raise RuntimeError("no Graphviz today")
+        return real(*args)
+    monkeypatch.setattr(mining, "_handover_network", flaky)
+    at = _organisation()
+    assert any("could not be mined: no Graphviz today" in w.value
+               for w in at.warning)
+    assert not at.metric
+    assert at.session_state[_asked_for_the_network()] is True
+    _clean(at.run())
+    assert {m.label: m.value for m in at.metric}["Performers"] == "4"
+    assert len(calls) >= 2

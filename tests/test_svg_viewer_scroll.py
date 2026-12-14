@@ -183,7 +183,11 @@ def test_a_click_without_a_pointer_reads_the_link_that_has_the_focus(template):
     link and cleared the highlight (the review of #327). The browser
     tests press the key; this holds the two lines."""
     handler = template[template.index('stage.addEventListener("click"'):]
-    handler = handler[:handler.index("highlight(null)")]
-    assert "e.detail === 0 ? e.target" in handler
-    assert "e.detail !== 0 && moved > 6" in handler
+    click = handler[:handler.index("highlight(null)")]
+    assert "e.detail === 0 ? e.target" in click
+    assert "e.detail !== 0 && moved > 6" in click
+    # ... and the key itself is handled: Firefox sends no click for Enter
+    # on an SVG link.
+    keys = handler[handler.index('stage.addEventListener("keydown"'):]
+    assert 'e.key !== "Enter"' in keys and "activate(a, e," in keys
 
