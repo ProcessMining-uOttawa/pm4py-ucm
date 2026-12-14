@@ -213,7 +213,7 @@ def _tut_facts(host: "Host", run: Optional[_guide.Run] = None
     stored = _guide.dashboards_in(ss.get("dashboards_snapshot"))
     before = _tut_arm_dashboards(
         state, file_hash, _tut.dashboards_count(guide_facts, stored), view)
-    lists, handover = _tut_lists(state, run)
+    lists, handover = _tut_lists(state, run, view)
     return _tut.facts(
         guide_facts, log_hash=file_hash, log_name=ss.get("log_name"),
         sample=host.sample_label(),
@@ -256,7 +256,7 @@ def _tut_arm_dashboards(state: Mapping[str, Any], log_hash: str, count: int,
     return d["before"]
 
 
-def _tut_lists(state, run: _guide.Run
+def _tut_lists(state, run: _guide.Run, view: str
                ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """``(ranked lists, hand-over lists)``, each ``None`` when it is not
     computed. The ranked lists cost a pass over the log: only while a
@@ -282,9 +282,14 @@ def _tut_lists(state, run: _guide.Run
     except Exception:
         pass
     # The hand-over questions read the network the Organisation view
-    # draws: only once that view asked for it (it is then cached).
+    # draws: only once that view asked for it (it is then cached), or in
+    # the run that shows it. The view asks further down, after the tick:
+    # without the second condition the strip above it said, in that run,
+    # that the question could not be asked, and nothing ran the app again.
+    # The network is the one the view is about to draw, mined once.
     try:
-        if (ss.get(_handover_flag(run.log_hash)) and m.get("jucm")
+        if ((ss.get(_handover_flag(run.log_hash)) or view == "Organisation")
+                and m.get("jucm")
                 and not run.split_attribute
                 and str(run.resource_attribute or "").strip()):
             paths = m.get("repaired_paths")
