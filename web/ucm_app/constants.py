@@ -121,3 +121,8 @@ def _performer_for_log(choice: str, log_columns, builtins):
 #: (not a fragment's own run): read by the bridges' fragments in app.py
 #: and in tutorial_ui.py.
 _BRIDGES_INLINE = "_bridges_inline"
+
+#: Session key set while the Save… window is to stay open (#189): set by
+#: the window, dropped by its Close and by a button that leaves it, in
+#: app.py and in guide_ui.py.
+_SAVE_OPEN = "_save_open"

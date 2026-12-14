@@ -97,6 +97,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list of the functions over 150 lines, no module importing the script,
   no session state in a module variable, and no new test reading the
   rebuilt source (#311).
+- The interface of Next steps (its window, the panel under each view and
+  in each window, a card's button) is `ucm_app/guide_ui.py`, the first
+  step of #312: every window ends with that panel, so it had to leave
+  the script before the windows can. `app.py` is 11,158 lines.
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small

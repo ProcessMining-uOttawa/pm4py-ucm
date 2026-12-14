@@ -240,6 +240,14 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `ucm_app/assets/svg_viewer.html` and `app.css`, read by
   `assets.text(name)` on their modification time (no restart needed
   after editing one); tests read the files, not the script.
+- **Next steps' interface** (#312, first step): `ucm_app/guide_ui.py`
+  holds `_guide_inline`, `_guide_do`, `_guide_card`, `_guide_grid`,
+  `_guide_dialog` under their names, with `inline`, `dialog`, `do` as the
+  names the script uses; `_guide_facts(run)` stays in the script (it
+  calls a cached function defined there). `decomp.open_window(state,
+  revert_to)` is what opens the decomposition window (the script's
+  `_decomp_open` calls it); `_SAVE_OPEN` is in constants.py. A window
+  that moves out next imports `guide_ui.inline` directly.
 - **Tutorial** (#293, parts #294-#301; docs/tutorial.md): `ucm_app/tutorial.py`
   (pure: MISSIONS, CASE_FILES, checks, the learner's state and events, the
   progress file, summary, CSV, the journey and badge SVGs; since #308 it

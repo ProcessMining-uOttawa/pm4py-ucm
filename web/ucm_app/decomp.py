@@ -258,3 +258,14 @@ def outline_lines(outline: List[Dict[str, Any]]) -> str:
         "  " * o["depth"] + "- "
         + ("**Root map**" if o["parent"] is None else o["name"])
         + f" · {o['activities']}" for o in outline)
+
+
+def open_window(state: MutableMapping[str, Any],
+                revert_to: str = "Custom") -> None:
+    """Ask for the Custom decomposition window: seed its drafts, keep
+    the choice to go back to on Cancel, and set the flag the script
+    opens the window from. ``state`` is the session."""
+    from ucm_app import windows as _win
+    state["_decomp_revert"] = revert_to
+    _win.open_drafts(state, "decomp", WINDOW_DEFAULTS)
+    state["_decomp_requested"] = True

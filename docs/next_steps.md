@@ -63,6 +63,20 @@ Everything is in one table, `web/ucm_app/guide.py`:
 window or filter tab; every rule can fire; the rows follow the stages) and
 the rules on ClaimsPaymentLog, CitizenJourneys and Procure-to-Pay.
 
+## The interface
+
+The Streamlit side is one module,
+[`guide_ui.py`](../web/ucm_app/guide_ui.py) (#312): `dialog(facts, view)`
+is the window, `inline(ctx, here)` the panel a view or a window ends with,
+and `do(rule_id, facts)` what a card's button does (set what the rule
+sets, then ask for its view and window, which open on the next run). The
+script hands the window this run's facts; the panel reads those kept from
+the run before. The module keeps nothing of a session in a module
+variable, and can be drawn by itself from a few lines
+(`GUIDE_UI` in [`tests/test_v7_guide_facts.py`](../tests/test_v7_guide_facts.py)).
+Every window of the app ends with `inline`, which is why this interface
+left the script before the windows do.
+
 ## Where the facts come from
 
 The facts are a pure function, `guide.facts`: it takes the log's shape

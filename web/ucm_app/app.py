@@ -89,6 +89,7 @@ from ucm_app import windows as _win
 from ucm_app import decomp as _decomp
 from ucm_app import filterwin as _fw
 from ucm_app import guide as _guide
+from ucm_app import guide_ui as _guideui
 from ucm_app import wide as _wide
 from ucm_app import tips as _tips
 from ucm_app import tutorial as _tut
@@ -111,6 +112,7 @@ from ucm_app.hosting import (  # noqa: F401
 )
 from ucm_app.constants import (  # noqa: F401
     _BRIDGES_INLINE,
+    _SAVE_OPEN,
     _CSV_AUTOPICK,
     _DISPLAY_WIDTH_PX,
     _LOGO_PATH,
@@ -3220,7 +3222,6 @@ def _recent_list() -> None:
 #: acknowledging a write, just after a project is opened): without this the
 #: window closed under the user's hand. Cleared by Close, by Escape or ✕
 #: (``_save_dismissed``) and by a guide button that leaves the window.
-_SAVE_OPEN = "_save_open"
 
 
 def _save_dismissed() -> None:
@@ -3269,9 +3270,11 @@ def _project_captures(doc, n_dash: int) -> str:
 
 
 # ---- 🧭 Next steps (#194) ------------------------------------------------------
-# The rules are a table in ucm_app/guide.py; here, the facts they read (all
-# already computed by this run, or cached: nothing costly happens when the
-# window opens), what a card's button does, and the window.
+# The rules are a table in ucm_app/guide.py and the window, the panels and
+# the cards' buttons are ucm_app/guide_ui.py (#312); here, the facts they
+# read (all already computed by this run, or cached: nothing costly happens
+# when the window opens).
+# (guide_ui — moved to ucm_app/guide_ui.py)
 
 def _guide_facts(run: "_guide.Run") -> Dict[str, Any]:
     """The facts for the rules (``guide.facts``, which is pure): the
@@ -3307,187 +3310,6 @@ def _guide_facts(run: "_guide.Run") -> Dict[str, Any]:
         ever_saved=ss.get("_guide_ever_saved"),
         saved_fingerprint=ss.get("_guide_saved_fp"),
         config_fingerprint=ss.get("_guide_cfg_fp"))
-
-
-def _guide_inline(ctx: str, here: Optional[str] = None, *,
-                  advised: Optional[Tuple] = None) -> None:
-    """🧭 Next steps here (#194): the cards of this view or window — those
-    that apply now with their evidence and button, then the others in one
-    line each — from the facts the last run computed (nothing new is
-    computed here). ``here`` is the window it is drawn in: a card that
-    opens another tab of the same window switches tab in place.
-
-    ``advised`` is given by the Split window: what the advisor has just
-    run on. That window opens before this run's facts exist, so its panel
-    shows only for facts about the same filter, log and columns, with the
-    advisor's verdict replaced by the one of this run (or by none)."""
-    ss = st.session_state
-    facts = ss.get("_guide_facts_last")
-    about = ss.get("_guide_facts_for")
-    # Those of the open log only: a window drawn in the run that opens
-    # another log would otherwise read the last log's.
-    if not facts or not about or about[1] != ss.get("log_hash"):
-        return
-    if advised is not None:
-        if about != advised:
-            return
-        facts = dict(facts, split_verdict=_guide.verdict_for(
-            ss.get("_guide_split_verdict"), advised))
-    rows = _guide.context_cards(facts, ctx)
-    if not rows:
-        return
-    now = [x for x in rows if x[1] == "now"]
-    other = [x for x in rows if x[1] != "now"]
-    label = (f"🧭 Next steps here · {len(now)} suggested" if now
-             else "🧭 Next steps here")
-    with st.container(key=f"guide_here_{ctx}"):
-        with st.expander(label, expanded=False):
-            for r, status, text in now + other:
-                a = r.action
-                c1, c2 = st.columns([4, 1.3], vertical_alignment="center")
-                mark = {"now": "", "done": ":green[:material/check:] ",
-                        "later": ":gray[:material/schedule:] "}[status]
-                c1.markdown(f"{mark}**{r.title}** — {text}"
-                            if status == "now" else
-                            f"{mark}{r.title} — :gray[{text}]")
-                key = f"guide_here_{ctx}_{r.id}"
-                if here and a.window == here and a.tab:
-                    # Another tab of this window: switch in place.
-                    c2.button(a.label, key=key, width="stretch",
-                              type="tertiary" if status != "now"
-                              else "secondary",
-                              on_click=ss.__setitem__, args=(_fw.TAB, a.tab))
-                elif here and a.window == here:
-                    c2.caption("this window")
-                elif here and a.view == here and not a.window:
-                    c2.caption("this view")
-                elif c2.button(a.label, key=key, width="stretch",
-                               type="tertiary" if status != "now"
-                               else "secondary"):
-                    ss.pop(_SAVE_OPEN, None)     # the button leaves Save…
-                    _guide_do(r.id, facts)
-                    st.rerun()
-            if here and here in _guide.WINDOWS:
-                st.caption("A button that opens another window or view "
-                           "leaves this one; changes not applied are "
-                           "dropped.")
-
-
-def _guide_do(rule_id: str, facts) -> None:
-    """A card's button: set what the rule sets, then ask for its view and
-    window (opened on the next run, where each window has its opener)."""
-    ss = st.session_state
-    act = _guide.rule_by_id(rule_id).action
-    for k, v in (act.set(facts) if act.set else {}).items():
-        ss[k] = v
-        if f"_keep::{k}" in ss:          # a sticky widget's mirror
-            ss[f"_keep::{k}"] = v
-    if act.tab:
-        ss[_fw.TAB] = act.tab
-    if act.window == "decomp":
-        _decomp_open(ss.get("cfg_decomp_preset", "auto"))
-        ss["cfg_decomp_preset"] = "Custom"
-    elif act.window:
-        ss[f"_{act.window}_requested"] = True
-    if act.view:
-        ss["goto_view"] = act.view
-
-
-_GUIDE_CSS = """
-<style>
-/* The journey: one chip per stage, clickable. Done = green outline and a
-   tick; the first stage not done = green fill; the open page = bold and
-   underlined. */
-[class*="st-key-guide_stage_"] button{min-height:0;padding:2px 12px;
-  border-radius:14px;font-size:13px}
-[class*="st-key-guide_stage_"] button p{font-size:13px}
-.st-key-guide_strip [class*="-done"] button{
-  color:var(--pm-view-fg,#1e6b3a);border-color:var(--pm-view-bd,#2e8b57)}
-.st-key-guide_strip [class*="-current"] button{
-  background:var(--pm-view-bg,#e3f1e7);color:var(--pm-view-fg,#1e6b3a);
-  border-color:var(--pm-view-bd,#2e8b57);font-weight:600}
-.st-key-guide_strip [class*="-open"] button p{font-weight:700;
-  text-decoration:underline;text-underline-offset:3px}
-.st-key-guide_stage_now button{background:var(--pm-guide-bg,#ffcf33);
-  color:var(--pm-guide-fg,#3d2a00);border-color:var(--pm-guide-bd,#d9a400)}
-</style>"""
-
-_GUIDE_STATUS = {"now": ":orange-badge[Suggested now]",
-                 "done": ":green-badge[:material/check: Done]",
-                 "later": ":gray-badge[Not needed yet]"}
-
-
-def _guide_card(rule, status: str, text: str, facts, primary: bool,
-                show_stage: bool = False) -> None:
-    """One card: title, stage or status, why, its evidence (or what was
-    done, or when it appears), and its button."""
-    with st.container(border=True, height="stretch"):
-        badge = (f":gray-badge[{dict(_guide.STAGES)[rule.stage]}]"
-                 if show_stage else _GUIDE_STATUS[status])
-        st.markdown(f"**{rule.title}** {badge}")
-        st.caption(rule.why)
-        icon = {"now": ":material/fact_check:", "done": ":material/check:",
-                "later": ":material/schedule:"}[status]
-        st.markdown(f"{icon} {text}")
-        if st.button(rule.action.label, key=f"guide_go_{rule.id}",
-                     type="primary" if primary else "secondary"):
-            _guide_do(rule.id, facts)
-            st.rerun()
-
-
-def _guide_grid(items) -> None:
-    for row in range(0, len(items), 2):
-        cols = st.columns(2)
-        for col, item in zip(cols, items[row:row + 2]):
-            with col:
-                item()
-
-
-@st.dialog("🧭 Next steps", width="large")
-def _guide_dialog(facts, view: str) -> None:
-    ss = st.session_state
-    st.html(_GUIDE_CSS)
-    page = ss.get("_guide_stage") or "now"
-    steps = _guide.journey(facts)
-    # The strip: "Suggested now", then every stage — each one opens its
-    # page, so a stage already done (or never needed) can still be entered.
-    with st.container(key="guide_strip", horizontal=True, gap="small"):
-        st.button("Suggested now", icon="🧭", key="guide_stage_now",
-                  on_click=ss.__setitem__, args=("_guide_stage", "now"))
-        for sid, label, state in steps:
-            mark = "✓ " if state == "done" else ""
-            with st.container(key=f"guide_chip_{sid}-{state}"
-                              + ("-open" if page == sid else ""),
-                              width="content"):
-                st.button(mark + label, key=f"guide_stage_{sid}",
-                          on_click=ss.__setitem__, args=("_guide_stage", sid))
-    if page == "now":
-        st.caption("Suggestions from this log and what you have done so "
-                   "far. Click a stage above to see all of its steps. "
-                   "Nothing changes until you click a button.")
-        cards = _guide.suggest(facts, 4)
-        if not cards:
-            st.caption("Nothing to suggest: every step that applies to this "
-                       "log has been taken.")
-        _guide_grid([
-            (lambda c=c, i=i: _guide_card(c.rule, "now", c.evidence, facts,
-                                          primary=(i == 0), show_stage=True))
-            for i, c in enumerate(cards)])
-    else:
-        label = dict(_guide.STAGES)[page]
-        st.caption(f"Every step of **{label}**: what applies now, what is "
-                   "done, and when the others become useful. Each button "
-                   "opens the feature, needed or not.")
-        _guide_grid([
-            (lambda r=r, s=s, t=t: _guide_card(r, s, t, facts,
-                                               primary=False))
-            for r, s, t in _guide.stage_cards(facts, page)])
-    lines = _guide.VIEW_FEATURES.get(view) or ()
-    if lines:
-        st.markdown(f"**In the {view} view you can also**")
-        st.markdown("\n".join(f"- {t}" for t in lines))
-    st.markdown("**Learn**")
-    st.markdown(" · ".join(f"[{t}]({u})" for t, u in _guide.LEARN))
 
 
 # ---- The start page (#194 follow-up): what the tool can do, before a log ----
@@ -3907,7 +3729,7 @@ def _save_window(doc, dash_snapshot):
     if f_close.button("Close", width="stretch", key="save_close"):
         ss.pop(_SAVE_OPEN, None)
         st.rerun()
-    _guide_inline("save", here="save")
+    _guideui.inline("save", here="save")
 
 
 #: Whether the Save window runs the export check (#264): a choice of the
@@ -4253,7 +4075,7 @@ def _columns_window(candidates):
             # New columns: the log is read again from them.
             _seed_csv_state(got["mapping"], fh)
         st.rerun()
-    _guide_inline("cols", here="cols")
+    _guideui.inline("cols", here="cols")
 
 
 def _cost_options_for_window() -> List[str]:
@@ -5414,7 +5236,7 @@ def _overlay_window(h: str, has_costs: bool):
         ss["cfg_heat_palette"] = ss.get("ovl_palette", "standard")
         ss[f"overlay_replay::{h}"] = bool(ss["ovl_replay"])
         st.rerun()
-    _guide_inline("overlay", here="overlay")
+    _guideui.inline("overlay", here="overlay")
 
 
 # ---- Custom decomposition window (#193) -----------------------------------
@@ -5425,10 +5247,7 @@ def _overlay_window(h: str, has_costs: bool):
 # Cancel, or closing the window, puts back the choice the box had before.
 
 def _decomp_open(revert_to: str = "Custom") -> None:
-    ss = st.session_state
-    ss["_decomp_revert"] = revert_to
-    _win.open_drafts(ss, "decomp", _decomp.WINDOW_DEFAULTS)
-    ss["_decomp_requested"] = True
+    _decomp.open_window(st.session_state, revert_to)
 
 
 def _decomp_choice_changed() -> None:
@@ -5578,7 +5397,7 @@ def _decomp_window(tree, split_on: bool) -> None:
         ss.pop("_decomp_revert", None)
         ss["applied_decomp"] = _decomp.candidate(ss, "Custom")
         st.rerun()
-    _guide_inline("decomp", here="decomp")
+    _guideui.inline("decomp", here="decomp")
 
 
 def _open_project_step():
@@ -6595,7 +6414,7 @@ def _rename_dialog(orig_acts, applied_map, seed_suffix):
         help="The current map, in the same JSON format the loader accepts.")
     if st.button("Cancel", width="stretch"):
         st.rerun()
-    _guide_inline("rename", here="rename")
+    _guideui.inline("rename", here="rename")
 
 
 # ---- Filter the log… (V7, #190) --------------------------------------------
@@ -7798,7 +7617,7 @@ def _filter_window(ctx) -> None:
         "{background:var(--pm-view-bg,#e3f1e7);color:var(--pm-view-fg,#1e6b3a);"
         "border-color:var(--pm-view-bd,#2e8b57);font-weight:600}"
         "</style>")
-    _guide_inline("filter", here="filter")
+    _guideui.inline("filter", here="filter")
 
 
 with _transforms_slot:
@@ -7969,7 +7788,7 @@ def _split_dialog(choices: Dict[str, int], current: str, rows, advised):
         help="(none) mines the whole log as one model. Opens on the "
              "advisor's top candidate while no split is set.")
     _win.buttons("split", _SPLIT_WINDOW, key_prefix="split_dlg")
-    _guide_inline("split", here="split", advised=advised)
+    _guideui.inline("split", here="split", advised=advised)
 
 
 _split_label = (f"Split by: {_split_pick} ({_split_choices[_split_pick]} values)"
@@ -8717,7 +8536,7 @@ with st.sidebar:
         pass
     if st.session_state.pop("_guide_requested", False):
         st.session_state.pop("_tut_requested", None)
-        _guide_dialog(_guide_facts(_run_here), _view)
+        _guideui.dialog(_guide_facts(_run_here), _view)
     elif st.session_state.pop("_tut_requested", False) and not (
             _save_asked or st.session_state.get(_SAVE_OPEN)):
         _tutui.dialog(_tut_host)
@@ -8752,7 +8571,7 @@ try:
     _tutui.strip(st.session_state.get("_tut_facts_last") or {}, _tut_host)
 except Exception:  # the tutorial must never break a view
     pass
-_guide_inline(_view, here=_view)
+_guideui.inline(_view, here=_view)
 
 # ===== Model view ==========================================================
 if _view == "Model":
