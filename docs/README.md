@@ -89,6 +89,7 @@ Notebooks: [`pm4py_ucm_tutorial.ipynb`](../demo/pm4py_ucm_tutorial.ipynb),
 | [`tutorial.md`](tutorial.md) | Tutorial (V7, #293) | The in-app tutorial: missions and case files on the claims sample, the purple strip, My journey, the progress file, the summary and the activity log as an event log; how to add a mission. | [`test_tutorial.py`](../tests/test_tutorial.py) |
 | [`curriculum.md`](curriculum.md) | Guide (#307, #310) | The curriculum: topics that link the in-app missions and the notebook exercises, the register of capabilities with a teaching disposition each, the three kinds of check, and what to do when a mission, an exercise or a feature changes. |
 | [`curriculum_topics.md`](curriculum_topics.md) | Index (generated) | The topics with what teaches each, and the capabilities by how they are taught, those not taught yet included. Written by `python tools/curriculum.py --docs`. |
+| [`session_keys.md`](session_keys.md) | Reference (#305) | What the web app keeps in the session, key by key: owner, readers, lifetime, what resets it, and what each value is about. Grows with every extraction from the app script. |
 | [`code_export.md`](code_export.md) | Design note (built in 0.7.3; the optional LLM comment pass is not) | Exporting a session as a runnable Python script or notebook: the registry → code mapping and the property that the script reproduces what the app showed. | [`test_sessions_codegen.py`](../tests/test_sessions_codegen.py) |
 
 Notebook: [`sessions_tutorial.ipynb`](../demo/sessions_tutorial.ipynb). The

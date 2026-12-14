@@ -5,6 +5,9 @@ Moved verbatim from ``web/streamlit_app_v6.py`` (V7 groundwork, #196).
 from __future__ import annotations
 
 
+import base64
+import html
+
 import streamlit as st
 
 
@@ -28,3 +31,20 @@ def _embed_html(html: str, *, height: int, scrolling: bool = False) -> None:
     realm or popup escape.
     """
     st.iframe(html, height=height)
+
+
+def _image(data, alt: str = "") -> None:
+    """A picture as wide as its container, with a text alternative
+    (#260): ``st.image`` writes an ``<img>`` without ``alt``. *data* is
+    PNG bytes or SVG markup; *alt* stays empty when the text beside the
+    picture already says what it shows."""
+    if isinstance(data, str):
+        mime, raw = "image/svg+xml", data.encode("utf-8")
+    else:
+        mime, raw = "image/png", bytes(data)
+    st.markdown(
+        f'<img src="data:{mime};base64,'
+        f'{base64.b64encode(raw).decode("ascii")}" '
+        f'style="width:100%; height:auto; display:block;" '
+        f'alt="{html.escape(alt, quote=True)}" />',
+        unsafe_allow_html=True)
