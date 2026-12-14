@@ -252,6 +252,12 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `tutorial_ui._tut_facts`), a window a button opens must be in
   `guide.WINDOWS`, a question answers nothing on empty facts, and its
   journey goes in `ORDER`; `app.py` and the engine did not change.
+  The tick runs before the view: a fact a view computes during its
+  own run is not there for the strip above it in that run (the hand-over
+  lists were not, and the case file was stuck on Skip); `_tut_lists`
+  therefore mines the network itself when the view shown is
+  Organisation. A journey that reaches a view through an earlier mission
+  hides this: test a mission from a fresh page too.
   The window takes the host only (`dialog(host)`):
   facts are computed once a run, for the tick. A test can draw the window
   alone from a script with a host of lambdas (`WINDOW` in
