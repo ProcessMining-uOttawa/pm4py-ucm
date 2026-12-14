@@ -437,6 +437,36 @@ def test_a_reset_leaves_nothing_of_the_last_file_loaded():
     assert ss["_tut_upload_n"] == 3 and ss["_tut_clear"]
 
 
+# ---- the clock in force (the working-time case file) ---------------------------
+
+def test_the_working_clock_and_both_medians_reach_the_missions():
+    from pm4py_ucm.util.timing import BusinessCalendar
+    week = BusinessCalendar(
+        week={day: "09:00-17:00" for day in range(5)}).to_dict()
+    s = t.new_state()
+    t.start(s, "case_clock")
+    at = _app()
+    at.session_state["_tut"] = s
+    _open(at, {"business_calendar": week, "clock": "working"})
+    f = _facts(at)
+    assert f["working_clock"] is True
+    name, working, wall = f["tut_slowest_clocks"]
+    assert name == f["tut_slowest"][0][0]
+    # These 37 cases all fall inside working time on one Monday: the two
+    # medians are equal here (the claims sample's differ, in test_tutorial).
+    assert f["tut_slowest"][0][1] == working and 0 < working <= wall
+    # Around the clock again: the state no longer holds, nothing compared.
+    at.session_state["cfg_clock"] = "wall"
+    _run(at)
+    f = _facts(at)
+    assert f["working_clock"] is False and "tut_slowest_clocks" not in f
+
+
+def test_without_a_calendar_durations_are_around_the_clock(plain):
+    _, first, _ = plain
+    assert first["working_clock"] is False
+
+
 # ---- Next steps' facts cannot be read -------------------------------------------
 
 def test_when_next_steps_facts_fail_nothing_is_recorded():

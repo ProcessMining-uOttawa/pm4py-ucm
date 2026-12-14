@@ -7,8 +7,9 @@ could change without the other being looked at.
 
 [`curriculum/topics.toml`](../curriculum/topics.toml) is that link. It
 lists topics; each topic names the missions and the notebook exercises
-that teach it. It is a pilot (#307) with one topic, *Hand-over of work*;
-the other missions and exercises are classified in #310.
+that teach it. It is a pilot (#307) with two topics, *Hand-over of work* and
+*Working time and elapsed time*; the other missions and exercises are
+classified in #310.
 
 ## What it is, and is not
 
@@ -25,8 +26,11 @@ the other missions and exercises are classified in #310.
   | `extension` | Goes further than the missions. |
   | `environment-specific` | Only makes sense in a notebook. |
 
-  Only `equivalent` is a promise that both sides give the same result. The
-  pilot's link is `complementary`: Exercise 6 of the main notebook explains
+  Only `equivalent` is a promise that both sides give the same result,
+  and a test holds each such link to it: the working-time case file's
+  first question and Exercise 1 of the costs notebook use the same two
+  timestamps, the same week and the same library call. The hand-over
+  link is `complementary`: Exercise 6 of the main notebook explains
   on four hand-made cases that hand-overs are counted along the model,
   while the case file *Who waits for whom?* reads the claims sample and
   ranks only its four most frequent hand-overs.

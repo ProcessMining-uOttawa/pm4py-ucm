@@ -227,6 +227,7 @@ def _tut_facts(host: "Host", run: Optional[_guide.Run] = None
         variant_ranks=spec.get("variant_ranks"),
         privacy=spec.get("pseudonymise"),
         performer_attr=run.resource_attribute,
+        working_clock=bool(run.clock_calendar_json),
         lists=lists, handover=handover)
 
 

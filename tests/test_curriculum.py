@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "web"))
 
 import curriculum  # noqa: E402
 from ucm_app import tutorial as t  # noqa: E402  (no streamlit)
+from ucm_app import tutorial_catalogue as catalogue  # noqa: E402
 
 NOTEBOOK = "demo/pm4py_ucm_tutorial.ipynb"
 
@@ -55,7 +56,37 @@ def test_the_tool_lists_and_checks(capsys):
     assert "handover: Hand-over of work" in capsys.readouterr().out
 
 
+# ---- an "equivalent" link is held to its promise -----------------------------
+
+def test_the_working_time_link_is_equivalent_in_fact(data):
+    """Same task, inputs and result on both sides: the case file's first
+    question and the second part of the costs notebook's Exercise 1 use
+    the same two timestamps and the same week, and get their 2 hours from
+    the same library call."""
+    topic = _topic(data, "working-time")
+    link = next(x for x in topic["notebook"] if x["cell"] == "ex-cost-1-q")
+    assert link["relationship"] == "equivalent"
+    assert topic["missions"] == ["case_clock"]
+    nb = json.loads((ROOT / link["path"]).read_text(encoding="utf-8"))
+    cells = {c.get("id"): "".join(c["source"]) for c in nb["cells"]}
+    setup, answer = cells["ex-cost-1-setup"], cells["ex-cost-1-answer"]
+    # The notebook's inputs are the case file's.
+    start, end = catalogue.WEEKEND
+    assert f'pd.Timestamp("{start}")' in setup
+    assert f'pd.Timestamp("{end}")' in setup
+    assert f'{{day: "{catalogue.WEEKEND_WEEK}" for day in range(5)}}' in setup
+    # Its expected result is the case file's right answer.
+    assert "plain.worked_seconds(friday, monday) / 3600 == 2" in answer
+    assert t.ask(t.by_id("case_clock"), {"has_log": True}, 0)[1] == "2 h"
+
+
 # ---- what the checker says when a link breaks ---------------------------------
+
+def _pilot(data):
+    """The catalogue with the pilot topic alone: what a test says of one
+    topic's link must not depend on the topics beside it."""
+    return {"topic": [copy.deepcopy(_topic(data))]}
+
 
 def _broken(data, change):
     """The problems of the catalogue after ``change`` edited a copy."""
@@ -221,7 +252,7 @@ QUESTION = {"id": "ex-main-6-q", "cell_type": "markdown", "source": ["?"]}
 ])
 def test_a_link_leads_to_one_markdown_question(data, tmp_path, cells, cell,
                                                 says):
-    d = copy.deepcopy(data)
+    d = _pilot(data)
     _topic(d)["notebook"][0]["cell"] = cell
     (line,) = curriculum.problems(d, root=_one_notebook(tmp_path, cells))
     assert says in line and "'handover'" in line
@@ -232,7 +263,7 @@ def test_the_cells_offered_in_place_are_questions_only(data, tmp_path):
         dict(QUESTION, id="ex-main-5-q"), dict(QUESTION, id="ex-main-5-setup"),
         {"id": "aside-q", "cell_type": "markdown", "source": ["An aside"]},
         dict(QUESTION, id="ex-main-7-q", cell_type="code")])
-    (line,) = curriculum.problems(data, root=root)
+    (line,) = curriculum.problems(_pilot(data), root=root)
     assert line.split("question cells: ")[1] == "ex-main-5-q)."
 
 
@@ -244,7 +275,7 @@ def test_a_link_stays_inside_the_repository(data, tmp_path, kind):
     root.mkdir()
     outside = tmp_path / "private.ipynb"
     shutil.copy(ROOT / NOTEBOOK, outside)
-    d = copy.deepcopy(data)
+    d = _pilot(data)
     _topic(d)["notebook"][0]["path"] = (
         str(outside) if kind == "absolute" else "../private.ipynb")
     (line,) = curriculum.problems(d, root=root)

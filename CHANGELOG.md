@@ -35,6 +35,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   filter changed named the earlier attribute. Found by reviews of #318
   and #320; present since Next steps (0.10.0a2).
 
+### Added
+
+- **A seventh case file in the tutorial, *Working days or calendar
+  days?***: put the durations on a business calendar, work out the
+  working hours of a step that spans a weekend, and read what the slowest
+  activity takes on the working clock. The *Detective* badge now asks for
+  seven case files. A trial for the first checkpoint of #305: what adding
+  a mission costs.
+
 ### Added — for maintainers
 
 - **A curriculum catalogue**, `curriculum/topics.toml`: topics that link

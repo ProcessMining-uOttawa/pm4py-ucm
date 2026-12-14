@@ -193,6 +193,63 @@ def _w_effect(f):
             "last?")
 
 
+#: A step over a weekend, and the calendar it is read on: the costs
+#: notebook's Exercise 1 (``ex-cost-1-q``), which the curriculum links as
+#: equivalent. Same timestamps, same week, same library call.
+WEEKEND = ("2026-03-06 16:00", "2026-03-09 10:00")
+WEEKEND_WEEK = "09:00-17:00"        # Monday to Friday
+
+
+def _q_weekend(f):
+    # Its numbers come from no log, but a question waits for one like any
+    # other: on empty facts nothing is asked.
+    if not f.get("has_log"):
+        return None
+    try:
+        import pandas as pd
+        from pm4py_ucm.util.timing import BusinessCalendar
+        start, end = (pd.Timestamp(x) for x in WEEKEND)
+        calendar = BusinessCalendar(
+            week={day: WEEKEND_WEEK for day in range(5)})
+        worked = calendar.worked_seconds(start, end) / 3600
+        elapsed = (end - start) / pd.Timedelta(hours=1)
+    except Exception:
+        return None
+
+    def hours(x):
+        return f"{x:g} h"
+    # Around the clock; the weekend taken out but not the nights; two
+    # whole working days.
+    return _distinct([hours(elapsed), hours(elapsed - 48), hours(16)],
+                     hours(worked), 3)
+
+
+def _slowest_on_both_clocks(f):
+    """``(activity, median on the working clock, median around the
+    clock)`` in seconds, once the working clock is on."""
+    both = f.get("tut_slowest_clocks")
+    return both if f.get("working_clock") and both else None
+
+
+def _q_working_time(f):
+    both = _slowest_on_both_clocks(f)
+    if not both:
+        return None
+    _, working, wall = both
+    # No change; weekends taken out only; a third of every day.
+    return _distinct([_guide._dur(wall), _guide._dur(wall * 5 / 7),
+                      _guide._dur(wall / 3)], _guide._dur(working), 3)
+
+
+def _w_working_time(f):
+    both = _slowest_on_both_clocks(f)
+    if not both:
+        return None
+    name, _, wall = both
+    return (f"{name} is the slowest activity: around the clock, its median "
+            f"time is {_guide._dur(wall)}. What is it on the working clock?")
+
+
 def question_text(q: Question, f: Facts) -> str:
     """The question as asked on these facts."""
     return (q.wording(f) if q.wording else None) or q.text
@@ -351,6 +408,11 @@ def _d_saved(f):
 def _d_ucm(f):
     return ("the map is shown as a Use Case Map"
             if str(f.get("notation") or "").upper() == "UCM" else None)
+
+
+def _d_clock(f):
+    return ("durations are counted on the working clock"
+            if f.get("working_clock") else None)
 
 
 def _d_dashboard(f):
@@ -673,6 +735,31 @@ CASE_FILES: Tuple[Mission, ...] = (
                  "the behaviour, so a split rests on evidence rather than a "
                  "guess."),
             tips=("split_advisor",)),
+    Mission("case_clock", CASE, "Working days or calendar days?",
+            "Open **Business calendar…**, keep the preset of weekdays from "
+            "09:00 to 17:00 (**Use it**, then **Apply**), and set "
+            "**Durations** to **Working time** in the rail.", 6,
+            action=A("Open Business calendar…", window="cal"),
+            done=_d_clock,
+            story="A claim that waits over a weekend looks slow. The manager "
+                  "asks how long people actually work on each step.",
+            features=("Business calendar", "Working time"),
+            questions=(
+                Question("A step starts on a Friday at 16:00 and ends on the "
+                         "Monday at 10:00. On a calendar of weekdays from "
+                         "09:00 to 17:00, how many working hours is that?",
+                         _q_weekend,
+                         "Count only the hours inside working time: the end "
+                         "of Friday, and the start of Monday."),
+                Question("What is the median time of the slowest activity "
+                         "on the working clock?", _q_working_time,
+                         "With **Durations** on **Working time**, hover the "
+                         "activity on the map: its median time now counts "
+                         "working hours only.",
+                         wording=_w_working_time)),
+            why=("The same two timestamps give very different durations on "
+                 "the two clocks, and not by a fixed share. Say which clock "
+                 "a duration is on whenever you report one.")),
     Mission("case_wide", CASE, "A table that is not a log",
             "In **Open…**, choose the **ClaimsWide** sample, use its saved "
             "layout and open it as an event log. Then read what it "
