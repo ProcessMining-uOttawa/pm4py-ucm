@@ -92,6 +92,7 @@ from ucm_app import filterwin_ui as _filterui
 from ucm_app import guide as _guide
 from ucm_app import inputs as _inputs
 from ucm_app import guide_ui as _guideui
+from ucm_app import dashboards_ui as _dashui
 from ucm_app import organisation_ui as _orgui
 from ucm_app import wide as _wide
 from ucm_app import tips as _tips
@@ -565,144 +566,7 @@ def _scenario_jucm(synth_fingerprint: str, _ucm) -> bytes:
 
 # (logdata — moved to ucm_app/logdata.py)
 
-# ---------------------------------------------------------------------------
-# Dashboards (cached)
-# ---------------------------------------------------------------------------
-
-#: The fallback a log opens with when no suggestion can be computed for it
-#: (see ``_dashboard_suggestions``, whose Overview normally seeds the first
-#: dashboard). Deliberately log-agnostic: every metric here needs no
-#: activity parameter, so it works on any log.
-_DEFAULT_DASHBOARD_SPECS: List[Dict[str, Any]] = [
-    {"id": "d-dur", "title": "Case duration", "metric": "duration",
-     "agg": "avg", "viz": "kpi"},
-    {"id": "d-med", "title": "median case duration", "metric": "duration",
-     "agg": "median", "viz": "kpi"},
-    {"id": "d-rework", "title": "Rework rate", "metric": "rework",
-     "viz": "kpi"},
-    {"id": "d-events", "title": "avg events per case",
-     "metric": "eventCount", "agg": "avg", "viz": "kpi"},
-    {"id": "d-wip", "title": "Work in progress over time", "metric": "wip",
-     "agg": "avg", "viz": "bar"},
-    # Weekday, not variant: a real log has hundreds of variants (164 on
-    # ClaimsPaymentLog), and a starter widget should be legible on any
-    # log rather than render a wall of two-pixel bars.
-    {"id": "d-dur-weekday", "title": "avg duration by weekday",
-     "metric": "duration", "agg": "avg", "viz": "bar",
-     "segment": {"rows": "weekday"}},
-]
-
-
-@st.cache_data(show_spinner="Grouping cases into behavioural variants...", ttl=_CACHE_TTL)
-def _behaviour_clustering(log_bytes: bytes, log_kind: str, csv_columns,
-                          noise_threshold: float, filter_spec: Tuple,
-                          _file_hash: str, prune_spec: Tuple = ()):
-    """The concurrency-aware variant clustering, for the Dashboards view.
-
-    The same call the Scenarios view makes — same cached tree, same shared
-    replay table, default loop coarsening — so a behavioural variant ``v3``
-    on a dashboard is the ``v3`` of the scenario reports. With the replay
-    table already built for the Model view this is a regrouping of parses,
-    not another replay.
-    """
-    log, tree = _model_tree(
-        log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
-        _file_hash, prune_spec,
-    )
-    parses = _parse_table(log_bytes, log_kind, csv_columns, noise_threshold,
-                          filter_spec, _file_hash, prune_spec=prune_spec)
-    return _clustering_mod.cluster(log, tree, parses=parses)
-
-
-@st.cache_data(show_spinner="Preparing dashboard data...", ttl=_CACHE_TTL)
-def _fact_table(log_bytes: bytes, log_kind: str, csv_columns,
-                log_name: str, filter_spec: Tuple, _file_hash: str,
-                behaviour_noise: Optional[float] = None,
-                prune_spec: Tuple = (), handover_fp: str = "",
-                _handover=None, cost_columns: Tuple = (),
-                currency: str = "", calendar_json: str = ""):
-    """The per-case fact table the Dashboards view computes over.
-
-    ``calendar_json`` is the business calendar on the working clock (every
-    duration metric then counts working time, #175 stage 2), else ``""``.
-
-    ``behaviour_noise`` is the miner's noise threshold when the cases'
-    **behavioural variants** should ride along as a segment axis, else
-    ``None`` (the replay was skipped for this log). It is the threshold and
-    not the clustering itself because the variants are relative to the
-    mined tree: the threshold, with the log and its filter, is what
-    determines them, so it is what belongs in the cache key.
-
-    ``_handover`` is the mined hand-over network (``None`` when the user has
-    not asked for it), whose per-case figures become the table's hand-over
-    columns (docs/handover_dashboard.md); ``handover_fp`` stands in for it
-    in the cache key.
-
-    Cached on the log + filter, not on any widget: the browser recomputes
-    every widget itself, so this runs once per (log, filter) rather than once
-    per interaction. The dashboard measures the same filtered log the Model
-    view mines. Sub-second on the logs the app ships (see docs/dashboards.md).
-    """
-    from pm4py_ucm.algo.dashboards import build_fact_table
-
-    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
-                          _file_hash)
-    if prune_spec and prune_spec[2] and behaviour_noise is not None:
-        # Pruning that drops cases: the dashboards measure the same cases
-        # as the Model view. (A pruning in force implies the replay ran,
-        # hence a noise threshold here.)
-        df = _without_cases(df, _pruned_tree(
-            log_bytes, log_kind, csv_columns, behaviour_noise, filter_spec,
-            prune_spec, _file_hash)[2])
-    behaviour = None
-    if behaviour_noise is not None:
-        try:
-            behaviour = _behaviour_clustering(
-                log_bytes, log_kind, csv_columns, behaviour_noise,
-                filter_spec, _file_hash, prune_spec)
-        except Exception:
-            # The dashboard is still worth having without the extra axis.
-            behaviour = None
-    # Named by the file's stem, as the exported pipeline names it (#265):
-    # the two pages carry the same heading.
-    return build_fact_table(df, log_name=Path(log_name).stem,
-                            behaviour=behaviour,
-                            handover=_handover,
-                            cost_columns=list(cost_columns) or None,
-                            currency=currency,
-                            calendar=calendar_json or None)
-
-
-@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
-def _dashboard_suggestions(log_bytes: bytes, log_kind: str, csv_columns,
-                           log_name: str, filter_spec: Tuple,
-                           _file_hash: str,
-                           behaviour_noise: Optional[float] = None,
-                           prune_spec: Tuple = (), handover_fp: str = "",
-                           _handover=None, cost_columns: Tuple = (),
-                           currency: str = "",
-                           calendar_json: str = "") -> str:
-    """Dashboards proposed from the log itself, as JSON (``"[]"`` if none).
-
-    Takes ``_fact_table``'s own arguments rather than the table, so the key
-    determines the result by construction: the suggestions name this
-    filtered log's activities and attributes, and one served for another
-    filter would propose widgets over things that are no longer there.
-
-    Best-effort: a log the proposer cannot profile still gets a dashboard
-    (the fixed starter), so a failure here must not take the view down.
-    """
-    from pm4py_ucm.algo.dashboards import suggest_dashboards
-
-    try:
-        table = _fact_table(log_bytes, log_kind, csv_columns, log_name,
-                            filter_spec, _file_hash, behaviour_noise,
-                            prune_spec, handover_fp, _handover,
-                            cost_columns, currency, calendar_json)
-        return _json.dumps(suggest_dashboards(table))
-    except Exception:
-        return "[]"
-
+# (dashboards_ui — moved to ucm_app/dashboards_ui.py)
 
 #: The heat-map palettes (``classic.HEAT_PALETTES``), as the Performance
 #: overlay window names them, and how a caption describes the two that use
@@ -739,62 +603,6 @@ def _heat_colour_words(node_metric, edge_metric, palette=None) -> str:
             if k not in seen:
                 seen.append(k)
     return ", ".join(words[k] for k in seen) or "blue = counts"
-
-
-@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
-def _dashboard_html_cached(_table, specs_json: str, name: str,
-                           renders: Tuple[Tuple[str, str], ...],
-                           storage_key: str, read_only: bool,
-                           theme: str,
-                           model_svg: Tuple[Tuple[str, str], ...],
-                           family_report: str = "",
-                           filter_spec: Tuple = (),
-                           suggestions_json: str = "[]",
-                           behaviour_noise: Optional[float] = None,
-                           handover_svg: str = "") -> str:
-    """The dashboard artifact.
-
-    ``_table`` is underscore-prefixed so Streamlit does not try to hash a
-    FactTable of numpy buffers, which means the remaining arguments have to
-    determine it: whatever the key does not capture, the cache will happily
-    serve from a run with different data.
-
-    ``storage_key`` is the log's file hash, so it identifies the *file* — not
-    the filtered log the fact table is actually built from. ``filter_spec`` is
-    therefore part of the key too. It was not, and the omission was masked
-    only because ``model_svg`` happens to vary with the data as well (through
-    the mined structure and the performer colours); a key should not depend on
-    another argument's incidental correlation to be sound.
-
-    ``behaviour_noise`` is in the key for the same reason: the table's
-    behavioural-variant axis depends on the miner's noise threshold (see
-    ``_fact_table``), and nothing else here does.
-    """
-    from pm4py_ucm.algo.dashboards import dashboard_html
-    import json as _json
-
-    return dashboard_html(
-        _table,
-        specs=_json.loads(specs_json),
-        name=name,
-        renders=dict(renders),
-        storage_key=storage_key,
-        read_only=read_only,
-        # The island is inside an iframe: it can read the OS preference
-        # but not Streamlit's own theme setting, so it has to be told
-        # which one is actually on screen around it.
-        theme=theme,
-        # Both notations as inline SVG, for the session report's model
-        # section (which the browser cannot render itself).
-        model_svg=dict(model_svg),
-        # The mined family's statistics report (empty when none), embedded
-        # in the session report as a Family section.
-        family_report=family_report or None,
-        # The hand-over network for a pinned widget ("" when not mined).
-        handover_svg=handover_svg or None,
-        # Dashboards the page offers behind its Suggest button.
-        suggestions=_json.loads(suggestions_json),
-    )
 
 
 @st.cache_data(show_spinner="Detecting case attributes...", ttl=_CACHE_TTL)
@@ -1858,6 +1666,8 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
     # ... and a Filters draft left behind is about the previous log
     # (``filterwin.DRAFT``; each opening drops the window's widgets).
     st.session_state.pop("_fw_draft", None)
+    # The next log has a different browser registry of applied pin ids.
+    st.session_state.pop("pending_pin", None)
     # ... and the split names one of its attributes.
     st.session_state.pop("cfg_split_attr", None)
     st.session_state.pop("_keep::cfg_split_attr", None)
@@ -1971,6 +1781,8 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     """Seed session_state from a project's config. Returns human notes about
     anything only partially applied."""
     ss = st.session_state
+    # Restoring even the same bytes starts with the project's dashboards.
+    ss.pop("pending_pin", None)
     pr = {}          # restore slot for value=/default= widgets (see _rv)
     notes = []
     # Every parameter bound to one widget in the registry (its key, sticky
@@ -9355,97 +9167,15 @@ if _view == "Organisation":
         split_attribute=split_attribute))
 
 # ===== Dashboards view =====================================================
-if _view == "Dashboards":
-    st.caption(
-        "Build widgets from a metric catalog over this log — filter, "
-        "segment by resource / time / case attribute, set targets, and "
-        "drill into any cell. **✦ Suggest** proposes whole dashboards from "
-        "the log itself, each widget with its reason. Everything below is computed **in your "
-        "browser** from a compact snapshot of the log, which is why the "
-        "exported HTML stays interactive offline: the export is this "
-        "same view."
-    )
-    # Custom metrics are written in ƒ: its reference, one click away. Sized
-    # to its label: in a narrow column it wrapped to three lines at 1024 px.
-    with st.popover("ƒ reference", icon=":material/menu_book:",
-                    width="content",
-                    help="The ƒ language of custom metrics: every "
-                         "function and operator, with examples."):
-        _filterui.formula_reference()
+# Widgets over the filtered log, computed in the browser. The view and its
+# cached functions are ucm_app/dashboards_ui.py (#313, the first view that
+# was script body); here, what the script hands it and what it keeps: the
+# fact table the page was built from (``_ft``, read by the parity corpus).
 
-    # Behavioural variants come from the replay the Model view already
-    # ran; when the user skipped that replay there is nothing to regroup,
-    # and the dashboard simply has no such axis.
-    _bv_noise = float(noise_threshold) if _replay_ok else None
-    # The hand-over network, when the Organisation view mined it or a saved
-    # dashboard uses it: its per-case figures join the fact table (the
-    # ``handover*`` metrics, the Hand-over of work suggestion) and its SVG
-    # serves a pinned widget. Otherwise offer to mine it here.
-    _ho_net, _ho_fp = _handover_net_for_dashboard(
-        mined, log_bytes, log_kind, csv_columns, noise_threshold,
-        filter_spec, prune_spec, resource_attribute, file_hash,
-        cost_columns, clock_calendar_json)
-    if (_ho_net is None and resource_attribute.strip() and mined is not None
-            and not split_attribute):
-        if st.button("Mine the hand-over network", key="ho_mine_dash",
-                     help="Adds the hand-over metrics (hand-offs, "
-                          "performers and delays per case) to the catalog, "
-                          "proposes a Hand-over of work dashboard, and lets "
-                          "the network be pinned. Replays each distinct "
-                          "sequence once more; cached afterwards."):
-            st.session_state[_handover_flag(file_hash)] = True
-            st.rerun()
-    try:
-        _ft = _fact_table(log_bytes, log_kind, csv_columns, log_name,
-                          filter_spec, file_hash, _bv_noise, prune_spec,
-                          _ho_fp, _ho_net, cost_columns, currency,
-                          clock_calendar_json)
-    except Exception as exc:
-        st.error(
-            f"Could not prepare dashboard data: {type(exc).__name__}: {exc}"
-        )
-        with st.expander("Show technical details"):
-            st.code(traceback.format_exc(), language="text")
-        st.stop()
 
-    if _ft.sampled:
-        st.warning(
-            f"This log is too large to send to the browser whole, so the "
-            f"dashboard is computed from a random sample of "
-            f"{_ft.n_cases:,} of {_ft.sampled_from:,} cases. Every value "
-            f"below is an estimate."
-        )
-    if _ft.dropped_events:
-        st.warning(
-            f"{_ft.dropped_events:,} events were excluded because their "
-            f"timestamp could not be parsed."
-        )
-
-    # Model widgets and the report's model section both render from SVG
-    # now — no PNG is produced here. One SVG per notation serves both: a
-    # data URI for a model widget's <img>, and the raw SVG for the
-    # report's zoom/pan viewer. The render is cached per style, so both
-    # notations cost one render each rather than one per rerun.
-    _renders: Dict[str, str] = {}
-    _model_svgs: Dict[str, str] = {}
-    # Same heat-map settings the Model view renders with, so a model pinned to
-    # the dashboard keeps its performance overlay (the perf sub-lines ride in
-    # the .jucm; this carries the render-time heat-map colour/thickness).
-    _dash_heat = _model_heat_kwargs()
-    for _style, _label in (("ucm", "ucm"), ("bpmn", "bpmn")):
-        try:
-            _svg = _render_svg_cached(mined["jucm"], _style, currency=currency,
-                                      **_dash_heat)
-            _model_svgs[_label] = _svg
-            _renders[_label] = (
-                "data:image/svg+xml;base64,"
-                + base64.b64encode(_svg.encode("utf-8")).decode("ascii")
-            )
-        except Exception:
-            # A notation that will not render must not take the whole
-            # dashboard down; the widget falls back to a placeholder.
-            pass
-
+def _dash_family_report() -> str:
+    """The mined family's statistics report for the session report's
+    Family section, "" when no family is mined for this log."""
     # Fold the mined family's statistics report into the session report as
     # a Family section (only when a family has been mined for this log).
     # The report is a self-contained HTML doc (families/report.py); the
@@ -9461,85 +9191,15 @@ if _view == "Dashboards":
         )
         if _fr_bytes is not None:
             _family_report_html = _fr_bytes.decode("utf-8")
+    return _family_report_html
 
-    # The log's first dashboard opens on the proposer's Overview — widgets
-    # chosen for this log — rather than on a fixed starter. It is only a
-    # seed: a dashboard set already saved in the browser, or restored from a
-    # project, wins.
-    _sugg_json = _dashboard_suggestions(log_bytes, log_kind, csv_columns,
-                                        log_name, filter_spec, file_hash,
-                                        _bv_noise, prune_spec, _ho_fp,
-                                        _ho_net, cost_columns, currency,
-                                        clock_calendar_json)
-    _sugg = _json.loads(_sugg_json)
-    _specs_json = _json.dumps(_sugg[0]["specs"] if _sugg
-                              else _DEFAULT_DASHBOARD_SPECS)
-    # The hand-over network, when the Organisation view mined it or a saved
-    # dashboard pins it (see _handover_svg_for_dashboard).
-    _ho_dash_svg = _handover_svg_for_dashboard(_ho_net, currency)
-    _html = _dashboard_html_cached(
-        _ft, _specs_json, "Overview",
-        tuple(sorted(_renders.items())), file_hash, False, _theme,
-        tuple(sorted(_model_svgs.items())),
-        _family_report_html,
-        # The fact table is built from the FILTERED log; the file hash above
-        # only identifies the file. Without this the cache can serve a
-        # dashboard built from a different filter's data.
-        filter_spec,
-        _sugg_json,
-        # The behavioural variants are relative to the pruned tree.
-        (_bv_noise, prune_spec),
-        handover_svg=_ho_dash_svg,
-    )
 
-    # A pin carries a fresh id per click, so it must not reach the cache
-    # key — it would miss every time and rebuild a 1 MB document for
-    # nothing. Splice it into the cached config instead. The island skips
-    # ids it has already applied, so re-sending the same one across
-    # reruns is harmless; it stays until the log or the theme changes.
-    _pin = st.session_state.get("pending_pin")
-    if _pin:
-        _html = _html.replace(
-            '"pendingPin":null',
-            '"pendingPin":' + _json.dumps(_pin, separators=(",", ":"))
-                              .replace("</", "<\\/"),
-            1,
-        )
-
-    # Restore generation: bumped when the bridge writes a resumed project's
-    # dashboards into localStorage (see _run_dashboards_bridge). Appended as an
-    # HTML comment so the island's srcdoc changes exactly once per restore,
-    # forcing the (otherwise-cached, unchanged) iframe to reload and re-read the
-    # freshly written registry — without which a same-log resume would leave the
-    # on-screen island stale until the user navigates away and back.
-    _dash_gen = int(st.session_state.get("_dash_gen", 0))
-    if _dash_gen:
-        _html = _html + f"\n<!-- dash-restore-gen:{_dash_gen} -->"
-
-    # The island owns its own scrolling; a fixed height keeps the page
-    # from growing an outer scrollbar around an inner one.
-    _embed_html(_html, height=760, scrolling=True)
-
-    with st.expander("About these numbers"):
-        st.markdown(
-            f"""
-**Data.** {_ft.n_cases:,} cases · {_ft.n_events:,} events ·
-{len(_ft.activities)} activities ·
-{"interval log (service and waiting times available)"
- if _ft.interval_log else
- "single-timestamp log (service/waiting times need a `start_timestamp` "
- "column; sojourn times work on any log)"}.
-
-**Where the widgets live.** Widgets you add are saved **in this
-browser**, not on the server — the view is an embedded page and cannot
-write back to Streamlit. They survive a reload and a re-mine, and are
-kept per log. Clearing site data clears them.
-
-**Semantics.** Missing values leave the denominator rather than counting
-as zero, percentiles interpolate linearly (matching the model overlays
-and family reports), and activity time metrics are case-weighted — see
-[docs/metrics.md](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md)
-and
-[docs/dashboards.md](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/dashboards.md).
-            """
-        )
+if _view == "Dashboards":
+    _ft = _dashui.view(_dashui.Inputs(
+        log=_log_here,
+        mined=mined, noise_threshold=noise_threshold, prune_spec=prune_spec,
+        resource_attribute=resource_attribute, cost_columns=cost_columns,
+        currency=currency, clock_calendar_json=clock_calendar_json,
+        split_attribute=split_attribute, replay_ok=_replay_ok,
+        theme=_theme, model_heat=_model_heat_kwargs(),
+        family_report=_dash_family_report))

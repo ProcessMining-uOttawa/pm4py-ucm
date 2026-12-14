@@ -365,3 +365,91 @@ def test_the_bundles_check_lists_what_the_bundle_holds():
     assert set(bundle_table["Column"]) == set(actual.columns)
     cost_row = bundle_table.set_index("Column").loc["cost:model"]
     assert cost_row["Treatment"] == "kept (cost)"
+
+
+# ---- the fact table the script keeps (#313, the Dashboards view) ----------------
+
+def _facts_harness():
+    """The app, with what it holds as ``_ft`` at the end of each run: the
+    table's size, or nothing. The value of the run before is forgotten
+    first, so that a run that computes none cannot pass for one that
+    did."""
+    source = f"""import runpy
+import streamlit as st
+st.session_state.pop('facts', None)
+out = runpy.run_path({str(APP)!r})
+if out.get('_ft') is not None:
+    st.session_state['facts'] = (out['_ft'].n_cases, out['_ft'].log_name)
+"""
+    return AppTest.from_string(source, default_timeout=300)
+
+
+def _cases(n, worker="River"):
+    rows = ["case,step,end,worker,start"]
+    for i in range(1, n + 1):
+        for j, step in enumerate("AB"):
+            rows.append(f"c{i:02d},{step},2026-03-02 1{j}:30,{worker},"
+                        f"2026-03-02 1{j}:00")
+    return ("\n".join(rows) + "\n").encode()
+
+
+def _on_dashboards(at, name, data):
+    doc = ProjectDoc(LogRef("upload", name, "csv", "", COLS),
+                     {"active_view": "Dashboards"})
+    loaded, (lname, payload) = load(save_bundle(doc, name, data))
+    at.session_state["pending_project"] = dict(
+        config=loaded.config, log_bytes=payload, log_name=lname,
+        log_source="upload", csv_columns=loaded.log.csv_columns)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    return at
+
+
+def test_the_fact_table_is_this_project_s_and_only_on_the_dashboards():
+    """The Dashboards view returns its table and the script keeps it as
+    ``_ft`` (the parity corpus reads it there). Two projects in one
+    session: each run holds its own log's table; another view holds
+    none, and computes none."""
+    at = _facts_harness()
+    _on_dashboards(at, "six.csv", _cases(6))
+    assert at.session_state["view"] == "Dashboards"
+    assert at.session_state["facts"] == (6, "six")
+    _on_dashboards(at, "nine.csv", _cases(9, worker="Lake"))
+    assert at.session_state["facts"] == (9, "nine")
+    at.session_state["goto_view"] = "Model"
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["view"] == "Model"
+    assert "facts" not in at.session_state
+
+
+def _pin_in_the_page(at):
+    import json
+    import re
+    pages = [f.proto.srcdoc for f in at.get("iframe")
+             if 'id="pm-data"' in f.proto.srcdoc]
+    assert len(pages) == 1
+    return json.loads(re.search(r'id="pm-data">(.*?)</script>', pages[0],
+                                re.S).group(1))["pendingPin"]
+
+
+@pytest.mark.parametrize("cases", [8, 12])
+def test_a_pin_waiting_for_one_project_is_not_made_in_the_next(cases):
+    """A widget pinned from the Model view waits in the session for the
+    Dashboards page. It went on waiting through the opening of another
+    project, whose page then made the widget (the review of #333), on
+    another log (12 cases) and on the same one (8)."""
+    at = _facts_harness()
+    _on_dashboards(at, "a.csv", _cases(8))
+    pin = {"id": "old", "dashboard": "Overview",
+           "spec": {"id": "pin-old", "metric": "duration", "viz": "model",
+                    "title": "Old model"}}
+    at.session_state["pending_pin"] = pin
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    # An ordinary rerun still delivers it.
+    assert _pin_in_the_page(at) == pin
+    _on_dashboards(at, "b.csv", _cases(cases))
+    assert _pin_in_the_page(at) is None
+    assert "pending_pin" not in at.session_state
+
