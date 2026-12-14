@@ -149,6 +149,14 @@ def _organisation(**session):
     return at
 
 
+def _asked_for_the_network():
+    """The session key the view sets for this log (by name: the harness's
+    session has no list of its keys in every Streamlit version)."""
+    import hashlib
+    from ucm_app.mining import _handover_flag
+    return _handover_flag(hashlib.sha256(_csv()).hexdigest()[:16])
+
+
 def test_the_organisation_view_imports_without_the_app():
     """The goal #313 measures: the module of a view imports by itself."""
     import importlib
@@ -167,9 +175,7 @@ def test_the_organisation_view_draws_from_what_it_is_handed():
     assert shown["Performers"] == "4"
     assert int(shown["Hand-offs"].replace(",", "")) > 0
     # Opening the view is the request to mine the network, for this log.
-    flags = [k for k in at.session_state.filtered_state
-             if str(k).startswith("ho_mined::")]
-    assert len(flags) == 1
+    assert at.session_state[_asked_for_the_network()] is True
     assert any("Rates & calendar" in tab.label for tab in at.tabs)
 
 
@@ -179,5 +185,4 @@ def test_the_organisation_view_says_what_it_cannot_do():
     assert not at.metric
     at = _organisation(split="case:region")
     assert any("Not available on a split model" in i.value for i in at.info)
-    assert not [k for k in at.session_state.filtered_state
-                if str(k).startswith("ho_mined::")]
+    assert _asked_for_the_network() not in at.session_state
