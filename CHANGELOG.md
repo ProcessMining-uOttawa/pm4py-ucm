@@ -35,6 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   filter changed named the earlier attribute. Found by reviews of #318
   and #320; present since Next steps (0.10.0a2).
 
+### Added — for maintainers
+
+- **A curriculum catalogue**, `curriculum/topics.toml`: topics that link
+  the in-app missions and the notebook exercises teaching the same
+  subject, so that a change to one is a reason to look at the other. A
+  pilot with one topic, *Hand-over of work*; `tools/curriculum.py --check`
+  and the suite report a link that no longer points at anything, and say
+  what to fix. Nothing in the app or the library reads it
+  (`docs/curriculum.md`, #307).
+
 ### Changed — inside the web app, nothing visible (#305)
 
 - The facts the tutorial's missions read are a function of their own,

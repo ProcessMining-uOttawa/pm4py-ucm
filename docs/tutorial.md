@@ -242,6 +242,11 @@ in the session (the table below). A journey with two browser contexts at
 once holds this
 ([`test_two_learners_at_once_do_not_see_each_other`](../tests/browser/test_journeys_playwright.py)).
 
+A mission may also be named by a topic of the curriculum
+([curriculum.md](curriculum.md)), which links it to the notebook exercises
+on the same subject; renaming or removing it then fails the suite until
+the topic is edited.
+
 One part of a mission is not in its entry: the three missions whose first
 step is opening a log are listed in `tutorial.OPENS_ITS_LOG`, so that
 starting one does not open the claims sample.

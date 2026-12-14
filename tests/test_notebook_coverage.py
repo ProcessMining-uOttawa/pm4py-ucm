@@ -117,6 +117,17 @@ def test_outputs_carry_no_local_paths():
         assert not found, f"{path.name}: local paths in outputs: {found[:3]}"
 
 
+def test_a_cell_id_names_one_cell_in_its_notebook():
+    """The exercises' cells are found by id, here and by the curriculum
+    (``curriculum/topics.toml``): an id on two cells would lead to either,
+    and a dict keyed by id hides the second."""
+    for path in sorted(DEMO.glob("*.ipynb")):
+        ids = [c["id"] for c in json.loads(
+            path.read_text(encoding="utf-8"))["cells"] if c.get("id")]
+        twice = sorted({i for i in ids if ids.count(i) > 1})
+        assert not twice, (path.name, twice)
+
+
 def test_every_notebook_has_its_exercises():
     """#267. Each notebook has at least two exercises (the main tutorial
     seven), and each exercise is three cells: the question with its answer
