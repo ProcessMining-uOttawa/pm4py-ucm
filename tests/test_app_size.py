@@ -15,10 +15,10 @@ PKG = ROOT / "web" / "ucm_app"
 APP = PKG / "app.py"
 
 #: The app script's ceiling, in lines: a little above its size when this
-#: was last lowered (11,158 after the Next steps interface left, #312), so
-#: that comments, annotations and clearer orchestration fit. Lower it after
+#: was last lowered (9,945 after the Filters window left, #312), so that
+#: comments, annotations and clearer orchestration fit. Lower it after
 #: each extraction. A planning target, not a test: 500 to 1,500 lines.
-APP_LINES = 11_220
+APP_LINES = 10_010
 #: Uses of ``globals()`` in the app script: two, neither to compute a fact
 #: (#317). None elsewhere in the package.
 APP_GLOBALS = 2
@@ -32,12 +32,14 @@ LONG_FUNCTIONS = {
     ("app.py", "_save_window"): "project save, #314",
     ("app.py", "_column_mapper"): "the column mapper, #312",
     ("app.py", "_mine_family"): "a cached computation with its progress",
-    ("app.py", "_fw_privacy_tab"): "the Filters window, #312",
     ("app.py", "_apply_project_config"): "project restore, #314",
     # Moved whole out of the script (#309): cutting them up is a change of
     # its own, with the tutorial's journeys as its check.
     ("tutorial_ui.py", "_tut_dialog"): "the Tutorial window, three tabs",
     ("tutorial_ui.py", "_tut_strip"): "the mission strip, its two states",
+    # Moved whole with the Filters window (#312).
+    ("filterwin_ui.py", "_fw_privacy_tab"):
+        "the Privacy tab: its switches, its table and the smallest group",
     # Modules moved out of V6 as they were (#196).
     ("logdata.py", "_apply_log_filters"):
         "every filter stage in its order, which a test holds to the "

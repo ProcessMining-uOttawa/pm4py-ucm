@@ -126,3 +126,8 @@ _BRIDGES_INLINE = "_bridges_inline"
 #: the window, dropped by its Close and by a button that leaves it, in
 #: app.py and in guide_ui.py.
 _SAVE_OPEN = "_save_open"
+
+#: The performer choice (*Log columns & costs…*): the two built-in
+#: attributes, and the entry that asks for another one by name.
+_RES_BUILTIN = ["org:role", "org:resource"]
+_RES_OTHER = "Other..."

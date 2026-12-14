@@ -1,0 +1,78 @@
+# Session keys and their owners
+
+What the web app keeps in the session (`st.session_state`), key by key:
+who may write it, who reads it, how long it lives and what resets it.
+Part of the maintainability plan (#305): every pull request that moves a
+feature out of the app script adds the keys it touches here, and the page
+is reviewed as a whole in #315, with the keys no extraction touched.
+
+A key is **owned** by the code that may write it. The modules of
+`web/ucm_app/` are imported once and shared by every session, so nothing
+of a session is kept in a module variable
+(`tests/test_app_size.py` holds that): it is all here.
+
+The **About** column says what a value describes. A value about a log must
+say which log, and which filter and columns when it depends on them, or be
+dropped when they change: two defects of 0.10 were values that outlived
+the log they described (#319).
+
+All keys are per browser session. A key is saved in a project only where
+the last column says so.
+
+## The tutorial
+
+The `_tut_*` functions named here are in
+[`tutorial_ui.py`](../web/ucm_app/tutorial_ui.py); see
+[tutorial.md](tutorial.md).
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `_tut` | the session | The learner's progress and the running mission: a plain dict (`tutorial.new_state`). | `_tut_state` (created on first use), the callbacks of the strip and the window through the functions of `tutorial.py`, `_tut_tick`, the tutorial bridge (the browser's copy, once per page load). | Every `_tut_*` function; `_save_window` (the *Include my tutorial progress* box). | The session. Replaced by a new state on *Reset my progress…*, here or in another tab of the browser. |
+| `_tut_views` | a log (keyed by its hash) | The views seen, per log: `{log hash: set of view names}`. | `_tut_note_view` only. | `_tut_facts` (the fact `views_seen`). | The session; never reset, a reset of the progress included. Another log has its own set. |
+| `_tut_saved_hash` | a log (it is the hash) | The hash of the log whose project was last saved here. | `_remember_saved` (a project download's callback). | `_tut_facts` (the fact `ever_saved`). | The session; never reset. It stops counting when another log is opened, since it is compared with the open log's hash. |
+| `_tut_dash` | a log (it names the hash) | The dashboard mission's baseline: `{"log", "armed", "before"}`. | `_tut_arm_dashboards` only (the rule is `tutorial.dashboard_baseline`). | The same function (the fact `dashboards_before`). | From the first run of the dashboard mission. Removed when that mission starts (`_tut_start`); started again on another log. Left in place, unread, when the mission ends. |
+| `_tut_facts_last` | a run | The facts of the last tick. | `_tut_tick` only, on every run. | `_tut_strip`, `_tut_answer`. | Replaced on every run. |
+| `_tut_requested` | a run | The Tutorial window is asked for. | `_tut_ask` (the button, the strip, the invitation). | The script, which opens the window, one window at a time. | One run: removed when read. |
+| `_tut_pending` (`PENDING`) | a run | The progress an opened project carried, as text. | The script, when a project is applied. | `_tut_tick`, which takes it in. | Until the next tick. |
+| `_tut_check`, `_tut_recheck` (`RECHECK`) | a run | *Check again* was clicked; the dashboards count the app knew then. | `_tut_check`; `_tut_tick`. | `_tut_tick`; the dashboards bridge, which runs the app once more when the count differs. | One run; the second until the bridge answers. |
+| `_tut_just_done`, `_tut_new_badge`, `_tut_celebrate` | the session | The mission this run completed, the badge it earned, and when (for the balloons). | `_tut_tick`. | `_tut_strip`. | Until another mission starts, is left, or the progress is reset; the time for four seconds. |
+| `_tut_collapsed` | the session | The strip is folded. | The strip's own button; `_tut_start` unfolds it. | `_tut_strip`. | The session. |
+| `_tut_browser_read` | the session | This browser's copy was read (once per page load). | The tutorial bridge's fragment and the window's own bridge. | The same. | The session. |
+| `_tut_clear`, `_tut_reset_ack` | the session | A reset made here, to clear this browser's copy; a reset made in another tab, already followed. | *Reset my progress…*; `_tut_other_tab_reset`. | The bridges. | The session; replaced at each reset. |
+| `_tut_sid`, `_tut_rev`, `_tut_rev_for` | the session | The order of this session's bridge renders: its id and a number that grows when what is to be kept changes. | `_tut_bridge_rev` only. | The bridges, so that a stale render writes nothing back. | The session. |
+| `_tut_upload_n`, `_tut_loaded`, `_tut_loaded_n` | the session | The uploader's generation (a reset gives a new, empty one), the file last loaded and what it added. | The window. | The window. | The session; the two last are removed by a reset. |
+| `tut_name` | the session | The learner's name as typed: a widget key. | The window's text input. | The window. | Removed after a load or a reset, so that the input shows the state's name. |
+| `_tut_wide_hash` | a log (it is the hash) | The log the wide sample was converted to in this session. | The script, at the conversion. | `_tut_sample_label` (in the script). | Removed when another table is converted. |
+| `dash_bridge_nonce` | the session | Asks the dashboards bridge to read the browser again. Owned by the dashboards. | Here, `_tut_check` and `_tut_start` (the dashboard mission) add one to it. | The dashboards bridge. | The session. |
+| `dashboards_snapshot` | a log (`_dash_snapshot_fh` names it) | The browser's dashboards for the open log, as a project stores them. | The dashboards bridge (`_run_dashboards_bridge`): owned there, not by the tutorial. | Here, `_tut_facts`, for a count before the view bar; elsewhere the Save… window, Next steps and the hand-over dashboards. | Set to nothing when another log opens, until the bridge answers for it. |
+
+## Next steps
+
+See [next_steps.md](next_steps.md); the interface is
+[`guide_ui.py`](../web/ucm_app/guide_ui.py).
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `_guide_views_seen` | the session | The views shown in this session, on any log: a set. | The script, once the view bar is drawn. | `_guide_facts` (the fact `views_seen`). | The session; never reset, another log included. |
+| `_guide_ever_saved` | the session | A project was saved or opened here. | `_remember_project` (a project download's callback; the Open window when it opens a project). | `_guide_facts` (the facts `ever_saved`, `saved`). | The session; never reset. |
+| `_guide_saved_fp` | the settings | The fingerprint of the settings when that happened. | `_remember_project`. | `_guide_facts` (the fact `saved`). | Replaced at each save or opening. |
+| `_guide_cfg_fp` | the settings | The fingerprint of the settings as they are. | The script, after gathering the project's settings. | `_remember_project`, `_guide_facts`. | Replaced on every run with a log. |
+| `_guide_split_verdict` | a log with its filter and columns (it names them) | The split advisor's first suggestion: `(attribute, verdict, what it ran on)`, the last being the filter, the log's hash and its column mapping (`guide.population`). | The script, when the Split window opens; removed there when the advisor suggests nothing or fails. | `_guide_facts` (the fact `split_verdict`) and the Split window's panel, both through `guide.verdict_for`: only while the filter, the log and the columns are those it ran on. | Kept in the session, but silent once the filter, the log or the columns change; replaced when the advisor runs again. |
+| `_guide_facts_last` | a log with its filter and columns | The facts computed under the view's title. | The script, on every run with a log. | `_guide_inline` (the panels of the views and of the windows). | Replaced on every run with a log; a run without one leaves the last in place. |
+| `_guide_facts_for` | a log with its filter and columns (it is their name) | What those facts are about: the filter, the log's hash and its column mapping (`guide.population`). | The script, with `_guide_facts_last`. | `_guide_inline`. A panel shows nothing when the open log is another one (a window drawn in the run that opens a log). The Split window's panel also wants the same filter and columns, and shows the verdict of the run it opens in: the advisor has just run, and the kept facts are those of the run before. | As `_guide_facts_last`. |
+
+## The Filters window
+
+[`filterwin_ui.py`](../web/ucm_app/filterwin_ui.py) (#312), beside its
+logic in `filterwin.py`.
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `flt_committed` (`filterwin.COMMITTED`) | a log (`_filter_log_fh` names it) | The filters in force: a plain dict, the window's tabs as keys. | `_filter_apply` (the window's Apply), a project being opened, the Privacy switch. | The script, which builds `filter_spec` from it; the window, to seed its draft; a project being saved. | Dropped when another log opens. Saved in a project, as `filter_spec`. |
+| `_filter_log_fh` | the session | The hash of the log the committed filters are for. | The script, on each run with a log. | The script. | Replaced when another log opens. |
+| `_fw_draft` (`filterwin.DRAFT`) | a log, while the window is open | The window's draft: `filters`, the two one-click reductions and the smallest group. | `_filter_open`, then every widget of the window through its callback. | The window. | Removed by Apply, Cancel and closing the window. |
+| `_fw_tab` (`filterwin.TAB`) | the session | The open tab of the window. | The window's tab buttons; a Next steps card or a mission that opens a tab. | The window. | The session. |
+| `_activity_cap`, `_variant_cap` | a log (they name its activities and cases) | The two one-click reductions. | The reduction buttons; Apply; a project being opened. | The script, for `filter_spec`; the window. | Dropped when another log opens. Saved in a project. |
+| `cfg_privacy_min_group` | the settings | The export check's smallest group. | Apply (the Privacy tab edits a draft of it); a project being opened. | `min_group()`, for the export check and the notes beside a comparison. | The session. Saved in a project. |
+| `fw_*` (`_FW_WIDGETS`) | the window, while it is open | The window's widgets: each is seeded from the draft before it is drawn. | The widgets. | Their callbacks, which write the draft. | Dropped by Reset, Cancel, Apply and each opening, so that the next draw seeds them again. |
+| `_filter_requested` | a run | The window is asked for (a Next steps card, a mission's button). | `guide_ui.do`, `tutorial_ui._tut_go`. | The script, which opens the window. | One run: removed when read. |

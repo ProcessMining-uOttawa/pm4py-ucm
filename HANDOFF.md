@@ -240,6 +240,16 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `ucm_app/assets/svg_viewer.html` and `app.css`, read by
   `assets.text(name)` on their modification time (no restart needed
   after editing one); tests read the files, not the script.
+- **The Filters window** (#312): `ucm_app/filterwin_ui.py`, 36
+  definitions moved under their names (`window`, `open_drafts`,
+  `min_group`, `privacy_switch`, `formula_reference` for the script). It
+  already took what it needs as one mapping (`ctx`), so no host record.
+  `_image` moved to `ui.py`; `_RES_BUILTIN` / `_RES_OTHER` to
+  constants.py. Its cached functions are plain imports from `logdata`
+  (no test replaces them; look one up at call time if a test must).
+  `tests/test_v7_windows.py` draws a window alone on the 37-case log.
+  **Session keys are one page now, `docs/session_keys.md`**, with what
+  each value is about: add a moved feature's keys there.
 - **Next steps' interface** (#312, first step): `ucm_app/guide_ui.py`
   holds `_guide_inline`, `_guide_do`, `_guide_card`, `_guide_grid`,
   `_guide_dialog` under their names, with `inline`, `dialog`, `do` as the

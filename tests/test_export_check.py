@@ -344,7 +344,10 @@ def test_the_bundles_report_is_not_reused_for_other_settings(monkeypatch):
     function = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
                     and n.name == "_bundle_export_check")
     fake = SimpleNamespace(session_state={}, spinner=lambda _: nullcontext())
-    ns = {"st": fake, "hashlib": hashlib, "_min_group": lambda: 5}
+    # The smallest group is read through the Filters window's module
+    # since #312 (it is edited in that window's Privacy tab).
+    ns = {"st": fake, "hashlib": hashlib,
+          "_filterui": SimpleNamespace(min_group=lambda: 5)}
     exec(compile(ast.Module(body=[function], type_ignores=[]), str(path),
                  "exec"), ns)
     seen = [ns["_bundle_export_check"](*args).columns.set_index("column")

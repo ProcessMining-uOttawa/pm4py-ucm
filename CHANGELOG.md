@@ -101,6 +101,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in each window, a card's button) is `ucm_app/guide_ui.py`, the first
   step of #312: every window ends with that panel, so it had to leave
   the script before the windows can. `app.py` is 11,158 lines.
+- The Filter the log… window is `ucm_app/filterwin_ui.py`, beside its
+  logic (#312); `app.py` is 9,945 lines. The session's keys and their
+  owners are one page, `docs/session_keys.md`, which says of each value
+  what it is about.
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small
