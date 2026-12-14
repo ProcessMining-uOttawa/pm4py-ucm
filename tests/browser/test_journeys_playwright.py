@@ -671,15 +671,17 @@ def test_two_learners_at_once_do_not_see_each_other(browser, app_url,
                                                     tmp_path):
     """Two browsers on one server at the same time (#309): the tutorial's
     code is in a module that every session shares, so nothing of a learner
-    may live in it. One answers a question on the claims sample; the other,
-    with no log open, loads a progress file and then resets. Neither sees
-    the other's log, mission or progress. (Two tabs of one browser share
-    its storage and test synchronisation; two contexts test separation.)"""
+    may live in it. One works on the claims sample; the other first has no
+    log, then the converted wide table. Each has its own question, log,
+    learner and stored progress, and a reset in one leaves the other as
+    it was. (Two tabs of one browser share its storage and test
+    synchronisation; two contexts test separation.)"""
     import re
     import sys
     from pathlib import Path
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "web"))
     from ucm_app import tutorial as t
+    from tests.browser import test_tutorial_missions_playwright as missions
 
     def learner():
         ctx = browser.new_context(viewport={"width": 1440, "height": 1000})
@@ -691,6 +693,36 @@ def test_two_learners_at_once_do_not_see_each_other(browser, app_url,
         text = p.evaluate("k => localStorage.getItem(k)", TUT_KEY)
         return t.load(text.encode("ascii")) if text else None
 
+    def wait_done(p, expected):
+        """Until the browser's copy holds exactly these missions: a file
+        is there from the first event on, before a mission is done."""
+        deadline = time.monotonic() + 60
+        while True:
+            got = stored(p)
+            if got is not None and sorted(got["done"]) == sorted(expected):
+                return got
+            assert time.monotonic() < deadline, got
+            p.wait_for_timeout(250)
+
+    def window(p, tab=None):
+        """The Tutorial window, from the button beside Next steps (a log
+        is open: the start page's invitation is not there)."""
+        opener = p.locator('[class*="st-key-tut_btn_"] button:visible')
+        opener.first.wait_for(timeout=120000)
+        _idle(p)
+        tabs = p.get_by_role("tab", name="My journey")
+        _click_until(p, opener, tabs)
+        if tab:
+            tabs.first.click()
+
+    def labels(strip, mission_id):
+        buttons = strip.locator(
+            f'[class*="st-key-tut_ans_{mission_id}_0_"] button')
+        buttons.first.wait_for(timeout=120000)
+        return [x.inner_text().strip() for x in buttons.all()]
+
+    theirs_file = _progress_file(tmp_path)
+    their_id = t.load(theirs_file.read_bytes())["learner"]
     ctx_a, a = learner()
     ctx_b, b = learner()
     try:
@@ -704,47 +736,112 @@ def test_two_learners_at_once_do_not_see_each_other(browser, app_url,
         assert "0 of" in count_b.first.inner_text()
         assert not b.locator(".st-key-tut_strip").count()
 
-        # B loads someone's progress while A opens the sample and answers.
-        b.locator(TUT_UPLOAD).set_input_files(str(_progress_file(tmp_path)))
+        # B, with no log, loads someone's progress while A opens the sample.
+        b.locator(TUT_UPLOAD).set_input_files(str(theirs_file))
         b.get_by_text("Loaded: 1 mission").first.wait_for(timeout=60000)
         _open_claims(a)
-        answers = strip_a.locator(
-            '[class*="st-key-tut_ans_open_sample_0_"] button')
-        answers.first.wait_for(timeout=120000)
-        _idle(a)
-        _click_until(a, answers.filter(has_text=re.compile(r"^\s*5,600\s*$")),
-                     strip_a.get_by_text("Mission complete"))
-        a.wait_for_function(
-            "k => (localStorage.getItem(k) || '').startsWith('PM4Py-UCM')",
-            arg=TUT_KEY, timeout=60000)
-        b.wait_for_function(
-            "k => (localStorage.getItem(k) || '').startsWith('PM4Py-UCM')",
-            arg=TUT_KEY, timeout=60000)
-
-        # Each holds its own mission, under its own learner.
-        mine, theirs = stored(a), stored(b)
-        assert list(mine["done"]) == ["open_sample"]
-        assert list(theirs["done"]) == ["rename"]
-        assert mine["learner"] != theirs["learner"]
+        asked_a = labels(strip_a, "open_sample")
+        assert "5,600" in asked_a
+        assert wait_done(b, ["rename"])["learner"] == their_id
         count_b.filter(has_text="1 of").first.wait_for(timeout=60000)
-        # B still has no log and no mission above its page.
         assert not b.locator(".st-key-model_toolbar").count()
         assert not b.locator(".st-key-tut_strip").count()
+        _close_window(b)
+
+        # B opens another log, the converted wide table, with a question of
+        # its own showing.
+        missions._start(b, "wide_table")
+        missions._convert_the_wide_table(b, "wide_table")
+        strip_b = b.locator(".st-key-tut_strip")
+        asked_b = labels(strip_b, "wide_table")
+        wide = t.by_id("wide_table").questions[0].text
+        assert wide in strip_b.first.inner_text()
+
+        # A answers. Its progress is its own, under its own learner.
+        _idle(a)
+        _click_until(a, a.locator(
+            '[class*="st-key-tut_ans_open_sample_0_"] button').filter(
+                has_text=re.compile(r"^\s*5,600\s*$")),
+            strip_a.get_by_text("Mission complete"))
+        mine = wait_done(a, ["open_sample"])
+        assert mine["learner"] != their_id
+
+        # B runs again: still its own log, question and answers.
+        window(b)
+        _close_window(b)
+        _idle(b)
+        assert wide in strip_b.first.inner_text()
+        assert "Mission complete" not in strip_b.first.inner_text()
+        assert labels(strip_b, "wide_table") == asked_b
+        assert wait_done(b, ["rename"])["learner"] == their_id
 
         # B resets; A keeps what it did, in the page and after a reload.
+        window(b, tab="My journey")
         _idle(b)
         b.get_by_text("Reset my progress").first.click()
         b.locator(".st-key-tut_small_reset button").first.click()
-        count_b.filter(has_text="0 of").first.wait_for(timeout=60000)
+        b.locator(".st-key-tut_count").filter(
+            has_text="0 of").first.wait_for(timeout=60000)
         b.wait_for_function("k => localStorage.getItem(k) === null",
                             arg=TUT_KEY, timeout=60000)
-        assert list(stored(a)["done"]) == ["open_sample"]
+        assert wait_done(a, ["open_sample"])["learner"] == mine["learner"]
+        assert "Mission complete" in strip_a.first.inner_text()
         a.reload()
         _open_tutorial(a, tab="My journey")
         a.locator(".st-key-tut_count").filter(
             has_text="1 of").first.wait_for(timeout=60000)
-        assert list(stored(a)["done"]) == ["open_sample"]
+        assert wait_done(a, ["open_sample"])["learner"] == mine["learner"]
         assert stored(b) is None
     finally:
         ctx_a.close()
         ctx_b.close()
+
+
+def test_a_render_left_behind_cannot_undo_a_reset_after_another_tab(browser):
+    """The tutorial bridge alone, in two tabs of one browser, its renders
+    sent in a chosen order (review of #322). A reset in tab A; tab B then
+    renders, sees the reset and writes nothing; a render of A left behind
+    from before the reset must still be ignored. Kept for the whole
+    browser, the mark of the last render acted on was replaced by B's,
+    and A's old render wrote the progress back."""
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[2] / "web" / "tutorial_bridge"
+            / "frontend" / "index.html").read_text(encoding="utf-8")
+    ctx = browser.new_context()
+    try:
+        ctx.route("https://bridge.test/**", lambda route: route.fulfill(
+            content_type="text/html",
+            body=html if route.request.url.endswith("/component") else
+            '<iframe src="/component"></iframe>'
+            '<iframe src="/component"></iframe>'))
+        tab_a, tab_b = ctx.new_page(), ctx.new_page()
+        for tab in (tab_a, tab_b):
+            tab.goto("https://bridge.test/")
+            tab.wait_for_function("() => window.frames.length === 2")
+        app_a, window_a, app_b = (tab_a.frames[1], tab_a.frames[2],
+                                  tab_b.frames[1])
+
+        def render(frame, session, seq, save="", clear_token=""):
+            frame.evaluate(
+                "args => window.dispatchEvent(new MessageEvent('message', "
+                "{data: {type: 'streamlit:render', args}}))",
+                dict(session=session, seq=seq, save=save, have=True,
+                     clear_token=clear_token, reset_ack=""))
+            return frame.evaluate("k => localStorage.getItem(k)", TUT_KEY)
+
+        old = "PM4Py-UCM earlier progress"
+        assert render(app_a, "A", 1, old) == old
+        assert render(app_b, "B", 1, old) == old
+        assert render(window_a, "A", 2, clear_token="reset1") is None
+        assert render(app_a, "A", 1, old) is None    # left behind: ignored
+        assert render(app_b, "B", 1, old) is None    # sees the reset
+        assert render(app_a, "A", 1, old) is None    # and still ignored
+        # What A does after its reset is kept, and B, told of the reset,
+        # does not write its old progress over it.
+        new = "PM4Py-UCM after the reset"
+        assert render(app_a, "A", 3, new) == new
+        assert render(app_b, "B", 1, old) == new
+        # A reloaded is a new session in the same tab: it writes.
+        assert render(app_a, "A2", 1, new + " again") == new + " again"
+    finally:
+        ctx.close()

@@ -81,7 +81,7 @@ there:
 | Where | For | What it sees |
 | --- | --- | --- |
 | Just before the view bar, in `_tut_facts` | the tutorial's tick | The model of this run. Not the dashboards, which the script gathers after the bar (`dash_snapshot` is empty in the record there; the tutorial counts them from the session). Not the view this run shows, which Next steps notes once the bar is drawn. |
-| After the project's settings are gathered | the Next steps window, when asked for; the Tutorial window, when asked for | The record completed with the dashboards, and the view shown. |
+| After the project's settings are gathered | the Next steps window, when asked for | The record completed with the dashboards, and the view shown. |
 | Under the view's title | the panel of the view, and the panels in the windows of the **next** run (`_guide_facts_last`) | The same. |
 
 The tutorial reads these facts and adds its own

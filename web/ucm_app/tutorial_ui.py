@@ -86,11 +86,21 @@ def _tut_other_tab_reset(value) -> bool:
     if not token or token in (ss.get("_tut_reset_ack"), ss.get("_tut_clear")):
         return False
     ss["_tut_reset_ack"] = token
+    _tut_forget()
+    return True
+
+
+def _tut_forget() -> None:
+    """Forget the learner's progress in this session, for a reset made here
+    or in another tab: a new state, nothing of the last mission, of the
+    last file loaded or of the name typed, and a new, empty uploader. What
+    says which reset it was (``_tut_clear``, ``_tut_reset_ack``) is the
+    caller's; the views seen per log are kept."""
+    ss = st.session_state
     ss["_tut"] = _tut.new_state()
-    for k in ("_tut_just_done", "_tut_loaded", "tut_name"):
+    for k in ("_tut_just_done", "_tut_loaded", "_tut_loaded_n", "tut_name"):
         ss.pop(k, None)
     ss["_tut_upload_n"] = int(ss.get("_tut_upload_n") or 0) + 1
-    return True
 
 
 @st.fragment
@@ -601,7 +611,7 @@ def _tut_mission_button(m, s, host: "Host") -> None:
 # Closing the window runs the app again: what was loaded, reset or named
 # inside shows on the Tutorial button and reaches the browser's copy.
 @st.dialog("Tutorial", width="large", on_dismiss="rerun")
-def _tut_dialog(facts, host: "Host") -> None:
+def _tut_dialog(host: "Host") -> None:
     ss = st.session_state
     s = _tut_state()
     st.html(_TUT_CSS)
@@ -638,7 +648,14 @@ def _tut_dialog(facts, host: "Host") -> None:
                 if st.button("Continue" if running else "Start",
                              key="tut_main_start",
                              icon=":material/play_arrow:"):
-                    _tut_start(cur.id, host)
+                    if running:
+                        # Continue: the mission as it stands, with its
+                        # answers, its events and (the dashboard mission)
+                        # its baseline. Starting it again would be a new
+                        # attempt. The tick checks the answers as always.
+                        ss["_tut_collapsed"] = False
+                    else:
+                        _tut_start(cur.id, host)
                     st.rerun()
         stages = list(_guide.STAGES)
         for row in range(0, len(stages), 3):
@@ -739,12 +756,8 @@ def _tut_dialog(facts, host: "Host") -> None:
                        "session and this browser. A saved progress file or "
                        "project is not touched.")
             if st.button("Reset", key="tut_small_reset"):
-                ss["_tut"] = _tut.new_state()
+                _tut_forget()
                 ss["_tut_clear"] = uuid.uuid4().hex     # this browser's copy
-                ss.pop("_tut_just_done", None)
-                ss.pop("_tut_loaded", None)
-                ss.pop("tut_name", None)
-                ss["_tut_upload_n"] = int(ss.get("_tut_upload_n") or 0) + 1
                 st.rerun(scope="fragment")
     # The browser's copy, written by the window itself: what was loaded,
     # reset or named here is kept before the window says so, whether it is

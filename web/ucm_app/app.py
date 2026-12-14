@@ -4307,7 +4307,7 @@ def _start_page() -> None:
         "color:var(--pm-muted,#999)}</style>"
         f'<div class="pm-start-journey">{chips}</div>')
     if st.session_state.pop("_tut_requested", False):
-        _tutui.dialog(_tutui.facts(_tut_host), _tut_host)
+        _tutui.dialog(_tut_host)
 
 
 @st.dialog("Save or export", width="large", on_dismiss=_save_dismissed)
@@ -9307,7 +9307,7 @@ with st.sidebar:
         _guide_dialog(_guide_facts(_run_here), _view)
     elif st.session_state.pop("_tut_requested", False) and not (
             _save_asked or st.session_state.get(_SAVE_OPEN)):
-        _tutui.dialog(_tutui.facts(_tut_host, _run_here), _tut_host)
+        _tutui.dialog(_tut_host)
 
 # ---- Views -----------------------------------------------------------------
 # What a view is for sits behind the "?" of its first line (#269): as a

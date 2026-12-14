@@ -177,6 +177,14 @@ read from the network the Organisation view draws once that view was
 opened. The ranked lists are computed only while a mission with questions
 is running.
 
+Two instances of the bridge can be on a page, and Streamlit may render
+one again with the arguments it had. Each render carries the session's id
+and a number that only grows, and the bridge ignores a render older than
+the last one it acted on. That mark is kept per tab (`sessionStorage`):
+kept for the whole browser, a render in another tab replaced it, and an
+old render of the first tab could then write back progress that tab had
+reset. The progress and the reset token stay shared by the tabs.
+
 The browser's copy goes through `web/tutorial_bridge`, a third invisible
 component like the recent-projects bridge. It answers once per page load,
 and only when the browser holds progress the app has not read (#282); a
@@ -215,7 +223,7 @@ uses the eight names at its end and nothing else:
 | `tick(facts)` | Once per run, before the view bar: detection and completion, then the browser's copy. |
 | `button(layout)` | The purple button beside Next steps. |
 | `strip(facts, host)` | The mission above the view: an ordinary container, no overlay and no component. |
-| `dialog(facts, host)` | The window. |
+| `dialog(host)` | The window. |
 | `invitation()` | The card on the start page. |
 | `start(mission_id, host)` | Start a mission (the start page's tip button). |
 | `state(create)` | The learner's state in the session. |
@@ -280,9 +288,14 @@ while a mission runs keeps that mission and its lists. This is the order
 [`tests/test_v7_tutorial.py`](../tests/test_v7_tutorial.py); changing it
 is a change of behaviour, to be made on its own.
 
-The Tutorial window, when it opens, calls `_tut_facts` a second time in
-the same run, further down the script. The two steps that record are written
-so that a second call changes nothing.
+The facts are computed once in a run, for the tick. The Tutorial window
+reads the learner's state, not the facts, and opening it computes nothing
+(a test counts the calls).
+
+**Continue** in the window carries on with the running mission as it
+stands: its answers, its events and, for the dashboard mission, its
+baseline. A mission's own tile in the list starts it again, which is a new
+attempt.
 
 ### Session keys
 

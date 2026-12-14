@@ -242,7 +242,13 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   sample_label, guide_facts, picture, theme). That module looks the
   cached functions up on `logdata` / `mining` at each call, so a test can
   replace them, and calls them by their own names, so the cache audit
-  still reads the calls. App side:
+  still reads the calls. The window takes the host only (`dialog(host)`):
+  facts are computed once a run, for the tick. A test can draw the window
+  alone from a script with a host of lambdas (`WINDOW` in
+  tests/test_v7_tutorial.py); in AppTest draw it on every run, since the
+  run a click starts must draw the dialog again for its button to be
+  handled. The bridge's stale-render mark is per tab (sessionStorage),
+  the progress and the reset token per browser. App side:
   `_tut_facts` (= `_guide_facts` + cached `logdata._tutorial_log_facts`;
   since #306 it only gathers the inputs of the pure `tutorial.facts`,
   after `_tut_note_view` and `_tut_arm_dashboards` recorded what the
