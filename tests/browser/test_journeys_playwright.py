@@ -845,3 +845,28 @@ def test_a_render_left_behind_cannot_undo_a_reset_after_another_tab(browser):
         assert render(app_a, "A2", 1, new + " again") == new + " again"
     finally:
         ctx.close()
+
+
+def test_the_hand_over_case_file_asks_once_its_view_is_open(page):
+    """*Who waits for whom?* started first thing: its button opens the
+    Organisation view, and the first question is there without another
+    click. (The hand-over network is mined by that view, further down the
+    page than the mission's strip: the strip said the question could not
+    be asked, and only Skip was left. The missions' journey did not see
+    it, since an earlier mission had opened the view.)"""
+    _open_tutorial(page)
+    page.locator('[class*="st-key-tut_m_case_handover"] button').first.click()
+    strip = page.locator(".st-key-tut_strip")
+    go = page.locator(".st-key-tut_go_case_handover button")
+    go.first.wait_for(timeout=240000)
+    page.locator(".st-key-model_toolbar").first.wait_for(timeout=240000)
+    _idle(page, timeout=240000)
+    _click_until(page, go, strip.get_by_text(
+        "Detected: the Organisation view was opened"))
+    # No click from here on.
+    answers = strip.locator(
+        '[class*="st-key-tut_ans_case_handover_0_"] button')
+    answers.first.wait_for(timeout=120000)
+    _idle(page, timeout=240000)
+    assert 2 <= answers.count() <= 4
+    assert "cannot ask this" not in strip.first.inner_text()

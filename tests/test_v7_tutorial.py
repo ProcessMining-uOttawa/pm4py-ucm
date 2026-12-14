@@ -265,13 +265,67 @@ def test_the_hand_over_lists_wait_for_the_organisation_view():
     _open(at)
     assert _facts(at)["tut_slowest"]
     assert "tut_handover" not in _facts(at)
-    # The run that opens the view asks for the network after the tick ...
+    # They are there in the run that opens the view: the view asks for the
+    # network after the tick, and the strip above it would otherwise say
+    # that the question cannot be asked, with nothing to run the app again
+    # (0.10.0rc7 did; the maintainer met it on the claims sample).
     _goto(at, "Organisation")
-    assert "tut_handover" not in _facts(at)
     assert _facts(at)["views_seen"] == ("Model", "Organisation")
-    # ... so the lists are there from the run after.
+    assert _facts(at)["tut_handover"][0][0] == "River \u2192 Lake"
+    assert not _cannot_ask(at)
     _run(at)
-    assert _facts(at)["tut_handover"][0][0] == "River → Lake"
+    assert _facts(at)["tut_handover"][0][0] == "River \u2192 Lake"
+
+
+def _cannot_ask(at):
+    return [c.value for c in at.caption if "cannot ask this" in c.value]
+
+
+def test_the_hand_over_case_file_asks_as_soon_as_its_view_opens():
+    """On the claims sample, as a learner meets it: the case file started,
+    its button opens the Organisation view, and the first question is
+    asked in that very run."""
+    sample = ROOT / "web" / "samples" / "ClaimsPaymentLog.zip"
+    if not sample.exists():
+        pytest.skip("sample not present")
+    s = t.new_state()
+    t.start(s, "case_handover")
+    at = _app()
+    at.session_state["_tut"] = s
+    at.session_state["pending_project"] = dict(
+        config={}, log_bytes=sample.read_bytes(), log_name=sample.name,
+        log_source="sample")
+    _run(at)
+    assert _facts(at)["sample"] == t.SAMPLE
+    _goto(at, "Organisation")
+    m = t.by_id("case_handover")
+    assert t.detected(m, _facts(at))
+    options, right = t.ask(m, _facts(at), 0)
+    assert right in options and 2 <= len(options) <= 4
+    assert not _cannot_ask(at)
+    assert any(b.key and b.key.startswith("tut_ans_case_handover_0_")
+               for b in at.button)
+
+
+def test_on_a_split_model_the_hand_over_question_still_waits(monkeypatch):
+    """The Organisation view mines no network on a split model and says
+    so; the tick does not mine one behind its back."""
+    network = _count(monkeypatch, "ucm_app.mining", "_handover_network")
+    rows = _csv().decode().splitlines()
+    data = [rows[0] + ",case:region"] + [
+        row + (",North" if int(row.split(",")[0][1:]) % 2 else ",South")
+        for row in rows[1:]]
+    s = t.new_state()
+    t.start(s, "case_handover")
+    at = _app()
+    at.session_state["_tut"] = s
+    _open(at, {"split_attribute": "case:region"},
+          data=("\n".join(data) + "\n").encode())
+    assert _facts(at)["split_attr"] == "case:region"
+    _goto(at, "Organisation")
+    assert _facts(at)["views_seen"] == ("Model", "Organisation")
+    assert "tut_handover" not in _facts(at)
+    assert not network
 
 
 # ---- the lists are computed only when wanted ------------------------------------
