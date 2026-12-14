@@ -57,6 +57,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added — for maintainers
 
+- **The curriculum covers everything** (#310): every mission and every
+  notebook exercise is in a topic (17 topics), and a register,
+  `curriculum/capabilities.toml`, gives each of 59 capabilities a
+  teaching disposition: in the app, in a notebook, in both, in a
+  document, deferred or of no educational impact. A Next steps card or a
+  view feature that no capability names fails the suite. The index is
+  `docs/curriculum_topics.md`; a pull-request template asks what a change
+  does for a learner.
+
 - **A curriculum catalogue**, `curriculum/topics.toml`: topics that link
   the in-app missions and the notebook exercises teaching the same
   subject, so that a change to one is a reason to look at the other. A

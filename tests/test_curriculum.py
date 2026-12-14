@@ -18,7 +18,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "web"))
 
 import curriculum  # noqa: E402
-from ucm_app import tutorial as t  # noqa: E402  (no streamlit)
+from ucm_app import guide as g  # noqa: E402  (no streamlit)
+from ucm_app import tutorial as t  # noqa: E402
 from ucm_app import tutorial_catalogue as catalogue  # noqa: E402
 
 NOTEBOOK = "demo/pm4py_ucm_tutorial.ipynb"
@@ -39,7 +40,7 @@ def test_the_catalogue_is_sound(data):
     assert curriculum.problems(data) == []
 
 
-def test_the_pilot_topic_links_the_case_file_and_the_exercise(data):
+def test_the_hand_over_topic_links_the_case_file_and_the_exercise(data):
     topic = _topic(data)
     assert topic["missions"] == ["case_handover"]
     assert t.by_id("case_handover") is not None
@@ -85,7 +86,9 @@ def test_the_working_time_link_is_equivalent_in_fact(data):
 def _pilot(data):
     """The catalogue with the pilot topic alone: what a test says of one
     topic's link must not depend on the topics beside it."""
-    return {"topic": [copy.deepcopy(_topic(data))]}
+    alone = copy.deepcopy(_topic(data))
+    alone.pop("prerequisites", None)
+    return {"topic": [alone]}
 
 
 def _broken(data, change):
@@ -285,7 +288,7 @@ def test_a_link_stays_inside_the_repository(data, tmp_path, kind):
 def test_an_exercise_has_one_relationship_in_a_topic(data):
     def twice(d):
         link = _topic(d)["notebook"][0]
-        _topic(d)["notebook"].append(dict(link, relationship="equivalent"))
+        _topic(d)["notebook"].append(dict(link, relationship="extension"))
     (line,) = _broken(data, twice)
     assert "linked twice" in line and "keep one link" in line
     # Under two topics it is fine: links are many to many.
@@ -296,7 +299,10 @@ def test_an_exercise_has_one_relationship_in_a_topic(data):
 def test_equivalent_is_equivalent_to_a_mission(data):
     def notebook_only(d, relationship):
         _topic(d).pop("missions")
-        _topic(d)["notebook"][0]["relationship"] = relationship
+        link = _topic(d)["notebook"][0]
+        link["relationship"] = relationship
+        if relationship == "equivalent":
+            link["equivalence"] = dict(call="f", inputs="x", result="1 h")
     (line,) = _broken(data, lambda d: notebook_only(d, "equivalent"))
     assert "equivalent to a mission" in line
     # A topic taught in a notebook only is a topic.
@@ -346,18 +352,18 @@ def test_a_file_that_is_not_toml_is_a_message_and_a_failure(
         tmp_path, monkeypatch, capsys):
     bad = tmp_path / "topics.toml"
     bad.write_text("[[topic]\nid = 'x'\n", encoding="utf-8")
-    monkeypatch.setattr(curriculum, "CATALOGUE", bad)
     read = curriculum.load
-    monkeypatch.setattr(curriculum, "load", lambda: read(bad))
+    monkeypatch.setattr(curriculum, "load", lambda path=None: read(bad))
     assert curriculum.main(["--check"]) == 1
     assert curriculum.main([]) == 1
+    assert curriculum.main(["--docs"]) == 1
     out = capsys.readouterr().out
-    assert "PROBLEM: topics.toml cannot be read" in out
+    assert out.count("PROBLEM: the curriculum cannot be read") == 3
 
 
 def test_a_broken_catalogue_is_not_listed(monkeypatch, capsys):
-    monkeypatch.setattr(curriculum, "load", lambda: {"topic": [
-        {"id": "x", "title": "X", "objectives": ["Do X."]}]})
+    monkeypatch.setattr(curriculum, "all_problems", lambda: [
+        "Topic 'x': it names no mission and no notebook exercise."])
     assert curriculum.main(["--check"]) == 1
     out = capsys.readouterr().out
     assert "PROBLEM: Topic 'x'" in out and "x: X" not in out
@@ -376,3 +382,200 @@ def test_the_file_reads_on_every_python_the_project_supports(data):
     tomli = [r for r in dev if r.replace(" ", "").startswith("tomli>=")]
     assert len(tomli) == 1, dev
     assert "python_version" in tomli[0] and "3.11" in tomli[0]
+
+
+# ---- an equivalent link says what makes it so (#310) --------------------------
+
+def test_an_equivalent_link_records_its_call_inputs_and_result(data):
+    link = _topic(data, "working-time")["notebook"][0]
+    assert set(link["equivalence"]) == set(curriculum.EQUIVALENCE_KEYS)
+
+    def drop(d):
+        _topic(d, "working-time")["notebook"][0].pop("equivalence")
+    (line,) = _broken(data, drop)
+    assert "[topic.notebook.equivalence]" in line and "'working-time'" in line
+
+    def partial(d):
+        _topic(d, "working-time")["notebook"][0]["equivalence"].pop("result")
+    (line,) = _broken(data, partial)
+    assert "call, inputs, result" in line
+
+    def misplaced(d):
+        _topic(d)["notebook"][0]["equivalence"] = dict(
+            call="f", inputs="x", result="1 h")
+    (line,) = _broken(data, misplaced)
+    assert "only an equivalent link" in line and "'handover'" in line
+
+
+#: The test that holds each equivalent link to its promise, by topic and
+#: cell. A link declared equivalent without one fails below: equivalence is
+#: checked, not asserted.
+EQUIVALENT_CHECKS = {
+    ("working-time", "ex-cost-1-q"):
+        test_the_working_time_link_is_equivalent_in_fact,
+}
+
+
+def test_every_equivalent_link_has_its_check(data):
+    declared = {(topic["id"], link["cell"]) for topic in data["topic"]
+                for link in topic.get("notebook", [])
+                if link["relationship"] == "equivalent"}
+    assert declared == set(EQUIVALENT_CHECKS)
+
+
+# ---- every mission and every exercise is in a topic (#310) --------------------
+
+def test_every_mission_and_every_exercise_is_in_a_topic(data):
+    assert curriculum.coverage_problems(data) == []
+    assert curriculum.all_problems() == []
+
+
+def test_the_exercises_are_read_from_the_notebooks_themselves():
+    found = curriculum.exercises()
+    assert len(found) == len(set(found)) == 17
+    assert ("demo/pm4py_ucm_tutorial.ipynb", "ex-main-6-q") in found
+    assert {path for path, _ in found} == {
+        p.relative_to(ROOT).as_posix() for p in (ROOT / "demo").glob(
+            "*.ipynb")}
+
+
+def test_a_mission_no_topic_names_is_reported(data):
+    d = copy.deepcopy(data)
+    _topic(d, "naming")["missions"].remove("rename")
+    (line,) = curriculum.coverage_problems(d)
+    assert "The mission 'rename' is in no topic" in line
+    # A mission added to the app with no topic: the same message.
+    (line,) = curriculum.coverage_problems(
+        data, missions=[m.id for m in t.ALL] + ["brand_new"])
+    assert "'brand_new'" in line
+
+
+def test_an_exercise_no_topic_links_is_reported(data, tmp_path):
+    d = copy.deepcopy(data)
+    _topic(d, "decomposition")["notebook"].clear()
+    (line,) = curriculum.coverage_problems(d)
+    assert "'ex-main-7-q' of demo/pm4py_ucm_tutorial.ipynb" in line
+    assert "environment-specific" in line
+
+    # An exercise added to a notebook: reported until a topic links it.
+    def add(nb):
+        nb["cells"].append({"id": "ex-main-8-q", "cell_type": "markdown",
+                            "metadata": {}, "source": ["#### Exercise 8"]})
+    root = _copy_of_the_notebook(tmp_path, add)
+    (line,) = curriculum.coverage_problems(data, root=root)
+    assert "'ex-main-8-q'" in line
+
+
+# ---- the capabilities, and how each is taught (#310) --------------------------
+
+@pytest.fixture(scope="module")
+def caps():
+    return curriculum.load(curriculum.CAPABILITIES)
+
+
+def _cap(caps, cid):
+    return next(c for c in caps["capability"] if c["id"] == cid)
+
+
+def _bad(caps, data, change):
+    c = copy.deepcopy(caps)
+    change(c)
+    return curriculum.capability_problems(c, data)
+
+
+def test_every_capability_says_how_it_is_taught(caps, data):
+    assert curriculum.capability_problems(caps, data) == []
+    seen = {c["disposition"] for c in caps["capability"]}
+    assert seen == set(curriculum.DISPOSITIONS)
+
+
+def test_every_card_and_every_view_feature_is_accounted_for(caps, data):
+    """A card added to Next steps, or a line added to a view's features,
+    fails until someone decides how it is taught."""
+    known = curriculum.sources()
+    assert len(known) == len(set(known)) == len(g.RULES) + sum(
+        len(v) for v in g.VIEW_FEATURES.values())
+    found = curriculum.capability_problems(
+        caps, data, known_sources=known + ["rule:brand_new"])
+    (line,) = found
+    assert "Nothing says how 'rule:brand_new' is taught" in line
+    assert "deferred or none" in line
+
+
+def test_a_view_s_features_each_have_an_id():
+    assert set(g.VIEW_FEATURE_IDS) == set(g.VIEW_FEATURES)
+    for view, lines in g.VIEW_FEATURES.items():
+        ids = g.VIEW_FEATURE_IDS[view]
+        assert len(ids) == len(set(ids)) == len(lines), view
+
+
+@pytest.mark.parametrize("cid, change, says", [
+    ("mine", dict(disposition="sometimes"), "say how it is taught"),
+    # Web and notebook promises are held to the topics.
+    ("heat_map", dict(disposition="both"), "'both' wants a topic"),
+    ("heat_map", dict(disposition="notebook"), "'notebook' wants a topic"),
+    ("price_work", dict(topics=["nowhere"]), "is not the id of a topic"),
+    ("heat_map", dict(topics=[]), "'web' wants a topic with a mission"),
+    # A document that exists; a reason that is given.
+    ("pipeline", dict(doc="docs/gone.md"), "'documentation' wants doc"),
+    ("pin", dict(reason=""), "'deferred' wants a reason"),
+    ("refine", dict(reason=None), "'none' wants a reason"),
+    ("pin", dict(topics=["dashboards"]), "names no topic"),
+    ("mine", dict(sources=["rule:gone"]), "is not a card of Next steps"),
+    ("mine", dict(sources="rule:mine"), "sources is a list of ids"),
+    ("mine", dict(title=3), "give it a title"),
+    ("mine", dict(colour="red"), "unknown key 'colour'"),
+    ("mine", dict(id="Mine it"), "id in lower case"),
+])
+def test_what_the_register_says_of_a_slip(caps, data, cid, change, says):
+    def apply(c):
+        entry = _cap(c, cid)
+        for key, value in change.items():
+            if value is None:
+                entry.pop(key, None)
+            else:
+                entry[key] = value
+    found = _bad(caps, data, apply)
+    assert any(says in line for line in found), found
+    assert all(isinstance(line, str) for line in found)
+
+
+def test_capability_ids_are_unique(caps, data):
+    found = _bad(caps, data, lambda c: c["capability"].append(
+        copy.deepcopy(_cap(c, "mine"))))
+    assert any("already used" in line for line in found)
+    assert curriculum.capability_problems({}, data) == [
+        "The register has no capability: add a [[capability]] entry."]
+
+
+# ---- the index in the docs, and the question on a pull request ----------------
+
+def test_the_docs_index_is_the_generated_one(data, caps):
+    text = curriculum.INDEX.read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert text == curriculum.index_markdown(data, caps), (
+        "run: python tools/curriculum.py --docs")
+    for topic in data["topic"]:
+        assert f"### {topic['title']}" in text
+    assert "Worth teaching, not taught yet" in text
+
+
+def test_a_stale_index_is_a_problem(data, caps, tmp_path):
+    root = tmp_path
+    for folder in ("curriculum", "demo", "docs"):
+        shutil.copytree(ROOT / folder, root / folder,
+                        ignore=shutil.ignore_patterns("api", "*.png"))
+    assert curriculum.all_problems(root) == []
+    index = root / "docs" / "curriculum_topics.md"
+    index.write_text(index.read_text(encoding="utf-8") + "\nedited\n",
+                     encoding="utf-8")
+    (line,) = curriculum.all_problems(root)
+    assert "tools/curriculum.py --docs" in line
+
+
+def test_a_pull_request_is_asked_what_it_changes_for_a_learner():
+    text = (ROOT / ".github" / "pull_request_template.md").read_text(
+        encoding="utf-8")
+    for word in ("learning objectives", "missions", "notebooks",
+                 "Next steps", "sample logs"):
+        assert word in text, word
+    assert "None" in text and "curriculum/capabilities.toml" in text

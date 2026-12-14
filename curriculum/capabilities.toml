@@ -1,0 +1,443 @@
+# What PM4Py-UCM can do that is worth teaching, and where it is taught (#310).
+#
+# One entry per capability. A capability is something a person learns to do
+# with the tool; its level of detail follows what a learner needs, not the
+# code. Each has a teaching disposition, so that "not taught on purpose" can
+# be told from "not taught yet":
+#
+#   both           taught in the app's tutorial and in a notebook
+#   web            taught in the app's tutorial only
+#   notebook       taught in a notebook exercise only
+#   documentation  explained in a document, not exercised (give `doc`)
+#   deferred       worth teaching, not taught yet (give `reason`)
+#   none           no educational impact (give `reason`)
+#
+# A capability:
+#   id           stable, lower case, never reused. A Next steps rule's id
+#                where the rule is one capability; an id of its own where a
+#                rule or a view's line covers several
+#   title        a few words
+#   sources      where the app itself announces it (optional): "rule:<id>",
+#                a card of Next steps (web/ucm_app/guide.py, RULES), or
+#                "view:<View>/<id>", a line of a view's feature list
+#                (VIEW_FEATURES, with its id in VIEW_FEATURE_IDS)
+#   disposition  one of the six above
+#   topics       ids in topics.toml where it is taught (for both, web and
+#                notebook: a topic with missions, with exercises, or both)
+#   doc          the document (for documentation)
+#   reason       one sentence (for deferred and none)
+#
+# Every Next steps rule and every view feature is a source of at least one
+# capability: adding a card or a feature line fails the suite until someone
+# decides how it is taught. A capability nobody registered cannot be seen
+# by a test; the pull-request template asks for it.
+#
+# Checked by tests/test_curriculum.py (tools/curriculum.py --check).
+
+[[capability]]
+id = "open_log"
+title = "Open a log and read its size"
+sources = ["rule:open_log"]
+disposition = "web"
+topics = ["opening"]
+
+[[capability]]
+id = "map_columns"
+title = "Map a table's columns to case, activity and time"
+sources = ["rule:map_columns"]
+disposition = "deferred"
+reason = "No mission maps the columns of a plain CSV; the wide-table missions cover a conversion, not a mapping."
+
+[[capability]]
+id = "wide-table"
+title = "Convert a table with one row per case into a log"
+disposition = "web"
+topics = ["wide-tables"]
+
+[[capability]]
+id = "complete_cases"
+title = "Keep the complete cases"
+sources = ["rule:complete_cases"]
+disposition = "notebook"
+topics = ["filtering"]
+
+[[capability]]
+id = "collapse_repeats"
+title = "Collapse repeated events"
+sources = ["rule:collapse_repeats"]
+disposition = "deferred"
+reason = "The claims sample has no repeated events to collapse; it needs a log that has."
+
+[[capability]]
+id = "rename"
+title = "Rename and merge activities"
+sources = ["rule:rename"]
+disposition = "web"
+topics = ["naming"]
+
+[[capability]]
+id = "simplify"
+title = "Focus on the main activities"
+sources = ["rule:simplify"]
+disposition = "deferred"
+reason = "The claims sample has too few activities for the filter to teach anything."
+
+[[capability]]
+id = "main_variants"
+title = "Keep the main variants"
+sources = ["rule:main_variants"]
+disposition = "web"
+topics = ["filtering"]
+
+[[capability]]
+id = "filter-events-or-cases"
+title = "Tell removing events from removing cases"
+disposition = "notebook"
+topics = ["filtering"]
+
+[[capability]]
+id = "time_window"
+title = "Look at one period"
+sources = ["rule:time_window"]
+disposition = "deferred"
+reason = "No mission or exercise uses the time window yet."
+
+[[capability]]
+id = "cycle_outliers"
+title = "Set the extreme cases aside"
+sources = ["rule:cycle_outliers"]
+disposition = "deferred"
+reason = "No mission or exercise filters by cycle time yet."
+
+[[capability]]
+id = "segment"
+title = "Focus on one segment with a condition"
+sources = ["rule:segment"]
+disposition = "deferred"
+reason = "The condition language is documented with the dashboards; no mission or exercise filters with it yet."
+
+[[capability]]
+id = "refine"
+title = "Come back to the filters"
+sources = ["rule:refine"]
+disposition = "none"
+reason = "A card that points back to the filters, which are taught under their own capabilities."
+
+[[capability]]
+id = "mine"
+title = "Mine a model and read it"
+sources = ["rule:mine"]
+disposition = "both"
+topics = ["reading-a-model"]
+
+[[capability]]
+id = "noise-threshold"
+title = "Tune the noise threshold"
+disposition = "web"
+topics = ["fit-and-noise"]
+
+[[capability]]
+id = "drop_infrequent"
+title = "Prune infrequent paths"
+sources = ["rule:drop_infrequent"]
+disposition = "notebook"
+topics = ["fit-and-noise"]
+
+[[capability]]
+id = "decompose"
+title = "Split a model into maps and follow a stub"
+sources = ["rule:decompose", "view:Model/hover"]
+disposition = "both"
+topics = ["decomposition"]
+
+[[capability]]
+id = "performers"
+title = "Show who does what on the map"
+sources = ["rule:performers", "view:Model/performers-costs"]
+disposition = "both"
+topics = ["performers"]
+
+[[capability]]
+id = "map_costs"
+title = "Use the log's cost columns"
+sources = ["rule:map_costs", "view:Model/performers-costs"]
+disposition = "web"
+topics = ["costs"]
+
+[[capability]]
+id = "price_work"
+title = "Price work with hourly rates"
+sources = ["rule:price_work"]
+disposition = "notebook"
+topics = ["costs"]
+
+[[capability]]
+id = "business-calendar"
+title = "Count durations in working time"
+disposition = "both"
+topics = ["working-time"]
+
+[[capability]]
+id = "bpmn"
+title = "Read the model in BPMN"
+sources = ["rule:bpmn", "view:Model/notation"]
+disposition = "web"
+topics = ["reading-a-model"]
+
+[[capability]]
+id = "ucm_notation"
+title = "Read the model as a Use Case Map"
+sources = ["rule:ucm_notation", "view:Model/notation"]
+disposition = "web"
+topics = ["reading-a-model"]
+
+[[capability]]
+id = "non_fitting"
+title = "Look at the cases that do not fit"
+sources = ["rule:non_fitting"]
+disposition = "web"
+topics = ["fit-and-noise"]
+
+[[capability]]
+id = "heat_map"
+title = "See where the time goes on a heat-map"
+sources = ["rule:heat_map"]
+disposition = "web"
+topics = ["performance"]
+
+[[capability]]
+id = "hover-numbers"
+title = "Hover an element for its numbers"
+sources = ["view:Model/hover"]
+disposition = "web"
+topics = ["performance"]
+
+[[capability]]
+id = "rework"
+title = "Find the rework"
+sources = ["rule:rework"]
+disposition = "web"
+topics = ["performance"]
+
+[[capability]]
+id = "costs"
+title = "Read what the process costs, by activity and by performer"
+sources = ["rule:costs"]
+disposition = "both"
+topics = ["costs"]
+
+[[capability]]
+id = "cost_hotspot"
+title = "Find the costly step"
+sources = ["rule:cost_hotspot"]
+disposition = "web"
+topics = ["costs"]
+
+[[capability]]
+id = "handover"
+title = "Read who hands work to whom"
+sources = ["rule:handover", "view:Organisation/colour"]
+disposition = "both"
+topics = ["handover"]
+
+[[capability]]
+id = "handover_pair"
+title = "Find the strongest hand-off"
+sources = ["rule:handover_pair"]
+disposition = "web"
+topics = ["handover"]
+
+[[capability]]
+id = "profile"
+title = "Read each performer's profile"
+sources = ["rule:profile", "view:Organisation/profile"]
+disposition = "web"
+topics = ["performers"]
+
+[[capability]]
+id = "performer-highlight"
+title = "Highlight a performer's in- and out-flow"
+sources = ["view:Organisation/highlight"]
+disposition = "none"
+reason = "An interaction of the picture, found by clicking; there is nothing to work out."
+
+[[capability]]
+id = "top_variant"
+title = "Read the main paths as variants"
+sources = ["rule:top_variant"]
+disposition = "both"
+topics = ["scenarios"]
+
+[[capability]]
+id = "scenarios"
+title = "Synthesize executable scenarios"
+sources = ["view:Scenarios/synthesize"]
+disposition = "both"
+topics = ["scenarios"]
+
+[[capability]]
+id = "simulate"
+title = "Replay or simulate cases through the model"
+sources = ["rule:simulate", "view:Scenarios/simulate"]
+disposition = "web"
+topics = ["scenarios"]
+
+[[capability]]
+id = "conditions"
+title = "Explain the choices from the case attributes"
+sources = ["rule:conditions", "view:Scenarios/conditions"]
+disposition = "deferred"
+reason = "No mission or exercise reads the mined conditions yet."
+
+[[capability]]
+id = "export-non-fitting"
+title = "Export the non-fitting cases as a log"
+sources = ["view:Scenarios/export-non-fitting"]
+disposition = "deferred"
+reason = "A follow-up to the case file on the cases that do not fit; not written yet."
+
+[[capability]]
+id = "dashboard"
+title = "Start from a suggested dashboard"
+sources = ["rule:dashboard", "view:Dashboards/suggest"]
+disposition = "web"
+topics = ["dashboards"]
+
+[[capability]]
+id = "add_widget"
+title = "Add a widget and choose its aggregation"
+sources = ["rule:add_widget", "view:Dashboards/widgets"]
+disposition = "notebook"
+topics = ["dashboards"]
+
+[[capability]]
+id = "targets"
+title = "Set a target on a widget"
+sources = ["rule:targets", "view:Dashboards/targets-metrics"]
+disposition = "notebook"
+topics = ["dashboards"]
+
+[[capability]]
+id = "custom_metric"
+title = "Define a metric of your own"
+sources = ["rule:custom_metric", "view:Dashboards/targets-metrics"]
+disposition = "documentation"
+doc = "docs/dashboards.md"
+
+[[capability]]
+id = "pin"
+title = "Pin a view to a dashboard"
+sources = ["rule:pin", "view:Model/export"]
+disposition = "deferred"
+reason = "No mission pins a view yet; the dashboard mission only starts a dashboard."
+
+[[capability]]
+id = "dashboards-travel"
+title = "Carry dashboards with a project"
+sources = ["view:Dashboards/load-save"]
+disposition = "documentation"
+doc = "docs/sessions.md"
+
+[[capability]]
+id = "effect"
+title = "Spot a value that changes the process"
+sources = ["rule:effect"]
+disposition = "web"
+topics = ["families"]
+
+[[capability]]
+id = "split_advisor"
+title = "Ask the split advisor"
+sources = ["rule:split_advisor"]
+disposition = "web"
+topics = ["families"]
+
+[[capability]]
+id = "split_by"
+title = "Split the model by an attribute"
+sources = ["rule:split_by"]
+disposition = "web"
+topics = ["families"]
+
+[[capability]]
+id = "family"
+title = "Mine a family of models"
+sources = ["rule:family", "view:Family/cells"]
+disposition = "both"
+topics = ["families"]
+
+[[capability]]
+id = "compare_pair"
+title = "Compare two members, with the cases behind each"
+sources = ["rule:compare_pair", "view:Family/compare"]
+disposition = "both"
+topics = ["families"]
+
+[[capability]]
+id = "family_report"
+title = "Share a family as a report"
+sources = ["rule:family_report", "view:Family/report"]
+disposition = "documentation"
+doc = "docs/model_families.md"
+
+[[capability]]
+id = "pseudonymise"
+title = "Pseudonymise before sharing"
+sources = ["rule:pseudonymise"]
+disposition = "both"
+topics = ["privacy"]
+
+[[capability]]
+id = "export-check"
+title = "Read the export check"
+disposition = "notebook"
+topics = ["privacy"]
+
+[[capability]]
+id = "save"
+title = "Save a project"
+sources = ["rule:save"]
+disposition = "both"
+topics = ["projects"]
+
+[[capability]]
+id = "bundle"
+title = "Send a project with its log"
+sources = ["rule:bundle"]
+disposition = "notebook"
+topics = ["projects"]
+
+[[capability]]
+id = "export-picture"
+title = "Export the map as a picture"
+sources = ["view:Model/export"]
+disposition = "none"
+reason = "A download; there is nothing to work out."
+
+[[capability]]
+id = "export-jucm"
+title = "Export the model to jUCMNav"
+sources = ["rule:export", "view:Model/export", "view:Scenarios/synthesize"]
+disposition = "deferred"
+reason = "Needs jUCMNav on the learner's machine; no mission or exercise opens the file there."
+
+[[capability]]
+id = "export-bpmn"
+title = "Export the model as BPMN 2.0"
+sources = ["rule:export", "view:Model/export"]
+disposition = "documentation"
+doc = "docs/bpmn_export.md"
+
+[[capability]]
+id = "pipeline"
+title = "Redo the analysis in Python"
+sources = ["rule:pipeline"]
+disposition = "documentation"
+doc = "docs/code_export.md"
+
+[[capability]]
+id = "map-height"
+title = "Set the map's height"
+sources = ["view:Model/notation"]
+disposition = "none"
+reason = "A layout setting."

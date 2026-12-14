@@ -74,6 +74,7 @@ Each of these exists because it went wrong once.
 | change the diagram specification in `tools/architecture_page.py` or the goal model `docs/goals/PM4Py-UCM-goals.jucm` | regenerate the page (`python tools/architecture_page.py`, `python tools/goals_page.py`) | `tests/test_docs_pages.py` |
 | link a repository file from the root `README.md` | use an absolute `https://github.com/…/blob/main/…` URL: PyPI renders that file and cannot follow relative links | `tests/test_release_consistency.py` |
 | rename or remove a tutorial mission or a notebook exercise | edit the topic that names it in `curriculum/topics.toml` ([`docs/curriculum.md`](docs/curriculum.md)); when you change what one teaches, look at the other side of its links | `tests/test_curriculum.py`, for a link that points at nothing |
+| add a mission, a notebook exercise, a Next steps card or a line of a view's features | put the mission or exercise in a topic (`curriculum/topics.toml`); name the card or line as a source of a capability with its teaching disposition (`curriculum/capabilities.toml`); then `python tools/curriculum.py --docs` | `tests/test_curriculum.py` |
 | add or remove a test | regenerate `tests/README.md` with `python tests/gen_readme.py`; never edit it by hand | `python tests/gen_readme.py --check` |
 
 Two rules no test can enforce:

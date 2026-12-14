@@ -7,9 +7,13 @@ could change without the other being looked at.
 
 [`curriculum/topics.toml`](../curriculum/topics.toml) is that link. It
 lists topics; each topic names the missions and the notebook exercises
-that teach it. It is a pilot (#307) with two topics, *Hand-over of work* and
-*Working time and elapsed time*; the other missions and exercises are
-classified in #310.
+that teach it. Every mission and every exercise is in at least one topic
+(#307, #310). Beside it,
+[`curriculum/capabilities.toml`](../curriculum/capabilities.toml) lists
+what the tool can do and how each capability is taught.
+[curriculum_topics.md](curriculum_topics.md) is the index generated from
+both: the topics with what teaches each, and the capabilities by how
+they are taught, those not taught yet included.
 
 ## What it is, and is not
 
@@ -71,6 +75,52 @@ breaks it. Four rules keep a link meaning one thing:
 A link that passes leads to the right cell. Whether the exercise still
 teaches the topic is for a reader to judge.
 
+## Capabilities, and how each is taught
+
+A new feature could ship with no mission and no exercise, and nothing
+noticed. The register gives each capability a stable id and a **teaching
+disposition**, so that "not taught on purpose" is told from "not taught
+yet":
+
+| Disposition | Means | Must give |
+| --- | --- | --- |
+| `both` | Taught in the app's tutorial and in a notebook. | Topics: one with a mission, one with an exercise. |
+| `web` | In the app's tutorial only. | A topic with a mission. |
+| `notebook` | In a notebook exercise only. | A topic with an exercise. |
+| `documentation` | Explained in a document, not exercised. | `doc`, a file that exists. |
+| `deferred` | Worth teaching, not taught yet. | `reason`. |
+| `none` | No educational impact. | `reason`. |
+
+A capability's `sources` say where the app itself announces it: a card of
+Next steps (`rule:<id>`) or a line of a view's features
+(`view:<View>/<id>`, the ids being `guide.VIEW_FEATURE_IDS`). Every card
+and every feature line must be a source of at least one capability. So a
+card or a line added to the app fails the suite until someone decides how
+it is taught; `deferred` with a reason is a decision. One line may cover
+several capabilities (the Model view's export line is four), and a
+capability may have no source (the business calendar has no card).
+
+A test cannot see a capability nobody registered. The pull-request
+template asks for it: *which learning objectives, missions, notebooks,
+Next steps cards and sample logs does this change affect?*
+
+## Three kinds of check
+
+They are kept apart, since each can be right while another is wrong:
+
+- **Structural**: ids, prerequisites, references, coverage, dispositions.
+  This is what `tools/curriculum.py --check` does.
+- **Across the two environments**, for links declared `equivalent`: the
+  link records the library call both sides use, their inputs and the
+  expected result, and a test reads both sides and compares them. A link
+  declared equivalent without such a test fails
+  (`EQUIVALENT_CHECKS` in the test file).
+- **Of meaning**, for selected missions: an expected result worked out by
+  hand on a small log, with the calculation written beside the test. A
+  shared call keeps the two environments in step, but both would agree on
+  a wrong value if the call were wrong. So far: the working-time case
+  file (`tests/test_tutorial.py`, the two-clock log).
+
 ## Keeping it sound
 
 [`tests/test_curriculum.py`](../tests/test_curriculum.py) checks the file
@@ -80,6 +130,7 @@ on every run of the suite, through
 ```
 python tools/curriculum.py            # list the topics
 python tools/curriculum.py --check    # exit 1 on any problem
+python tools/curriculum.py --docs     # write docs/curriculum_topics.md
 ```
 
 It checks that topic ids are unique and well formed, that prerequisites
@@ -99,8 +150,11 @@ the link can be pointed at the exercise that replaced it.
 - **Changing what one teaches**: nothing fails. Open the topic that names
   it and look at the other side of its links; that is what the catalogue
   is for.
-- **Adding one**: add it to a topic, or add a topic. Until #310 nothing
-  requires this.
+- **Adding one**: add it to a topic, or add a topic; the suite fails
+  until it is in one. Then run `python tools/curriculum.py --docs`.
+- **Adding a card to Next steps or a line to a view's features**: give a
+  line its id in `guide.VIEW_FEATURE_IDS`, and name the source in a
+  capability with its disposition.
 
 The file is read with `tomllib` (Python 3.11 and later) or the `tomli`
 package (Python 3.10, installed by the `dev` extra there).
