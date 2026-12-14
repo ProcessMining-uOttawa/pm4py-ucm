@@ -234,7 +234,21 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   only gathers the names of `tutorial_catalogue`, `tutorial_facts`,
   `tutorial_engine`, `tutorial_progress` and `tutorial_present`, flat
   siblings so that every scan of `ucm_app/*.py` still sees them, and a
-  mission's `why` and `tips` are in its own entry). App side:
+  mission's `why` and `tips` are in its own entry). Since #309 the
+  functions named below as the app side are in `ucm_app/tutorial_ui.py`
+  under the same `_tut_*` names; the script calls `_tutui.tick`,
+  `.facts`, `.strip`, `.dialog`, `.button`, `.invitation`, `.start`,
+  `.state` and hands over `_tut_host` (`tutorial_ui.Host`: open_sample,
+  sample_label, guide_facts, picture, theme). That module looks the
+  cached functions up on `logdata` / `mining` at each call, so a test can
+  replace them, and calls them by their own names, so the cache audit
+  still reads the calls. The window takes the host only (`dialog(host)`):
+  facts are computed once a run, for the tick. A test can draw the window
+  alone from a script with a host of lambdas (`WINDOW` in
+  tests/test_v7_tutorial.py); in AppTest draw it on every run, since the
+  run a click starts must draw the dialog again for its button to be
+  handled. The bridge's stale-render mark is per tab (sessionStorage),
+  the progress and the reset token per browser. App side:
   `_tut_facts` (= `_guide_facts` + cached `logdata._tutorial_log_facts`;
   since #306 it only gathers the inputs of the pure `tutorial.facts`,
   after `_tut_note_view` and `_tut_arm_dashboards` recorded what the

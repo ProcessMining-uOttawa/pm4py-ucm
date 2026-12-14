@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A reset of the tutorial's progress could come back.** With the app
+  open in two tabs of one browser, progress reset in one tab could be
+  written back by that same tab after the other tab had drawn its page.
+  The browser's copy is no longer overwritten by a page drawn before the
+  reset. Found by a review of #322; present since the tutorial
+  (0.10.0rc7).
+- **Continue in the Tutorial window started the mission again.** The
+  answers already given to a case file were forgotten and the activity
+  log gained a second opening; for the dashboard mission the count of
+  dashboards was taken again. Continue now carries on. A mission's own
+  tile in the list still starts it again. Found by the same review;
+  present since 0.10.0rc7.
 - **The split advisor's suggestion was reported for the wrong log.** After
   the advisor had run on one log, opening another log in the same session
   left Next steps saying *The advisor ran: …* with the first log's
@@ -39,6 +51,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `from ucm_app import tutorial` reaches everything as before. A mission's
   "why it matters" text and the tips that lead to it are part of its
   entry (#308).
+- The tutorial's interface (the button, the strip, the window, the
+  invitation and the tick) left the app script for
+  `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small
+  record. `app.py` is about 700 lines shorter (#309).
 
 ## [0.10.0rc7] — 2026-12-13 (release candidate)
 

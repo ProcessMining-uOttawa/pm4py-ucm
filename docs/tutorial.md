@@ -177,6 +177,14 @@ read from the network the Organisation view draws once that view was
 opened. The ranked lists are computed only while a mission with questions
 is running.
 
+Two instances of the bridge can be on a page, and Streamlit may render
+one again with the arguments it had. Each render carries the session's id
+and a number that only grows, and the bridge ignores a render older than
+the last one it acted on. That mark is kept per tab (`sessionStorage`):
+kept for the whole browser, a render in another tab replaced it, and an
+old render of the first tab could then write back progress that tab had
+reset. The progress and the reset token stay shared by the tabs.
+
 The browser's copy goes through `web/tutorial_bridge`, a third invisible
 component like the recent-projects bridge. It answers once per page load,
 and only when the browser holds progress the app has not read (#282); a
@@ -203,10 +211,40 @@ names a real view or window.
 plays every mission in a browser (#302), and fails when the catalogue has
 a mission without a journey: add its steps to `ORDER` there.
 
-In `app.py`: `_tut_tick` (once per run, before the view bar: detection and
-completion), `_tut_strip` (the mission above the view; an ordinary
-container, no overlay and no component), `_tut_dialog` (the window) and
-`_tut_invitation` (the start page).
+### The interface
+
+The Streamlit side is one module,
+[`tutorial_ui.py`](../web/ucm_app/tutorial_ui.py) (#309). The app script
+uses the eight names at its end and nothing else:
+
+| Name | What it does |
+| --- | --- |
+| `facts(host, run)` | The facts of this run (see *The order of a run*). |
+| `tick(facts)` | Once per run, before the view bar: detection and completion, then the browser's copy. |
+| `button(layout)` | The purple button beside Next steps. |
+| `strip(facts, host)` | The mission above the view: an ordinary container, no overlay and no component. |
+| `dialog(host)` | The window. |
+| `invitation()` | The card on the start page. |
+| `start(mission_id, host)` | Start a mission (the start page's tip button). |
+| `state(create)` | The learner's state in the session. |
+
+and two session keys it sets or reads for the tutorial, `PENDING` and
+`RECHECK`.
+
+The module does not import the app script. What it asks of the app is a
+`tutorial_ui.Host`, built by the script once per run: `open_sample`,
+`sample_label`, `guide_facts`, `picture` and `theme`. A button's callback
+that needs one of them receives the host in its arguments.
+
+The module is imported once and shared by every session, like every
+module beside the script. Nothing of a learner is kept in it: all state is
+in the session (the table below). A journey with two browser contexts at
+once holds this
+([`test_two_learners_at_once_do_not_see_each_other`](../tests/browser/test_journeys_playwright.py)).
+
+One part of a mission is not in its entry: the three missions whose first
+step is opening a log are listed in `tutorial.OPENS_ITS_LOG`, so that
+starting one does not open the claims sample.
 
 ### The order of a run
 
@@ -214,11 +252,12 @@ The facts are a pure function, `tutorial.facts`: it takes what a run
 observed as named arguments and returns the mapping the missions read.
 It reads no session and no script variable, so it is imported and tested
 on its own ([`tests/test_tutorial_facts.py`](../tests/test_tutorial_facts.py)).
-`_tut_facts(run)` in `app.py` gathers its arguments: from the session, and
-from `run`, the record in which the script says what it holds at that
+`_tut_facts(host, run)` in `tutorial_ui.py` gathers its arguments: from
+the session, from the host (the sample, the Next steps facts) and from
+`run`, the record in which the script says what it holds at that
 point (`guide.Run`; see [next_steps.md](next_steps.md), *Where the facts
 come from*). No fact is read from the script's global variables. A run
-goes in this order, written `_tut_tick(_tut_facts(...))` in the script,
+goes in this order, written `_tutui.tick(_tutui.facts(...))` in the script,
 once on the start page (no log, no record) and once just before the view
 bar:
 
@@ -249,14 +288,20 @@ while a mission runs keeps that mission and its lists. This is the order
 [`tests/test_v7_tutorial.py`](../tests/test_v7_tutorial.py); changing it
 is a change of behaviour, to be made on its own.
 
-The Tutorial window, when it opens, calls `_tut_facts` a second time in
-the same run, further down the script. The two steps that record are written
-so that a second call changes nothing.
+The facts are computed once in a run, for the tick. The Tutorial window
+reads the learner's state, not the facts, and opening it computes nothing
+(a test counts the calls).
+
+**Continue** in the window carries on with the running mission as it
+stands: its answers, its events and, for the dashboard mission, its
+baseline. A mission's own tile in the list starts it again, which is a new
+attempt.
 
 ### Session keys
 
-Who owns each key of the session the facts touch (the table grows with
-every part of #305 and is reviewed as a whole in #315; the keys of Next
+Who owns each key of the session the tutorial touches (the table grows
+with every part of #305 and is reviewed as a whole in #315; the `_tut_*`
+functions it names are in `tutorial_ui.py`; the keys of Next
 steps are in [next_steps.md](next_steps.md)). A key is owned by
 the code that may write it; all are per browser session and none is saved
 in a project, except the progress in `_tut` when the Save… window is asked
@@ -269,6 +314,18 @@ for it.
 | `_tut_saved_hash` | The hash of the log whose project was last saved here. | `_remember_saved` (a project download's callback). | `_tut_facts` (the fact `ever_saved`). | The session; never reset. It stops counting when another log is opened, since it is compared with the open log's hash. |
 | `_tut_dash` | The dashboard mission's baseline: `{"log", "armed", "before"}`. | `_tut_arm_dashboards` only (the rule is `tutorial.dashboard_baseline`). | The same function (the fact `dashboards_before`). | From the first run of the dashboard mission. Removed when that mission starts (`_tut_start`); started again on another log. Left in place, unread, when the mission ends. |
 | `_tut_facts_last` | The facts of the last tick. | `_tut_tick` only, on every run. | `_tut_strip`, `_tut_answer`. | Replaced on every run. |
+| `_tut_requested` | The Tutorial window is asked for. | `_tut_ask` (the button, the strip, the invitation). | The script, which opens the window, one window at a time. | One run: removed when read. |
+| `_tut_pending` (`PENDING`) | The progress an opened project carried, as text. | The script, when a project is applied. | `_tut_tick`, which takes it in. | Until the next tick. |
+| `_tut_check`, `_tut_recheck` (`RECHECK`) | *Check again* was clicked; the dashboards count the app knew then. | `_tut_check`; `_tut_tick`. | `_tut_tick`; the dashboards bridge, which runs the app once more when the count differs. | One run; the second until the bridge answers. |
+| `_tut_just_done`, `_tut_new_badge`, `_tut_celebrate` | The mission this run completed, the badge it earned, and when (for the balloons). | `_tut_tick`. | `_tut_strip`. | Until another mission starts, is left, or the progress is reset; the time for four seconds. |
+| `_tut_collapsed` | The strip is folded. | The strip's own button; `_tut_start` unfolds it. | `_tut_strip`. | The session. |
+| `_tut_browser_read` | This browser's copy was read (once per page load). | The tutorial bridge's fragment and the window's own bridge. | The same. | The session. |
+| `_tut_clear`, `_tut_reset_ack` | A reset made here, to clear this browser's copy; a reset made in another tab, already followed. | *Reset my progress…*; `_tut_other_tab_reset`. | The bridges. | The session; replaced at each reset. |
+| `_tut_sid`, `_tut_rev`, `_tut_rev_for` | The order of this session's bridge renders: its id and a number that grows when what is to be kept changes. | `_tut_bridge_rev` only. | The bridges, so that a stale render writes nothing back. | The session. |
+| `_tut_upload_n`, `_tut_loaded`, `_tut_loaded_n` | The uploader's generation (a reset gives a new, empty one), the file last loaded and what it added. | The window. | The window. | The session; the two last are removed by a reset. |
+| `tut_name` | The learner's name as typed: a widget key. | The window's text input. | The window. | Removed after a load or a reset, so that the input shows the state's name. |
+| `_tut_wide_hash` | The log the wide sample was converted to in this session. | The script, at the conversion. | `_tut_sample_label` (in the script). | Removed when another table is converted. |
+| `dash_bridge_nonce` | Asks the dashboards bridge to read the browser again. Owned by the dashboards. | Here, `_tut_check` and `_tut_start` (the dashboard mission) add one to it. | The dashboards bridge. | The session. |
 | `dashboards_snapshot` | The browser's dashboards for the open log, as a project stores them. | The dashboards bridge (`_run_dashboards_bridge`): owned there, not by the tutorial. | Here, `_tut_facts`, for a count before the view bar; elsewhere the Save… window, Next steps and the hand-over dashboards. | Set to nothing when another log opens, until the bridge answers for it. |
 
 ## Not for marking

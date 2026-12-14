@@ -369,6 +369,11 @@ def test_the_browser_bridge_keeps_text_only():
     # left behind cannot write back what another has reset.
     assert "if (stale(a))" in page and page.index("if (stale(a))") < (
         page.index("write(KEY, a.save)"))
+    # The last render acted on is this tab's own: kept for the whole
+    # browser, another tab's render replaced it and let an older one of
+    # this tab write back what was reset.
+    assert "revSet(a.session" in page and "write(REV, a.session" not in page
+    assert "sessionStorage.getItem(REV)" in page
     # A reset made in another tab is reported, and nothing written.
     assert page.index("setValue({ reset:") < page.index("write(KEY, a.save)")
     assert tb.reset_token({"reset": "abc"}) == "abc"

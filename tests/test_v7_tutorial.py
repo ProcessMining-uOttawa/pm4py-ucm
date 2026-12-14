@@ -308,8 +308,9 @@ def test_the_ranked_lists_are_computed_only_for_a_mission_with_questions(
     assert not network
 
 
-def test_a_second_look_in_the_same_run_records_nothing_more():
-    """The Tutorial window computes the facts again, after the tick."""
+def test_the_window_opens_without_computing_the_facts_again(monkeypatch):
+    """The facts are computed once in a run, for the tick; the window
+    reads the learner's state, not the facts."""
     s = t.new_state()
     t.start(s, "dashboard")
     at = _app()
@@ -321,14 +322,119 @@ def test_a_second_look_in_the_same_run_records_nothing_more():
     _goto(at, "Dashboards")
     armed = {"log": fh, "armed": True, "before": 1}
     assert at.session_state["_tut_dash"] == armed
+    calls = []
+    original = t.facts
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(t, "facts", counted)
     # One more dashboard, and the window opens in that run.
     at.session_state["dashboards_snapshot"] = {
         "registry": {"dashboards": [{}, {}]}, "fh": fh}
     at.session_state["_tut_requested"] = True
     _run(at)
+    assert len(at.get("dialog")) == 1
+    assert len(calls) == 1
     assert at.session_state["_tut_dash"] == armed
     assert at.session_state["_tut_views"] == {fh: {"Dashboards", "Model"}}
     assert "_tut_requested" not in at.session_state
+
+
+# ---- the window by itself, with a host that does nothing (#309) ----------------
+# The interface takes what it needs of the app as a Host: the window is
+# drawn here without the app, its mining or a log.
+
+WINDOW = """
+import streamlit as st
+from ucm_app import tutorial as t, tutorial_ui as ui
+
+host = ui.Host(lambda label: None, lambda: t.SAMPLE, lambda run: {},
+               lambda *a, **k: None, "light")
+# Drawn on every run: the run a click starts must draw the window again
+# for its button to be handled (the app reopens it from a flag instead).
+ui.dialog(host)
+"""
+WIDE_FACTS = dict(has_log=True, sample=t.WIDE, n_cases=20, n_events=120,
+                  n_activities=6)
+
+
+def _window(state, **session):
+    at = AppTest.from_string(WINDOW, default_timeout=60)
+    at.session_state["_tut"] = state
+    for key, value in session.items():
+        at.session_state[key] = value
+    return _run(at)
+
+
+def _answered_case_file():
+    """*A table that is not a log*, its first question answered right."""
+    s = t.new_state()
+    t.start(s, "case_wide")
+    t.refresh(s, WIDE_FACTS)
+    assert t.answer(s, WIDE_FACTS, 0, "20")
+    return s
+
+
+def test_continue_keeps_the_answers_given_so_far():
+    s = _answered_case_file()
+    answers, events = dict(s["answers"]), len(s["events"])
+    at = _window(s, _tut_collapsed=True)
+    button = at.button(key="tut_main_start")
+    assert button.label == "Continue"
+    button.click().run()
+    after = at.session_state["_tut"]
+    assert after["active"] == "case_wide"
+    assert after["answers"] == answers and answers["0"]["right"]
+    # No second "opened": it is the same attempt, and the strip unfolds.
+    assert len(after["events"]) == events
+    assert at.session_state["_tut_collapsed"] is False
+
+
+def test_continue_keeps_the_dashboard_mission_s_baseline():
+    s = t.new_state()
+    t.start(s, "dashboard")
+    armed = {"log": "h1", "armed": True, "before": 1}
+    at = _window(s, _tut_dash=dict(armed), dash_bridge_nonce=5)
+    at.button(key="tut_main_start").click().run()
+    assert at.session_state["_tut_dash"] == armed
+    assert at.session_state["dash_bridge_nonce"] == 5
+
+
+def test_starting_the_dashboard_mission_again_is_a_new_attempt():
+    s = t.new_state()
+    t.start(s, "dashboard")
+    at = _window(s, _tut_dash={"log": "h1", "armed": True, "before": 1},
+                 dash_bridge_nonce=5)
+    # Its own tile in the list: a replay, asked for.
+    at.button(key="tut_m_dashboard-active").click().run()
+    assert "_tut_dash" not in at.session_state
+    assert at.session_state["dash_bridge_nonce"] == 6
+    events = [e["event"] for e in at.session_state["_tut"]["events"]]
+    assert events == ["opened", "opened"]
+
+
+def test_start_on_a_mission_that_is_not_running_starts_it():
+    at = _window(t.new_state())
+    button = at.button(key="tut_main_start")
+    assert button.label == "Start"
+    button.click().run()
+    after = at.session_state["_tut"]
+    assert after["active"] == t.ALL[0].id
+    assert [e["event"] for e in after["events"]] == ["opened"]
+
+
+def test_a_reset_leaves_nothing_of_the_last_file_loaded():
+    s = _answered_case_file()
+    at = _window(s, _tut_just_done="variants", _tut_loaded="digest",
+                 _tut_loaded_n=3, _tut_upload_n=2)
+    at.button(key="tut_small_reset").click().run()
+    ss = at.session_state
+    assert ss["_tut"]["events"] == [] and ss["_tut"]["active"] is None
+    assert ss["_tut"]["learner"] != s["learner"]
+    for key in ("_tut_just_done", "_tut_loaded", "_tut_loaded_n"):
+        assert key not in ss, key
+    assert ss["_tut_upload_n"] == 3 and ss["_tut_clear"]
 
 
 # ---- Next steps' facts cannot be read -------------------------------------------

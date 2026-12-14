@@ -6,7 +6,7 @@ Reached through :mod:`ucm_app.tutorial`. Pure (no Streamlit).
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, Mapping, Optional
+from typing import Any, Dict, Iterable, Mapping, Optional, Sequence
 
 from ucm_app.tutorial_catalogue import by_id, performers_hidden
 
@@ -87,7 +87,7 @@ def wants_lists(state: Optional[Mapping[str, Any]]) -> bool:
     return running is not None and bool(running.questions)
 
 
-def dashboards_count(guide_facts: Mapping[str, Any], stored: Any) -> int:
+def dashboards_count(guide_facts: Mapping[str, Any], stored: int) -> int:
     """The dashboards there are: the larger of Next steps' count and the
     count in the browser's last snapshot (``stored``). The tutorial looks
     before the view bar, where a run has not gathered its dashboards yet."""
@@ -95,7 +95,7 @@ def dashboards_count(guide_facts: Mapping[str, Any], stored: Any) -> int:
 
 
 def dashboard_baseline(previous: Optional[Mapping[str, Any]], *,
-                       log_hash: Any, count: int,
+                       log_hash: str, count: int,
                        on_dashboards_view: bool) -> Dict[str, Any]:
     """The next baseline of the dashboard mission, which wants one more
     dashboard than there were: ``before`` follows the count until the
@@ -111,11 +111,14 @@ def dashboard_baseline(previous: Optional[Mapping[str, Any]], *,
     return d
 
 
-def facts(guide_facts: Mapping[str, Any], *, log_hash: Any, log_name: Any,
-          sample: str, replay_total: Any, replay_fitting: Any,
-          saved_hash: Any, views_seen: Iterable[str], dashboards_stored: Any,
-          dashboards_before: Optional[int], variant_ranks: Any, privacy: Any,
-          performer_attr: Any, lists: Optional[Mapping[str, Any]] = None,
+def facts(guide_facts: Mapping[str, Any], *, log_hash: str,
+          log_name: Optional[str], sample: str, replay_total: Optional[int],
+          replay_fitting: Optional[int], saved_hash: Optional[str],
+          views_seen: Iterable[str], dashboards_stored: int,
+          dashboards_before: Optional[int],
+          variant_ranks: Optional[Sequence[Any]], privacy: Any,
+          performer_attr: Optional[str],
+          lists: Optional[Mapping[str, Any]] = None,
           handover: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The facts the missions read, for an open log: those of Next steps
     (``guide_facts``, copied) and the tutorial's own.
