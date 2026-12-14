@@ -55,11 +55,13 @@ def _run(at):
     return at
 
 
-def _open(at, config=None, tutorial=None):
-    """Open the log as a project, as the Open window does, and run."""
-    doc = ProjectDoc(LogRef("upload", "cases.csv", "csv", "", COLS),
+def _open(at, config=None, tutorial=None, data=None, cols=None):
+    """Open the log (``data``, else the 37 cases) as a project, as the
+    Open window does, and run."""
+    doc = ProjectDoc(LogRef("upload", "cases.csv", "csv", "", cols or COLS),
                      config or {})
-    loaded, (name, payload) = load(save_bundle(doc, "cases.csv", _csv()))
+    loaded, (name, payload) = load(save_bundle(doc, "cases.csv",
+                                               data or _csv()))
     pending = dict(config=loaded.config, log_bytes=payload, log_name=name,
                    log_source="upload", csv_columns=loaded.log.csv_columns)
     if tutorial is not None:

@@ -239,7 +239,12 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `_guide_facts(run)` and `_tut_facts(run)` take `guide.Run`, the record
   the script builds just before the view bar (`_run_here`, completed with
   the dashboards after it) and `guide.facts` is pure: a new fact that
-  needs a script variable gets a field there, never `globals()`),
+  needs a script variable gets a field there, never `globals()`; the
+  split advisor's verdict is kept with what it ran on, `(filter, log hash,
+  columns)` (`guide.population`), and `_guide_facts_for` says what
+  `_guide_facts_last` is about: session state that describes a log must
+  say which log, filter and columns; a window drawn before the run's
+  facts exist reads the facts of the run before),
   `_tut_tick` once per run just BEFORE the view bar (so the purple button
   counts a mission this run completed; the dashboards count is read from
   the session there, since the rail's gather comes later), `_tut_strip`
