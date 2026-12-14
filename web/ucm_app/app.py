@@ -6662,7 +6662,10 @@ with st.sidebar:
         # the holidays move with the dates (translate_calendar).
         _priv = _fw.coerce_privacy(
             dict(_ss.get(_fw.COMMITTED) or {}).get("pseudonymise"))
-        if _priv:
+        # Not without a log: the run that lets the Open window go draws
+        # the rail with the log held aside (see "Opening a log, in two
+        # steps"), and nothing is computed in it.
+        if _priv and "log_bytes" in _ss:
             from pm4py_ucm.util.privacy import translate_calendar
             _pmap = _privacy_mapping(
                 _ss["log_bytes"], _ss.get("log_kind", ""),
