@@ -62,6 +62,7 @@ dev = [
     "lxml>=4.9",            # XSD validation of the BPMN export in tests
     "openpyxl>=3.1",        # the Excel import, and its tests
     "pyarrow>=14",          # the Parquet import, and its tests
+    "tomli>=2.0; python_version < '3.11'",  # curriculum/topics.toml, in tests
 ]
 docs = ["pdoc>=14"]         # API reference: `pdoc pm4py_ucm -o docs/api`
 

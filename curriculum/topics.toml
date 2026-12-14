@@ -1,0 +1,48 @@
+# The curriculum: what PM4Py-UCM teaches, and where (#307).
+#
+# One entry per topic. A topic names the in-app missions (web/ucm_app/
+# tutorial_catalogue.py) and the notebook exercises (demo/*.ipynb) that
+# teach it, so that a change to one is a reason to look at the other.
+# This file owns those links and nothing else: each environment keeps its
+# own text and its own examples, and the app does not read it.
+#
+# A topic:
+#   id             stable, lower case, never reused; other topics and the
+#                  docs refer to it
+#   title          a few words
+#   objectives     what a learner can do afterwards, one sentence each
+#   prerequisites  ids of topics to take first (optional)
+#   missions       ids of in-app missions and case files (optional)
+#   [[topic.notebook]]   one per notebook exercise (optional):
+#     path          the notebook, from the repository's root
+#     cell          the id of the exercise's question cell (ends in "-q");
+#                   the cell's id, not its heading, so a heading can be
+#                   reworded freely
+#     relationship  how the exercise relates to the topic's missions:
+#                     equivalent            same task, inputs, settings and
+#                                           expected result
+#                     complementary         another exercise on the concept
+#                     extension             goes further than the missions
+#                     environment-specific  only makes sense in a notebook
+#     note          why that relationship (optional, one sentence)
+#
+# Links are many to many: a mission or an exercise may appear under several
+# topics. Only "equivalent" promises the same numbers on both sides.
+#
+# Checked by tests/test_curriculum.py (tools/curriculum.py --check).
+
+[[topic]]
+id = "handover"
+title = "Hand-over of work"
+objectives = [
+    "Tell a hand-over, where work passes from one performer to another between two activities of a case, from work kept by the same performer.",
+    "Explain why hand-overs are counted along the mined model and not along each case's order of events, so that activities the model puts in parallel hand nothing to each other.",
+    "Read a hand-over network: which pair hands over most often, and which hand-over waits longest.",
+]
+missions = ["case_handover"]
+
+[[topic.notebook]]
+path = "demo/pm4py_ucm_tutorial.ipynb"
+cell = "ex-main-6-q"
+relationship = "complementary"
+note = "The exercise explains the counting on four hand-made cases; the case file reads the claims sample, and ranks only its four most frequent hand-overs."

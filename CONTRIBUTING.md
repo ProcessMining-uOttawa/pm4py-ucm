@@ -33,7 +33,7 @@ streamlit run web/streamlit_app.py
 | `docs/` | Specifications and design notes ([`docs/README.md`](docs/README.md) indexes them). |
 | `demo/` | Tutorial notebooks and two sample logs ([`demo/README.md`](demo/README.md)). |
 | `examples/` | Three short scripts: a UCM built by hand, inductive mining, scenario synthesis. |
-| `tools/` | `release_check.py` (is the tree ready to release?), `cache_audit.py` (is the app's caching sound?), `run_notebooks.py`, `benchmark.py` (times a whole task on synthetic logs of several shapes; opt-in), `layout_check.py`, `guide_journey_ucm.py`, and the two generators of the overviews in `docs/`, `architecture_page.py` and `goals_page.py`. |
+| `tools/` | `release_check.py` (is the tree ready to release?), `cache_audit.py` (is the app's caching sound?), `run_notebooks.py`, `benchmark.py` (times a whole task on synthetic logs of several shapes; opt-in), `layout_check.py`, `guide_journey_ucm.py`, `curriculum.py` (checks `curriculum/topics.toml`), and the two generators of the overviews in `docs/`, `architecture_page.py` and `goals_page.py`. |
 
 ## Before you open a pull request
 
@@ -73,6 +73,7 @@ Each of these exists because it went wrong once.
 | add a package or an import that runs against the layer order (facade > algo > visualization > objects > util) | either remove it, or list it in the test and explain it in `docs/architecture` | `tests/test_architecture_layers.py` |
 | change the diagram specification in `tools/architecture_page.py` or the goal model `docs/goals/PM4Py-UCM-goals.jucm` | regenerate the page (`python tools/architecture_page.py`, `python tools/goals_page.py`) | `tests/test_docs_pages.py` |
 | link a repository file from the root `README.md` | use an absolute `https://github.com/…/blob/main/…` URL: PyPI renders that file and cannot follow relative links | `tests/test_release_consistency.py` |
+| rename or remove a tutorial mission or a notebook exercise | edit the topic that names it in `curriculum/topics.toml` ([`docs/curriculum.md`](docs/curriculum.md)); when you change what one teaches, look at the other side of its links | `tests/test_curriculum.py`, for a link that points at nothing |
 | add or remove a test | regenerate `tests/README.md` with `python tests/gen_readme.py`; never edit it by hand | `python tests/gen_readme.py --check` |
 
 Two rules no test can enforce:

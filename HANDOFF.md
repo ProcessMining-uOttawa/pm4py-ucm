@@ -242,7 +242,11 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   sample_label, guide_facts, picture, theme). That module looks the
   cached functions up on `logdata` / `mining` at each call, so a test can
   replace them, and calls them by their own names, so the cache audit
-  still reads the calls. The window takes the host only (`dialog(host)`):
+  still reads the calls. `curriculum/topics.toml` (#307, a pilot: one
+  topic, hand-over) links missions and notebook exercises;
+  `tools/curriculum.py --check` and tests/test_curriculum.py hold its
+  references, docs/curriculum.md explains it; #310 classifies the rest.
+  The window takes the host only (`dialog(host)`):
   facts are computed once a run, for the tick. A test can draw the window
   alone from a script with a host of lambdas (`WINDOW` in
   tests/test_v7_tutorial.py); in AppTest draw it on every run, since the
