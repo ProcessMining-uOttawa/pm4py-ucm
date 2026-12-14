@@ -36,6 +36,10 @@ DOWNLOADS: Dict[str, Any] = {}
 #: The app run under the harness; what it computed goes to session state.
 _HARNESS = f"""import runpy
 import streamlit as st
+# Nothing of the run before: a run that stops early, or a view that no
+# longer computes a value, must not pass for one that did.
+for _key in ('p_doc', 'p_jucm', 'p_log', 'p_facts'):
+    st.session_state.pop(_key, None)
 out = runpy.run_path({str(APP)!r})
 if out.get('_proj_doc') is not None:
     st.session_state['p_doc'] = out['_proj_doc'].to_dict()

@@ -85,3 +85,15 @@ logic in `filterwin.py`.
 | --- | --- | --- | --- | --- | --- |
 | `ho_mined::<log hash>` (`mining._handover_flag`) | a log (the key carries its hash) | The hand-over network was asked for on this log. | The Organisation view, when it draws; the Dashboards view's *Mine the hand-over network* button; a project being opened. | The tutorial's tick (the hand-over lists), the dashboards (the hand-over metrics). | The session; a project that does not ask for it removes it. Saved in a project, as `handover_mined`. |
 | `_cm_requested` | a run | The Cost model window is asked for (the *Rates & calendar* tab's button, the rail). | That button; the rail's button; a Next steps card. | The script, which opens the window. | One run: removed when read. |
+
+## The Dashboards view
+
+[`dashboards_ui.py`](../web/ucm_app/dashboards_ui.py) (#313), with the four cached functions only it uses. The view owns no key of its own: the dashboards themselves live in the browser, and the bridge that copies them (`_run_dashboards_bridge`, `dashboards_snapshot`, `dash_bridge_nonce`, in the script) is listed with the tutorial above.
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `ho_mined::<log hash>` | a log | See the Organisation view. | Here, the *Mine the hand-over network* button. | Here, through `mining._handover_net_for_dashboard`. | See the Organisation view. |
+| `pending_pin` | a log and a theme (the page it is spliced into) | A widget to pin to a dashboard: a fresh id, the widget, the dashboard's name. | The Model, Scenarios and Organisation views' pin buttons. | Here: spliced into the cached page, outside its cache key. The page skips an id it has applied. | Stays until another pin replaces it. |
+| `_dash_gen` | the session | How many times a project's dashboards were written to the browser. | The dashboards bridge. | Here: appended to the page so that it loads again once per restore. | The session. |
+| `family_result`, `family_fp` | a log (dropped when another opens) | The mined family. | The Family view. | The script's `_dash_family_report`, which the view calls for the session report's Family section. | See the Family view (not listed yet, #315). |
+

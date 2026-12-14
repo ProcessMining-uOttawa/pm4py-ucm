@@ -15,10 +15,10 @@ PKG = ROOT / "web" / "ucm_app"
 APP = PKG / "app.py"
 
 #: The app script's ceiling, in lines: a little above its size when this
-#: was last lowered (9,538 after the Organisation view left, #313), so
+#: was last lowered (9,201 after the Dashboards view left, #313), so
 #: that comments, annotations and clearer orchestration fit. Lower it after
 #: each extraction. A planning target, not a test: 500 to 1,500 lines.
-APP_LINES = 9_600
+APP_LINES = 9_260
 #: Uses of ``globals()`` in the app script: two, neither to compute a fact
 #: (#317). None elsewhere in the package.
 APP_GLOBALS = 2
@@ -43,6 +43,10 @@ LONG_FUNCTIONS = {
     # checkpoint has settled what a view is handed.
     ("organisation_ui.py", "_organisation_view"):
         "the Organisation view, its three tabs",
+    # Moved whole as the first view that was script body (#313): its
+    # statements are the script's, in the script's order.
+    ("dashboards_ui.py", "_dashboards_view"):
+        "the Dashboards view: one page built from one fact table",
     # Modules moved out of V6 as they were (#196).
     ("logdata.py", "_apply_log_filters"):
         "every filter stage in its order, which a test holds to the "
@@ -345,7 +349,8 @@ def test_the_shared_record_stays_the_open_log_and_its_filter():
     assert "streamlit" not in source.split('"""', 2)[2]
     # Both consumers hold it rather than repeat its fields.
     for module, record in (("guide.py", "Run"),
-                           ("organisation_ui.py", "Inputs")):
+                           ("organisation_ui.py", "Inputs"),
+                           ("dashboards_ui.py", "Inputs")):
         own = fields(module, record)
         assert own[0] == "log", (module, own)
         assert not set(own) & set(shared), (module, own)

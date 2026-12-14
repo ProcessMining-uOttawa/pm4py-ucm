@@ -271,6 +271,29 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   revert_to)` is what opens the decomposition window (the script's
   `_decomp_open` calls it); `_SAVE_OPEN` is in constants.py. A window
   that moves out next imports `guide_ui.inline` directly.
+- **The Dashboards view** (#313, the first view that was script
+  body): `ucm_app/dashboards_ui.py`, `view(Inputs)` **returns the fact
+  table**, and the script binds it where it used to compute it:
+  `_ft = _dashui.view(...)`, the name the parity corpus reads from the
+  script's globals. The pattern for a script-body view: what later code
+  or a harness reads becomes the return value, bound in the script under
+  its old name; nothing is put in session state for a test. Its
+  statements are the script's in the script's order (compared with
+  `ast.unparse`), with three differences: the heat-map of a pinned model
+  is handed in (`model_heat=_model_heat_kwargs()`, which reads the
+  script's globals), the family's report is a function the script hands
+  over (`_dash_family_report`, called where the block was, so a table
+  that cannot be built still stops the view before any report), and
+  `return _ft`. The cached `_fact_table`, `_dashboard_suggestions`,
+  `_dashboard_html_cached`, `_behaviour_clustering` and
+  `_DEFAULT_DASHBOARD_SPECS` moved with it (nothing else used them);
+  their marker is where the *Dashboards (cached)* section was. The view's
+  body keeps the script's four-space indentation on purpose: its
+  *About these numbers* text is an f-string with lines at column 0, so
+  `textwrap.dedent` / `indent` cannot be used on a block that holds one.
+  The parity harness now forgets `p_doc`, `p_jucm`, `p_log`, `p_facts`
+  before each run. Next by size: Model, Scenarios, Family; each assigns
+  far more names than Dashboards did, so do the inventory first.
 - **Review of #327–#331** (Codex, 2026-12-14; files in
   `qa-reports/2026-12-14-review-327-331/`): no regression from the five
   moves; seven older defects fixed on top of them (changelog). What to

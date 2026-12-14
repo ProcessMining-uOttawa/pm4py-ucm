@@ -144,6 +144,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `app.py` is 9,538 lines. The open log and the filter in force, which
   every view needs, are one small record (`inputs.OpenLog`) that the
   facts' record and the view's record both hold.
+- The Dashboards view is `ucm_app/dashboards_ui.py`, with its four
+  cached functions: the first view that was part of the script's body
+  rather than a function. It returns the fact table its page was built
+  from, which the script keeps under the name it had. `app.py` is 9,201
+  lines (#313).
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small

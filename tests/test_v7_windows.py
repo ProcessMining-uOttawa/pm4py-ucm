@@ -399,6 +399,89 @@ def test_a_card_that_leaves_the_window_drops_its_draft():
     assert fw.DRAFT not in ss and not ss["drawn"]
 
 
+# ---- the Dashboards view (#313, the first that was script body) -----------------
+
+DASHBOARDS = """
+import hashlib
+import streamlit as st
+from ucm_app import dashboards_ui as ui
+from ucm_app.inputs import OpenLog
+
+ss = st.session_state
+data = ss["data"]
+ss["reports"] = 0
+ss.pop("facts", None)
+
+
+def report():
+    ss["reports"] += 1
+    return ""
+
+
+table = ui.view(ui.Inputs(
+    log=OpenLog(
+        log_bytes=data, log_kind="csv", csv_columns=tuple(ss["cols"]),
+        log_hash=hashlib.sha256(data).hexdigest()[:16],
+        log_name="cases.csv", filter_spec=tuple(ss.get("spec", ()))),
+    mined={"jucm": b"<urn/>", "repaired_paths": None},
+    noise_threshold=0.2, prune_spec=(),
+    resource_attribute=ss.get("performer", ""),
+    cost_columns=(), currency="", clock_calendar_json="",
+    split_attribute=None, replay_ok=False, theme="light",
+    model_heat={}, family_report=report))
+ss["facts"] = (table.n_cases, table.n_events, table.log_name)
+"""
+
+
+def _dashboards(**session):
+    at = AppTest.from_string(DASHBOARDS, default_timeout=300)
+    at.session_state["data"] = _csv()
+    at.session_state["cols"] = list(COLS)
+    for key, value in session.items():
+        at.session_state[key] = value
+    return at.run()
+
+
+def test_the_dashboards_view_imports_without_the_app():
+    import importlib
+    module = importlib.import_module("ucm_app.dashboards_ui")
+    assert module.view is module._dashboards_view
+    assert module.Inputs._fields[0] == "log"
+    assert "ucm_app.app" not in sys.modules
+
+
+def test_the_dashboards_view_returns_the_table_its_page_was_built_from():
+    at = _clean(_dashboards())
+    # The filtered log's 37 cases, named by the file's stem (#265).
+    assert at.session_state["facts"] == (37, 106, "cases")
+    assert at.session_state["reports"] == 1
+    assert any("About these numbers" in e.label for e in at.expander)
+    # No performer attribute: nothing to mine a hand-over network from.
+    assert not any(b.key == "ho_mine_dash" for b in at.button)
+
+
+def test_the_dashboards_view_measures_the_filter_it_is_handed():
+    at = _clean(_dashboards(spec=[("variant_ranks", (1, 1))]))
+    assert at.session_state["facts"][0] == 30
+
+
+def test_the_dashboards_view_offers_the_hand_over_network_once():
+    at = _clean(_dashboards(performer="org:resource"))
+    assert any(b.key == "ho_mine_dash" for b in at.button)
+    assert _asked_for_the_network() not in at.session_state
+
+
+def test_a_table_that_cannot_be_built_stops_the_view_and_returns_nothing():
+    """The script stopped there; so does the view, before the family's
+    report is asked for, and the caller is handed no table of an earlier
+    run."""
+    at = _dashboards(cols=["no such column"] + list(COLS)[1:])
+    assert any("Could not prepare dashboard data" in e.value
+               for e in at.error)
+    assert "facts" not in at.session_state
+    assert at.session_state["reports"] == 0
+
+
 # ---- kept from the review of #327-#331 -----------------------------------------
 
 def _spanning() -> bytes:
