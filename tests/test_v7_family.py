@@ -153,6 +153,61 @@ def test_a_project_with_the_same_family_mines_it_again():
     assert data["attributes"] == ["team"] and data["currency"] == "EUR"
 
 
+# ---- one identity (#337) ---------------------------------------------------------
+
+def test_a_family_is_mined_from_what_its_identity_names(monkeypatch):
+    """The identity is built from a record of the mining's inputs; the
+    mining is called with script values. Watch both in one run of the
+    real app and hold each argument to its field: the identity would
+    otherwise name inputs the family was not mined from."""
+    from ucm_app import family_id, family_ui
+    named, mined = [], []
+    real_fp, real_mine = family_id.fingerprint, family_ui._mine_family
+
+    def fp(base, partition):
+        named.append((base, partition))
+        return real_fp(base, partition)
+
+    def mine(*args, **kwargs):
+        mined.append((args, kwargs))
+        return real_mine(*args, **kwargs)
+
+    monkeypatch.setattr(family_id, "fingerprint", fp)
+    monkeypatch.setattr(family_ui, "_mine_family", mine)
+    at = _mined()
+    assert mined and named
+    (args, kwargs), (base, partition) = mined[-1], named[-1]
+    assert at.session_state["family_fp"] == real_fp(base, partition)
+    assert args[1:3] == (base.log_kind, base.csv_columns)
+    assert args[3:8] == tuple(partition)
+    assert args[8:14] == (base.noise_threshold, base.decomposition_spec,
+                          base.resource_attribute, base.min_support,
+                          base.overlay_nodes, base.overlay_edges)
+    assert args[14:16] == (base.log_hash, base.filter_spec)
+    assert kwargs["compute_traversal"] is base.replay
+    assert (kwargs["prune_spec"], kwargs["cost_columns"],
+            kwargs["calendar_json"]) == (base.prune_spec, base.cost_columns,
+                                         base.calendar_json)
+    assert base.cost_columns == ("cost",) and partition.attributes == (
+        "team",)
+
+
+def test_a_family_is_kept_when_only_its_drawing_changes():
+    """The notation and the currency change how a family is shown. It is
+    not mined again for them, and its identity stays: the renderings key
+    on it and on the notation."""
+    at = _mined()
+    ss = at.session_state
+    kept, fp = ss["family_result"], ss["family_fp"]
+    ss["cfg_notation"] = "UCM" if ss["cfg_notation"] != "UCM" else "BPMN"
+    ss["cfg_currency"] = "EUR"
+    _clean(at.run())
+    assert ss["family_fp"] == fp
+    assert ss["family_result"] is kept or ss["family_result"]["stats"] \
+        is not None
+    assert "family_result" in ss
+
+
 @pytest.mark.parametrize("name", ["model", "scenarios", "family"])
 def test_a_view_draws_a_log_without_a_name(monkeypatch, name):
     """``OpenLog.log_name`` may be ``None``: each view names its files

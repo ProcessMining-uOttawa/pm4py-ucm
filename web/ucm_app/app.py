@@ -91,6 +91,7 @@ from ucm_app import inputs as _inputs
 from ucm_app import guide_ui as _guideui
 from ucm_app import dashboards_ui as _dashui
 from ucm_app import organisation_ui as _orgui
+from ucm_app import family_id as _famid
 from ucm_app.logdata import _detect_family_attributes  # noqa: F401,E402
 from ucm_app import rail_ui as _railui
 from ucm_app.calendar_ui import (  # noqa: F401
@@ -3222,18 +3223,19 @@ except Exception as exc:
 # ``family_fp`` is deliberately left in place — the Family view compares
 # against it to tell "settings changed, re-mine" apart from "nothing
 # mined yet".
-_family_base_fp = _arg_fingerprint(
-    file_hash, log_kind, csv_columns, noise_threshold, decomposition_spec,
-    resource_attribute, effective_min_support, overlay_nodes, overlay_edges,
-    # The dashboard report consumes the statistics even outside Family.
-    filter_spec, cost_columns, clock_calendar_json,
-    # The replay decision changes what a family contains (per-cell traversal
-    # counts present or absent), so a family mined under the old answer must
-    # not read as fresh after the answer changes.
-    _replay_ok,
-    # Every cell is pruned with the sidebar's Infrequent paths settings.
-    prune_spec,
-)
+# One record of everything a family is mined from but its partition
+# (ucm_app/family_id.py, #337): this guard and the Cells tab's own
+# fingerprint are both derived from it, so that neither can lack an input
+# the other has. A new mining input is a new field there.
+_family_base = _famid.Base(
+    log_hash=file_hash, log_kind=log_kind, csv_columns=csv_columns,
+    filter_spec=filter_spec, noise_threshold=noise_threshold,
+    decomposition_spec=decomposition_spec, prune_spec=prune_spec,
+    resource_attribute=resource_attribute,
+    min_support=effective_min_support, overlay_nodes=overlay_nodes,
+    overlay_edges=overlay_edges, replay=_replay_ok,
+    cost_columns=cost_columns, calendar_json=clock_calendar_json)
+_family_base_fp = _famid.base_fingerprint(_family_base)
 if st.session_state.get("family_base_fp") not in (None, _family_base_fp):
     st.session_state.pop("family_result", None)
 st.session_state["family_base_fp"] = _family_base_fp
@@ -3510,7 +3512,8 @@ if _view == "Family":
         currency=currency, clock_calendar_json=clock_calendar_json,
         notation=notation, style=style, overlay_nodes=overlay_nodes,
         overlay_edges=overlay_edges, overlay_heatmap=overlay_heatmap,
-        overlay_heat_scope=overlay_heat_scope, view_heat_args=_view_heat_args))
+        overlay_heat_scope=overlay_heat_scope, view_heat_args=_view_heat_args,
+        family_base=_family_base))
 
 # ===== Organisation view (#198) ============================================
 # Who does the work and who hands it to whom. The view is

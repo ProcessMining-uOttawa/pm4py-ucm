@@ -28,12 +28,13 @@ from PIL import Image as _PILImage
 from pm4py_ucm.visualization.ucm import svg as _svgmod
 
 from ucm_app import compare as _compare
+from ucm_app import family_id as _famid
 from ucm_app import filterwin_ui as _filterui
 from ucm_app.constants import _DISPLAY_WIDTH_PX, _NONE_OPT
 from ucm_app.hosting import _CACHE_TTL
 from ucm_app.inputs import OpenLog
 from ucm_app.logdata import _detect_family_attributes, _filtered_log_df
-from ucm_app.logio import _arg_fingerprint, _safe_download_name
+from ucm_app.logio import _safe_download_name
 from ucm_app.mining import (
     _cost_params,
     _family_bpmn_zip,
@@ -78,6 +79,9 @@ class Inputs(NamedTuple):
     overlay_heat_scope: str
     #: The heat-map a family's models are drawn with, read at each drawing.
     view_heat_args: Callable[[], Mapping[str, Any]]
+    #: Everything a family is mined from but its partition, as the
+    #: script's own guard reads it (``family_id.Base``).
+    family_base: _famid.Base
 
 
 @st.cache_data(show_spinner="Ranking attributes by discriminative power...", ttl=_CACHE_TTL)
@@ -783,7 +787,8 @@ def _family_view(inputs: "Inputs") -> None:
     (_, noise_threshold, prune_spec, _replay_ok, resource_attribute,
      effective_min_support, decomposition_spec, cost_columns, currency,
      clock_calendar_json, notation, style, overlay_nodes, overlay_edges,
-     overlay_heatmap, overlay_heat_scope, _view_heat_args) = inputs
+     overlay_heatmap, overlay_heat_scope, _view_heat_args,
+     family_base) = inputs
     st.subheader("Model family by case attributes")
     st.caption(
         "One model per value (or pair of values) of 1–2 case-level "
@@ -1058,16 +1063,16 @@ def _family_view(inputs: "Inputs") -> None:
                     # family — so toggling it must neither re-mine nor invalidate the
                     # result (and re-mining is what raised the CacheReplayClosureError
                     # when it was in the key).
-                    _family_fp = _arg_fingerprint(
-                        file_hash, log_kind, csv_columns, selected_attrs,
-                        int(family_min_cases), int(family_max_values),
-                        int(family_bins), family_include_values,
-                        noise_threshold, decomposition_spec,
-                        resource_attribute, effective_min_support,
-                        overlay_nodes, overlay_edges, filter_spec, prune_spec,
-                        # Cached renderings depend on per-cell traversal.
-                        cost_columns, clock_calendar_json, _replay_ok,
-                    )
+                    # The family's identity: what the script mines any family
+                    # of this log from (``family_id.Base``, built once a run)
+                    # and this tab's partition (#337).
+                    _family_fp = _famid.fingerprint(
+                        family_base, _famid.Partition(
+                            attributes=selected_attrs,
+                            min_cases=int(family_min_cases),
+                            max_values=int(family_max_values),
+                            bins=int(family_bins),
+                            include_values=family_include_values))
                     stashed_family_fp = st.session_state.get("family_fp")
                     family_params_changed = (
                         stashed_family_fp is not None

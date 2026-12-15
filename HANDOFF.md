@@ -402,17 +402,22 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     family got the first one's kept drawings, since the renderers trust
     the fingerprint and do not hash the family). A project restore drops
     the family, its fingerprint and `family_attrs_mined`, even on the
-    same bytes. **To do before cutting the view per tab: one base
-    identity built once, extended with the partition settings**, with a
-    test that every mining input changes it and a visual setting does
-    not. `tests/test_v7_family.py` goes from the Family view to the
-    Dashboards and back; a tab tested alone would have shown none of the
-    five.
-  - Also from that review, not done: `_detect_family_attributes` belongs
-    in `logdata.py` (move it the next time it changes); the two
-    assignments of Pillow's pixel limit (script, `mining.py`) want one
-    place; a V7 behavioural test that the synthesis forwards the
-    decomposition (`test_release_consistency.py` reads the V6 shim).
+    same bytes. **Since #337 the two are one record**:
+    `family_id.Base` (every mining input but the partition), built once
+    a run by the script (`_family_base`) and handed to the view; the
+    script's guard is `family_id.base_fingerprint(base)`, the Cells tab's
+    is `family_id.fingerprint(base, Partition(...))`. **A new mining
+    input is a new field of `Base`**; `tests/test_family_id.py` fails a
+    parameter added to `_mine_family` until it is placed, checks that
+    each field changes the identity, and that no drawing setting
+    (notation, heat-map, palette, currency) is in it: those belong to
+    the renderings' own cache keys, and in the identity they would force
+    a re-mining. `tests/test_v7_family.py` goes from the Family view to
+    the Dashboards and back; a tab tested alone would have shown none of
+    the five.
+  - Also from that review, done in #338: `_detect_family_attributes` is
+    in `logdata.py`, Pillow's pixel limit is raised in `mining.py` only,
+    and a test watches the synthesis being handed the decomposition.
   - Tests that read a view's code out of the script read its module now
     (`test_views.py`, `test_accessibility.py`).
   - **Left as it is, to do next in each view:** all three are listed
