@@ -118,17 +118,23 @@ There is no partial version.
   it is said by the person who posts it. The day is that of the last
   mission's first completion, in the browser's time zone.
 - **Share on Bluesky** opens Bluesky's own compose page in a new tab,
-  with the suggested text and both addresses filled in
-  (`https://bsky.app/intent/compose?text=…`).
+  with a short text filled in (`https://bsky.app/intent/compose?text=…`):
+  the tutorial completed, what the tool is (a free, open-source process
+  mining tool; Use Case Maps or BPMN models; scenarios, costs and
+  hand-overs) and both addresses, within Bluesky's 300 characters.
 - **Share on LinkedIn** opens LinkedIn's own share page in a new tab
   (`https://www.linkedin.com/sharing/share-offsite/?url=…`). It takes one
   address, and builds the preview from that page's title, description
   and picture. It is given the repository's address: its preview is a
   picture chosen for it, while the hosted app's is a screenshot taken by
   the host, of a page that may be asleep. LinkedIn takes no text from a
-  link: paste the suggested text into the post.
-- **The text**, under the buttons, with a button to copy it, for any
-  other network.
+  link: paste the longer text into the post.
+- **The longer text**, under the buttons, with a button to copy it, for
+  LinkedIn and any other network: the same, with what sets the tool
+  apart (mined decision rules and simulation, families of models, costs
+  on a business calendar, hand-overs, offline dashboards, a Python
+  script that repeats the analysis, the privacy step). Both texts are
+  `share_text(state)` and `share_text(state, long=True)`.
 
 Neither site attaches an image given in a link: download the image, then
 attach it to the post. The app posts nothing and sends nothing: it draws

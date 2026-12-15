@@ -327,16 +327,35 @@ def completion_date(state: Mapping[str, Any],
     return f"{day.day} {_MONTHS[day.month - 1]} {day.year}"
 
 
-def share_text(state: Mapping[str, Any]) -> str:
-    """The suggested post: what was completed, how many missions, and the
-    two addresses. No name: the person who posts says who did it. Short
-    enough for Bluesky (300 characters)."""
+def share_text(state: Mapping[str, Any], long: bool = False) -> str:
+    """The suggested post: what was completed, how many missions, what
+    the tool is, and the two addresses. No name: the person who posts
+    says who did it.
+
+    The short text (Bluesky's compose page gets it) stays within
+    Bluesky's 300 characters, addresses included. ``long`` is the text to
+    copy, for LinkedIn (which takes no text from a link) and any other
+    network: the same, with what sets the tool apart."""
     total = counts(state)[1]
-    return (f"I completed the PM4Py-UCM tutorial: all {total} missions, "
-            "from opening an event log to sharing a process model drawn "
-            "as a Use Case Map.\n\n"
-            f"Try it: {APP_URL}\n"
-            f"Code: {REPO_URL}")
+    head = f"I completed the PM4Py-UCM tutorial: all {total} missions."
+    links = f"Try it: {APP_URL}\nCode: {REPO_URL}"
+    if not long:
+        return (f"{head} A free, open-source process mining tool: event "
+                "logs become Use Case Maps or BPMN models, with scenarios, "
+                f"costs and hand-overs.\n\n{links}")
+    return (f"{head}\n\n"
+            "PM4Py-UCM is a free, open-source process mining tool. It turns "
+            "an event log into process models drawn as Use Case Maps or as "
+            "BPMN 2.0, then helps explain them:\n"
+            "• scenarios, with the decision rules mined from the data, and "
+            "their simulation\n"
+            "• families of models compared by case attribute\n"
+            "• costs on a business calendar, and the hand-over of work "
+            "between people\n"
+            "• dashboards that keep working offline, and a Python script "
+            "that repeats the analysis\n"
+            "• a privacy step that pseudonymises a log before it is shared"
+            f"\n\n{links}")
 
 
 def share_links(text: str) -> Dict[str, str]:

@@ -886,6 +886,15 @@ def test_the_two_links_open_the_sites_own_pages_with_the_text():
     assert f"all {len(t.ALL)} missions" in text
     assert t.APP_URL in text and t.REPO_URL in text
     assert len(text) <= 300                           # Bluesky's limit
+    assert "free, open-source process mining tool" in text
+    assert "BPMN" in text and "Use Case Maps" in text
+    # The text to copy says more, and keeps the addresses.
+    full = t.share_text(s, long=True)
+    assert full.startswith(text.split(" A free")[0]) and len(full) > 500
+    for feature in ("BPMN 2.0", "scenarios", "families of models", "costs",
+                    "hand-over", "offline", "Python script", "privacy"):
+        assert feature in full, feature
+    assert t.APP_URL in full and t.REPO_URL in full
     links = t.share_links(text)
     blue = urlsplit(links["bluesky"])
     assert (blue.scheme, blue.netloc, blue.path) == (

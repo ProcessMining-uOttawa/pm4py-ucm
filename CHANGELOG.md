@@ -302,11 +302,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ticked, the seven badges, the version, the day of completion in the
   browser's time zone, the number of missions, and the addresses of the
   hosted app and of the repository), two buttons that open Bluesky's and
-  LinkedIn's own compose pages in a new tab, and the suggested text to
-  copy for any other network. The image says the tutorial was
-  *completed* and carries no name. Bluesky gets the text and both
-  addresses; LinkedIn takes only an address, the repository's (a better
-  preview than the hosted app's), and the text is pasted. Neither site
+  LinkedIn's own compose pages in a new tab, and a longer text to copy
+  for LinkedIn and any other network. The image (with the app's logo)
+  says the tutorial was *completed* and carries no name. Bluesky gets a
+  short text within its 300 characters (a free, open-source process
+  mining tool; Use Case Maps or BPMN models; scenarios, costs and
+  hand-overs) and both addresses; LinkedIn takes only an address, the
+  repository's (a better preview than the hosted app's), and the longer
+  text, which lists what sets the tool apart, is pasted. Neither site
   attaches an image from a link: the text beside the buttons says to
   attach the downloaded one. The image is made in the browser; the app
   posts nothing and sends nothing. A mission added in a later version

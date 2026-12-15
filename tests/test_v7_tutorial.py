@@ -594,7 +594,7 @@ def _complete():
 def test_the_share_section_shows_only_when_everything_is_done(monkeypatch):
     shown = _shared(_window(_complete()))
     assert shown["heading"]
-    assert shown["text"] == [t.share_text(_complete())]
+    assert shown["text"] == [t.share_text(_complete(), long=True)]
     # One mission left: nothing to share, no partial version.
     s = _complete()
     del s["done"][t.ALL[0].id]

@@ -641,8 +641,8 @@ def _tut_share(s: Mapping[str, Any], host: "Host") -> None:
         card = _tut.share_card_svg(
             s, getattr(pm4py_ucm, "__version__", ""),
             _tut.completion_date(s, _tut_browser_tz()))
-        text = _tut.share_text(s)
-        links = _tut.share_links(text)
+        text = _tut.share_text(s, long=True)
+        links = _tut.share_links(_tut.share_text(s))
         left, right = st.columns([3, 2])
         with left:
             host.picture(card, alt=f"A card for a post: PM4Py-UCM tutorial "
@@ -653,9 +653,10 @@ def _tut_share(s: Mapping[str, Any], host: "Host") -> None:
         with right:
             st.caption("Neither site takes a picture from a link: download "
                        "the image, then attach it to your post. Bluesky "
-                       "opens with the text below. LinkedIn takes only an "
+                       "opens with a short text (its posts are 300 "
+                       "characters at most). LinkedIn takes only an "
                        "address (the repository, which gives the better "
-                       "preview): paste the text into the post. The app "
+                       "preview): paste the longer text below into the post. The app "
                        "posts nothing, and the image carries no name.")
             st.link_button("Share on Bluesky", links["bluesky"],
                            key="tut_go_bluesky",
