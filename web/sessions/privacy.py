@@ -205,26 +205,41 @@ def _limit_people(cfg, mapping, privacy):
     if cfg.get("cost_model"):
         cfg["cost_model"] = limit(cfg["cost_model"], "rows")
     if cfg.get("permissions"):
-        # The authorisation check's rows are [activity, kind, name] (#349).
-        from pm4py_ucm.util.names import name_key
-        named = {(c, name_key(n) or n) for c, n in known}
-        perms = dict(cfg["permissions"])
-        rows = list(perms.get("rows") or ())
-        kept = [r for r in rows
-                if r[1] not in ("role", "resource")
-                or "org:" + r[1] not in protected
-                or ("org:" + r[1], name_key(r[2]) or str(r[2])) in named]
-        dropped.append(len(rows) - len(kept))
-        perms["rows"] = kept
-        cfg["permissions"] = perms
+        # The authorisation check's rows (#349), by the library's own rule
+        # (translate_permissions): a row naming someone a protected column
+        # does not hold is left out, its activity stays checked, and the
+        # permissions say how many rows went, for the recipient.
+        from pm4py_ucm.algo.authorisation import Permissions
+        from pm4py_ucm.util.privacy import translate_permissions
+        perms = Permissions.coerce(cfg["permissions"])
+        gone: List = []
+        if mapping is not None:
+            mapping = mapping.copy()
+            mapping.attrs = dict(getattr(mapping, "attrs", None) or {})
+            mapping.attrs["protected"] = sorted(protected)
+            translate_permissions(perms.to_dict(), mapping, left_out=gone)
+        else:
+            gone = [list(r) for r in perms.rows
+                    if "org:" + r[1] in protected]
+        drop = {tuple(r[:3]) for r in gone}
+        kept = Permissions(
+            rows=[r for r in perms.rows if tuple(r[:3]) not in drop],
+            checked=perms.activities(),
+            left_out=perms.left_out + len(gone))
+        dropped.append(len(gone))
+        cfg["permissions"] = kept.to_dict()
+        cfg["_permissions_left_out"] = [list(r) for r in gone]
     return sum(dropped)
 
 
-def left_out(doc: ProjectDoc, mapping) -> Dict[str, int]:
+def left_out(doc: ProjectDoc, mapping) -> Dict[str, Any]:
     """What a protected bundle of ``doc`` does not carry, for the sender
     to be told before the download: the number of ``dashboards``, and the
     number of rates, shift assignments and permissions (``people``) that
-    name someone the protected log does not hold.
+    name someone the protected log does not hold; of them, the
+    ``permissions`` (rows) and ``uncovered`` (the activities left with no
+    permitted row, which the bundle still checks: every event of theirs
+    with a known role is a violation there).
 
     Dashboards are left out whole. Their filters and segments hold values
     typed against the original log (a performer's name, a case id): kept
@@ -237,7 +252,18 @@ def left_out(doc: ProjectDoc, mapping) -> Dict[str, int]:
     people = _limit_people(cfg, mapping, privacy) if privacy else 0
     registry = (doc.dashboards or {}).get("registry") or {}
     boards = registry.get("dashboards") or ()
-    return {"dashboards": len(boards), "people": int(people)}
+    gone = cfg.get("_permissions_left_out") or []
+    uncovered: List[str] = []
+    if gone:
+        from pm4py_ucm.algo.authorisation import Permissions
+        before = Permissions.coerce(doc.config.get("permissions"))
+        after = Permissions.coerce(cfg.get("permissions"))
+        had = {a for a, *_ in before.grants()}
+        has = {a for a, *_ in after.grants()}
+        uncovered = [a for a in before.activities()
+                     if a in had and a not in has]
+    return {"dashboards": len(boards), "people": int(people),
+            "permissions": len(gone), "uncovered": uncovered}
 
 
 def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
@@ -273,6 +299,7 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
     privacy = privacy_of(cfg.get("filter_spec"))
     if privacy:
         _limit_people(cfg, mapping, privacy)
+    cfg.pop("_permissions_left_out", None)
     if "filter_spec" in cfg:
         cfg["filter_spec"] = strip_privacy(cfg["filter_spec"])
     if "csv_columns" in cfg:

@@ -186,12 +186,16 @@ Example entries — **not a catalogue**; the registry is the list:
   `process_holidays` only when false), and `"wall"` or `"working"`. The exported script carries them as `BUSINESS_CALENDAR` /
   `CLOCK`.
 - `permissions` — the **Authorisation…** window (#349): `null`, or
-  `Permissions.to_dict()`: `{"rows": [[activity, kind, name], …]}` with
-  `kind` `"role"` or `"resource"` (the permissions CSV's columns). A
-  bundle with pseudonymised performers carries them with their
-  pseudonyms, and leaves out the rows that name someone the protected log
-  does not hold (counted with the rates in the Save window). The exported
-  script carries them as `PERMISSIONS`. See
+  `Permissions.to_dict()`: `{"rows": [[activity, kind, name, permitted],
+  …], "checked": [activity, …]}` with `kind` `"role"` or `"resource"`
+  and `permitted` the row's box; `checked` lists every activity of the
+  table, and stays when its last row goes. A project written before
+  these (rows of three, no `checked`) loads with every row permitted and
+  its rows' activities checked. A bundle with pseudonymised performers
+  carries them with their pseudonyms, leaves out the rows that name
+  someone the protected log does not hold (counted with the rates in the
+  Save window), keeps their activities checked and records the count as
+  `left_out`. The exported script carries them as `PERMISSIONS`. See
   [`metrics.md` §12](metrics.md).
 - `privacy_min_group` — the export check's smallest group (5): values and
   variants shared by fewer cases are flagged in **Save…**

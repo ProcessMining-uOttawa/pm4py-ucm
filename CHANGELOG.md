@@ -360,18 +360,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   flagged. The Organisation view has a new tab, *Authorisation*: how many
   events and cases break a permission, tables per activity, role,
   resource and case, and the violating events (with a CSV). The
-  *Authorisation…* window edits the table, suggests one from the log (the
-  roles that perform at least 5 % of an activity's events, or another
-  threshold) and saves or loads it as a CSV (`activity,kind,name`). The
-  rules: an event is permitted when its role, or its resource, has a
-  permission for its activity; an activity without any permission is not
-  checked; an event with no role (and no permission for its resource) is
-  *undetermined*, not a violation; a person with several roles is judged
-  by the role on each event. The permissions are saved in the project,
-  name the pseudonyms in a protected bundle (a permission for someone the
-  log does not hold is left out, and counted), and the exported script
-  carries them as `PERMISSIONS` and prints the check. In the library:
-  `Permissions`, `suggest_permissions` and `check_authorisation`
+  *Authorisation…* window edits the table, a row per role or person with
+  a **Permitted** box and the read-only **share** of the activity's
+  events it performs; *Suggest* lists every pair the log holds, ticked
+  when the share reaches 5 % (or another threshold) and unticked below,
+  so the rare ones show as violations, the exceptions the table lists
+  (the preview counts them, and the activities not checked). The table
+  saves or loads as a CSV (`activity,kind,name,permitted`; a CSV without
+  `permitted` permits every row). The rules: an event is permitted when
+  its role, or its resource, has a ticked row for its activity; every
+  activity in the table is checked, ticked or not, and one with no ticked
+  row flags every event with a role; an activity not in the table is not
+  checked; an event with no role (and no ticked row for its resource) is
+  *undetermined*, not a violation, and a result with nothing judged says
+  so rather than show a success; a person with several roles is judged by
+  the role on each event; activities are compared exactly as written. The
+  permissions are saved in the project with the list of checked
+  activities. Behind the privacy step a name on a protected column is
+  translated only through the mapping, by its typed value: a permission
+  for someone the log does not hold matches no one (it cannot grant
+  whoever got that pseudonym) and is never written out; in a protected
+  bundle it is left out, its activity stays checked, and both the Save
+  window and the recipient are told. The exported script carries them as
+  `PERMISSIONS` and prints the check. In the library: `Permissions`,
+  `suggest_permissions`, `performer_shares` and `check_authorisation`
   (`docs/metrics.md` §12). Not yet: a mark on the model's activities, a
   dashboard metric, and separation of duties.
 

@@ -44,7 +44,8 @@ def test_each_event_gets_the_status_the_rules_give():
         PERMITTED, PERMITTED, PERMITTED, VIOLATION, PERMITTED, PERMITTED,
         UNCHECKED, UNDETERMINED, PERMITTED, PERMITTED]
     assert r.counts == {"events": 10, "checked": 9, "permitted": 7,
-                        "violations": 1, "undetermined": 1, "unchecked": 1,
+                        "violations": 1, "exceptions": 0,
+                        "undetermined": 1, "unchecked": 1,
                         "cases": 4, "cases_with_violation": 1}
     assert r.unchecked_activities == ["Archive"]
     assert r.violation_share == pytest.approx(1 / 9)
@@ -121,20 +122,22 @@ def test_a_permission_for_an_activity_the_log_lacks_is_listed():
 
 def test_permissions_round_trip_through_dict_and_csv(tmp_path):
     d = PERMS.to_dict()
-    assert d == {"rows": [["Register", "role", "Clerk"],
-                          ["Approve", "role", "Manager"],
-                          ["Approve", "resource", "dee"]]}
+    assert d == {"rows": [["Register", "role", "Clerk", True],
+                          ["Approve", "role", "Manager", True],
+                          ["Approve", "resource", "dee", True]],
+                 "checked": ["Register", "Approve"]}
     assert Permissions.from_dict(d).rows == PERMS.rows
     text = PERMS.to_csv()
-    assert text.splitlines()[0] == "activity,kind,name"
+    assert text.splitlines()[0] == "activity,kind,name,permitted"
     assert Permissions.from_csv(text).rows == PERMS.rows
     path = tmp_path / "p.csv"
     path.write_text(text, encoding="utf-8")
     assert Permissions.from_csv(path).rows == PERMS.rows
-    # Header case and order do not matter; blank lines are skipped.
+    # Header case and order do not matter; blank lines are skipped; a CSV
+    # without the permitted column permits every row.
     other = "Name,KIND,Activity\nClerk,Role,Register\n,,\n"
     assert Permissions.from_csv(other).rows == [("Register", "role",
-                                                 "Clerk")]
+                                                 "Clerk", True)]
 
 
 def test_bad_rows_are_refused_with_their_line():
@@ -147,27 +150,36 @@ def test_bad_rows_are_refused_with_their_line():
 
 
 def test_duplicates_are_dropped_and_frames_accepted():
-    p = Permissions(rows=[("A", "role", "X"), ("A", "role", " X ")])
-    assert p.rows == [("A", "role", "X")]
+    p = Permissions(rows=[("A", "role", "X"), ("A", "role", " X ", False)])
+    assert p.rows == [("A", "role", "X", True)]      # the first is kept
     frame = pd.DataFrame({"activity": ["A"], "kind": ["resource"],
                           "name": ["bob"]})
-    assert Permissions.coerce(frame).rows == [("A", "resource", "bob")]
+    assert Permissions.coerce(frame).rows == [("A", "resource", "bob", True)]
 
 
 def test_suggest_keeps_the_roles_above_the_threshold():
     rows = ([("c", "A", "Clerk", "x")] * 18 + [("c", "A", "Boss", "y")]
             + [("c", "A", None, "z")] + [("c", "B", "Boss", "y")] * 3)
     log = _log(rows)
-    # Boss does 1 of A's 20 events: exactly 5 %, kept at the default.
+    # Boss does 1 of A's 20 events: exactly 5 %, ticked at the default.
     assert suggest_permissions(log).rows == [
-        ("A", "role", "Clerk"), ("A", "role", "Boss"), ("B", "role", "Boss")]
+        ("A", "role", "Clerk", True), ("A", "role", "Boss", True),
+        ("B", "role", "Boss", True)]
+    # Below the threshold the pair is listed, unticked: an exception.
     assert suggest_permissions(log, 0.10).rows == [
-        ("A", "role", "Clerk"), ("B", "role", "Boss")]
+        ("A", "role", "Clerk", True), ("A", "role", "Boss", False),
+        ("B", "role", "Boss", True)]
     by_res = suggest_permissions(log, 0.5, kind="resource")
-    assert by_res.rows == [("A", "resource", "x"), ("B", "resource", "y")]
-    # What it suggests, the log passes.
+    assert by_res.rows == [("A", "resource", "x", True),
+                           ("A", "resource", "y", False),
+                           ("A", "resource", "z", False),
+                           ("B", "resource", "y", True)]
+    # At 5 % no pair is below: no violation. At 10 % Boss's A is one.
     assert check_authorisation(log, suggest_permissions(log)).counts[
         "violations"] == 0
+    strict = check_authorisation(log, suggest_permissions(log, 0.10))
+    assert strict.counts["violations"] == 1
+    assert strict.counts["exceptions"] == 1
 
 
 def test_suggest_needs_the_column_and_a_share():
@@ -175,3 +187,94 @@ def test_suggest_needs_the_column_and_a_share():
         suggest_permissions(_log([("c", "A", "X", "y")], role=False))
     with pytest.raises(ValueError, match="share"):
         suggest_permissions(LOG, 5)
+
+
+# ---- the review of #349 (Codex, 2026-12-15) ---------------------------------
+
+def test_an_unticked_row_keeps_its_activity_checked_and_grants_nothing():
+    perms = Permissions(rows=[("Approve", "role", "Manager", True),
+                              ("Approve", "role", "Clerk", False)])
+    r = check_authorisation(LOG, perms)
+    assert r.counts["violations"] == 2          # both Clerk approvals
+    assert r.counts["exceptions"] == 2          # named by the unticked row
+    assert r.by_activity.set_index("activity").loc[
+        "Approve", "permitted roles"] == "Manager"
+
+
+def test_an_activity_checked_with_no_row_flags_every_judged_event():
+    perms = Permissions(checked=["Approve"])
+    r = check_authorisation(LOG, perms)
+    # Five approvals: four with a role (violations), one without
+    # (undetermined); the others not checked.
+    assert (r.counts["violations"], r.counts["undetermined"],
+            r.counts["unchecked"]) == (4, 1, 5)
+    assert perms.to_dict() == {"rows": [], "checked": ["Approve"]}
+    assert Permissions.from_dict(perms.to_dict()).activities() == ["Approve"]
+
+
+def test_old_rows_of_three_load_permitted_and_check_their_activities():
+    old = {"rows": [["Approve", "role", "Manager"]]}
+    p = Permissions.from_dict(old)
+    assert p.rows == [("Approve", "role", "Manager", True)]
+    assert p.activities() == ["Approve"]
+    assert check_authorisation(LOG, old).counts == check_authorisation(
+        LOG, p).counts
+
+
+def test_the_csv_keeps_the_permitted_flag_and_bare_activities():
+    p = Permissions(rows=[("Approve", "role", "Manager", True),
+                          ("Approve", "role", "Clerk", False)],
+                    checked=["Archive", "Approve"])
+    text = p.to_csv()
+    assert text.splitlines() == ["activity,kind,name,permitted",
+                                 "Archive,,,",
+                                 "Approve,role,Manager,true",
+                                 "Approve,role,Clerk,false"]
+    back = Permissions.from_csv(text)
+    assert back.rows == p.rows and back.activities() == p.activities()
+    assert Permissions.from_csv(
+        "activity,kind,name,permitted\nA,role,X,no\nA,role,Y,\n").rows == [
+        ("A", "role", "X", False), ("A", "role", "Y", True)]
+    with pytest.raises(ValueError, match="line 2"):
+        Permissions.from_csv("activity,kind,name,permitted\nA,role,X,maybe\n")
+
+
+def test_activity_labels_are_kept_exactly_as_written():
+    log = _log([("c1", " Approve ", "Clerk", "ann"),
+                ("c2", "Approve", "Boss", "bob")])
+    p = suggest_permissions(log)
+    assert p.activities() == [" Approve ", "Approve"]
+    assert check_authorisation(log, p).counts["permitted"] == 2
+    only = Permissions(rows=[(" Approve ", "role", "Clerk")])
+    r = check_authorisation(log, only)
+    assert list(r.events["status"]) == [PERMITTED, UNCHECKED]
+    assert Permissions.from_csv(only.to_csv()).activities() == [" Approve "]
+
+
+def test_a_missing_activity_is_not_checked():
+    log = _log([("c1", "Approve", "Clerk", "ann"),
+                ("c2", "Approve", "Clerk", "bob")])
+    log["concept:name"] = pd.Series(["Approve", None], dtype="string")
+    r = check_authorisation(log, PERMS)
+    assert list(r.events["status"]) == [VIOLATION, UNCHECKED]
+    assert suggest_permissions(log).activities() == ["Approve"]
+
+
+def test_suggest_does_not_promise_that_a_log_passes_its_suggestion():
+    """20 Clerk approvals and one by a Manager: 1/21 is below 5 %, so the
+    Manager's row is suggested unticked and its event is a violation."""
+    log = _log([("c", "Approve", "Clerk", "ann")] * 20
+               + [("c", "Approve", "Manager", "bob")])
+    p = suggest_permissions(log)
+    assert p.rows == [("Approve", "role", "Clerk", True),
+                      ("Approve", "role", "Manager", False)]
+    r = check_authorisation(log, p)
+    assert (r.counts["violations"], r.counts["exceptions"]) == (1, 1)
+
+
+def test_a_result_with_nothing_judged_is_not_a_pass():
+    log = _log([("c", "Approve", None, "ann")])
+    r = check_authorisation(log, Permissions(rows=[("Approve", "role", "X")]))
+    assert not r.determinate and r.counts["violations"] == 0
+    assert r.to_text().startswith("No event could be judged")
+    assert check_authorisation(LOG, PERMS).determinate

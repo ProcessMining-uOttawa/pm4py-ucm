@@ -38,8 +38,9 @@ _DRAFT = _win.draft_key("auth", "cfg_permissions")
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _auth_inventory(log_bytes: bytes, log_kind: str, csv_columns,
                     rename_spec: Tuple, _file_hash: str):
-    """The (unfiltered) log's activities as renamed, roles and resources:
-    what the window's table offers."""
+    """The (unfiltered) log's activities as renamed, roles and resources,
+    and each pair's share of the activity's events: what the window's
+    table offers and shows."""
     df = _load_log_df(log_bytes, log_kind, csv_columns, _file_hash)
     return _authwin.inventory(df, dict(rename_spec))
 
@@ -65,7 +66,7 @@ def _auth_preview(log_bytes: bytes, log_kind: str, csv_columns,
         df = df.assign(**{"concept:name": df["concept:name"].map(
             lambda a: rm.get(a, a))})
     r = check_authorisation(df, _json.loads(perms_json))
-    return r.counts, r.unknown_activities, r.notes
+    return _authwin.preview_counts(r), r.unknown_activities, r.notes
 
 
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
@@ -89,20 +90,63 @@ def _auth_seed(perms: Optional[Dict[str, Any]]) -> None:
     """Seed the window's table from ``perms`` under a new generation (the
     data editor keeps its own edits under its key, so a new table needs a
     new key)."""
+    from pm4py_ucm.algo.authorisation import Permissions
     ss = st.session_state
-    ss[_DRAFT] = {"rows": _authwin.rows_of(perms)}
+    ss[_DRAFT] = Permissions.coerce(dict(perms) if perms else None).to_dict()
     previous = int(ss.get("_auth_gen", 0))
     ss.pop(f"_auth_df_{previous}", None)
     ss["_auth_gen"] = previous + 1
     g = ss["_auth_gen"]
-    ss.setdefault(f"auth_thr_{g}", float(ss.get(
-        f"auth_thr_{previous}", _authwin.DEFAULT_THRESHOLD_PCT)))
+    # The threshold follows from one table to the next; a widget no longer
+    # drawn (the window closed by Apply) may have lost its value.
+    try:
+        thr = float(ss.get(f"auth_thr_{previous}",
+                           _authwin.DEFAULT_THRESHOLD_PCT))
+    except (KeyError, TypeError, ValueError):
+        thr = _authwin.DEFAULT_THRESHOLD_PCT
+    ss.setdefault(f"auth_thr_{g}", thr)
 
 
 def _open_authorisation_window() -> None:
     """Seed the window from the committed permissions and open it."""
     _auth_seed(st.session_state.get(_authwin.KEY))
     _authorisation_window()
+
+
+def _auth_table(inv: Dict[str, Any], seeded: Dict[str, Any], g: int) -> None:
+    """The window's table: a row per permission with its *Permitted* box
+    and the read-only *Share*; the edited frame goes to ``_auth_df_<g>``."""
+    ss = st.session_state
+    table_in = _authwin.frame(seeded, inv.get("shares"))
+    st.caption(":material/check_box: **Permitted** says whether the row "
+               "allows. The boxes at the far left only select rows, to "
+               "delete them. A row with an activity and no kind and no "
+               "name checks the activity with no one permitted.")
+    ss[f"_auth_df_{g}"] = st.data_editor(
+        table_in, key=f"auth_tbl_{g}", num_rows="dynamic", hide_index=True,
+        width="stretch", height=min(420, 38 + 35 * (len(table_in) + 1)),
+        disabled=["Share"],
+        column_config={
+            "Activity": st.column_config.SelectboxColumn(
+                options=_authwin.activity_options(inv, seeded),
+                required=True, width="medium"),
+            "Kind": st.column_config.SelectboxColumn(
+                options=["role", "resource"], default="role",
+                width="small"),
+            "Name": st.column_config.SelectboxColumn(
+                options=_authwin.name_options(inv, seeded),
+                width="medium",
+                help="A role (org:role) or a resource (org:resource)."),
+            "Permitted": st.column_config.CheckboxColumn(
+                default=True, width="small",
+                help="Ticked: this role or resource may perform the "
+                     "activity. Unticked: it may not, and its events are "
+                     "violations."),
+            "Share": st.column_config.NumberColumn(
+                format="percent", width="small",
+                help="The share of the activity's events this role or "
+                     "resource performs in the log (read-only)."),
+        })
 
 
 @st.dialog("Authorisation", width="large")
@@ -115,12 +159,22 @@ def _authorisation_window():
     rename_spec = tuple(sorted((ss.get("rename_map_applied") or {}).items()))
     seeded = ss.get(_DRAFT) or {}
     st.caption(
-        "Who may perform each activity. An event is **permitted** when its "
-        "role, or its resource, has a row for its activity (a resource row "
-        "adds a named person beside the roles). An activity with no row is "
-        "**not checked**. An event with no role, and no row for its "
-        "resource, is **undetermined**, not a violation. A resource with "
-        "several roles is judged by the role recorded on each event.")
+        "Who may perform each activity. Tick **Permitted** on a row to "
+        "allow that role (or that named resource) to perform the "
+        "activity; leave it unticked to list it as not permitted. An event "
+        "is **permitted** when its role, or its resource, has a ticked row "
+        "for its activity. Every activity in the table is checked, ticked "
+        "or not; an activity not in the table is **not checked**. An event "
+        "with no role, and no ticked row for its resource, is "
+        "**undetermined**, not a violation. A resource with several roles "
+        "is judged by the role recorded on each event.")
+    if seeded.get("left_out"):
+        _n = int(seeded["left_out"])
+        st.caption(f":material/visibility_off: {_n} row"
+                   f"{'s' if _n != 1 else ''} of this table "
+                   f"{'were' if _n != 1 else 'was'} left out when the "
+                   "project was shared: they named people the protected "
+                   "log does not hold. Their activities are still checked.")
     try:
         inv = _auth_inventory(lb, lk, csvc, rename_spec, fh)
     except Exception as exc:
@@ -134,11 +188,13 @@ def _authorisation_window():
     s1, s2, s3 = st.columns([1.2, 1.4, 1.4], vertical_alignment="bottom")
     s1.number_input("Threshold (%)", min_value=0.0, max_value=100.0,
                     step=1.0, key=f"auth_thr_{g}",
-                    help="Suggest keeps, for each activity, the roles that "
-                         "perform at least this share of its events. 5 % "
-                         "keeps every role that does the work as a matter "
-                         "of course and leaves out the odd exception, which "
-                         "is what the check is there to show.")
+                    help="Suggest lists, for each activity, every role "
+                         "that performs it, and ticks those that perform "
+                         "at least this share of its events. 5 % ticks "
+                         "every role that does the work as a matter of "
+                         "course and leaves the odd exception unticked: "
+                         "its events show as violations, which is what the "
+                         "check is there to show.")
     kind = "role" if inv["roles"] else "resource"
 
     # Callbacks, not buttons handled in the body: they run before the
@@ -152,41 +208,30 @@ def _authorisation_window():
     s2.button(f"Suggest {kind}s from the log",
               icon=":material/auto_fix_high:", key=f"auth_suggest_{g}",
               width="stretch", on_click=_suggest,
-              help="Replaces the table with what the log does at the "
-                   "threshold.")
+              help="Replaces the table with what the log does: every "
+                   "pair, ticked at or above the threshold.")
     s3.button("Clear the table", icon=":material/delete_sweep:",
               key=f"auth_clear_{g}", width="stretch",
               on_click=lambda: _auth_seed(None))
     g = int(ss.get("_auth_gen", 1))
     seeded = ss.get(_DRAFT) or {}
 
-    table_in = _authwin.frame(seeded)
-    ss[f"_auth_df_{g}"] = st.data_editor(
-        table_in, key=f"auth_tbl_{g}", num_rows="dynamic", hide_index=True,
-        width="stretch", height=min(420, 38 + 35 * (len(table_in) + 1)),
-        column_config={
-            "Activity": st.column_config.SelectboxColumn(
-                options=_authwin.activity_options(inv, seeded),
-                required=True, width="medium"),
-            "Kind": st.column_config.SelectboxColumn(
-                options=["role", "resource"], default="role", required=True,
-                width="small"),
-            "Name": st.column_config.SelectboxColumn(
-                options=_authwin.name_options(inv, seeded), required=True,
-                width="medium",
-                help="A role (org:role) or a resource (org:resource)."),
-        })
+    _auth_table(inv, seeded, g)
 
     problem, draft = None, None
     try:
-        draft = _authwin.from_frame(ss.get(f"_auth_df_{g}"))
+        draft = _authwin.from_frame(ss.get(f"_auth_df_{g}"),
+                                    int(seeded.get("left_out") or 0))
     except ValueError as exc:
         problem = str(exc)
 
     with st.expander("CSV: save or load the table",
                      icon=":material/upload_file:"):
-        st.caption("One row per permission: `activity,kind,name`, with kind "
-                   "`role` or `resource`. Loading replaces the table.")
+        st.caption("One row per permission: `activity,kind,name,permitted`, "
+                   "with kind `role` or `resource` and permitted `true` or "
+                   "`false` (a CSV without that column permits every row). "
+                   "A line with an activity and no kind and no name checks "
+                   "it with no one permitted. Loading replaces the table.")
         f1, f2 = st.columns(2)
         if draft is not None:
             f1.download_button(
@@ -207,8 +252,11 @@ def _authorisation_window():
                 ss["_auth_msg"] = f"That CSV could not be read: {exc}"
             else:
                 _auth_seed(loaded.to_dict())
-                ss["_auth_msg"] = (f"Loaded {len(loaded)} permission"
-                                   f"{'' if len(loaded) == 1 else 's'}.")
+                ss["_auth_msg"] = (f"Loaded {len(loaded)} row"
+                                   f"{'' if len(loaded) == 1 else 's'} for "
+                                   f"{len(loaded.activities())} "
+                                   "activit"
+                                   f"{'y' if len(loaded.activities()) == 1 else 'ies'}.")
 
         f2.file_uploader("Load permissions from CSV", type=["csv"],
                          key=f"auth_up_{g}", on_change=_load)
@@ -218,23 +266,14 @@ def _authorisation_window():
 
     if problem:
         st.error(problem)
-    elif draft is not None and draft["rows"]:
+    elif draft is not None and draft["checked"]:
         try:
             counts, unknown, notes = _auth_preview(
                 lb, lk, csvc, rename_spec, _authwin.as_json(draft), fh)
         except Exception as exc:
             st.warning(f"The permissions could not be checked: {exc}")
         else:
-            msg = (f"On the whole log: **{counts['violations']:,}** of "
-                   f"{counts['checked']:,} checked events violate a "
-                   f"permission, in {counts['cases_with_violation']:,} of "
-                   f"{counts['cases']:,} cases")
-            if counts["undetermined"]:
-                msg += f"; {counts['undetermined']:,} undetermined"
-            if counts["unchecked"]:
-                msg += (f"; {counts['unchecked']:,} events of activities "
-                        "without permissions not checked")
-            st.info(msg + "." + "".join(" " + n for n in notes),
+            st.info(_authwin.preview_text(counts, notes),
                     icon=":material/fact_check:")
             if unknown:
                 st.caption(":material/help: Not in this log: "
@@ -247,7 +286,9 @@ def _authorisation_window():
         st.rerun()
     if b_apply.button("Apply", type="primary", width="stretch",
                       key="auth_apply", disabled=draft is None):
-        _win.commit(ss, _authwin.KEY, draft if draft["rows"] else None)
+        # Clearing the table on purpose checks nothing; a table holding
+        # activities (ticked or not) checks them.
+        _win.commit(ss, _authwin.KEY, draft if draft["checked"] else None)
         ss.pop(_DRAFT, None)
         st.rerun()
 
@@ -279,6 +320,15 @@ def authorisation_tab(log: OpenLog) -> None:
                    "that one person must not both do) is not checked.")
         return
     st.caption(_authwin.describe(perms) + ".")
+    if perms.get("left_out"):
+        _n = int(perms["left_out"])
+        st.caption(f":material/visibility_off: {_n} permission row"
+                   f"{'s' if _n != 1 else ''} named people this protected "
+                   "log does not hold and "
+                   f"{'were' if _n != 1 else 'was'} left out when the "
+                   "project was shared; their activities are still checked, "
+                   "so events those people would have been allowed show as "
+                   "violations.")
     try:
         r = _auth_check(log_bytes, log_kind, csv_columns, filter_spec,
                         _authwin.as_json(perms), file_hash)
@@ -288,12 +338,12 @@ def authorisation_tab(log: OpenLog) -> None:
     c = r.counts
     m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("Checked events", f"{c['checked']:,}",
-              help="Events of an activity that has at least one "
-                   "permission.")
+              help="Events of an activity the table holds (ticked or "
+                   "not).")
     m2.metric("Violations", f"{c['violations']:,}",
               f"{r.violation_share:.1%} of checked", delta_color="off",
               help="Events whose role, and whose resource, have no "
-                   "permission for the activity.")
+                   "ticked row for the activity.")
     m3.metric("Cases with a violation", f"{c['cases_with_violation']:,}",
               f"{r.case_share:.1%} of {c['cases']:,}", delta_color="off")
     m4.metric("Undetermined", f"{c['undetermined']:,}",
@@ -301,11 +351,12 @@ def authorisation_tab(log: OpenLog) -> None:
                    "resource has no permission either: not counted as "
                    "violations.")
     m5.metric("Not checked", f"{c['unchecked']:,}",
-              help="Events of activities without any permission.")
+              help="Events of activities the table does not hold.")
     for note in r.notes:
         st.caption(":material/info: " + note)
     if r.unchecked_activities:
-        st.caption(":material/visibility_off: Not checked (no permission): "
+        st.caption(":material/visibility_off: Not checked (not in the "
+                   "table): "
                    + ", ".join(f"`{a}`" for a in r.unchecked_activities[:12])
                    + (f" and {len(r.unchecked_activities) - 12} more"
                       if len(r.unchecked_activities) > 12 else "") + ".")
@@ -313,9 +364,19 @@ def authorisation_tab(log: OpenLog) -> None:
         st.caption(":material/help: Permissions for activities not in this "
                    "log (as filtered): "
                    + ", ".join(f"`{a}`" for a in r.unknown_activities) + ".")
-    if not c["violations"]:
+    if not r.determinate:
+        st.warning("No event could be judged: "
+                   + ("every checked event is undetermined (no role, and "
+                      "no ticked row for its resource)." if c["checked"]
+                      else "no event belongs to an activity of the table.")
+                   + " This is not a pass.", icon=":material/help:")
+    elif not c["violations"]:
         st.success("No event breaks a permission.",
                    icon=":material/verified_user:")
+    elif c.get("exceptions"):
+        st.caption(f":material/rule: {c['exceptions']:,} of the "
+                   "violations are by a role or resource the table lists as "
+                   "not permitted (an unticked row).")
     share_cfg = {"share": st.column_config.NumberColumn(
         "Share", format="percent",
         help="Violations over the checked events of the row.")}

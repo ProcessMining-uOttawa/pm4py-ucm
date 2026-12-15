@@ -295,10 +295,10 @@ def test_the_authorisation_window_suggests_and_applies():
     _clean(at)
     draft = at.session_state[__import__("ucm_app.authorisation_ui",
                                         fromlist=["_DRAFT"])._DRAFT]
-    assert sorted(draft["rows"]) == [["A", "resource", "River"],
-                                     ["B", "resource", "Lake"],
-                                     ["C", "resource", "Hill"],
-                                     ["X", "resource", "Pond"]]
+    assert sorted(draft["rows"]) == [["A", "resource", "River", True],
+                                     ["B", "resource", "Lake", True],
+                                     ["C", "resource", "Hill", True],
+                                     ["X", "resource", "Pond", True]]
     assert any("0** of 106 checked" in i.value for i in at.info)
     at.button(key="auth_apply").click().run()
     _clean(at)
@@ -316,6 +316,94 @@ def test_cancel_keeps_what_is_committed():
     at.button(key="auth_cancel").click().run()
     _clean(at)
     assert at.session_state["cfg_permissions"] == perms
+
+
+def _twenty_and_one() -> bytes:
+    """Twenty Approve events by Clerks, one by a Manager (1/21 < 5 %)."""
+    rows = ["case,step,end,role,worker"]
+    for i in range(21):
+        role, who = ("Manager", "Sky") if i == 20 else ("Clerk", "River")
+        rows.append(f"c{i:02d},Approve,2026-03-02 10:{i:02d},{role},{who}")
+    return ("\n".join(rows) + "\n").encode()
+
+
+def _auth_roles(**session):
+    at = AppTest.from_string(AUTH, default_timeout=120)
+    at.session_state["data"] = _twenty_and_one()
+    at.session_state["cols"] = ["case", "step", "end", "role", "worker"]
+    at.session_state["open"] = True
+    for key, value in session.items():
+        at.session_state[key] = value
+    return _clean(at.run())
+
+
+def test_the_permitted_ticks_survive_apply_and_reopen():
+    """The maintainer's bug (#349 review): the table means what it looks
+    like. Suggest lists every pair with its share, unticks the rare one,
+    the preview counts it as the listed exception, Apply keeps the ticks
+    and reopening shows them."""
+    from ucm_app.authorisation_ui import _DRAFT
+    at = _auth_roles()
+    g = at.session_state["_auth_gen"]
+    at.button(key=f"auth_suggest_{g}").click().run()
+    _clean(at)
+    g = at.session_state["_auth_gen"]
+    assert at.session_state[_DRAFT]["rows"] == [
+        ["Approve", "role", "Clerk", True],
+        ["Approve", "role", "Manager", False]]
+    shown = at.session_state[f"_auth_df_{g}"]
+    assert list(shown["Permitted"]) == [True, False]
+    assert list(shown["Share"].round(4)) == [round(20 / 21, 4),
+                                             round(1 / 21, 4)]
+    said = " ".join(i.value for i in at.info)
+    assert "**1** of 21 checked" in said and "**1** of them" in said
+    at.button(key="auth_apply").click().run()
+    _clean(at)
+    committed = at.session_state["cfg_permissions"]
+    assert committed == {"rows": [["Approve", "role", "Clerk", True],
+                                  ["Approve", "role", "Manager", False]],
+                         "checked": ["Approve"]}
+    assert _DRAFT not in at.session_state
+    # Reopened (a new harness: AppTest keeps the closed dialog's widgets),
+    # the window seeds its table from what Apply committed.
+    again = _auth_roles(cfg_permissions=committed)
+    g = again.session_state["_auth_gen"]
+    assert list(again.session_state[f"_auth_df_{g}"]["Permitted"]) == [
+        True, False]
+    assert list(again.session_state[f"_auth_df_{g}"]["Name"]) == [
+        "Clerk", "Manager"]
+
+
+def test_an_activity_with_no_one_permitted_stays_checked():
+    """A shared bundle may leave an activity with no row (coverage kept):
+    the window shows it, says why, and Apply keeps it checked."""
+    perms = {"rows": [], "checked": ["Approve"], "left_out": 1}
+    at = _auth_roles(cfg_permissions=perms)
+    g = at.session_state["_auth_gen"]
+    shown = at.session_state[f"_auth_df_{g}"]
+    assert list(shown["Activity"]) == ["Approve"]
+    assert any("left out when the project was shared" in c.value
+               for c in at.caption)
+    assert any("**21** of 21 checked" in i.value for i in at.info)
+    at.button(key="auth_apply").click().run()
+    _clean(at)
+    assert at.session_state["cfg_permissions"] == perms
+    # Clearing the table on purpose checks nothing.
+    at = _auth_roles(cfg_permissions=perms)
+    g = at.session_state["_auth_gen"]
+    at.button(key=f"auth_clear_{g}").click().run()
+    at.button(key="auth_apply").click().run()
+    _clean(at)
+    assert at.session_state["cfg_permissions"] is None
+
+
+def test_the_tab_does_not_call_a_result_with_nothing_judged_a_pass():
+    """No role on this log and no resource row matching: every checked
+    event is undetermined, which is not a green success."""
+    perms = {"rows": [["A", "role", "Boss", True]]}
+    at = _organisation(cfg_permissions=perms)
+    assert not at.success
+    assert any("No event could be judged" in w.value for w in at.warning)
 
 
 # ---- the Time tab between two valid states (the review of #327-#331) ------------

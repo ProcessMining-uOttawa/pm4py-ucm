@@ -166,9 +166,19 @@ without a change keeps those prices, and a change re-prices the shared log
 on its shifted dates (the window says so, with both totals).
 
 The **permissions** of the authorisation check name the pseudonyms the
-same way (roles too when the step hides them); a permission for someone
-the protected log does not hold is left out, and counted in the Save
-window with the rates and shifts.
+same way (roles too when the step hides them). On a protected column a
+name is translated **only through the mapping**, by its typed value (a
+numeric `42.0` is the person `42`): a permission for someone the
+protected log does not hold is left out, never written under its own name
+and never taken for a pseudonym (a real `Resource 1` would otherwise
+grant whoever got that pseudonym). Its activity **stays checked**, so the
+recipient's check can find more violations than the sender's: the Save
+window counts those rows (with the rates and shifts) and names the
+activities left with no one permitted, and the shipped permissions carry
+the count (`left_out`), which the recipient's *Authorisation* tab and
+window state. The Organisation tab and the exported pipeline follow the
+same rule (`metrics.md` §12.4); the pipeline's
+`authorisation_by_activity.csv` lists only the pseudonyms.
 
 The **exported Python pipeline** is for whoever holds the original log: it
 reads that log and pseudonymises it itself, and it prices the events first,
