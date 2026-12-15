@@ -301,6 +301,42 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   (`_page` in tests/test_v7_windows.py). `pending_pin` is dropped when
   another log is accepted and when a project is restored. Next by size: Model, Scenarios, Family; each assigns
   far more names than Dashboards did, so do the inventory first.
+- **The windows and the rail are modules** (#312 and #313, 2026-12-15):
+  `overlay_ui.py`, `decomp_ui.py`, `rename_ui.py`, `split_ui.py`,
+  `columns_ui.py` (with the column and wide-table mappers),
+  `costmodel_ui.py`, `calendar_ui.py`, and `rail_ui.py`. `app.py` is
+  3,564 lines: imports, the tokens and style, the Open… and Save…
+  windows with project restore (#314), the start page, the call of the
+  rail, the log's reading and mapping, the filters, the cost screen, the
+  replay gate, the mining, the log card and view bar, and the five view
+  calls. What to know:
+  - **No window read a script variable**: each took what it needs as
+    arguments, so there is no record. A window's functions and constants
+    moved as they are and the script imports back the names it calls
+    (`from ucm_app.overlay_ui import (…)`).
+  - **The rail returns what the script reads of it.**
+    `rail_ui.rail(Inputs) -> Rail`: the `with st.sidebar:` block, moved
+    whole, and a record of the 27 names it assigns that anything later
+    reads; the script unpacks it at once under the names its code uses
+    (`_rail_now`). **A setting added to the rail that the script, a view
+    or the Save window must read is a new field of `Rail` and a new name
+    in that unpacking**: a test holds the two to each other. A name the
+    script only reads through `globals()` (`_view_heat_args`,
+    `_model_heat_kwargs` read `overlay_*` so) must be in the unpacking
+    too. Every field is assigned on every path through the block; keep
+    it so, or the `return` raises where the script went on.
+  - **Two placements exist for the tests that cut the source**:
+    `_seed_csv_state` is in `state.py` (the restore tests cut from
+    `_sticky_seed` to `_stash_pending_dashboards` and need it there),
+    and the columns module's marker is at the window's section, not
+    where its first function was. The rule: a module's marker never goes
+    inside a stretch a test cuts out and runs.
+  - Tools, untracked, in `qa-reports/2026-12-14-move-tools/`:
+    `funcs.py` (what each function left in the script reads of it),
+    `move_funcs.py` + `cfg_w_*.py`, `verify_funcs.py`, `move_rail.py`.
+  - **Still reading script variables**, so not movable as they are:
+    `_save_window` and `_save_log_export` (`_save_ctx`), the start page
+    (`_tut_host`), `_replay_cost` (seven), `_dash_family_report` (two).
 - **Every view is a module** (#313, done 2026-12-14): `model_ui.py`,
   `scenarios_ui.py`, `family_ui.py`, after `organisation_ui.py` and
   `dashboards_ui.py`. Each has `Inputs` (`log: OpenLog` first, then its
