@@ -1233,3 +1233,46 @@ def test_a_definition_loads_only_on_the_data_it_was_made_on(page, tmp_path):
     text = _load_definition(page, frame, "protected.dashboard.json",
                             json.dumps(protected).encode())
     assert "Dashboard unchanged" in text, text
+
+
+def test_a_permission_for_a_pseudonym_grants_no_one_behind_privacy(
+        page, tmp_path):
+    """#349 review (Codex's reproduction): in 37 cases River does A as a
+    Clerk; the only permission for A names a resource literally called
+    ``Resource 1``, absent from the log. Behind the privacy step River
+    becomes ``Resource 1``, and that permission must not grant her: every
+    A is a violation, as on the original log."""
+    from sessions import LogRef, ProjectDoc
+    from sessions.io import save_bundle
+
+    rows = ["case,step,end,worker,start,role"]
+    for n in range(1, 38):
+        rows.append(f"c{n:03d},A,2026-03-02 10:{30 + n % 20},River,"
+                    "2026-03-02 10:00,Clerk")
+        rows.append(f"c{n:03d},B,2026-03-02 11:{30 + n % 20},Lake,"
+                    "2026-03-02 11:00,Clerk")
+    raw = ("\n".join(rows) + "\n").encode()
+    config = {
+        "active_view": "Organisation",
+        "permissions": {"rows": [["A", "resource", "Resource 1"]]},
+        "filter_spec": [["pseudonymise", [["resources", True],
+                                          ["cases", True],
+                                          ["roles", False]]]],
+    }
+    doc = ProjectDoc(LogRef("upload", "org.csv", "csv", "",
+                            ["case", "step", "end", "role", "worker",
+                             False, "start"]), config)
+    path = tmp_path / "org.ucmproj.zip"
+    path.write_bytes(save_bundle(doc, "org.csv", raw))
+    _open_project(page, path)
+    page.get_by_role("tab", name="Authorisation").first.click(
+        timeout=120000)
+    _idle(page)
+
+    def metric(label):
+        return (page.locator("[data-testid=stMetric]")
+                .filter(has=page.get_by_text(label, exact=True))
+                .first.locator("[data-testid=stMetricValue]").inner_text())
+
+    assert metric("Checked events") == "37"
+    assert metric("Violations") == "37"

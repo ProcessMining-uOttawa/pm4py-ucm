@@ -1408,9 +1408,11 @@ _AUTHORISATION_FN = '''def run_authorisation(log):
     its activity). Writes authorisation_violations.csv (the violating
     events) and authorisation_by_activity.csv. Returns the result, or None
     without permissions. Behind the privacy step the permissions are
-    translated to the pseudonyms, as the log is."""
+    translated to the pseudonyms, as the log is: a permission naming
+    someone a protected column does not hold matches no one (its activity
+    stays checked), and its name is not written."""
     perms = globals().get("PERMISSIONS")
-    if not perms or not perms.get("rows"):
+    if not perms or not (perms.get("rows") or perms.get("checked")):
         print("[authorisation] skipped: no permissions")
         return None
     if globals().get("PRIVACY_MAPPING") is not None:

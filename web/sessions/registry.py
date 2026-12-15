@@ -328,20 +328,23 @@ REGISTRY: Tuple[Param, ...] = (
     Param("clock", "cost", "wall", "cfg_clock", "key", _clock, _clock,
           export=Export(literal=lambda v: repr(_clock(v)))),
     # The authorisation check (issue #349): who may perform each activity,
-    # as rows [activity, "role" | "resource", name]
-    # (pm4py_ucm.algo.authorisation.Permissions.to_dict) or None.
+    # as {"rows": [[activity, "role" | "resource", name, permitted]],
+    # "checked": [activity]} (pm4py_ucm.algo.authorisation.
+    # Permissions.to_dict) or None.
     Param("permissions", "performers", None, "cfg_permissions", "key",
           _dict_or_none, _dict_or_none,
           export=Export(literal=_py_pretty_dict_or_none, gap=True, comment=(
               "The authorisation check: who may perform each activity. "
               "Rows [activity,",
-              "'role' | 'resource', name]; an event is permitted when its "
-              "role, or its",
-              "resource, has a row for its activity. An activity without "
-              "rows is not",
-              "checked; an event with no role (and no resource row) is "
-              "undetermined.",
-              "None = no check."))),
+              "'role' | 'resource', name, permitted]; an event is permitted "
+              "when its role,",
+              "or its resource, has a permitted row for its activity. The "
+              "activities in",
+              "'checked' are checked (with no permitted row, every event "
+              "with a role is",
+              "a violation); others are not. An event with no role (and no "
+              "resource row)",
+              "is undetermined. None = no check."))),
     # Performance overlay.
     Param("overlay_nodes", "overlay", [], export=Export(literal=_PY_LIST)),
     Param("overlay_edges", "overlay", [], export=Export(literal=_PY_LIST)),

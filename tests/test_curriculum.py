@@ -432,7 +432,7 @@ def test_every_mission_and_every_exercise_is_in_a_topic(data):
 
 def test_the_exercises_are_read_from_the_notebooks_themselves():
     found = curriculum.exercises()
-    assert len(found) == len(set(found)) == 17
+    assert len(found) == len(set(found)) == 18
     assert ("demo/pm4py_ucm_tutorial.ipynb", "ex-main-6-q") in found
     assert {path for path, _ in found} == {
         p.relative_to(ROOT).as_posix() for p in (ROOT / "demo").glob(
@@ -459,11 +459,11 @@ def test_an_exercise_no_topic_links_is_reported(data, tmp_path):
 
     # An exercise added to a notebook: reported until a topic links it.
     def add(nb):
-        nb["cells"].append({"id": "ex-main-8-q", "cell_type": "markdown",
-                            "metadata": {}, "source": ["#### Exercise 8"]})
+        nb["cells"].append({"id": "ex-main-99-q", "cell_type": "markdown",
+                            "metadata": {}, "source": ["#### Exercise 99"]})
     root = _copy_of_the_notebook(tmp_path, add)
     (line,) = curriculum.coverage_problems(data, root=root)
-    assert "'ex-main-8-q'" in line
+    assert "'ex-main-99-q'" in line
 
 
 # ---- the capabilities, and how each is taught (#310) --------------------------

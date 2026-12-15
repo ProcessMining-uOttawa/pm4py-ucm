@@ -158,9 +158,14 @@ def test_a_protected_bundle_s_permissions_name_pseudonyms():
     assert not _nowhere(members, "River", "AbsentPerm")
     said = [c.value for c in at.caption if "Left out of this bundle" in c.value]
     assert len(said) == 1 and "1 stored reference " in said[0]
+    told = [c.value for c in at.caption if "permission row" in c.value]
+    assert len(told) == 1 and "activities stay checked" in told[0]
     saved = json.loads(members["project.json"])["config"]
     assert saved["permissions"]["rows"] == [
-        ["A", "resource", "Resource 1"], ["B", "role", "TeamOne"]]
+        ["A", "resource", "Resource 1", True], ["B", "role", "TeamOne", True]]
+    # B keeps its coverage, and the recipient is told one row went.
+    assert saved["permissions"]["checked"] == ["A", "B"]
+    assert saved["permissions"]["left_out"] == 1
     # The sender's own are untouched.
     assert at.session_state["cfg_permissions"] == perms
 

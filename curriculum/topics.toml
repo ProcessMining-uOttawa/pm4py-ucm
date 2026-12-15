@@ -244,6 +244,22 @@ relationship = "complementary"
 note = "The exercise explains the counting on four hand-made cases; the case file reads the claims sample, ranks only its four most frequent hand-overs and compares the median delays of those four."
 
 [[topic]]
+id = "authorisation"
+title = "Who may do what"
+objectives = [
+    "Write a permissions table: for each activity, the roles or people permitted, and those listed as not permitted.",
+    "Tell a violation from an undetermined event and from an activity that is not checked.",
+    "Explain why a log need not pass the permissions suggested from it: a role below the threshold is listed as an exception.",
+]
+prerequisites = ["performers"]
+
+[[topic.notebook]]
+path = "demo/pm4py_ucm_tutorial.ipynb"
+cell = "ex-main-8-q"
+relationship = "environment-specific"
+note = "No mission teaches the check yet; the exercise predicts the suggestion and the violations for 21 hand-made cases, then compares them with a declared policy."
+
+[[topic]]
 id = "families"
 title = "One process or several"
 objectives = [

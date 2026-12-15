@@ -271,8 +271,8 @@ topics = ["performers"]
 id = "authorisation"
 title = "Check who may do what against who did it"
 sources = ["view:Organisation/authorisation"]
-disposition = "documentation"
-doc = "docs/metrics.md"
+disposition = "notebook"
+topics = ["authorisation"]
 
 [[capability]]
 id = "performer-highlight"
