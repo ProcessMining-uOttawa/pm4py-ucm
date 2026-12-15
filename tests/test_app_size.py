@@ -396,3 +396,33 @@ def test_pillow_s_pixel_limit_is_raised_in_one_place():
             text = (PKG / name).read_text(encoding="utf-8")
             assert "from ucm_app.mining import" in text, name
 
+
+def test_the_dashboards_page_is_keyed_on_every_input_of_its_table():
+    """The page's cache does not hash the table (it is large): its key
+    names the table's inputs, ``dashboards_ui.TableKey``. Each parameter
+    of ``_fact_table`` has its field there, so a new one cannot be left
+    out of the page's key as the name, the currency and the mapping once
+    were (#333). The view builds one such record and hands it over."""
+    tree = _tree(PKG / "dashboards_ui.py")
+    key = next(n for n in tree.body if isinstance(n, ast.ClassDef)
+               and n.name == "TableKey")
+    fields = {n.target.id for n in key.body if isinstance(n, ast.AnnAssign)}
+    table = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+                 and n.name == "_fact_table")
+    params = {a.arg for a in table.args.args + table.args.kwonlyargs}
+    place = {"log_bytes": "log_hash", "_file_hash": "log_hash",
+             "_handover": "handover_fp"}
+    assert {place.get(p, p) for p in params} == fields, (
+        sorted({place.get(p, p) for p in params} ^ fields))
+    view = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
+                and n.name == "_dashboards_view")
+    built = [n for n in ast.walk(view) if isinstance(n, ast.Call)
+             and isinstance(n.func, ast.Name) and n.func.id == "TableKey"]
+    assert len(built) == 1
+    assert {k.arg for k in built[0].keywords} == fields
+    page = next(n for n in ast.walk(view) if isinstance(n, ast.Call)
+                and isinstance(n.func, ast.Name)
+                and n.func.id == "_dashboard_html_cached")
+    assert any(isinstance(a, ast.Name) and a.id == "_table_key"
+               for a in page.args)
+

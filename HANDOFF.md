@@ -301,6 +301,36 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   (`_page` in tests/test_v7_windows.py). `pending_pin` is dropped when
   another log is accepted and when a project is restored. Next by size: Model, Scenarios, Family; each assigns
   far more names than Dashboards did, so do the inventory first.
+- **What #315 still holds** (2026-12-15; a first part is done, see the
+  changelog): (1) `tests/app_source.py` and the marker lines: 16 test
+  files still cut the rebuilt source (`SOURCE_SLICING` in
+  `tests/test_app_size.py`). Most cut a function that is now in a module
+  importable by name; the reason they cut instead of importing is that
+  the plain CI job has no Streamlit. Converting one means moving it to
+  the `v7-app` job or giving it `importorskip`. When the last is gone,
+  the three `projects_*` modules can be one, the markers can go, and
+  `_seed_csv_state` can go back beside its callers. (2) The keys no
+  extraction touched are still missing from `docs/session_keys.md`
+  (the Scenarios' `sim_*`, the overlay's per-log keys, the split, the
+  cost screen and replay gate, the tutorial bridge's own). (3) The drafts
+  and tables of the calendar and cost model windows stay in the session
+  after the window closes and after another log opens: decide whether a
+  dismissal and `_accept_log_bytes` should drop them. (4) The `_tut_*`
+  and `_guide_*` names behind public aliases; `tutorial.WHY` and
+  `tutorial.TIP_MISSIONS`. (5) The long functions: every view, the rail,
+  `_save_window`, `_cost_model_window`, the two mappers,
+  `_apply_project_config` (the list in `tests/test_app_size.py` is the
+  to-do list). (6) What the script still is, at 2,218 lines: the page
+  set-up and style tokens, the start page, the log's reading and column
+  mapping in the main area, the filters' gathering, the split, the cost
+  screen and the replay gate, the mining, the project gather, the log
+  card and the view bar, and five calls. The planning target was 500 to
+  1,500 lines.
+- **One record for what a cached result depends on** is now the pattern
+  in two places: `family_id.Base` (#337) and `dashboards_ui.TableKey`.
+  Both exist because a cache that does not hash its big argument was
+  keyed by a hand-written list that missed inputs. Each has a test that
+  holds the record to the parameters of the function that computes.
 - **Opening, saving and restoring are modules** (#314, 2026-12-15):
   `projects_ui.py` (the Open… window and its steps for a table, a wide
   table and a project; the recent projects; the Save… window, its export

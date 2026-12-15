@@ -126,3 +126,44 @@ logic in `filterwin.py`.
 | `family_fp` | the same | The fingerprint of what `family_result` was mined from. | The Cells tab, with `family_result`. | The view; the cached report and renderings, as their key. | Cleared on project restore or log change, or by Cells when settings change. The script keeps it across base changes to explain why re-mining is needed. |
 | `family_base_fp` | the session | The fingerprint of what any family of this log would be mined from, the attributes apart. | The script, on every run with a log. | The script. | Replaced on every run. |
 | `family_attrs_mined` | the mined family | The attributes it was mined with. | The Cells tab, with `family_result`. | The view, to say so when the pickers have moved on. | Replaced by the next mining. Cleared on project restore. |
+
+## The rail
+
+[`rail_ui.py`](../web/ucm_app/rail_ui.py) (#313). The rail's settings are widget keys saved in a project (`cfg_*`, the registry's parameters); what it settles for a run is returned to the script in one record, `Rail`, not kept in the session. Listed here: the keys that are about a log, and the ones that tell a log's first rail from its later ones.
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `cfg_cost_cols` | the session (its value names a log's columns) | The cost columns in use. | The rail, on a log's first run (the columns it detects); the columns window; a project being opened. | The rail. | Dropped when another log is taken (`_accept_log_bytes`). Saved in a project. |
+| `cost_cols_seeded::<log hash>` | a log | The rail gave this log its detected cost columns. | The rail. | The rail, to do it once. | Dropped for the log that is taken, so that a log opened again is given its columns again. |
+| `cfg_resource_choice`, `cfg_resource_custom` | the session (their value names a log's attribute) | The performer attribute. | The columns window; the rail, on a log's first run, when the kept choice is not in the log; a project being opened. | The rail. | The session. Saved in a project. |
+| `performer_seeded::<log hash>` | a log | The rail checked the performer choice against this log. | The rail. | The rail, to do it once. | Dropped for the log that is taken. |
+| `applied_decomp` | the settings | The decomposition in force, as the mining takes it. | The rail; the decomposition window's Apply; a project being opened. | The script, as `decomposition_spec`. | The session. Saved in a project. |
+
+**A choice kept for the session beside a flag kept per log is a pair to check whenever one of them is reset**: the two flags above went on saying "done" for a log whose choice had been cleared by the opening of another.
+
+## The Business calendar and Cost model windows
+
+[`calendar_ui.py`](../web/ucm_app/calendar_ui.py) and [`costmodel_ui.py`](../web/ucm_app/costmodel_ui.py) (#312). Each opening seeds the window's widgets and tables under a new number, so that they start from the draft and not from what an earlier opening left.
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `cfg_calendar` (`calwin.KEY`), `cfg_clock` | the settings | The committed calendar; whether durations count working time. | The calendar window's Apply and Remove; the rail's clock switch; a project being opened. | The rail (`clock`, `clock_calendar_json`), the cost model. | The session. Saved in a project. |
+| `cfg_cost_model` (`costwin.KEY`) | the settings (its rates may name a log's performers) | The committed cost model. | The cost model window's Apply; a project being opened. | The rail; the filter spec, which prices the events. | The session. Saved in a project. |
+| `_cal_gen`, `_cm_gen` | the session | The number of the window's current seeding. | `_cal_seed`, `_cm_seed`: each opening, and each re-seed inside the window (a preset, holidays added, a file loaded, Suggest). | The window, for its widgets' keys. | The session. |
+| `_cal_<table>_in_<n>`, `_cal_<table>_df_<n>`, `_cal_cols_<n>`, `_cm_<table>_df_<n>` | the window's seeding number `n` | The tables the window's editors start from, and what they hold. | The seeding; the editors. | `_cal_current`, `_cm_draft`. | Those of the seeding before are dropped by the next one. **The last ones stay after the window closes, and after another log is opened**: to decide (#315). |
+| the windows' drafts (`windows.draft_key("cal", …)`, `("cm", …)`) | the window, while it is open | The draft of the committed value. | The seeding. | The window. | As the tables above. |
+
+## Opening, saving and restoring
+
+[`projects_ui.py`](../web/ucm_app/projects_ui.py), [`projects_log.py`](../web/ucm_app/projects_log.py), [`projects_restore.py`](../web/ucm_app/projects_restore.py) (#314).
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `log_bytes`, `log_name`, `log_kind`, `log_hash` | the open log | The log, and its identity. | `_accept_log_bytes` only. | Everything. | Replaced when another log is taken. That function is also where what described the log before is dropped: the filters and caps, the family, a Filters draft, a pin, the split, the cost columns and the two flags of the rail. |
+| `pending_project` | a run | A project to apply, with its log's bytes. | The Open window; a recent project; the start page's samples. | The script, at the top of the next run, before any widget is drawn. | One run: removed when applied. |
+| `project_loaded_id` | an opening | A new identifier for each project opened. | The script, when it applies a project. | The dashboards' restore token (`_stash_pending_dashboards`), so that two projects on one log each write their dashboards. | Replaced by the next project. |
+| `_opening` | a run | The Open window has just closed: draw the page as "no log" once, so that the closed window leaves the screen. | `_close_open_window`. | The script; the recent projects' fragment. | One run. |
+| `_save_requested` | a run | The Save window is asked for. | The rail's Save… button; a Next steps card; the window itself, to come back after a re-mining. | The script, after the project is gathered. | One run: removed when read. |
+| `_save_open` (`constants._SAVE_OPEN`), `_save_open_n` | the session | The Save window is to stay open across runs; the number of its opening (its tutorial box is a new widget each time). | `_save_dialog`. | The script, which opens the window again while it is set. | Removed by Close, by dismissing the window, and by a Next steps card that leaves it. |
+| `_export_check_on` | the session | The export check is switched on in the Save window. | Its toggle. | The Save window. | The session. Off by default. |
+

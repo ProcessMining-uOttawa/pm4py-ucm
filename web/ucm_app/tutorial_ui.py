@@ -305,13 +305,6 @@ def _tut_lists(state, run: _guide.Run, view: str
     return lists, handover
 
 
-def _tut_other_log(m, host: "Host") -> bool:
-    """Whether mission ``m`` runs on a sample and another log is open."""
-    ss = st.session_state
-    return ("log_bytes" in ss and m.id not in _tut.OPENS_ITS_LOG
-            and host.sample_label() != m.log)
-
-
 def _tut_ask() -> None:
     st.session_state["_tut_requested"] = True
 

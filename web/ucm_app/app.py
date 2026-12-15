@@ -925,7 +925,7 @@ if ("log_bytes" in st.session_state
 # (rail_ui — moved to ucm_app/rail_ui.py)
 
 _rail_now = _railui.rail(_railui.Inputs(version=_version,
-        prerelease=_PRERELEASE, open_dialog=_open_dialog))
+        prerelease=_PRERELEASE))
 (_cost_detected, _log_cols, _min_support_disabled, _prune_drop, _rail_card,
         _split_slot, _transforms_slot, clock, clock_calendar_json,
         cost_columns, cost_model_dict, currency, decomposition_preset,

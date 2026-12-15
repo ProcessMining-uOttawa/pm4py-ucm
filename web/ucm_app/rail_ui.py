@@ -10,7 +10,7 @@ module imports without the app. Nothing is kept in a module variable.
 """
 from __future__ import annotations
 
-from typing import Any, Callable, List, NamedTuple, Optional, Tuple
+from typing import Any, List, NamedTuple, Optional, Tuple
 import json as _json
 
 from pm4py_ucm.util import privacy as _privacy_lib
@@ -42,6 +42,7 @@ from ucm_app.logio import _html_escape_min
 from ucm_app.mining import _cost_column_options
 from ucm_app.mining import _prune_spec
 from ucm_app.overlay_ui import _HEAT_SCOPES
+from ucm_app.projects_ui import _open_dialog
 from ucm_app.overlay_ui import _open_overlay_window
 from ucm_app.state import _seed_choice
 from ucm_app.state import _sticky
@@ -56,41 +57,45 @@ class Inputs(NamedTuple):
     version: str
     #: the kind of pre-release, or nothing
     prerelease: Any
-    #: The Open… window, which is still the script's (#314).
-    open_dialog: Callable[..., Any]
 
 
 class Rail(NamedTuple):
     """What a run's rail settled: the settings read from its widgets, and
     the places it left for the script to fill later in the run (the log's
     card, the filters' summary, the split)."""
-    cost_detected: Any
+    cost_detected: List[str]    # the cost columns found in the log
+    #: The log's columns (a frozenset), or None when they cannot be read.
     log_cols: Any
-    min_support_disabled: Any
-    prune_drop: Any
+    min_support_disabled: bool
+    prune_drop: bool    # drop the cases of a pruned path
+    #: A place the script fills later in the run.
     rail_card: Any
+    #: A place the script fills later in the run.
     split_slot: Any
+    #: A place the script fills later in the run.
     transforms_slot: Any
-    clock: Any
-    clock_calendar_json: Any
-    cost_columns: Any
-    cost_model_dict: Any
-    currency: Any
-    decomposition_preset: Any
-    log_cost_columns: Any
-    min_support: Any
-    noise_threshold: Any
-    notation: Any
-    overlay_edges: Any
-    overlay_edges_picked: Any
-    overlay_heat_scope: Any
-    overlay_heatmap: Any
-    overlay_heatmap_global: Any
-    overlay_nodes: Any
-    overlay_nodes_picked: Any
-    prune_spec_wanted: Any
-    replay_enabled: Any
-    resource_attribute: Any
+    clock: str    # "wall" or "working"
+    clock_calendar_json: str    # the calendar on the working clock, else ""
+    cost_columns: Tuple[str, ...]    # as priced: the cost model's column too
+    cost_model_dict: Any    # the committed cost model, or nothing
+    currency: str
+    decomposition_preset: str    # the Decomposition box
+    log_cost_columns: Tuple[str, ...]    # the log's own
+    min_support: float
+    noise_threshold: float
+    notation: str    # "UCM" or "BPMN"
+    #: As applied, less what needs the replay when it did not run.
+    overlay_edges: Tuple[str, ...]
+    overlay_edges_picked: Tuple[str, ...]    # as applied
+    overlay_heat_scope: str
+    overlay_heatmap: bool
+    overlay_heatmap_global: bool
+    #: As applied, less what needs the replay when it did not run.
+    overlay_nodes: Tuple[str, ...]
+    overlay_nodes_picked: Tuple[str, ...]    # as applied
+    prune_spec_wanted: Tuple    # the pruning asked for
+    replay_enabled: bool
+    resource_attribute: str    # the performer attribute, "" for none
 
 
 #: The foot of the rail. The docs are on `next` until 0.10 is released.
@@ -114,7 +119,7 @@ _RAIL_FOOTER_HTML = (
 
 def _rail(inputs: "Inputs") -> "Rail":
     """The rail, as the script drew it; what the script reads of it."""
-    (_version, _PRERELEASE, _open_dialog) = inputs
+    (_version, _PRERELEASE) = inputs
     with st.sidebar:
         # Brand at the top of the rail — the app's name (→ repo), the version
         # actually running (→ that release's notes), and the attribution. The
