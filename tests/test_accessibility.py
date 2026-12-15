@@ -117,7 +117,10 @@ def test_the_model_picture_is_drawn_in_the_chosen_palette():
 
 def test_the_app_offers_the_three_heat_palettes_and_saves_the_choice():
     src = APP.read_text(encoding="utf-8")
-    m = re.search(r"_HEAT_PALETTE_LABELS = \{(.*?)\}", src, re.S)
+    # The palettes' names are in ui.py since the Model view left the
+    # script (#313): the views and the overlay window share them.
+    shared = (APP.parent / "ui.py").read_text(encoding="utf-8")
+    m = re.search(r"_HEAT_PALETTE_LABELS = \{(.*?)\}", shared, re.S)
     assert set(re.findall(r'"(\w+)":', m.group(1))) == set(c.HEAT_PALETTES)
     assert 'key="ovl_palette"' in src                 # the window's control
     assert '"overlay_heat_palette": _heat_palette_now()' in src   # saved
@@ -341,9 +344,11 @@ def test_the_window_draws_its_picks_and_preview_in_the_palette_being_chosen():
 def test_the_palette_is_called_colour_deficiency_safe():
     src = APP.read_text(encoding="utf-8")
     engine = (ASSETS / "dash-engine.js").read_text(encoding="utf-8")
-    assert '"cvd": "Colour-deficiency safe (yellow to navy)"' in src
+    shared = (APP.parent / "ui.py").read_text(encoding="utf-8")
+    assert '"cvd": "Colour-deficiency safe (yellow to navy)"' in shared
     assert '["cvd", "Colour-deficiency safe"]' in engine
-    for text in (src, engine, (ASSETS / "dash-ui.js").read_text(encoding="utf-8")):
+    for text in (src, shared, engine,
+                 (ASSETS / "dash-ui.js").read_text(encoding="utf-8")):
         assert not re.search(r"colou?r[- ]?blind", text, re.I)
 
 

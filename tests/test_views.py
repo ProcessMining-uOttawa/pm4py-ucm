@@ -101,8 +101,10 @@ def test_the_organisation_view_needs_performers():
 def test_the_hand_over_network_lives_in_the_organisation_view_only():
     # Moved, not copied (#198): one mine of the network, in one view.
     assert _SRC.count("handover_svg(_ho_net,") == 1
-    model = _SRC[_SRC.index('if _view == "Model":'):
-                 _SRC.index('if _view == "Scenarios":')]
+    # The Model view is its own module since #313.
+    from pathlib import Path
+    model = (Path(__file__).resolve().parents[1] / "web" / "ucm_app"
+             / "model_ui.py").read_text(encoding="utf-8")
     assert "_handover_network(" not in model
     assert 'goto_view"] = "Organisation"' in model
 

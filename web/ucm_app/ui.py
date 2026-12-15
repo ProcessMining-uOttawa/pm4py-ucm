@@ -212,3 +212,42 @@ _AB_PICK_CSS = (
     ".st-key-{a} label p {{ color: var(--pm-a, #145a32); font-weight: 600; }}"
     ".st-key-{b} label p {{ color: var(--pm-b, #c2680a); font-weight: 600; }}"
     "</style>")
+
+
+#: The heat-map palettes (``classic.HEAT_PALETTES``), as the Performance
+#: overlay window names them, and how a caption describes the two that use
+#: one ramp for every kind of metric.
+_HEAT_PALETTE_LABELS = {
+    "standard": "Standard (red, blue, brown)",
+    "cvd": "Colour-deficiency safe (yellow to navy)",
+    "grey": "Greyscale (grey to black)",
+}
+
+
+_HEAT_PALETTE_WORDS = {"cvd": "yellow to navy", "grey": "grey to black"}
+
+
+def _heat_palette_now() -> str:
+    """The heat-map palette in force: a preference of the person, kept
+    for the session and saved with the project (not per log)."""
+    pal = st.session_state.get("cfg_heat_palette", "standard")
+    return pal if pal in _HEAT_PALETTE_LABELS else "standard"
+
+
+def _heat_colour_words(node_metric, edge_metric, palette=None) -> str:
+    """"red = time", "brown = cost", "blue = counts" — the ramps the
+    heat-map's metrics colour with (``classic.heat_kind``), each named
+    once, in the order shown. Under an alternative palette, its one ramp."""
+    from pm4py_ucm.visualization.ucm.variants.classic import heat_kind
+    palette = _heat_palette_now() if palette is None else palette
+    if palette in _HEAT_PALETTE_WORDS:
+        return _HEAT_PALETTE_WORDS[palette]
+    words = {"time": "red = time", "cost": "brown = cost",
+             "count": "blue = counts"}
+    seen = []
+    for m in (node_metric, edge_metric):
+        if m:
+            k = heat_kind(m)
+            if k not in seen:
+                seen.append(k)
+    return ", ".join(words[k] for k in seen) or "blue = counts"

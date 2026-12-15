@@ -499,3 +499,27 @@ def test_the_scenarios_view_synthesizes_on_the_log_it_is_handed():
     assert not at.exception, [e.value for e in at.exception]
     assert at.session_state["synth_fp"] != kept
 
+
+# ---- the Model view (#313) ------------------------------------------------------
+
+def test_the_model_view_counts_what_the_filter_kept_of_the_log():
+    """The view left the script; the mining did not. What the script
+    hands over reaches the page: the counts read "kept / all" under a
+    filter (the totals are the script's), the mapping is named, and a
+    pin made here waits for the Dashboards page."""
+    at = _harness()
+    _on_view(at, "Model", "nine.csv", _two_variants(9),
+             filter_spec=[["variant_ranks", [1, 1]]])
+    counts = [m.value for m in at.markdown if "variants" in m.value
+              and "activities" in m.value]
+    assert len(counts) == 1
+    assert "**2 / 3** activities" in counts[0]
+    assert "**6 / 9** cases" in counts[0]
+    assert "**12 / 18** events" in counts[0]
+    assert any("Read from — case: `case`" in c.value for c in at.caption)
+    keys = {b.key for b in at.button}
+    assert {"model_bpmn_prepare", "model_png_prepare", "pin_go"} <= keys
+    at.button(key="pin_go").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["pending_pin"]["spec"]["viz"] == "model"
+
