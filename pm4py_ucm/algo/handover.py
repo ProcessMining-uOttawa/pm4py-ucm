@@ -445,25 +445,29 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
     # business calendar's working seconds, #175 stage 2): a delay is the
     # difference of two of them.
     from ..util.timing import clock_seconds
-    end_s = (pd.Series(clock_seconds(ends, calendar), index=ends.index)
-             if ends is not None else None)
-    start_s = (pd.Series(clock_seconds(starts, calendar), index=starts.index)
-               if starts is not None else None)
-    # Retain precise ordering even when a whole interval is outside a
-    # working shift. Reuse two arrays across all cases.
-    instants = ((ends.array, starts.array) if has_ts and has_start else None)
+    end_s = clock_seconds(ends, calendar) if has_ts else None
+    start_s = clock_seconds(starts, calendar) if has_start else None
+    # Exact UTC order, including closed shifts. Only compare integer
+    # ticks directly when both pandas arrays use the same resolution.
+    instants = None
+    if has_ts and has_start:
+        instants = ((ends.array.asi8, starts.array.asi8)
+                    if ends.dtype == starts.dtype else (ends.array, starts.array))
     out = []
-    activities = frame[activity_col].astype(str)
+    activities = frame[activity_col].astype(str).to_numpy()
+    performers = frame["_perf"].to_numpy()
+    if costs_all is not None:
+        costs_all = costs_all.to_numpy()
     for cid, idx in frame.groupby(case_col, sort=False).indices.items():
-        acts = activities.iloc[idx].tolist()
-        perfs = frame["_perf"].iloc[idx].tolist()
+        acts = activities[idx].tolist()
+        perfs = performers[idx].tolist()
         perfs = [p if isinstance(p, str) else None for p in perfs]
         e = ([float(t) if t == t else None
-              for t in end_s.iloc[idx]] if end_s is not None
+              for t in end_s[idx]] if end_s is not None
              else [None] * len(idx))
         s = ([float(t) if t == t else None
-              for t in start_s.iloc[idx]] if start_s is not None else None)
-        c = ([float(v) if v == v else None for v in costs_all.iloc[idx]]
+              for t in start_s[idx]] if start_s is not None else None)
+        c = ([float(v) if v == v else None for v in costs_all[idx]]
              if costs_all is not None else None)
         out.append((str(cid), acts, perfs, e, s, c, idx, instants))
     return out, has_start

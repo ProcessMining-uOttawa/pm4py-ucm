@@ -136,8 +136,12 @@ def _run_dashboards_bridge(fh):
         have=bool(st.session_state.get("dashboards_snapshot")))
     if isinstance(result, dict) and result.get("storage_key", fh) == fh:
         # Reflect the browser's current dashboards for saving (None if none).
-        st.session_state["dashboards_snapshot"] = _sessions.wrap_registry(
-            result.get("registry"))
+        _snap = _sessions.wrap_registry(result.get("registry"))
+        if _snap is not None:
+            # Which data these dashboards were made on: a project keeps it,
+            # and a restore under the privacy step asks for it.
+            _snap["key"] = fh
+        st.session_state["dashboards_snapshot"] = _snap
         # The tutorial asked to look again (its "Check again" button) and
         # the dashboards have changed since: the app runs once more, so
         # that the mission above the view sees them. Only then: a rerun

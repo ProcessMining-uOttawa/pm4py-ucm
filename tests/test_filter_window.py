@@ -417,3 +417,29 @@ def test_the_formula_sees_the_case_as_recorded(which):
     out = apply(log, spec)
     assert _cases(out) == ["a"]
     assert sorted(out["concept:name"]) == ["Mid"]
+
+
+# ---- which data a log's dashboards belong to (#353) ------------------------------
+
+def test_protected_data_has_its_own_dashboards_key():
+    """Without the privacy step the dashboards are kept under the file's
+    hash, as before. With it they are another set; other privacy
+    settings or another column mapping are another set again; and the
+    original one is found again when the step goes off."""
+    step = fw.coerce_privacy(dict(fw.PRIVACY_DEFAULTS))
+    cols = ("case", "step", "end")
+    plain = fw.dashboards_key("h1", {}, cols)
+    assert plain == "h1" == fw.dashboards_key("h1", None, None)
+    assert fw.dashboards_key("h1", {"time_from": "2026-01-01"}, cols) == "h1"
+    protected = fw.dashboards_key("h1", {"pseudonymise": step}, cols)
+    assert protected.startswith("h1-p") and protected != plain
+    assert fw.dashboards_key("h1", {"pseudonymise": step}, list(cols)) \
+        == protected
+    other = dict(fw.PRIVACY_DEFAULTS)
+    other["roles"] = not other.get("roles")
+    assert fw.dashboards_key(
+        "h1", {"pseudonymise": fw.coerce_privacy(other)}, cols) != protected
+    assert fw.dashboards_key("h1", {"pseudonymise": step},
+                             ("Ticket", "step", "end")) != protected
+    assert fw.dashboards_key("h2", {"pseudonymise": step}, cols) != protected
+

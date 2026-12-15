@@ -470,6 +470,12 @@ _version_text = (
     f"v{_version})"
 )
 
+#: Said among a project's notes when its dashboards were left out.
+_DASH_NOT_RESTORED = (
+    "the project's dashboards were not restored: the privacy step is on, "
+    "and they were made on other data (their filters could select the "
+    "wrong cases here)")
+
 # Projects (web/sessions/) and the two browser bridges, each guarded: see
 # ucm_app/bridges.py.
 from ucm_app.bridges import (  # noqa: E402,F401
@@ -546,8 +552,16 @@ if "pending_project" in st.session_state:
         # never written (the first project's were saved into it).
         import uuid as _uuid
         st.session_state["project_loaded_id"] = _uuid.uuid4().hex
-        _stash_pending_dashboards(
-            _pp.get("dashboards"), st.session_state["log_hash"])
+        if not _stash_pending_dashboards(
+                _pp.get("dashboards"),
+                _fw.dashboards_key(
+                    st.session_state["log_hash"],
+                    st.session_state.get(_fw.COMMITTED),
+                    st.session_state.get("applied_csv_columns")),
+                log_hash=st.session_state["log_hash"]):
+            st.session_state["project_notes"] = list(
+                st.session_state.get("project_notes") or []) + [
+                    _DASH_NOT_RESTORED]
         if isinstance(_pp.get("tutorial"), str):
             # The tutorial's progress saved with the project (#299): taken
             # in by the tutorial's next tick.
@@ -1025,7 +1039,12 @@ if "pending_project" in st.session_state:
     _pp = st.session_state.pop("pending_project")
     _notes = _apply_project_config(
         _pp.get("config", {}), file_hash, _pp.get("csv_columns"))
-    _stash_pending_dashboards(_pp.get("dashboards"), file_hash)
+    if not _stash_pending_dashboards(
+            _pp.get("dashboards"),
+            _fw.dashboards_key(file_hash, st.session_state.get(_fw.COMMITTED),
+                               st.session_state.get("applied_csv_columns")),
+            log_hash=file_hash):
+        _notes.append(_DASH_NOT_RESTORED)
     if isinstance(_pp.get("tutorial"), str):
         st.session_state[_tutui.PENDING] = _pp["tutorial"]
     if _pp.get("expected_sha") and _pp["expected_sha"] != file_hash:
@@ -1042,9 +1061,15 @@ if "pending_project" in st.session_state:
 # captures the current dashboards and a resume always writes them back. It keeps
 # ``dashboards_snapshot`` in session_state, which the sidebar's Save UI reads;
 # the component itself is invisible (zero height).
+# The key the dashboards are kept under: the file's hash, or another key
+# while the privacy step is on (ucm_app.filterwin.dashboards_key): the
+# protected data has its own set.
+_dash_key = _fw.dashboards_key(
+    file_hash, st.session_state.get(_fw.COMMITTED),
+    st.session_state.get("applied_csv_columns"))
 if _BRIDGE_OK:
     try:
-        _run_dashboards_bridge(file_hash)
+        _run_dashboards_bridge(_dash_key)
     except Exception:  # a bridge hiccup must never break the app
         pass
 
@@ -2228,4 +2253,4 @@ if _view == "Dashboards":
         currency=currency, clock_calendar_json=clock_calendar_json,
         split_attribute=split_attribute, replay_ok=_replay_ok,
         theme=_theme, model_heat=_model_heat_kwargs(),
-        family_report=_dash_family_report))
+        family_report=_dash_family_report, dashboards_key=_dash_key))

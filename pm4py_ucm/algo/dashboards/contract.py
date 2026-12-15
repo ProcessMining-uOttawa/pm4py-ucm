@@ -742,7 +742,8 @@ def build_fact_table(
     dropped_events = bad_ts_events + no_case_events
 
     df = log_df.sort_values([case_id_col, timestamp_col], kind="stable")
-    ts, _ = _epoch_seconds(df[timestamp_col])
+    completed = pd.to_datetime(df[timestamp_col], utc=True, errors="coerce")
+    ts, _ = _epoch_seconds(completed)
 
     case_codes, case_ids = pd.factorize(df[case_id_col], sort=False)
     n_cases = len(case_ids)
@@ -760,12 +761,15 @@ def build_fact_table(
     interval = start_timestamp_col in df.columns
     begins = ts
     if interval:
-        sts, sts_valid = _epoch_seconds(df[start_timestamp_col])
+        started = pd.to_datetime(df[start_timestamp_col], utc=True, errors="coerce")
+        sts, sts_valid = _epoch_seconds(started)
         # A start after its own completion is meaningless — mark it
         # missing rather than clamp it to a fake zero-length service time
         # that would quietly drag every mean down. Same for a start that
         # did not parse.
-        bad = ~sts_valid | (sts > ts)
+        # Validate before rounding. A 100 ms inversion must not create a
+        # valid service sample or a wait of potentially many hours.
+        bad = ~sts_valid | (started > completed).to_numpy()
         begins = np.where(bad, ts, sts)
     starts = np.minimum.reduceat(begins, offsets[:-1].astype(np.int64))
     deltas = (ts - np.repeat(starts, counts))

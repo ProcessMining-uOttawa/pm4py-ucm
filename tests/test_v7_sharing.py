@@ -412,13 +412,88 @@ def test_a_project_opened_after_a_protected_log_keeps_its_own_rates():
     assert not saved["config"].get("business_calendar")
 
 
-def test_the_dashboards_view_warns_under_the_privacy_step():
-    """Dashboards are kept per file: with the step on they are those of
-    the original log, and a page exported from them carries what was
-    typed then. The view says so; without the step it says nothing."""
-    at = _harness()
-    _open(at, _doc(active_view="Dashboards", filter_spec=PROTECT), DATA)
-    assert [w for w in at.warning if "as it was written" in w.value]
-    _open(at, _doc(active_view="Dashboards"), DATA)
-    assert not [w for w in at.warning if "as it was written" in w.value]
+def _page_key(at):
+    import re
+    pages = [f.proto.srcdoc for f in at.get("iframe")
+             if 'id="pm-data"' in f.proto.srcdoc]
+    assert len(pages) == 1
+    return json.loads(re.search(r'id="pm-data">(.*?)</script>', pages[0],
+                                re.S).group(1))["storageKey"]
 
+
+def _a_board(value="Resource 1", key=None):
+    from sessions.dashboards import wrap_registry
+    boards = wrap_registry({"active": "d", "dashboards": [{
+        "id": "d", "name": "Work",
+        "filters": [{"field": "resource", "op": "is", "value": value}],
+        "specs": [{"id": "w", "viz": "kpi", "metric": "duration",
+                   "agg": "avg"}]}]})
+    if key:
+        boards["key"] = key
+    return boards
+
+
+def test_protected_data_has_a_set_of_dashboards_of_its_own():
+    """Dashboards hold values typed against the data they were made on.
+    With the privacy step on, the page keeps its dashboards under another
+    key than the file's: the original set is not shown on pseudonyms,
+    where a filter for *Resource 1* (a real name) selected the six cases
+    of the person given that pseudonym. The view says which set this is;
+    without the step the key is the file's hash, as it always was."""
+    import hashlib
+    fh = hashlib.sha256(DATA).hexdigest()[:16]
+    at = _harness()
+    _open(at, _doc(active_view="Dashboards"), DATA)
+    assert _page_key(at) == fh
+    assert not [i for i in at.info if "separate set" in i.value]
+    _open(at, _doc(active_view="Dashboards", filter_spec=PROTECT), DATA)
+    protected = _page_key(at)
+    assert protected.startswith(fh + "-p")
+    assert [i for i in at.info if "separate set" in i.value]
+    _open(at, _doc(active_view="Dashboards"), DATA)
+    assert _page_key(at) == fh
+
+
+def _open_with_boards(at, project, data):
+    """As ``_open``, with the project's dashboards, which the Open window
+    hands over too."""
+    from sessions.io import load, save_bundle
+    loaded, (name, payload) = load(save_bundle(project, project.log.name,
+                                               data))
+    at.session_state["pending_project"] = dict(
+        config=loaded.config, log_bytes=payload, log_name=name,
+        log_source="upload", csv_columns=loaded.log.csv_columns,
+        dashboards=loaded.dashboards)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+
+
+def test_dashboards_made_on_other_data_are_not_restored_under_the_step():
+    """A project with the privacy step on whose dashboards do not say
+    they were made under it: they are left out, and the project's notes
+    say so. The same dashboards marked as made on this protected data
+    are restored."""
+    at = _harness()
+    project = _doc(active_view="Dashboards", filter_spec=PROTECT)
+    project.dashboards = _a_board()
+    _open_with_boards(at, project, DATA)
+    assert "pending_dashboards" not in at.session_state
+    assert any("dashboards were not restored" in n
+               for n in at.session_state["project_notes"])
+    key = _page_key(at)
+    project.dashboards = _a_board(key=key)
+    _open_with_boards(at, project, DATA)
+    pending = at.session_state["pending_dashboards"]
+    assert pending["storage_key"] == key
+    assert not any("dashboards were not restored" in n
+                   for n in at.session_state["project_notes"])
+
+
+def test_without_the_step_a_project_s_dashboards_are_restored_as_before():
+    import hashlib
+    at = _harness()
+    project = _doc(active_view="Dashboards")
+    project.dashboards = _a_board()
+    _open_with_boards(at, project, DATA)
+    assert at.session_state["pending_dashboards"]["storage_key"] \
+        == hashlib.sha256(DATA).hexdigest()[:16]

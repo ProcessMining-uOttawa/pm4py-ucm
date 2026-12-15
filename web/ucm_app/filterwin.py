@@ -12,6 +12,8 @@ Everything here is pure (no Streamlit), so it is tested headless.
 """
 from __future__ import annotations
 
+import hashlib
+
 from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
 #: Plain session keys: the committed filters, and the window's draft.
@@ -484,3 +486,25 @@ def stage(tab_id: str) -> int:
     """The stage of a tab: its population is ``before(spec, stage(tab))``,
     the log the tabs before it leave."""
     return next(t[3] for t in TABS if t[0] == tab_id)
+
+
+def dashboards_key(file_hash: str, committed, csv_columns=None) -> str:
+    """The identity a log's dashboards are kept under in the browser.
+
+    Without the privacy step it is the file's hash, as it always was.
+    With the step on it is another key, made of the hash, the step's
+    settings and the column mapping: the protected data has **its own set
+    of dashboards**. A dashboard holds values typed against the data it
+    was made on (a performer, a case id); shown on the protected log, a
+    filter written for the original could select nothing, or select the
+    wrong people when a pseudonym happens to be someone's real name
+    (*Resource 1*). The original set is untouched and comes back when the
+    step goes off; another mapping or other privacy settings are another
+    set again."""
+    privacy = coerce_privacy((committed or {}).get("pseudonymise"))
+    if not privacy:
+        return str(file_hash)
+    mark = hashlib.sha256(repr((privacy, tuple(csv_columns or ()))).encode(
+        "utf-8")).hexdigest()[:12]
+    return f"{file_hash}-p{mark}"
+

@@ -59,6 +59,10 @@ class Inputs(NamedTuple):
     #: fact table is there, as the script did: a table that cannot be
     #: built stops the view before any report is.
     family_report: Callable[[], str]
+    #: The key the dashboards are kept under in the browser: the file's
+    #: hash, or another while the privacy step is on
+    #: (``filterwin.dashboards_key``). The bridge uses the same one.
+    dashboards_key: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -295,7 +299,9 @@ def _dashboards_view(inputs: "Inputs"):
     log_name = log_name or "log"
     (_, mined, noise_threshold, prune_spec, resource_attribute,
      cost_columns, currency, clock_calendar_json, split_attribute,
-     _replay_ok, _theme, model_heat, family_report) = inputs
+     _replay_ok, _theme, model_heat, family_report,
+     dashboards_key) = inputs
+    dashboards_key = dashboards_key or file_hash
     st.caption(
         "Build widgets from a metric catalog over this log — filter, "
         "segment by resource / time / case attribute, set targets, and "
@@ -313,18 +319,20 @@ def _dashboards_view(inputs: "Inputs"):
                          "function and operator, with examples."):
         _filterui.formula_reference()
 
-    # The dashboards are kept in the browser per file, not per filter: with
-    # the privacy step on, they are still the ones made on the original
-    # log, and what they export is what was typed then.
-    if any(k == "pseudonymise" for k, _v in (filter_spec or ())):
-        st.warning(
-            "The privacy step is on, and these are the dashboards made on "
-            "the original log. A filter, a segment or a title that names a "
-            "person or a case is exported **as it was written** (*Export "
-            "HTML*, the session report, *Save definition*), and matches "
-            "nothing on the protected data. Check each one before sharing "
-            "a page, or open the exported filtered log as a new log and "
-            "build its dashboards there.", icon=":material/shield_person:")
+    # With the privacy step on, the dashboards are a set of their own
+    # (``filterwin.dashboards_key``): those made on the original log hold
+    # values typed against it, and on the protected data a filter of
+    # theirs could select nothing, or the wrong people.
+    if dashboards_key != file_hash:
+        st.info(
+            "The privacy step is on: **these dashboards are a separate "
+            "set, for the protected data**. The ones you made on the "
+            "original log are kept and come back when the step is off; "
+            "they are not shown here, because a filter written for the "
+            "original names could select the wrong cases on pseudonyms. "
+            "What you build here uses the pseudonyms, and is what "
+            "*Export HTML*, the session report and *Save definition* "
+            "write.", icon=":material/shield_person:")
 
     # Behavioural variants come from the replay the Model view already
     # ran; when the user skipped that replay there is nothing to regroup,
@@ -429,7 +437,7 @@ def _dashboards_view(inputs: "Inputs"):
     _ho_dash_svg = _handover_svg_for_dashboard(_ho_net, currency)
     _html = _dashboard_html_cached(
         _ft, _specs_json, "Overview",
-        tuple(sorted(_renders.items())), file_hash, False, _theme,
+        tuple(sorted(_renders.items())), dashboards_key, False, _theme,
         _table_key,
         tuple(sorted(_model_svgs.items())),
         _family_report_html,
