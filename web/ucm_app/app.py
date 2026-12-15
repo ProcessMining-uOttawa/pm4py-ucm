@@ -158,6 +158,7 @@ from ucm_app.family_ui import (  # noqa: F401
     _build_family_report,
 )
 from ucm_app import model_ui as _modelui
+from ucm_app import handover_model as _homodel
 from ucm_app.ui import (  # noqa: F401
     _HEAT_PALETTE_LABELS,
     _HEAT_PALETTE_WORDS,
@@ -2163,7 +2164,10 @@ if _view == "Model":
         style=style, overlay_nodes=overlay_nodes, overlay_edges=overlay_edges,
         overlay_heatmap=overlay_heatmap,
         overlay_heatmap_global=overlay_heatmap_global,
-        model_heat=_model_heat_kwargs))
+        model_heat=_model_heat_kwargs,
+        handover=lambda: _homodel.network(
+            _log_here, mined, noise_threshold, prune_spec, resource_attribute,
+            cost_columns, clock_calendar_json)))
 
 
 # ===== Scenarios view =====================================================

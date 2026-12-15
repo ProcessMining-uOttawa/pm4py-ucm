@@ -580,7 +580,22 @@ Downloads:
   hand-off** (brown) — the model heat-map's three colours, on the
   diagram's own scale; *Show hand-offs from* hides the rare edges and says
   how many of them are drawn, and **clicking a performer** dims everything
-  outside its in- and out-flow. Mined when the view is opened (it replays
+  outside its in- and out-flow. **Show on the model** (#350), under the
+  network, takes one hand-over (a pair of performers, most hand-offs
+  first) to the Model view: the activities handing over and receiving and
+  the arcs between them are drawn in dark orange, each arc that starts a
+  segment labelled with the hand-offs that walk it, and the rest of the
+  model dimmed; a chip above the diagram says what is shown
+  ("Hand-over Claims Officer → Claims Manager: 5,534 hand-offs on 4 edges
+  of the model", with the maps they are on when the model is cut into
+  several) and *Clear* removes it. On a model cut into several maps each
+  map shows its part, and the stubs leading to one stay in view (no count
+  on them). The heat-map is off while a hand-over is shown. The highlight
+  is in the on-screen SVG and its SVG download only: the PNG and BPMN
+  downloads, the dashboards and the other views draw the plain model. It
+  is dropped when another log is opened, and with a note when the pair is
+  no longer in the network (a filter changed, or the model was split); it
+  is not saved in a project. Mined when the view is opened (it replays
   every distinct sequence once more); cached for the log and settings
   afterwards. The view's **Performers** tab lists, per performer, the
   people behind it, its events, cases and activities, its cost (as a bar),
