@@ -409,7 +409,10 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   - **#350, a hand-over on the model**: `ucm_app/handover_model.py`
     (picker in the Hand-over network tab, chip on the Model view; key
     `ho_on_model`, dropped by Clear, a new log, a restore, or with a
-    note when the pair is gone), library
+    note when the pair is gone; since Codex's review, bound to an
+    identity scope `ho_model_scope` = file, privacy settings, column
+    mapping and performer attribute, cleared with a note when it
+    changes, picker values are `(from, to)` tuples), library
     `performance.pairs_on_model` and `model_to_svg(highlight_pairs=…)`
     (the coverage channel, so the heat-map is off meanwhile). SVG only;
     PNG, BPMN, dashboards draw the plain model; no counts on stubs; a
@@ -419,9 +422,19 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   - **#349, authorisation check**: library `algo/authorisation.py`
     (`Permissions`, `suggest_permissions` at 5 %, `check_authorisation`
     → `AuthorisationResult`); semantics: permitted by the event's role
-    or an explicit resource row; an activity without rows is *not
-    checked*; no role and no resource row is *undetermined*; neither is
-    a violation. Window `authorisation_ui.py` + `authwin.py`, committed
+    or an explicit resource row; no role and no resource row is
+    *undetermined*, not a violation. **Since Codex's review of dafd43e**:
+    the committed value is `{"rows": [[activity, kind, name, permitted]],
+    "checked": [activity, …]}` (+ `left_out`); an activity is checked
+    when it is in `checked`, even with no ticked row (then every
+    determinate event is a violation); the window has a *Permitted* tick
+    and a *Share* column (the maintainer's bug: he ticked the delete
+    boxes); a protected column's names are translated only through the
+    mapping (`mapping.attrs["protected"]`, typed keys in
+    `attrs["name_keys"]`), an unmatched name is dropped, never matched to
+    a pseudonym; sharing drops grant rows of absent people but keeps
+    coverage; labels are kept exactly; a result with nothing judged is
+    not a pass. Window `authorisation_ui.py` + `authwin.py`, committed
     `cfg_permissions` (param `permissions`), Organisation tab
     *Authorisation*, protected bundle translation (`translate_permissions`,
     `_limit_people`), dropped after a protected log, exported
@@ -434,7 +447,18 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     LinkedIn's current docs, the plugin's form), `completed` /
     `completed_at` against the catalogue of the moment; local date from
     `st.context.timezone`. Not tried: Safari/Firefox canvas export.
-  - #348 and #337: see their paragraphs above.
+  - #348 and #337: see their paragraphs above. Since Codex's review,
+    **one timestamp policy** for the app and the exported script,
+    `pm4py_ucm/util/timestamps.read_timestamps` (numbers are Excel serials
+    or epochs, day-first only for text, a column is accepted when at
+    least one and half of its present values read); start rows are
+    paired with completions per case and activity; and **every reader of
+    a performer or cost setting uses `util.names.attribute_names`**
+    (commas separate names: `Assigned To` is one column).
+  - #351 since the review: counters come from the synthesis's inventory
+    (`group._loop_counters`), only supported literals are paraphrased.
+    #346: badges in stage order, the card with the logo, two share texts
+    (Bluesky ≤ 300 characters; a longer one to copy).
 - **What #315 still holds** (2026-12-15; a first part is done, see the
   changelog): (1) `tests/app_source.py` and the marker lines: 16 test
   files still cut the rebuilt source (`SOURCE_SLICING` in
