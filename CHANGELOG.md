@@ -235,6 +235,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same record, where each had its own list and each lacked an input the
   other had. A parameter added to the mining fails a test until it is in
   that record (#337).
+- Opening and saving left the script (#314): the Open… and Save…
+  windows with their steps and the export check (`projects_ui.py`),
+  taking a log into the session (`projects_log.py`), and applying a
+  project (`projects_restore.py`). The guarded imports of `sessions` and
+  of the two browser bridges are `bridges.py`. `web/sessions` is as it
+  was, without Streamlit. `app.py` is 2,218 lines.
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small

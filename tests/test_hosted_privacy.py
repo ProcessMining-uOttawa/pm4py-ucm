@@ -104,7 +104,8 @@ def test_minutes_text(minutes, text):
 
 
 def test_each_window_that_takes_a_log_shows_the_note():
-    src = (PKG / "app.py").read_text(encoding="utf-8")
+    # The Open window and its steps are projects_ui.py since #314.
+    src = (PKG / "projects_ui.py").read_text(encoding="utf-8")
     for uploader_key in ('key=f"open_upload::', 'key="open_wide_upload"',
                          'key=f"open_proj_log::'):
         after = src[src.index(uploader_key):]
