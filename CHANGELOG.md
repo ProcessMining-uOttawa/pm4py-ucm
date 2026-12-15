@@ -198,6 +198,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attribute… (`split_ui.py`). None read anything of the script: they
   already took what they needed as arguments. `app.py` is 5,503 lines
   (#312).
+- So did the three larger ones: Log columns & costs… with the column
+  and wide-table mappers (`columns_ui.py`), Cost model…
+  (`costmodel_ui.py`) and Business calendar… (`calendar_ui.py`).
+  `app.py` is 4,063 lines. The Open… and Save… windows wait for #314.
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small

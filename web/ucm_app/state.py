@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import streamlit as st
 
+from ucm_app.constants import _CSV_AUTOPICK, _NONE_OPT
+from ucm_app.logio import _csv_sheet, _csv_start_col
+
 
 # ---- Resume a saved project (see docs/sessions.md) -------------------------
 # Restoring a widget has two channels, to avoid Streamlit's "default value but
@@ -117,3 +120,21 @@ def _sticky_seed(key, value):
     :func:`_sticky` reads on first render; the raw widget key would be garbage
     collected before the view is ever opened."""
     st.session_state[f"_keep::{key}"] = value
+
+
+def _seed_csv_state(cols, fh):
+    """Apply a table's column mapping: the applied value and the mapping
+    panel's widgets, so the panel does not open on "unapplied changes".
+    Used by a project restore and by the Open window's column step."""
+    ss = st.session_state
+    ss["applied_csv_columns"] = tuple(cols)
+    ss["csv_seeded_for_hash"] = f"{fh}:{_csv_sheet(cols)}"
+    # The eighth (worksheet) is optional too: absent means the first.
+    if _csv_sheet(cols):
+        ss["csv_sheet"] = _csv_sheet(cols)
+    # The sixth element (day-first) is optional: older projects saved five.
+    for (key, _, with_none), val in zip(_CSV_AUTOPICK, list(cols)[:5]):
+        ss[key] = val if val else (_NONE_OPT if with_none else val)
+    ss["csv_dayfirst"] = bool(cols[5]) if len(cols) > 5 else False
+    # The seventh (start timestamp) is optional too: absent means none.
+    ss["csv_start"] = _csv_start_col(cols) or _NONE_OPT
