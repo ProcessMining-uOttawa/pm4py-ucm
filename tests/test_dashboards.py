@@ -2922,3 +2922,27 @@ class TestCheckTargets:
             "Service    slow    ≤ 4 d  5.3 d   AT RISK",
             "Service    strict  ≤ 2 d  5.3 d   MISSED",
         ]
+
+
+# ---- a case that starts before 1970 or after 2106 (the recheck of 15 Dec. 2026) --
+
+@pytest.mark.parametrize("year", [1899, 1969, 1970, 2100, 2110])
+@pytest.mark.parametrize("engine", ["python", "js"])
+def test_a_date_filter_finds_a_case_of_any_century(year, engine, tmp_path):
+    """A case's start was kept as unsigned 32-bit seconds since 1970: one
+    of 1969 was read as 2105, and a filter on its own day left it out, in
+    both engines. Such starts are kept as exact numbers instead."""
+    day = f"{year}-01-01"
+    table = build_fact_table(pd.DataFrame({
+        "case:concept:name": ["1"], "concept:name": ["A"],
+        "time:timestamp": pd.to_datetime([day], utc=True)}))
+    filters = [dict(field="date", op="is", value=[day, day])]
+    if engine == "python":
+        from pm4py_ucm.algo.dashboards import apply_filters
+        assert apply_filters(table, filters).tolist() == [True]
+    else:
+        spec = dict(id="n", metric="eventCount", agg="avg", viz="kpi")
+        result = _run_js(table.to_payload(), [spec], [filters],
+                         catalog_json(interval_log=False), tmp_path)[0]
+        assert result["value"] == 1, result
+

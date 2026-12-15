@@ -777,7 +777,10 @@ def build_fact_table(
 
     buffers: Dict[str, Any] = {
         "off": offsets,
-        "start": starts.astype(np.uint32),
+        # Older and far-future epochs would wrap modulo 2**32.
+        # Both decoders already support exact integer seconds in float64.
+        "start": starts.astype(np.uint32 if starts.min(initial=0) >= 0 and
+                               starts.max(initial=0) <= np.iinfo(np.uint32).max else np.float64),
         "act": _code_column(df[activity_col].astype(str), activities),
         "dt": deltas,
     }
