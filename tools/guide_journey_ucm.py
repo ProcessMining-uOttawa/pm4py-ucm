@@ -127,7 +127,8 @@ WINDOW_NAMES = {"open": "Open…", "cols": "Log columns & costs…",
                 "filter": "Filter the log…", "rename": "Rename activities…",
                 "overlay": "Performance overlay…",
                 "split": "Split by attribute…",
-                "decomp": "Custom decomposition", "save": "Save…"}
+                "decomp": "Custom decomposition", "save": "Save…",
+                "quality": "Data quality"}
 
 
 def docs_table() -> str:

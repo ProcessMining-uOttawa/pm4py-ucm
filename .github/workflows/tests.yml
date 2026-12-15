@@ -87,6 +87,7 @@ jobs:
           tests/test_v7_tutorial.py tests/test_v7_guide_facts.py tests/test_v7_windows.py
           tests/test_v7_family.py tests/test_v7_rail.py tests/test_v7_sharing.py
           tests/test_sessions_codegen.py::test_the_app_reader_keeps_case_ids_that_look_missing
+          tests/test_v7_data_quality.py tests/test_data_quality.py
 
   browsers:
     # The app in three browser engines through Playwright (tests/browser):

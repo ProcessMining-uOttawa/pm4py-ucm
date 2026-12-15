@@ -74,6 +74,8 @@ class Rail(NamedTuple):
     split_slot: Any
     #: A place the script fills later in the run.
     transforms_slot: Any
+    #: A place the script fills later in the run: under the card.
+    quality_slot: Any
     clock: str    # "wall" or "working"
     clock_calendar_json: str    # the calendar on the working clock, else ""
     cost_columns: Tuple[str, ...]    # as priced: the cost model's column too
@@ -162,6 +164,9 @@ def _rail(inputs: "Inputs") -> "Rail":
             '<div class="pm-log pm-log--empty"><div class="pm-log__name">'
             'No log open</div><div class="pm-log__meta">Open a sample, your own '
             'log or a saved project.</div></div>', unsafe_allow_html=True)
+        # Data quality (#348): what reading the log did to it, right under
+        # its card. Filled once the log is read and this run's facts are in.
+        _quality_slot = st.container()
         # Open… (#188): samples, your own log and saved projects in one window.
         # Save… joins it with #189.
         _rail_open, _rail_save = st.columns(2)
@@ -625,7 +630,8 @@ def _rail(inputs: "Inputs") -> "Rail":
     return Rail(cost_detected=_cost_detected, log_cols=_log_cols,
         min_support_disabled=_min_support_disabled, prune_drop=_prune_drop,
         rail_card=_rail_card, split_slot=_split_slot,
-        transforms_slot=_transforms_slot, clock=clock,
+        transforms_slot=_transforms_slot, quality_slot=_quality_slot,
+        clock=clock,
         clock_calendar_json=clock_calendar_json, cost_columns=cost_columns,
         cost_model_dict=cost_model_dict, currency=currency,
         decomposition_preset=decomposition_preset,

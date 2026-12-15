@@ -279,8 +279,9 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 - **Read the export check** `export-check` (`privacy`)
 - **Send a project with its log** `bundle` (`projects`)
 
-### Explained in a document, not exercised (5)
+### Explained in a document, not exercised (6)
 
+- **Read what reading a log left out or changed** `data_quality`: [data_quality.md](../docs/data_quality.md)
 - **Define a metric of your own** `custom_metric`: [dashboards.md](../docs/dashboards.md)
 - **Carry dashboards with a project** `dashboards-travel`: [sessions.md](../docs/sessions.md)
 - **Share a family as a report** `family_report`: [model_families.md](../docs/model_families.md)

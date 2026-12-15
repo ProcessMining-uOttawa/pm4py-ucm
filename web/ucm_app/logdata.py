@@ -24,15 +24,40 @@ from ucm_app.constants import (
 
 
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _read_log_and_profile(log_bytes: bytes, log_kind: str, csv_columns,
+                          _file_hash: str):
+    """``(log, profile)``: the event log as a DataFrame and, for a table,
+    the profile of its raw rows taken while reading (#348: the counts of
+    what the reader left out or changed are only known then), else None.
+    One parse for both, cached on the bytes and the whole mapping."""
+    profile: List[Any] = []
+    log = _read_log_for_scenarios(log_bytes, log_kind, csv_columns, profile)
+    if not isinstance(log, pd.DataFrame):
+        log = pm4py.convert_to_dataframe(log)
+    return log, (profile[0] if profile else None)
+
+
 def _load_log_df(log_bytes: bytes, log_kind: str, csv_columns,
                  _file_hash: str) -> pd.DataFrame:
     """The event log as a DataFrame — the form the family partitioner
-    works on. Cached so attribute detection / preview / mining all hit
-    the same parse."""
-    log = _read_log_for_scenarios(log_bytes, log_kind, csv_columns)
-    if isinstance(log, pd.DataFrame):
-        return log
-    return pm4py.convert_to_dataframe(log)
+    works on. Cached (in :func:`_read_log_and_profile`) so attribute
+    detection / preview / mining all hit the same parse."""
+    return _read_log_and_profile(log_bytes, log_kind, csv_columns,
+                                 _file_hash)[0]
+
+
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _data_quality(log_bytes: bytes, log_kind: str, csv_columns,
+                  _file_hash: str, performer: str = ""):
+    """The data-quality notes of the log as read (#348):
+    ``pm4py_ucm.util.data_quality.data_quality_report`` on the unfiltered
+    log, with the raw table's profile and the performer attribute. Cached
+    on every input: the bytes, the kind, the whole mapping (sheet,
+    day-first, start column) and the performer."""
+    from pm4py_ucm.util.data_quality import data_quality_report
+    log, profile = _read_log_and_profile(log_bytes, log_kind, csv_columns,
+                                         _file_hash)
+    return tuple(data_quality_report(log, profile, performer or None))
 
 
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)

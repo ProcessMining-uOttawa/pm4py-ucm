@@ -190,6 +190,18 @@ Changing the dropdowns after the initial Apply shows a yellow banner and a
 re-apply button — but mining keeps using the last-applied mapping in the
 meantime, so other sidebar settings remain responsive.
 
+#### Data quality
+
+Under the log's card in the rail, the **Data quality** expander says what
+reading the log did to it, one line per note with its count: rows left
+out and why, values kept or changed (case ids kept as text, time zones,
+day-first or month-first dates, late starts), columns read under the
+standard names, and what the log holds (duplicate rows, start and end
+rows, repeats, overlaps, events without a performer). It opens the first
+time a log is opened in the session; where a filter is the remedy, a note
+has the button of the Next steps card that applies it. Every note is
+described in [`docs/data_quality.md`](../docs/data_quality.md).
+
 ### 3 · The cost screen
 
 On a log with a large alphabet or near-unique cases the miner can run for

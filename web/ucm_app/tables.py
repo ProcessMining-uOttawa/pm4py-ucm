@@ -321,7 +321,8 @@ def _ensure_datetime_timestamp(df, ts_col, dayfirst=False):
     return df[df[ts_key].notna()]
 
 
-def _read_log_for_scenarios(log_bytes: bytes, log_kind: str, csv_columns):
+def _read_log_for_scenarios(log_bytes: bytes, log_kind: str, csv_columns,
+                            profile=None):
     """Materialise the log as a DataFrame / EventLog, without mining.
 
     The log-loading branch of :func:`_log_and_tree` minus the tree step,
@@ -329,6 +330,11 @@ def _read_log_for_scenarios(log_bytes: bytes, log_kind: str, csv_columns):
     partitioner's :func:`_load_log_df`. The model and scenarios paths take
     their log (and tree) from the cached :func:`_log_and_tree` instead.
     (Name kept for history; it is no longer scenarios-specific.)
+
+    ``profile``, a list, receives the raw table's
+    :class:`~pm4py_ucm.util.data_quality.TableProfile`, taken before the
+    table is formatted (which changes it): the data-quality report (#348)
+    compares it with the log as read.
     """
     if log_kind in _TABLE_KINDS:
         case_col, activity_col, ts_col, role_col, resource_col = csv_columns[:5]
@@ -337,6 +343,11 @@ def _read_log_for_scenarios(log_bytes: bytes, log_kind: str, csv_columns):
                                text_cols=(case_col,),
                                label_cols=(activity_col, role_col,
                                            resource_col))
+        if profile is not None:
+            from pm4py_ucm.util.data_quality import profile_table
+            profile.append(profile_table(
+                df, case_col, activity_col, ts_col, role_col, resource_col,
+                _csv_start_col(csv_columns), dayfirst))
         return _format_csv_df(
             df, case_col, activity_col, ts_col, role_col, resource_col,
             dayfirst, _csv_start_col(csv_columns))
