@@ -168,7 +168,8 @@ def bundle_log(doc: ProjectDoc, log_df, mapping, original_log=None):
 
 
 def _limit_people(cfg, mapping, privacy):
-    """Discard rate/shift references without a target in protected columns."""
+    """Discard rate, shift and permission references without a target in
+    protected columns."""
     options = dict(privacy)
     protected = {col for col, action in options.get("attributes", ())
                  if action != "keep"}
@@ -203,14 +204,27 @@ def _limit_people(cfg, mapping, privacy):
         cfg["business_calendar"] = limit(cfg["business_calendar"], "assign")
     if cfg.get("cost_model"):
         cfg["cost_model"] = limit(cfg["cost_model"], "rows")
+    if cfg.get("permissions"):
+        # The authorisation check's rows are [activity, kind, name] (#349).
+        from pm4py_ucm.util.names import name_key
+        named = {(c, name_key(n) or n) for c, n in known}
+        perms = dict(cfg["permissions"])
+        rows = list(perms.get("rows") or ())
+        kept = [r for r in rows
+                if r[1] not in ("role", "resource")
+                or "org:" + r[1] not in protected
+                or ("org:" + r[1], name_key(r[2]) or str(r[2])) in named]
+        dropped.append(len(rows) - len(kept))
+        perms["rows"] = kept
+        cfg["permissions"] = perms
     return sum(dropped)
 
 
 def left_out(doc: ProjectDoc, mapping) -> Dict[str, int]:
     """What a protected bundle of ``doc`` does not carry, for the sender
     to be told before the download: the number of ``dashboards``, and the
-    number of rates and shift assignments (``people``) that name someone
-    the protected log does not hold.
+    number of rates, shift assignments and permissions (``people``) that
+    name someone the protected log does not hold.
 
     Dashboards are left out whole. Their filters and segments hold values
     typed against the original log (a performer's name, a case id): kept
@@ -269,6 +283,11 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
     if cfg.get("cost_model"):
         cfg["cost_model"] = _translate_cost_model(
             cfg["cost_model"], mapping)
+    if cfg.get("permissions"):
+        # Permissions name real roles and people too (#349).
+        from pm4py_ucm.util.privacy import translate_permissions
+        cfg["permissions"] = translate_permissions(cfg["permissions"],
+                                                   mapping)
     if cfg.get("business_calendar"):
         # Calendars per role and resource name real people too (#175).
         from pm4py_ucm.util.privacy import translate_calendar

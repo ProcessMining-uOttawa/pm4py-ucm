@@ -1,6 +1,7 @@
 """The Organisation view (#198; the first view to leave the app script,
 #313): who does the work and who hands it to whom. The hand-over network,
-the performers at a glance, and the rates and calendar in force.
+the performers at a glance, the rates and calendar in force, and the
+authorisation check (#349, ``authorisation_ui.py``).
 
 The app script calls :func:`view` with an :class:`Inputs`: what it holds
 of the log, the model and the settings when the view is drawn. The view
@@ -91,7 +92,8 @@ def _organisation_view(inputs: "Inputs") -> None:
 
     _org_tabs = st.tabs([":material/hub: Hand-over network",
                          ":material/badge: Performers",
-                         ":material/calendar_month: Rates & calendar"])
+                         ":material/calendar_month: Rates & calendar",
+                         ":material/verified_user: Authorisation"])
 
     # ---- Hand-over network ------------------------------------------------
     with _org_tabs[0]:
@@ -334,6 +336,11 @@ def _organisation_view(inputs: "Inputs") -> None:
     # ---- Rates & calendar (#175 stage 1; the calendar is stage 2) -----------
     with _org_tabs[2]:
         _org_rates_tab(log_cost_columns)
+
+    # ---- Authorisation (#349) -------------------------------------------------
+    with _org_tabs[3]:
+        from ucm_app.authorisation_ui import authorisation_tab
+        authorisation_tab(inputs.log)
 
 
 def _org_rates_tab(log_cost_columns) -> None:

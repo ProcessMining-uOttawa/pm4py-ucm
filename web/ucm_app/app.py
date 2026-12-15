@@ -126,6 +126,9 @@ from ucm_app.costmodel_ui import (  # noqa: F401
     _cm_inventory,
     _open_cost_model_window,
 )
+from ucm_app.authorisation_ui import (  # noqa: F401
+    _open_authorisation_window,
+)
 from ucm_app.columns_ui import (  # noqa: F401
     _RES_CUSTOM_DEFAULT,
     _RES_OPTS,
@@ -954,13 +957,15 @@ _dropped_settings = _ss.pop("_protected_settings_dropped", None)
 if _dropped_settings:
     _what = " and ".join(
         {"cfg_cost_model": "the cost model",
-         "cfg_calendar": "the business calendar"}[k]
+         "cfg_calendar": "the business calendar",
+         "cfg_permissions": "the permissions"}[k]
         for k in _dropped_settings)
     st.info(
         f"The log before this one was protected by the privacy step, so "
         f"{_what} set for it "
-        f"{'were' if len(_dropped_settings) > 1 else 'was'} not carried "
-        "over: rates and shifts name people. Set them again for this log "
+        f"{'were' if len(_dropped_settings) > 1 or 'cfg_permissions' in _dropped_settings else 'was'} not carried "
+        "over: rates, shifts and permissions name people. Set them again "
+        "for this log "
         "if you need them.", icon=":material/shield_person:")
 
 
@@ -1233,6 +1238,9 @@ elif st.session_state.pop("_cm_requested", False):
     _open_cost_model_window()
 elif st.session_state.pop("_cal_requested", False):
     _open_calendar_window()
+# The Authorisation… window (#349), when the Organisation view asked for it.
+elif st.session_state.pop("_auth_requested", False):
+    _open_authorisation_window()
 decomposition_spec = st.session_state["applied_decomp"]
 
 # ---- Log filters (applied before mining the model + scenarios) -------------

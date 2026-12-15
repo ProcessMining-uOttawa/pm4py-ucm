@@ -705,7 +705,8 @@ def _save_window(doc, dash_snapshot, _save_ctx):
                 # the cost model repeats the project's assignments.
                 _parts.append(
                     f"{_n} stored reference{'s' if _n != 1 else ''} (a "
-                    "rate or a shift assignment) to someone who is not in "
+                    "rate, a shift assignment or a permission) to someone "
+                    "who is not in "
                     "the log")
             if _parts:
                 st.caption(":material/visibility_off: Left out of this "
