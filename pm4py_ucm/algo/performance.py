@@ -202,6 +202,10 @@ class PerformanceStats:
     #: spans several pairs. A pair missing here counts all its occurrences.
     pair_time_samples: Dict[Tuple[str, str], int] = field(
         default_factory=dict)
+    #: ``{(a, b): n}`` — how many of a pair's successions overlap: ``b``
+    #: started before ``a`` completed (an interval log). Their wait counts
+    #: as 0 in the pair's statistics; pairs without any are absent.
+    pair_overlaps: Dict[Tuple[str, str], int] = field(default_factory=dict)
 
 
 def compute_performance_stats(
@@ -391,11 +395,19 @@ def compute_performance_stats(
     else:
         next_start = end_ts.shift(-1)
     same_case = case.eq(case.shift(-1))
+    # A successor that started before its predecessor completed (two
+    # activities overlapping in a case) has waited for nothing: its wait
+    # is 0, never a negative number that would shorten the mean of the
+    # real waits. How many successions of an edge overlap is kept beside
+    # the statistics (``pair_overlaps``), so the fact is not lost.
+    _gap = pd.Series((_clk(next_start) - _clk(end_ts)).to_numpy(),
+                     index=ordered.index, dtype="float64")
     pdf = pd.DataFrame({
         "a": act,
         "b": act.shift(-1),
         "case": case.values,
-        "delta": (_clk(next_start) - _clk(end_ts)).to_numpy(),
+        "delta": _gap.clip(lower=0).to_numpy(),
+        "overlap": (_gap < 0).to_numpy(),
     })[same_case.values]
     total_pairs = int(len(pdf))
     for (a, b), g in pdf.groupby(["a", "b"], sort=True):
@@ -421,6 +433,9 @@ def compute_performance_stats(
             entry["std_time"] = float(d.std())  # sample std (ddof=1)
         stats.pairs[(str(a), str(b))] = entry
         stats.pair_time_samples[(str(a), str(b))] = int(len(d))
+        _over = int(g["overlap"].sum())
+        if _over:
+            stats.pair_overlaps[(str(a), str(b))] = _over
 
     # Per-activity SOJOURN time: completion minus the case's previous
     # completion (≈ waiting + service attributed to the activity).

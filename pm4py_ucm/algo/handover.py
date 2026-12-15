@@ -71,6 +71,9 @@ class HandoverEdge:
     p90_delay: Optional[float] = None
     min_delay: Optional[float] = None
     max_delay: Optional[float] = None
+    #: Hand-offs whose receiving event started before the handing one
+    #: completed. Their delay counts as 0 in the statistics above.
+    overlaps: int = 0
     #: ``{(activity, activity): hand-offs}`` — which model edges carry the
     #: hand-off, most frequent first when iterated through
     #: :meth:`top_activity_pairs`.
@@ -141,6 +144,9 @@ class HandoverNetwork:
     #: ``"model"`` (along the replayed model) or ``"trace"`` (consecutive
     #: events).
     mode: str = _MODEL
+    #: Hand-offs whose receiver started before the hand-over (their delay
+    #: counts as 0): the sum of the edges' ``overlaps``.
+    overlaps: int = 0
     #: Whether delays run to the receiving event's *start* (interval log).
     interval: bool = False
     performers: Dict[str, PerformerStats] = field(default_factory=dict)
@@ -629,8 +635,13 @@ def discover_handover(
             t1 = (starts[ej] if starts is not None and starts[ej] is not None
                   else ends[ej])
             if t0 is not None and t1 is not None:
-                edge_delays.setdefault(key, []).append(t1 - t0)
+                # A receiver that started before the hand-over (branches
+                # that overlap) waited for nothing: 0, and counted.
                 d = max(0.0, t1 - t0)
+                if t1 < t0:
+                    edge.overlaps += 1
+                    net.overlaps += 1
+                edge_delays.setdefault(key, []).append(d)
                 if cs.max_delay is None or d > cs.max_delay:
                     cs.max_delay = d
                     cs.slowest_pair = key

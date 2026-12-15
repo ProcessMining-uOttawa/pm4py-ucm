@@ -101,7 +101,7 @@ def _interval_log():
 
     The first completion of both cases is day 0, but c0 starts on day -1
     and c1 on day -3: a case starts when its earliest event starts. c1's B
-    overlaps A, so its wait is negative.
+    overlaps A, so its wait is 0 (it waited for nothing).
     """
     base = pd.Timestamp("2026-01-05", tz="UTC")
     rows = []
@@ -350,12 +350,13 @@ class TestServiceTimes:
 
     def test_a_start_before_the_first_completion_is_kept_on_any_event(self):
         """c1's B starts half a day before A completes (real concurrency):
-        1.5 d of service and a negative wait, neither thrown away."""
+        1.5 d of service, kept; and no wait, since it waited for nothing
+        (0, where it was -0.5 until 0.10)."""
         t = build_fact_table(_interval_log())
         assert per_case_values(t, "actService", {"activity": "B"})[1] \
             == pytest.approx(1.5)
         assert per_case_values(t, "actWaiting", {"activity": "B"})[1] \
-            == pytest.approx(-0.5)
+            == pytest.approx(0.0)
 
     def test_case_duration_is_earliest_start_to_latest_completion(self):
         """On an interval log the case starts when its earliest event
@@ -2089,7 +2090,7 @@ class TestJsParityOnAnIntervalLog:
     def test_first_event_service_time_in_js(self, js_results):
         assert js_results[0]["value"] == pytest.approx(2.0)   # (1 + 3) / 2
         assert js_results[1]["value"] == pytest.approx(1.75)  # (2 + 1.5) / 2
-        assert js_results[2]["value"] == pytest.approx(0.75)  # (2 - 0.5) / 2
+        assert js_results[2]["value"] == pytest.approx(1.0)   # (2 + 0) / 2
 
     def test_case_duration_in_js(self, js_results):
         assert js_results[5]["id"] == "duration"

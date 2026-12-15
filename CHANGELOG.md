@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — a wait is never negative
+
+- **When two activities overlap in a case, the wait between them is 0.**
+  On a log with start timestamps, an activity that started before the one
+  before it had ended used to have a *negative* waiting time, kept on
+  purpose as information. Averaged with real waits it made a delay look
+  shorter than it is, and nothing said why (reported by a user of a
+  release candidate). Such a wait now counts as 0, everywhere a wait is
+  measured: the model's edge waits, the hand-over network's delays, and
+  the dashboards' waiting time, in the app and in the exported script.
+  The information is kept as a count: `PerformanceStats.pair_overlaps`,
+  `HandoverEdge.overlaps` and `HandoverNetwork.overlaps`; the
+  Organisation view says how many hand-offs overlap, and Next steps has
+  a card, *Activities overlap in a case*, under the Model view. Order is
+  unchanged: of two overlapping activities the one that ends first comes
+  first. **Figures change** for logs with overlaps: means and totals of
+  waits go up, minima are 0 at least. `docs/metrics.md` is updated.
+- **Next steps says when a repeat is probably a duplicate row.** The
+  card *Collapse repeated events* now also shows under the Model view,
+  where the self-loop is seen, and says how many of the repeats carry
+  the same time as the event before them (a row written twice, or a
+  start row and an end row), which is not rework.
+
 ### Fixed
 
 - **A protected bundle could still name people** (a release review of

@@ -287,10 +287,11 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 - **Export the model as BPMN 2.0** `export-bpmn`: [bpmn_export.md](../docs/bpmn_export.md)
 - **Redo the analysis in Python** `pipeline`: [code_export.md](../docs/code_export.md)
 
-### Worth teaching, not taught yet (10)
+### Worth teaching, not taught yet (11)
 
 - **Map a table's columns to case, activity and time** `map_columns`: No mission maps the columns of a plain CSV; the wide-table missions cover a conversion, not a mapping.
 - **Collapse repeated events** `collapse_repeats`: The claims sample has no repeated events to collapse; it needs a log that has.
+- **Activities that overlap in a case** `overlaps`: The claims sample has no overlapping activities; it needs an interval log that has, and metrics.md explains the rule.
 - **Focus on the main activities** `simplify`: The claims sample has too few activities for the filter to teach anything.
 - **Look at one period** `time_window`: No mission or exercise uses the time window yet.
 - **Set the extreme cases aside** `cycle_outliers`: No mission or exercise filters by cycle time yet.

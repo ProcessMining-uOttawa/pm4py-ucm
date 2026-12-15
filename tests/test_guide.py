@@ -57,7 +57,8 @@ def _full_facts(**over):
              n_variants=400, top_start="A", top_end="Z",
              rare_endpoint_cases=50, repeat_events=30, repeat_cases=12,
              repeat_top="Save", near_duplicates=[("Save", "save")],
-             interval=True, n_resources=12,
+             interval=True, n_resources=12, repeat_exact=8,
+             overlap_pairs=40,
              case_attributes=[("Channel", 3)], table_pending=True,
              mined=False, fit_ratio=0.7, n_unfit=300, n_maps=1, n_nodes=120,
              cost_columns=("cost",), views_seen=("Model", "Scenarios"),
@@ -353,3 +354,55 @@ def test_a_one_map_per_level_preview_is_centred_on_a_full_canvas():
             + [{"name": f"C{i}", "depth": 1, "parent": 0, "activities": 4,
                 "stubs": 0} for i in range(6)])
     assert decomp.svg_width(decomp.outline_svg(wide)) > 640
+
+
+# ---- what a log's data does to the figures (a user's report, 2026-12-15) ---------
+
+def _log(rows):
+    import pandas as pd
+    return pd.DataFrame(rows, columns=[
+        "case:concept:name", "concept:name", "start_timestamp",
+        "time:timestamp"]).assign(**{
+            "start_timestamp": lambda d: pd.to_datetime(d["start_timestamp"]),
+            "time:timestamp": lambda d: pd.to_datetime(d["time:timestamp"])})
+
+
+def test_a_repeat_at_the_same_time_is_said_to_be_a_copy():
+    """The same activity twice in a row is drawn as a loop. When the two
+    rows carry the same time they are a row written twice, or a start row
+    and an end row: the card that offers to collapse them says so."""
+    f = g.log_facts(_log([
+        ("c1", "A", "2026-03-02 09:00", "2026-03-02 10:00"),
+        ("c1", "A", "2026-03-02 09:00", "2026-03-02 10:00"),   # a copy
+        ("c1", "B", "2026-03-02 10:30", "2026-03-02 11:00"),
+        ("c2", "A", "2026-03-02 09:00", "2026-03-02 10:00"),
+        ("c2", "A", "2026-03-02 12:00", "2026-03-02 13:00"),   # done again
+    ]))
+    assert (f["repeat_events"], f["repeat_exact"]) == (2, 1)
+    text = g._collapse_repeats(f)
+    assert "2 back-to-back repeats" in text
+    assert "1 of them carry the same time" in text
+    assert g._collapse_repeats(dict(f, repeat_exact=0)).count("same time") == 0
+    rule = g.rule_by_id("collapse_repeats")
+    assert "Model" in rule.where and rule.action.tab == "cleaning"
+
+
+def test_overlapping_activities_are_counted_and_explained():
+    """B starts before A ends in one case of two. The card says how many
+    successions overlap and what that does: no wait, and order by end."""
+    f = g.log_facts(_log([
+        ("c1", "A", "2026-03-02 09:00", "2026-03-02 11:00"),
+        ("c1", "B", "2026-03-02 10:00", "2026-03-02 12:00"),   # overlaps A
+        ("c2", "A", "2026-03-02 09:00", "2026-03-02 10:00"),
+        ("c2", "B", "2026-03-02 10:30", "2026-03-02 11:00"),
+    ]))
+    assert f["overlap_pairs"] == 1
+    text = g._overlaps(f)
+    assert "In 1 successions" in text and "counts as 0" in text
+    assert g._overlaps(dict(f, overlap_pairs=0)) is None
+    # Without start timestamps there is nothing to overlap.
+    plain = g.log_facts(_log([
+        ("c1", "A", None, "2026-03-02 11:00"),
+        ("c1", "B", None, "2026-03-02 12:00")]))
+    assert not plain.get("overlap_pairs")
+

@@ -373,12 +373,16 @@ def test_edge_mean_delay_over_several_hand_offs():
     assert edge.median_delay == pytest.approx(2 * H)
 
 
-def test_negative_delay_counts_as_zero_per_case_but_is_kept_on_the_edge():
-    """A receiving event started before the handing one completed."""
+def test_a_receiver_that_started_early_has_no_delay_and_is_counted():
+    """A receiving event started before the handing one completed: no
+    delay, per case and on the edge alike (the edge kept the negative
+    value until 0.10), and the overlap is counted."""
     tree = _seq(_leaf("A"), _leaf("B"))
     log = _df({"c": [("A", "Ann", 2, 0), ("B", "Bob", 3, 1)]}, start=True)
     net = ho.discover_handover(log, tree=tree, repair=False)
-    assert net.edges[("Ann", "Bob")].min_delay == -H
+    edge = net.edges[("Ann", "Bob")]
+    assert edge.min_delay == 0.0 and edge.mean_delay == 0.0
+    assert edge.overlaps == 1 and net.overlaps == 1
     cs_ = net.case_stats["c"]
     assert cs_.max_delay == 0.0 and cs_.total_delay == 0.0
     assert cs_.slowest_pair == ("Ann", "Bob")

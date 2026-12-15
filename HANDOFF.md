@@ -301,6 +301,22 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   (`_page` in tests/test_v7_windows.py). `pending_pin` is dropped when
   another log is accepted and when a project is restored. Next by size: Model, Scenarios, Family; each assigns
   far more names than Dashboards did, so do the inventory first.
+- **A wait is never negative** (2026-12-15, the maintainer's decision
+  after a user's report; it replaces the recorded rule "reported
+  negative, not clamped"): an overlap is a wait of 0 in
+  `performance.compute_performance_stats` (edge waits),
+  `handover.discover_handover` (edge delays, as the per-case figures
+  already did) and the dashboards' `actWaiting` in **both** engines
+  (`engine.py`, `dash-engine.js`: change one, change the other; the JS
+  parity test holds them). The count of overlaps is kept beside the
+  statistic (`pair_overlaps`, `HandoverEdge.overlaps`,
+  `HandoverNetwork.overlaps`). Order is still by completion time.
+  Next steps has two data notes for it: the card *Activities overlap in
+  a case* (stage *explain*, so that a note with nothing to do never
+  holds the journey back: a stage is "next" while one of its cards
+  applies) and the repeats card's "same time as the event before" count.
+  A fuller data-quality report (what the reader dropped or changed) is
+  an issue, not built.
 - **Release review of 15 December 2026** (Codex, files in
   `qa-reports/2026-12-15-assessment-345/`; "keep the refactoring, hold
   the release"): seven findings, all fixed on `fix/release-gate`. The
