@@ -23,3 +23,19 @@ def pytest_runtest_makereport(item, call):
         report.outcome = "failed"
         report.longrepr = (f"{reason}\nIn CI the JavaScript engine tests "
                            "must run: install node (tests/conftest.py).")
+
+
+@pytest.fixture(scope="session")
+def claims_xes(tmp_path_factory):
+    """The bundled claims log (``demo/ClaimsPaymentLog.zip``), extracted
+    once per run into a temporary directory: a test that needs it does
+    not depend on another having unzipped it into ``demo/`` first."""
+    import zipfile
+    from pathlib import Path
+    zf = Path(__file__).resolve().parent.parent / "demo" / "ClaimsPaymentLog.zip"
+    if not zf.is_file():
+        pytest.skip("demo/ClaimsPaymentLog.zip is not present")
+    out = tmp_path_factory.mktemp("claims")
+    with zipfile.ZipFile(zf) as z:
+        z.extract("ClaimsPaymentLog.xes", out)
+    return out / "ClaimsPaymentLog.xes"
