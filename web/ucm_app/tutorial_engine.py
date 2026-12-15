@@ -125,7 +125,9 @@ def refresh(state: Dict[str, Any], f: Facts, now=None) -> Optional[str]:
         state["detected"].append(m.id)
         record(state, m.id, "detected", found, now=now)
     if all(solved(state, m, f, i) for i in range(len(m.questions))):
-        state["done"][m.id] = _now(now)
+        # Match progress.merge: the summary ends at first completion.
+        # The history still records each subsequent replay.
+        state["done"].setdefault(m.id, _now(now))
         record(state, m.id, "completed", now=now)
         return m.id
     return None
