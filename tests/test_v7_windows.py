@@ -671,5 +671,5 @@ def test_the_rail_returns_what_the_script_reads_of_it():
             "currency", "notation", "overlay_nodes", "overlay_edges",
             "replay_enabled", "clock_calendar_json"} <= set(bound)
     assert {"_rail_card", "_split_slot", "_transforms_slot"} <= set(bound)
-    assert rail_ui.Inputs._fields == ("version", "prerelease", "open_dialog")
+    assert rail_ui.Inputs._fields == ("version", "prerelease")
 

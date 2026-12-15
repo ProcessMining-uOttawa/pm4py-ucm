@@ -241,6 +241,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   project (`projects_restore.py`). The guarded imports of `sessions` and
   of the two browser bridges are `bridges.py`. `web/sessions` is as it
   was, without Streamlit. `app.py` is 2,218 lines.
+- Leftovers and suggestions from the reviews (#315, in part): the
+  dashboards' page is keyed on one record of every input of its table
+  (`dashboards_ui.TableKey`), held to that function's parameters by a
+  test; the rail's returned record is typed and the rail opens the Open
+  window itself; a tutorial helper that nothing called is gone; and
+  `docs/session_keys.md` gains the rail, the calendar and cost model
+  windows, and opening, saving and restoring.
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small

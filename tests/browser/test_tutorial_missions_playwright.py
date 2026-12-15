@@ -417,13 +417,27 @@ def _convert_the_wide_table(page, mission_id):
         "Use the layout saved with this sample")).first.click()
     _idle(page, timeout=120000)
     convert.first.click(timeout=120000)     # enabled once the check passes
+    # The click can be lost: seen three times in Firefox with two sessions
+    # on one server (#338). The diagnostic added there showed the app
+    # idle and the window still on this step, so the click started no
+    # run; it is the known kind (#282), not an opening that never ends.
+    # Click again while the step is still showing, as a person would.
+    for _ in range(3):
+        try:
+            _dialog(page).first.wait_for(state="hidden", timeout=30000)
+            return
+        except Exception:   # noqa: BLE001 - still there: look and retry
+            pass
+        if not (convert.count() and convert.first.is_visible()):
+            break           # the step is gone: the opening is under way
+        _idle(page, timeout=120000)
+        try:
+            convert.first.click(timeout=10000)
+        except Exception:   # noqa: BLE001 - it closed meanwhile
+            pass
     try:
         _dialog(page).first.wait_for(state="hidden", timeout=120000)
     except Exception as exc:    # noqa: BLE001 - say what the window shows
-        # Seen twice in Firefox with two sessions on one server (#338):
-        # the window was still there after two minutes. What it shows
-        # tells a click that was lost (the step, its button) from an
-        # opening that never ended.
         shown = _dialog(page).first.inner_text()[-600:]
         state = page.locator('[data-testid="stApp"]').first.get_attribute(
             "data-test-script-state")

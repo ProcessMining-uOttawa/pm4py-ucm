@@ -89,6 +89,30 @@ _DEFAULT_DASHBOARD_SPECS: List[Dict[str, Any]] = [
 ]
 
 
+class TableKey(NamedTuple):
+    """Every input of the fact table (``_fact_table``'s parameters), said
+    once: the log's bytes by their hash, the mined hand-over network by
+    its fingerprint.
+
+    The page is cached without hashing its table, so its key must name
+    whatever the table depends on. It did not once (the review of #333:
+    another file name, currency or column mapping got the earlier page).
+    The view builds this record from the values it hands ``_fact_table``
+    and hands the record to the page's cache; a test holds its fields to
+    that function's parameters, so a new one cannot be left out."""
+    log_hash: str
+    log_kind: str
+    csv_columns: Any
+    log_name: str
+    filter_spec: Tuple
+    behaviour_noise: Optional[float]
+    prune_spec: Tuple
+    handover_fp: str
+    cost_columns: Tuple
+    currency: str
+    calendar_json: str
+
+
 @st.cache_data(show_spinner="Grouping cases into behavioural variants...", ttl=_CACHE_TTL)
 def _behaviour_clustering(log_bytes: bytes, log_kind: str, csv_columns,
                           noise_threshold: float, filter_spec: Tuple,
@@ -205,7 +229,7 @@ def _dashboard_html_cached(_table, specs_json: str, name: str,
                            renders: Tuple[Tuple[str, str], ...],
                            storage_key: str, read_only: bool,
                            theme: str,
-                           table_inputs: Tuple,
+                           table_inputs: "TableKey",
                            model_svg: Tuple[Tuple[str, str], ...],
                            family_report: str = "",
                            filter_spec: Tuple = (),
@@ -226,9 +250,10 @@ def _dashboard_html_cached(_table, specs_json: str, name: str,
     the mined structure and the performer colours); a key should not depend on
     another argument's incidental correlation to be sound.
 
-    ``table_inputs`` holds the remaining fact-table arguments, including
-    the column mapping and display name. Neither suggestions nor a model
-    rendering necessarily changes when the table changes.
+    ``table_inputs`` is the table's :class:`TableKey`: every input of
+    the fact table, the column mapping and the display name among them.
+    Neither the suggestions nor a model's rendering necessarily changes
+    when the table does.
 
     ``behaviour_noise`` (the noise threshold and the pruning, as a pair)
     is in the key for the same reason: the table's
@@ -310,6 +335,14 @@ def _dashboards_view(inputs: "Inputs"):
                           "sequence once more; cached afterwards."):
             st.session_state[_handover_flag(file_hash)] = True
             st.rerun()
+    # What the table is built from, said once: the page's cache is keyed
+    # on this record (see ``TableKey``).
+    _table_key = TableKey(
+        log_hash=file_hash, log_kind=log_kind, csv_columns=csv_columns,
+        log_name=log_name, filter_spec=filter_spec,
+        behaviour_noise=_bv_noise, prune_spec=prune_spec,
+        handover_fp=_ho_fp, cost_columns=cost_columns, currency=currency,
+        calendar_json=clock_calendar_json)
     try:
         _ft = _fact_table(log_bytes, log_kind, csv_columns, log_name,
                           filter_spec, file_hash, _bv_noise, prune_spec,
@@ -384,8 +417,7 @@ def _dashboards_view(inputs: "Inputs"):
     _html = _dashboard_html_cached(
         _ft, _specs_json, "Overview",
         tuple(sorted(_renders.items())), file_hash, False, _theme,
-        (log_kind, csv_columns, log_name, _ho_fp, cost_columns, currency,
-         clock_calendar_json),
+        _table_key,
         tuple(sorted(_model_svgs.items())),
         _family_report_html,
         # The fact table is built from the FILTERED log; the file hash above
