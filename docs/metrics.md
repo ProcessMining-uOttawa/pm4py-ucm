@@ -922,3 +922,61 @@ shows both: a line per scenario in *Coverage*, A against B in *Compare*;
 the exported script writes them as `scenario_costs.csv` and, comparing
 two scenarios, `simulation_compare_costs.csv`.
 Checked by hand in `tests/test_cost_along_model.py`.
+
+## 12. Authorisation (who may do what, against who did it)
+
+Issue #349. `pm4py_ucm.algo.authorisation` checks every event against a
+table of **permissions**: rows `(activity, kind, name)`, with `kind`
+`role` or `resource`. The table travels as a CSV with the columns
+`activity,kind,name`. Held to the code by
+[`test_authorisation.py`](../tests/test_authorisation.py).
+
+### 12.1 The status of an event
+
+| Status | When |
+|---|---|
+| **permitted** | its role (`org:role`) has a row for its activity, **or** its resource (`org:resource`) has one: a resource row *adds* a permission beside the roles |
+| **unchecked** | its activity has no row at all: it is not checked, never a violation |
+| **undetermined** | its activity is checked, it has no role, and its resource has no row for the activity: counted on its own, not a violation |
+| **violation** | otherwise: it has a role, and neither that role nor its resource is permitted |
+
+A resource seen with several roles is judged **event by event**, by the
+role recorded on that event. On a log without a role column every event
+is judged by its resource alone (and is undetermined when its resource
+has no row); the result's `notes` say so. Names are compared as the cost
+model's are (`util.names.name_key`: `42`, `42.0` and `"42"` are one
+person, `"001"` and `"1"` two); activities as written, after any rename.
+
+### 12.2 What is reported
+
+`check_authorisation(log, permissions)` returns an `AuthorisationResult`:
+every event with its status (`events`), the violating ones
+(`violations`), and the summaries over the **checked** events (those not
+unchecked): `by_activity` (events, violations, undetermined, share =
+violations ÷ events, the permitted roles and resources), `by_role`,
+`by_resource` (a missing value is `(none)`), and `by_case` (the cases
+with at least one violation, with their events and the activities
+concerned). `counts` holds `events`, `checked`, `permitted`,
+`violations`, `undetermined`, `unchecked`, `cases` and
+`cases_with_violation`; `violation_share` = violations ÷ checked events,
+`case_share` = cases with a violation ÷ cases.
+
+### 12.3 Suggested permissions
+
+`suggest_permissions(log, threshold=0.05)` keeps, for each activity, the
+roles (or, with `kind="resource"`, the resources) that perform at least
+`threshold` of its events, the events without a value included in the
+denominator. 5 % keeps every role that does the work as a matter of
+course and leaves out the odd exception, which is what the check is there
+to show. What it suggests, the log passes, by construction.
+
+### 12.4 Where it shows
+
+The Organisation view's *Authorisation* tab (on the log the views show:
+after the filters, and behind the privacy step with the permissions
+translated to the pseudonyms), the *Authorisation…* window (the table,
+*Suggest*, a CSV, and a preview on the whole log), the project
+(`permissions`), and the exported script (`PERMISSIONS`,
+`run_authorisation`). Not built yet: a mark on the model's activities, a
+dashboard metric, and **separation of duties** (two activities of one
+case that one person must not both perform), the natural next rule.

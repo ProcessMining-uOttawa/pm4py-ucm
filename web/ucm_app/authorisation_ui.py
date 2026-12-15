@@ -29,7 +29,8 @@ from ucm_app.inputs import OpenLog
 from ucm_app.logdata import _filtered_log_df, _load_log_df, _privacy_mapping
 from ucm_app.logio import _safe_download_name
 
-_DRAFT = _win.draft_key(_authwin.WINDOW, _authwin.KEY)
+# Spelled out: the drift guard reads draft_key("<window>", "cfg_…") calls.
+_DRAFT = _win.draft_key("auth", "cfg_permissions")
 
 
 # ---- cached computations ------------------------------------------------------

@@ -154,6 +154,11 @@ the rates, and the **Cost model…** window shows the shipped total; Apply
 without a change keeps those prices, and a change re-prices the shared log
 on its shifted dates (the window says so, with both totals).
 
+The **permissions** of the authorisation check name the pseudonyms the
+same way (roles too when the step hides them); a permission for someone
+the protected log does not hold is left out, and counted in the Save
+window with the rates and shifts.
+
 The **exported Python pipeline** is for whoever holds the original log: it
 reads that log and pseudonymises it itself, and it prices the events first,
 so a cost model or calendar naming people appears in it with their **real

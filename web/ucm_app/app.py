@@ -891,6 +891,7 @@ _CAL_KEY = _calwin.KEY
 
 
 # (costmodel_ui — moved to ucm_app/costmodel_ui.py)
+# (authorisation_ui — moved to ucm_app/authorisation_ui.py)
 
 
 # ---- Performance overlay… window (V7, #192) --------------------------------
@@ -1238,7 +1239,6 @@ elif st.session_state.pop("_cm_requested", False):
     _open_cost_model_window()
 elif st.session_state.pop("_cal_requested", False):
     _open_calendar_window()
-# The Authorisation… window (#349), when the Organisation view asked for it.
 elif st.session_state.pop("_auth_requested", False):
     _open_authorisation_window()
 decomposition_spec = st.session_state["applied_decomp"]

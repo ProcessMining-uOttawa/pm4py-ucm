@@ -230,6 +230,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   activity takes on the working clock. The *Detective* badge now asks for
   seven case files. A trial for the first checkpoint of #305: what adding
   a mission costs.
+- **An authorisation check: who may do what, against who did it** (#349,
+  from a user's feedback). Say which roles, or which named people, may
+  perform each activity, and every event performed by someone else is
+  flagged. The Organisation view has a new tab, *Authorisation*: how many
+  events and cases break a permission, tables per activity, role,
+  resource and case, and the violating events (with a CSV). The
+  *Authorisation…* window edits the table, suggests one from the log (the
+  roles that perform at least 5 % of an activity's events, or another
+  threshold) and saves or loads it as a CSV (`activity,kind,name`). The
+  rules: an event is permitted when its role, or its resource, has a
+  permission for its activity; an activity without any permission is not
+  checked; an event with no role (and no permission for its resource) is
+  *undetermined*, not a violation; a person with several roles is judged
+  by the role on each event. The permissions are saved in the project,
+  name the pseudonyms in a protected bundle (a permission for someone the
+  log does not hold is left out, and counted), and the exported script
+  carries them as `PERMISSIONS` and prints the check. In the library:
+  `Permissions`, `suggest_permissions` and `check_authorisation`
+  (`docs/metrics.md` §12). Not yet: a mark on the model's activities, a
+  dashboard metric, and separation of duties.
 
 ### Added — for maintainers
 

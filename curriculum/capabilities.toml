@@ -262,6 +262,13 @@ disposition = "web"
 topics = ["performers"]
 
 [[capability]]
+id = "authorisation"
+title = "Check who may do what against who did it"
+sources = ["view:Organisation/authorisation"]
+disposition = "documentation"
+doc = "docs/metrics.md"
+
+[[capability]]
 id = "performer-highlight"
 title = "Highlight a performer's in- and out-flow"
 sources = ["view:Organisation/highlight"]
