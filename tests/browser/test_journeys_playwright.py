@@ -5,6 +5,7 @@ engine differences in JavaScript, CSS and SVG, not Safari's storage rules,
 fonts or downloads (``test_journeys_safari.py`` runs in the real Safari).
 """
 import json
+import re
 import os
 import time
 
@@ -1032,3 +1033,30 @@ def test_a_log_opened_again_keeps_its_performer_and_its_costs(page):
         assert page.get_by_text("Costs by performer — 62.50",
                                 exact=False).count(), (n, who)
 
+
+
+def test_a_click_inside_the_save_window_still_has_the_run_s_context(page):
+    """The Save window is handed what its log export needs of the run
+    that opened it (#314; it used to read a dictionary of the script). A
+    click inside the window runs the window alone, again: the export is
+    prepared there, from that context, and the window stays."""
+    _open_claims(page)
+    _idle(page, timeout=240000)
+    window = page.get_by_role("dialog")
+    error = page.locator('[data-testid="stException"]')
+    prepare = window.locator(".st-key-logexp_prepare button")
+    _click_until(page, page.locator(".st-key-save_btn button"), prepare)
+    assert window.get_by_text(
+        "The full log the model was mined from.").count()
+    _idle(page)
+    _click_until(page, prepare, window.locator(".st-key-logexp_xes"))
+    assert not error.count()
+    assert window.get_by_text(re.compile(r"[\d,]+ cases · [\d,]+ events\.")
+                              ).count()
+    # ... and the export check, switched on in the window, reads the same.
+    toggle = window.locator(".st-key-save_export_check label")
+    toggle.first.click()
+    window.get_by_text("Export check", exact=False).first.wait_for(
+        timeout=120000)
+    assert not error.count()
+    assert window.locator(".st-key-save_close").count()
