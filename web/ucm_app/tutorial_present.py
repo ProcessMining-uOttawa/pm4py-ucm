@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import base64
 import csv
+import functools
 import datetime as _dt
 import html as _html
 import io
 import re
 import urllib.parse
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from ucm_app import guide as _guide
@@ -365,6 +367,28 @@ def _placed(svg: str, x: float, y: float, w: float, h: float) -> str:
     return head.replace("<svg ", f'<svg x="{x}" y="{y}" ', 1) + ">" + rest
 
 
+#: The app's logo (``web/assets/logo.png``), drawn at the card's top left.
+LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "logo.png"
+
+
+@functools.lru_cache(maxsize=1)
+def _logo_data_uri(px: int = 240) -> str:
+    """The logo as a ``data:`` URI, downscaled to ``px`` (the original is
+    720 px and 370 KB; the card shows it at about 110). Empty when the
+    file or Pillow is missing: the card is then drawn without it."""
+    try:
+        from PIL import Image
+        with Image.open(LOGO_PATH) as im:
+            im = im.convert("RGB")
+            im.thumbnail((px, px), Image.LANCZOS)
+            buf = io.BytesIO()
+            im.save(buf, format="PNG", optimize=True)
+    except Exception:   # noqa: BLE001 - a card without a logo is fine
+        return ""
+    return "data:image/png;base64," + base64.b64encode(
+        buf.getvalue()).decode("ascii")
+
+
 def share_card_svg(state: Mapping[str, Any], version: str,
                    date: Optional[str]) -> str:
     """The card to attach to a post, :data:`CARD_SIZE`: the journey with
@@ -391,6 +415,9 @@ def share_card_svg(state: Mapping[str, Any], version: str,
     bh = float(re.search(r'height="([\d.]+)"', badges).group(1))
     k = min((width - 80) / jw, (574 - 136 - 6) / (jh + bh))
     x0 = (width - jw * k) / 2
+    # The logo at the top left, the three lines of text beside it.
+    logo = _logo_data_uri()
+    tx = 166 if logo else 40
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
         f'height="{height}" viewBox="0 0 {width} {height}" '
@@ -398,12 +425,14 @@ def share_card_svg(state: Mapping[str, Any], version: str,
         f'aria-label="PM4Py-UCM tutorial completed: {total} missions">',
         f'<rect width="{width}" height="{height}" fill="#ffffff"/>',
         f'<rect width="{width}" height="10" fill="{fill}"/>',
-        f'<text x="40" y="46" font-size="16" font-weight="700" '
+        (f'<image x="34" y="18" width="114" height="114" '
+         f'href="{logo}"/>' if logo else ""),
+        f'<text x="{tx}" y="46" font-size="16" font-weight="700" '
         f'letter-spacing="1.5" fill="{ink}">PM4PY-UCM · PROCESS MINING '
         f'WITH USE CASE MAPS</text>',
-        f'<text x="40" y="92" font-size="40" font-weight="700" '
+        f'<text x="{tx}" y="92" font-size="40" font-weight="700" '
         f'fill="{text}">Tutorial completed</text>',
-        f'<text x="40" y="124" font-size="18" fill="{grey}">'
+        f'<text x="{tx}" y="124" font-size="18" fill="{grey}">'
         f'{e(line2)}</text>',
         f'<text x="{width - 40}" y="92" text-anchor="end" font-size="48" '
         f'font-weight="700" fill="{fill}">{total}</text>',

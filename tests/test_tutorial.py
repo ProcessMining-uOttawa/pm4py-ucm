@@ -936,3 +936,14 @@ def test_on_the_card_each_badge_sits_under_its_stage():
                          r'width="([\d.]+)"[^>]*viewBox="0 0 ([\d.]+) ', svg)
     (jx, jw, jv), (bx, bw, bv) = nested[:2]
     assert (jx, jw, jv) == (bx, bw, bv)
+
+
+def test_the_card_carries_the_logo_beside_its_title():
+    """The app's logo at the top left, downscaled and embedded (the card
+    is one file); the title moves right to make room."""
+    svg = t.share_card_svg(_all_done(), "0.10.0", "15 December 2026")
+    import re
+    logo = re.search(r'<image x="34" y="18" [^>]*href="data:image/png;'
+                     r'base64,([^"]+)"', svg)
+    assert logo and len(logo.group(1)) < 120_000
+    assert '<text x="166" y="92"' in svg
