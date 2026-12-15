@@ -551,15 +551,27 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     a re-mining. `tests/test_v7_family.py` goes from the Family view to
     the Dashboards and back; a tab tested alone would have shown none of
     the five.
+  - **The Family view is one function per tab** (the last box of #337):
+    `_family_view` draws the title, the attribute row and the tabs, and
+    calls `_cells_tab(CellsTab)`, `_compare_tab(CompareTab)` or
+    `_report_tab(ReportTab)` for the open one. Each record holds
+    `log: OpenLog` (its `log_name` already ``log`` when the log has
+    none) and what that tab reads of the view, unpacked at the top under
+    the names the code used; the bodies are the tabs' own, compared by
+    `ast.unparse` (15, 2 and 2 statements; no name read before it is
+    assigned). Nothing a tab assigns is read after it: the tabs share
+    only `st.session_state` (`family_result`, `family_fp`). **A value a
+    tab newly reads of the view is a new field of that tab's record.**
+    `tests/test_v7_family.py` goes Cells, Compare, Report and back on
+    one mined family. The three are still on the long-function list.
   - Also from that review, done in #338: `_detect_family_attributes` is
     in `logdata.py`, Pillow's pixel limit is raised in `mining.py` only,
     and a test watches the synthesis being handed the decomposition.
   - Tests that read a view's code out of the script read its module now
     (`test_views.py`, `test_accessibility.py`).
   - **Left as it is, to do next in each view:** all three are listed
-    long functions (Family's view is about 1,100 lines, one statement per
-    tab); cut each into one function per tab, then use the record's
-    names instead of unpacking. No view is drawn alone in a test yet
+    long functions; cut each into one function per tab (Family's is done,
+    #337, above), then use the record's names instead of unpacking. No view is drawn alone in a test yet
     except Organisation and Dashboards: the other three need a mined
     model or a family, and are tested through the real app
     (`tests/test_v7_projects.py`).
