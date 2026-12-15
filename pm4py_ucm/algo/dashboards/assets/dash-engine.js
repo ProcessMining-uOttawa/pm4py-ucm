@@ -363,9 +363,11 @@ export function perCaseValues(t, metric, params) {
     case "actWaiting": {
       if (!t.buffers.sdt) return out;
       const code = actCode(t, p.activity);
-      // Negative waiting = the activity started before the previous event
-      // finished. Real concurrency, kept rather than clamped.
-      return perCaseMeanFor(t, code, (j, i) => (sdtDurOf(t, j) - prevDt(t, j, i)) / DAY);
+      // An activity that started before the previous event finished (two
+      // overlapping in a case) waited for nothing: 0, as in the model's
+      // edge waits and the hand-over delays.
+      return perCaseMeanFor(t, code, (j, i) =>
+        Math.max(0, sdtDurOf(t, j) - prevDt(t, j, i)) / DAY);
     }
     case "edgeFreq":
     case "edgeTime":

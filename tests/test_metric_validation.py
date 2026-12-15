@@ -504,10 +504,12 @@ class TestSimulationGroundTruth:
 # ===========================================================================
 class TestSemanticsDecisions:
 
-    def test_overlapping_intervals_give_negative_waiting(self):
-        # DECISION: when the successor starts before the predecessor
-        # completes (overlapping activities on an interval log), the
-        # waiting time is reported as negative, not clamped to zero.
+    def test_overlapping_intervals_wait_zero_and_are_counted(self):
+        # DECISION (2026-12-15, replacing "reported as negative"): when
+        # the successor starts before the predecessor completes
+        # (overlapping activities on an interval log), it has waited for
+        # nothing. The wait is 0, so that it cannot shorten the mean of
+        # the real waits, and the overlap is counted beside the statistic.
         base = pd.Timestamp("2026-01-01")
         df = pd.DataFrame([
             {"case:concept:name": "c0", "concept:name": "A",
@@ -518,7 +520,30 @@ class TestSemanticsDecisions:
              "time:timestamp": base + pd.Timedelta(minutes=40)},
         ])
         stats = compute_performance_stats(df)
-        assert stats.pairs[("A", "B")]["mean_time"] == -600.0
+        assert stats.pairs[("A", "B")]["mean_time"] == 0.0
+        assert stats.pairs[("A", "B")]["min_time"] == 0.0
+        assert stats.pair_overlaps == {("A", "B"): 1}
+
+    def test_an_overlap_does_not_shorten_the_mean_of_the_real_waits(self):
+        # Three cases: B waits 10 and 20 minutes after A, and in the third
+        # it starts 30 minutes before A ends. The mean wait is 10 minutes
+        # (0 was -30, which made it 0), and one of three overlaps.
+        base = pd.Timestamp("2026-01-01")
+        rows = []
+        for case, gap in (("c1", 10), ("c2", 20), ("c3", -30)):
+            end_a = base + pd.Timedelta(hours=1)
+            start_b = end_a + pd.Timedelta(minutes=gap)
+            rows += [
+                {"case:concept:name": case, "concept:name": "A",
+                 "start_timestamp": base, "time:timestamp": end_a},
+                {"case:concept:name": case, "concept:name": "B",
+                 "start_timestamp": start_b,
+                 "time:timestamp": end_a + pd.Timedelta(hours=2)}]
+        stats = compute_performance_stats(pd.DataFrame(rows))
+        pair = stats.pairs[("A", "B")]
+        assert pair["mean_time"] == 600.0 and pair["max_time"] == 1200.0
+        assert pair["frequency"] == 3
+        assert stats.pair_overlaps[("A", "B")] == 1
 
     def test_simultaneous_timestamps_give_zero_waiting(self):
         # DECISION: tied completion timestamps yield zero-duration

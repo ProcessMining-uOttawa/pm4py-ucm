@@ -101,7 +101,7 @@ def _interval_log():
 
     The first completion of both cases is day 0, but c0 starts on day -1
     and c1 on day -3: a case starts when its earliest event starts. c1's B
-    overlaps A, so its wait is negative.
+    overlaps A, so its wait is 0 (it waited for nothing).
     """
     base = pd.Timestamp("2026-01-05", tz="UTC")
     rows = []
@@ -350,12 +350,13 @@ class TestServiceTimes:
 
     def test_a_start_before_the_first_completion_is_kept_on_any_event(self):
         """c1's B starts half a day before A completes (real concurrency):
-        1.5 d of service and a negative wait, neither thrown away."""
+        1.5 d of service, kept; and no wait, since it waited for nothing
+        (0, where it was -0.5 until 0.10)."""
         t = build_fact_table(_interval_log())
         assert per_case_values(t, "actService", {"activity": "B"})[1] \
             == pytest.approx(1.5)
         assert per_case_values(t, "actWaiting", {"activity": "B"})[1] \
-            == pytest.approx(-0.5)
+            == pytest.approx(0.0)
 
     def test_case_duration_is_earliest_start_to_latest_completion(self):
         """On an interval log the case starts when its earliest event
@@ -2089,7 +2090,7 @@ class TestJsParityOnAnIntervalLog:
     def test_first_event_service_time_in_js(self, js_results):
         assert js_results[0]["value"] == pytest.approx(2.0)   # (1 + 3) / 2
         assert js_results[1]["value"] == pytest.approx(1.75)  # (2 + 1.5) / 2
-        assert js_results[2]["value"] == pytest.approx(0.75)  # (2 - 0.5) / 2
+        assert js_results[2]["value"] == pytest.approx(1.0)   # (2 + 0) / 2
 
     def test_case_duration_in_js(self, js_results):
         assert js_results[5]["id"] == "duration"
@@ -2921,3 +2922,27 @@ class TestCheckTargets:
             "Service    slow    ≤ 4 d  5.3 d   AT RISK",
             "Service    strict  ≤ 2 d  5.3 d   MISSED",
         ]
+
+
+# ---- a case that starts before 1970 or after 2106 (the recheck of 15 Dec. 2026) --
+
+@pytest.mark.parametrize("year", [1899, 1969, 1970, 2100, 2110])
+@pytest.mark.parametrize("engine", ["python", "js"])
+def test_a_date_filter_finds_a_case_of_any_century(year, engine, tmp_path):
+    """A case's start was kept as unsigned 32-bit seconds since 1970: one
+    of 1969 was read as 2105, and a filter on its own day left it out, in
+    both engines. Such starts are kept as exact numbers instead."""
+    day = f"{year}-01-01"
+    table = build_fact_table(pd.DataFrame({
+        "case:concept:name": ["1"], "concept:name": ["A"],
+        "time:timestamp": pd.to_datetime([day], utc=True)}))
+    filters = [dict(field="date", op="is", value=[day, day])]
+    if engine == "python":
+        from pm4py_ucm.algo.dashboards import apply_filters
+        assert apply_filters(table, filters).tolist() == [True]
+    else:
+        spec = dict(id="n", metric="eventCount", agg="avg", viz="kpi")
+        result = _run_js(table.to_payload(), [spec], [filters],
+                         catalog_json(interval_log=False), tmp_path)[0]
+        assert result["value"] == 1, result
+

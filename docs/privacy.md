@@ -1,8 +1,8 @@
 # Pseudonymising a log before sharing (#186)
 
 PM4Py-UCM makes analyses easy to share: bundles with the log inside, `.jucm`
-and BPMN files, the family report, dashboards and their brief for an
-external LLM, the hand-over network, the Python export. Most of them carry
+and BPMN files, the family report, dashboards, the hand-over network,
+the Python export. Most of them carry
 identifying data from the log: case IDs (claim, patient or citizen
 numbers), the names of the people who did the work (and, through the
 hand-over and cost views, how each of them performs), and case attributes
@@ -112,10 +112,36 @@ Save window before the download:
 **The step protects a file, not a way of working.** It covers the log the
 bundle carries and the settings that name its people. It does not vouch
 for everything a project can hold, today or after a later feature. To
-work on protected data, or to hand it on, the surer route is to export
-the filtered log (**Save… › Filtered event log**, with the step on) and
-open that file as a new log: everything made from it afterwards never saw
-the original.
+hand protected data on, the surer file is the filtered log itself
+(**Save… › Filtered event log**, with the step on).
+
+**Opening that file in the same session.** A cost model and a business
+calendar belong to the session, not to a log, and name people. When a log
+is taken after a protected one, they are **not carried over**: the new
+log starts without them, and the page says so. (With the privacy step
+off, they follow from one log to the next, as before; a project always
+sets its own.) This holds when the step is still on and the new file's
+content differs: check the settings yourself after switching the step off
+or reopening the same file. Dashboards are kept in the browser per file
+content, whatever its name: a file you opened before finds its own again.
+
+**Dashboards while the step is on.** The protected data has **a set of
+dashboards of its own**. A dashboard holds values typed against the data
+it was made on: a filter `resource is River`, a segment, a title. Shown
+on the protected log, such a filter would select nothing, or worse the
+wrong people: if someone is really called *Resource 1*, a filter for that
+name would select whoever was given that pseudonym. So with the step on,
+the Dashboards view opens on a new set (it starts from the proposed
+Overview) and says so; the dashboards you made on the original log are
+not shown, are kept, and come back when the step is off. Other privacy
+settings, or another column mapping, are another set again. What *Export
+HTML*, *Export all*, the session report and *Save definition* write is
+the set on screen.
+
+A project opened with the step on restores its dashboards only if they
+were saved from that same protected data; otherwise they are left out and
+the project's notes say so. A value you type yourself into a dashboard
+made on protected data (a title, a note) is of course written as typed.
 
 A **cost model and business calendar** in the bundle name the pseudonyms
 too: the rates, the calendars per role and resource, and the model's own
@@ -211,7 +237,7 @@ filtered cases, send the filtered log.
 | Python pipeline (`.py`, `.ipynb`) | none: it reads the original log | **real** names and rates of a cost model or a calendar | every setting |
 | Model files (`.jucm`, BPMN, SVG, PNG) | none per case: counts, times and costs per element | performers as the model shows them (pseudonyms when the step is on) | activity names |
 | Hand-over network (SVG, CSV) | none per case: counts and delays per pair | performers, as above | |
-| Dashboard page (`.html`) | every case's events and case attributes, encoded for the page, **without case IDs** | performers, as above | the dashboards |
+| Dashboard page (`.html`) | every case's events and case attributes, encoded for the page, **without case IDs**; and the definitions of the dashboards on screen (filters, segments, titles), as written | performers in the data, as above; with the step on, the dashboards are the protected data's own set, so their definitions were written on pseudonyms | the dashboards |
 | Family report (`.html`) | none per case: statistics and variants per member | none | the attribute values that name the members |
 
 A page that carries every case (the dashboard page) can show small

@@ -1190,9 +1190,9 @@ computes the shared cross-member span.
 **📏 [`docs/metrics.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md) is the readable, complete list
 of every metric definition** — activity, edge, process and choice —
 with units, timestamp semantics, aggregation rules, and the deliberate
-edge-case decisions (negative waiting on overlapping intervals, tie
-handling, and the working-calendar caveat: all times are raw wall-clock,
-with no weekends/holidays subtracted). It is the semantic contract the
+edge-case decisions (overlapping intervals wait 0 and are counted, tie
+handling, and the clock: wall-clock time unless a business calendar is
+set). It is the semantic contract the
 metric-validation suite enforces against pm4py.
 
 ## Dashboards

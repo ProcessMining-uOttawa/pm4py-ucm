@@ -301,6 +301,33 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   (`_page` in tests/test_v7_windows.py). `pending_pin` is dropped when
   another log is accepted and when a project is restored. Next by size: Model, Scenarios, Family; each assigns
   far more names than Dashboards did, so do the inventory first.
+- **A wait is never negative** (2026-12-15, the maintainer's decision
+  after a user's report; it replaces the recorded rule "reported
+  negative, not clamped"): an overlap is a wait of 0 in
+  `performance.compute_performance_stats` (edge waits),
+  `handover.discover_handover` (edge delays, as the per-case figures
+  already did) and the dashboards' `actWaiting` in **both** engines
+  (`engine.py`, `dash-engine.js`: change one, change the other; the JS
+  parity test holds them). The count of overlaps is kept beside the
+  statistic (`pair_overlaps`, `HandoverEdge.overlaps`,
+  `HandoverNetwork.overlaps`). Order is still by completion time.
+  Next steps has two data notes for it: the card *Activities overlap in
+  a case* (stage *explain*, so that a note with nothing to do never
+  holds the journey back: a stage is "next" while one of its cards
+  applies) and the repeats card's "same time as the event before" count.
+  A fuller data-quality report (what the reader dropped or changed) is
+  #348, not built. From the recheck of the same day: **what overlaps is
+  read from the instants, the delay from the clock** (a closed period
+  maps two instants to one working second); **an event without a usable
+  start gives no wait** anywhere (hand-over fell back to the completion;
+  only a log with no start column measures completion to completion);
+  the `overlaps` fields are **last** in `HandoverEdge` and
+  `HandoverNetwork`, which are public and can be built by position;
+  `to_rows(overlaps=True)` is opt-in. `tests/test_wait_overlaps.py`.
+  The dashboards keep a case's start as unsigned 32-bit seconds only
+  when every start fits (1970 to 2106), else as exact numbers
+  (`contract.build_fact_table`); a single case longer than 136 years is
+  still out of range.
 - **Release review of 15 December 2026** (Codex, files in
   `qa-reports/2026-12-15-assessment-345/`; "keep the refactoring, hold
   the release"): seven findings, all fixed on `fix/release-gate`. The
@@ -311,6 +338,29 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   step is described as protecting a file, with the exported filtered log
   as the way to work on protected data (Save window, `docs/privacy.md`).
   He will ask for another review before any release. What to carry:
+  - **After a protected log, the session's cost model and calendar are
+    not carried to the next log** (`_accept_log_bytes`, when the
+    committed filters hold the privacy step and the bytes differ); the
+    script says so once (`_protected_settings_dropped`). The control:
+    without the step they follow. Not covered: the same bytes, a step
+    switched off before opening, the recent projects. Codex warned
+    against clearing preferences in general: this is the narrow case.
+  - **Protected data has its own set of dashboards** (#353, after two
+    rechecks; a filter for a real *Resource 1* selected the cases of
+    whoever got that pseudonym). `filterwin.dashboards_key(file_hash,
+    committed, csv_columns)` is the file's hash without the step, and
+    `<hash>-p<mark>` with it (the mark: the step's settings and the
+    column mapping). The script computes it once (`_dash_key`) and it is
+    the **one** identity of the dashboards in a run: the bridge, the
+    page's `storageKey` (handed to the view as `Inputs.dashboards_key`)
+    and a project's restore. **Never use `file_hash` for dashboards
+    again.** The bridge marks the snapshot it keeps for Save with that
+    key (`dashboards["key"]`); with the step on,
+    `_stash_pending_dashboards` restores only dashboards carrying the
+    same key, and the project's notes say when they were left out. Not
+    built: rebinding an old filter to pseudonyms; a check of an imported
+    definition (*Load definition* in the page) against the data it was
+    made on.
   - **Each was two valid things in sequence, or a log beside another
     part of the same download.** `tests/test_v7_sharing.py` reads a
     bundle as the recipient gets it, every member, and opens one project

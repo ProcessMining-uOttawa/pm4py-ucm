@@ -131,7 +131,7 @@ Generated from `RULES` (`python tools/guide_journey_ucm.py --docs` prints this t
 | Open | Open a log | no log open | Open… |  |
 | Open | Map the table's columns | table log, columns not mapped | Open… |  |
 | Prepare | Keep complete cases | 1-30% of cases start or end rarely | Filter the log… › Cleaning |  |
-| Prepare | Collapse repeated events | an activity repeats in a row | Filter the log… › Cleaning |  |
+| Prepare | Collapse repeated events | an activity repeats in a row | Filter the log… › Cleaning | Model |
 | Prepare | Merge near-duplicate activities | near-duplicate activity names | Rename activities… | Filter the log… |
 | Prepare | Focus on the main activities | more than 30 activities | Filter the log… › Activities | Model |
 | Prepare | Keep the main variants | variants > 20% of cases | Filter the log… › Variants | Scenarios |
@@ -150,6 +150,7 @@ Generated from `RULES` (`python tools/guide_journey_ucm.py --docs` prints this t
 | Explain | See where the time goes | heat-map off | Performance overlay… | Model |
 | Explain | Price the process | cost columns mapped | Organisation | Model, Performance overlay…, Log columns & costs… |
 | Explain | Who hands work to whom | several performers | Organisation | Model |
+| Explain | Activities overlap in a case | activities overlap on an interval log | Organisation | Model |
 | Explain | Find the rework | 5% of cases redo an activity | Performance overlay… | Model, Dashboards |
 | Explain | Read the main paths | a model is mined | Scenarios |  |
 | Explain | Start from a suggested dashboard | no dashboard yet | Dashboards | Model |

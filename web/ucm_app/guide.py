@@ -199,8 +199,29 @@ def _complete_cases(f):
 def _collapse_repeats(f):
     ev = int(f.get("repeat_events") or 0)
     if ev and not f.get("repeats_on"):
-        return (f"{_n(ev)} back-to-back repeats in {_n(f.get('repeat_cases'))} "
-                f"cases, most of *{f.get('repeat_top')}*.")
+        text = (f"{_n(ev)} back-to-back repeats in "
+                f"{_n(f.get('repeat_cases'))} cases, most of "
+                f"*{f.get('repeat_top')}*.")
+        exact = int(f.get("repeat_exact") or 0)
+        if exact:
+            # Rows written twice, or a log that records an activity's
+            # start and its end as two rows: neither is rework.
+            text += (f" {_n(exact)} of them carry the same time as the "
+                     "event before: possibly duplicate rows, not rework. "
+                     "Check the lifecycle, the performer and any event id "
+                     "before collapsing.")
+        return text
+    return None
+
+
+def _overlaps(f):
+    n = int(f.get("overlap_pairs") or 0)
+    if n:
+        return (f"In {_n(n)} successions the next activity started before "
+                "the one before it ended. Such a wait counts as 0 (a mean "
+                "wait is over every transition measured, these included), "
+                "and of two overlapping activities the one that ends first "
+                "comes first.")
     return None
 
 
@@ -604,7 +625,8 @@ RULES: Tuple[Rule, ...] = (
                                    tab="cleaning"),
          condition='an activity repeats in a row',
          done=lambda f: "Repeated events are collapsed." if f.get("repeats_on") else None,
-         where=('filter',)),
+         # Under the Model view too: that is where the self-loop is seen.
+         where=('filter', 'Model')),
     Rule("rename", "prepare", "Merge near-duplicate activities",
          "Two names for one step split its counts and its paths.",
          _rename, Action("Rename…", window="rename"),
@@ -721,6 +743,16 @@ RULES: Tuple[Rule, ...] = (
          _handover, Action("Organisation view", view="Organisation"),
          condition='several performers',
          done=lambda f: "Organisation view visited." if _seen(f, "Organisation") else None,
+         where=('Model',)),
+    Rule("overlaps", "explain", "Activities overlap in a case",
+         "A wait runs from one activity's end to the next one's start: "
+         "when the two overlap, there is no wait.",
+         _overlaps, Action("Organisation view", view="Organisation"),
+         condition='activities overlap on an interval log',
+         # A note on how to read the waits, with nothing to do: in the
+         # stage that visiting a view completes, so that it never holds
+         # the journey back.
+         done=lambda f: "Seen with the hand-over delays." if _seen(f, "Organisation") else None,
          where=('Model',)),
     Rule("rework", "explain", "Find the rework",
          "Activities done again in the same case: count them on the map.",
@@ -1024,10 +1056,23 @@ def log_facts(df, case_attributes: Iterable[Tuple[str, int]] = (),
         rep = d.iloc[1:][same]
         f["repeat_cases"] = int(rep[case].nunique())
         f["repeat_top"] = str(rep[act].value_counts().index[0])
+        _ts = d["time:timestamp"].to_numpy()
+        # A repeat at the very time of the event before it: a row written
+        # twice, or a start row and an end row, rather than rework.
+        f["repeat_exact"] = int((same & (_ts[1:] == _ts[:-1])).sum())
     f["near_duplicates"] = near_duplicates(
         d[act].value_counts().index.astype(str))
     f["interval"] = ("start_timestamp" in d.columns
                      and bool(pd.notna(d["start_timestamp"]).any()))
+    if f["interval"]:
+        # Successions within a case whose second event started before the
+        # first one completed (the rule of the edge waits: a start after
+        # its own completion is no start).
+        _end = pd.to_datetime(d["time:timestamp"], utc=True, errors="coerce")
+        _st = pd.to_datetime(d["start_timestamp"], utc=True, errors="coerce")
+        _st = _st.where(_st <= _end)
+        _next = (_st.shift(-1) < _end) & (d[case] == d[case].shift(-1))
+        f["overlap_pairs"] = int(_next.sum())
     f["n_resources"] = (int(d["org:resource"].nunique())
                         if "org:resource" in d.columns else 0)
     f["case_attributes"] = [(str(a), int(n)) for a, n in case_attributes]

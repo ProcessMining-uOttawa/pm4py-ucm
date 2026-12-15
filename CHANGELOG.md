@@ -7,8 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — a wait is never negative
+
+- **When two activities overlap in a case, the wait between them is 0.**
+  On a log with start timestamps, an activity that started before the one
+  before it had ended used to have a *negative* waiting time, kept on
+  purpose as information. Averaged with real waits it made a delay look
+  shorter than it is, and nothing said why (reported by a user of a
+  release candidate). Such a wait now counts as 0, everywhere a wait is
+  measured: the model's edge waits, the hand-over network's delays, and
+  the dashboards' waiting time, in the app and in the exported script.
+  The information is kept as a count: `PerformanceStats.pair_overlaps`,
+  `HandoverEdge.overlaps` and `HandoverNetwork.overlaps`; the
+  Organisation view says how many hand-offs overlap, and Next steps has
+  a card, *Activities overlap in a case*, under the Model view. Order is
+  unchanged: of two overlapping activities the one that ends first comes
+  first. **Figures change** for logs with overlaps: means and totals of
+  waits go up, minima are 0 at least. `docs/metrics.md` is updated.
+  What overlaps is read from the two instants, whatever clock the delay
+  is counted on (a calendar closed that day gave both the same working
+  second, and the overlap was not counted). An event **without a usable
+  start** gives no wait: the hand-over network measured to its completion
+  instead, or took a start later than its own end, and reported a delay
+  that was never observed; the hand-off is still counted. A mean wait is
+  over every transition measured, overlaps included as 0. A saved
+  dashboard or a target on waiting time is computed with the new rule
+  from this version on; a page exported earlier keeps the old one.
+- **Next steps says when a repeat is probably a duplicate row.** The
+  card *Collapse repeated events* now also shows under the Model view,
+  where the self-loop is seen, and says how many of the repeats carry
+  the same time as the event before them (a row written twice, or a
+  start row and an end row), which is not rework.
+
 ### Fixed
 
+- **A log opened after a protected one took its rates and calendar
+  along.** The cost model and the business calendar belong to the
+  session and name people. Opening the exported filtered log in the same
+  session, as the Save window advises, gave the next project the first
+  one's rates and shifts, with every original name. After a protected
+  log they are no longer carried over, and the page says so. Without the
+  privacy step, settings follow from one log to the next as before.
+  Found by a recheck of the release fixes.
+- **A dashboard made on the original log could report on the wrong
+  person once the privacy step was on.** Dashboards were kept per file,
+  whatever the filter: a saved filter for a performer really named
+  *Resource 1* selected, on the protected data, the cases of whoever had
+  been given that pseudonym, with a plausible figure and no sign of it;
+  and exported pages carried the names typed on the original log.
+  **The protected data now has its own set of dashboards.** With the
+  step on, the view opens on a new set and says so; yours are kept and
+  come back when the step is off. A project opened with the step on
+  restores only dashboards that were saved from that same protected
+  data. Found by two rechecks of the release fixes (#353).
+- **A dashboard date filter missed cases before 1970 or after 2106**: a
+  case's start was kept in a form that wraps around outside those years.
+- **A start a fraction of a second after its own end** (a rounding in
+  the source system) was taken as valid by the dashboards, which count
+  in whole seconds: the event then showed a service time of 0 and a wait
+  as long as the gap before it. It is checked before rounding, as the
+  model and the hand-over network already did.
+- The hand-over network is computed about as fast as before the change
+  of the waits (the comparison of instants was made per event through
+  pandas; it is on plain arrays).
 - **A protected bundle could still name people** (a release review of
   15 December 2026; reproduced with made-up data, in one session):
   - a dashboard's filter kept a performer's real name in the bundle's

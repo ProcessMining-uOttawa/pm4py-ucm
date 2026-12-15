@@ -189,8 +189,10 @@ def _endpoint_mask(log_df, last, case_id_col="case:concept:name",
 # The arithmetic is a single primitive, :meth:`BusinessCalendar.clock`:
 # the working seconds from a fixed origin to each instant. Every duration
 # is a difference of two instants, so the difference of their ``clock``
-# values is that duration in working time, sign included (an edge's wait
-# can be negative where branches overlap, on either clock).
+# values is that duration in working time, sign included. (A caller that
+# measures a wait sets an overlap to 0 itself, and reads what overlaps
+# from the instants, not from these values: two instants in a closed
+# period have the same clock value.)
 # ---------------------------------------------------------------------------
 
 _DAY_S = 86400

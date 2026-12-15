@@ -120,7 +120,7 @@ def test_a_protected_bundle_names_no_one_the_log_does_not_hold():
     members = _bundle(at)
     assert not _nowhere(members, "River", "AbsentName", "UnusedPerson")
     said = [c.value for c in at.caption if "Left out of this bundle" in c.value]
-    assert len(said) == 1 and "2 rates or shift assignments" in said[0]
+    assert len(said) == 1 and "2 stored references" in said[0]
     # River's own rate and shift are there, under the pseudonym.
     saved = json.loads(members["project.json"])["config"]
     assert [r[:3] for r in saved["cost_model"]["rows"]] == [
@@ -330,3 +330,170 @@ def test_another_mapping_is_not_offered_the_files_of_the_first():
     assert kept(again) == ["logexp_prepare"]
     if prepared(at) is not None:
         assert len(held) == 1
+
+
+# ---- after a protected log (the recheck of 15 December 2026) ---------------------
+
+TAKE = f"""import runpy
+import streamlit as st
+out = runpy.run_path({str(APP)!r})
+if out.get('_proj_doc'):
+    st.session_state['saved_doc'] = out['_proj_doc'].to_dict()
+
+
+def take():
+    out['_accept_log_bytes'](*st.session_state.pop('incoming'))
+
+
+st.button('Take the log', key='test_take', on_click=take)
+"""
+
+
+def _with_rates(**config):
+    from pm4py_ucm.algo.cost_model import CostModel
+    from pm4py_ucm.util.timing import BusinessCalendar
+    model = CostModel(rows=[["resource", "River", 9],
+                            ["resource", "AbsentName", 10]]).to_dict()
+    calendar = BusinessCalendar(
+        week={0: "09:00-17:00"},
+        shifts={"Short": {"week": "Mon 10:00-11:00"}},
+        assign=[("resource", "River", "Short"),
+                ("resource", "UnusedPerson", "Short")]).to_dict()
+    return _doc(cost_model=model, business_calendar=calendar, **config)
+
+
+def _taken(at, name, data):
+    at.session_state["incoming"] = (name, data)
+    at.button(key="test_take").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    return at.session_state["saved_doc"]["config"]
+
+
+def test_a_log_opened_after_a_protected_one_starts_without_its_rates():
+    """The Save window advises working on the exported filtered log.
+    Opened in the same session, that log's next project still carried
+    the first one's rates and shifts, with every original name: the cost
+    model and the calendar are the session's. After a protected log they
+    are not carried over, and the page says so."""
+    at = AppTest.from_string(TAKE, default_timeout=180)
+    _open(at, _with_rates(filter_spec=PROTECT), DATA)
+    config = _taken(at, "clean.xes", _xes())
+    assert not config.get("cost_model") and not config.get(
+        "business_calendar")
+    said = [i.value for i in at.info if "not carried over" in i.value]
+    assert len(said) == 1
+    assert "the cost model and the business calendar" in said[0]
+    members = _bundle(at)
+    assert not _nowhere(members, "River", "AbsentName", "UnusedPerson")
+    # Said once.
+    at.run()
+    assert not [i for i in at.info if "not carried over" in i.value]
+
+
+def test_without_the_privacy_step_the_rates_follow_to_the_next_log():
+    """The control: settings are kept from one log to the next, as they
+    always were, when nothing was protected."""
+    at = AppTest.from_string(TAKE, default_timeout=180)
+    _open(at, _with_rates(), DATA)
+    config = _taken(at, "other.xes", _xes())
+    assert config.get("cost_model") and config.get("business_calendar")
+    assert not [i for i in at.info if "not carried over" in i.value]
+
+
+def test_a_project_opened_after_a_protected_log_keeps_its_own_rates():
+    from pm4py_ucm.algo.cost_model import CostModel
+    at = _harness()
+    _open(at, _with_rates(filter_spec=PROTECT), DATA)
+    own = CostModel(rows=[["resource", "Amy", 20]]).to_dict()
+    saved = _open(at, ProjectDoc(LogRef("upload", "b.xes", "xes", "", None),
+                                 {"cost_model": own}), _xes())
+    assert [r[:3] for r in saved["config"]["cost_model"]["rows"]] == [
+        ["resource", "Amy", 20]]
+    assert not saved["config"].get("business_calendar")
+
+
+def _page_key(at):
+    import re
+    pages = [f.proto.srcdoc for f in at.get("iframe")
+             if 'id="pm-data"' in f.proto.srcdoc]
+    assert len(pages) == 1
+    return json.loads(re.search(r'id="pm-data">(.*?)</script>', pages[0],
+                                re.S).group(1))["storageKey"]
+
+
+def _a_board(value="Resource 1", key=None):
+    from sessions.dashboards import wrap_registry
+    boards = wrap_registry({"active": "d", "dashboards": [{
+        "id": "d", "name": "Work",
+        "filters": [{"field": "resource", "op": "is", "value": value}],
+        "specs": [{"id": "w", "viz": "kpi", "metric": "duration",
+                   "agg": "avg"}]}]})
+    if key:
+        boards["key"] = key
+    return boards
+
+
+def test_protected_data_has_a_set_of_dashboards_of_its_own():
+    """Dashboards hold values typed against the data they were made on.
+    With the privacy step on, the page keeps its dashboards under another
+    key than the file's: the original set is not shown on pseudonyms,
+    where a filter for *Resource 1* (a real name) selected the six cases
+    of the person given that pseudonym. The view says which set this is;
+    without the step the key is the file's hash, as it always was."""
+    import hashlib
+    fh = hashlib.sha256(DATA).hexdigest()[:16]
+    at = _harness()
+    _open(at, _doc(active_view="Dashboards"), DATA)
+    assert _page_key(at) == fh
+    assert not [i for i in at.info if "separate set" in i.value]
+    _open(at, _doc(active_view="Dashboards", filter_spec=PROTECT), DATA)
+    protected = _page_key(at)
+    assert protected.startswith(fh + "-p")
+    assert [i for i in at.info if "separate set" in i.value]
+    _open(at, _doc(active_view="Dashboards"), DATA)
+    assert _page_key(at) == fh
+
+
+def _open_with_boards(at, project, data):
+    """As ``_open``, with the project's dashboards, which the Open window
+    hands over too."""
+    from sessions.io import load, save_bundle
+    loaded, (name, payload) = load(save_bundle(project, project.log.name,
+                                               data))
+    at.session_state["pending_project"] = dict(
+        config=loaded.config, log_bytes=payload, log_name=name,
+        log_source="upload", csv_columns=loaded.log.csv_columns,
+        dashboards=loaded.dashboards)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+
+
+def test_dashboards_made_on_other_data_are_not_restored_under_the_step():
+    """A project with the privacy step on whose dashboards do not say
+    they were made under it: they are left out, and the project's notes
+    say so. The same dashboards marked as made on this protected data
+    are restored."""
+    at = _harness()
+    project = _doc(active_view="Dashboards", filter_spec=PROTECT)
+    project.dashboards = _a_board()
+    _open_with_boards(at, project, DATA)
+    assert "pending_dashboards" not in at.session_state
+    assert any("dashboards were not restored" in n
+               for n in at.session_state["project_notes"])
+    key = _page_key(at)
+    project.dashboards = _a_board(key=key)
+    _open_with_boards(at, project, DATA)
+    pending = at.session_state["pending_dashboards"]
+    assert pending["storage_key"] == key
+    assert not any("dashboards were not restored" in n
+                   for n in at.session_state["project_notes"])
+
+
+def test_without_the_step_a_project_s_dashboards_are_restored_as_before():
+    import hashlib
+    at = _harness()
+    project = _doc(active_view="Dashboards")
+    project.dashboards = _a_board()
+    _open_with_boards(at, project, DATA)
+    assert at.session_state["pending_dashboards"]["storage_key"] \
+        == hashlib.sha256(DATA).hexdigest()[:16]

@@ -377,9 +377,10 @@ def per_case_values(table: FactTable, metric: str,
         code = _act_code(table, p.get("activity", ""))
         prev = _prev_dt(table, dt)
         mask = (table.act_codes == code) & np.isfinite(sdt) & np.isfinite(prev)
-        # Negative waiting means the activity started before the previous
-        # event finished — real concurrency, kept rather than clamped.
-        return _per_case_mean(table, mask, (sdt - prev) / DAY)
+        # An activity that started before the previous event finished
+        # (two overlapping in a case) waited for nothing: 0, as in the
+        # model's edge waits and the hand-over delays.
+        return _per_case_mean(table, mask, np.maximum(sdt - prev, 0.0) / DAY)
 
     if metric in ("edgeFreq", "edgeTime", "edgeShare"):
         src = _act_code(table, p.get("from", ""))

@@ -155,6 +155,12 @@ def _organisation_view(inputs: "Inputs") -> None:
         if _ho_svg:
             _svg_viewer(_ho_svg, height=560, key="handover_svg",
                         resizable=False, label="Hand-over network")
+        if getattr(_ho_net, "overlaps", 0):
+            st.caption(
+                f":material/layers: In {_ho_net.overlaps:,} of "
+                f"{_ho_net.handovers:,} hand-offs the receiver had already "
+                "started before the hand-over (activities overlap): their "
+                "delay counts as 0.")
         st.caption(
             "Edges are hand-offs between different performers, counted "
             "along the replayed model for "

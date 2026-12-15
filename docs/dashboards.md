@@ -280,7 +280,7 @@ reconcile — and the composer surfaces it on the affected metrics.
 | `actRework` | activity | percent | 1 when the case runs the activity more than once, **among cases that run it at all**. |
 | `actSojourn` | activity | time | time since the case's previous event (waiting + service). |
 | `actService` | activity | time | start to completion, for every event with a valid start timestamp — a case's first event included. **Interval logs only.** |
-| `actWaiting` | activity | time | previous event's completion to this activity's start. **Interval logs only.** Negative values are kept — they mean real concurrency, not an error. |
+| `actWaiting` | activity | time | `max(0, start − previous event's completion)`: an activity that started before the previous event ended waited for nothing (0). **Interval logs only**; an event without a usable start gives no wait. The mean is over the transitions measured, overlaps included as 0. (Until 0.10 an overlap gave a negative value.) |
 | `edgeFreq` | edge | count | directly-follows traversals of `from → to` within the case. |
 | `edgeTime` | edge | time | elapsed time across the `from → to` step, completion to completion. |
 | `edgeShare` | edge | percent | share of cases taking `from → to` **among those reaching `from`**. |

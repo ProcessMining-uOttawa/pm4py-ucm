@@ -221,16 +221,26 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     return notes
 
 
-def _stash_pending_dashboards(payload, fh):
+def _stash_pending_dashboards(payload, fh, log_hash=None):
     """Queue a project's dashboards to be written into the island's localStorage
     by the bridge (docs/sessions.md §11). No-op if the bridge is unavailable or
     the project carries no usable dashboards. The registry goes to the browser,
-    not session_state, so it rides its own channel rather than the config."""
+    not session_state, so it rides its own channel rather than the config.
+
+    ``fh`` is the key the dashboards are kept under
+    (``filterwin.dashboards_key``); ``log_hash`` is the file's own. When
+    they differ the privacy step is on, and only dashboards that say they
+    were made under this very key are written: others were made on other
+    data, and their filters could select the wrong cases here. Returns
+    ``False`` when the project's dashboards were left out for that reason."""
     if not _BRIDGE_OK or not payload:
-        return
+        return True
     _reg = _sessions.unwrap_registry(payload)
     if _reg is None:
-        return
+        return True
+    if log_hash is not None and fh != log_hash and (
+            not isinstance(payload, dict) or payload.get("key") != fh):
+        return False
     # A token stable across reruns so the bridge applies this restore once. The
     # loaded-id already uniquely identifies this Load action; pair it with the
     # log hash (the registry is namespaced by hash).
@@ -238,6 +248,7 @@ def _stash_pending_dashboards(payload, fh):
     st.session_state["pending_dashboards"] = {
         "registry": _reg, "token": _token, "storage_key": fh,
     }
+    return True
 
 
 #: Shown with the load notes when a project was saved by a newer app.

@@ -88,7 +88,7 @@ logic in `filterwin.py`.
 
 ## The Dashboards view
 
-[`dashboards_ui.py`](../web/ucm_app/dashboards_ui.py) (#313), with the four cached functions only it uses. The view owns no key of its own: the dashboards themselves live in the browser, and the bridge that copies them (`_run_dashboards_bridge`, `dashboards_snapshot`, `dash_bridge_nonce`, in the script) is listed with the tutorial above.
+[`dashboards_ui.py`](../web/ucm_app/dashboards_ui.py) (#313), with the four cached functions only it uses. The dashboards are kept in the browser under one key per run, `filterwin.dashboards_key`: the file's hash, or another key while the privacy step is on, so that protected data has its own set (#353). The view owns no key of its own: the dashboards themselves live in the browser, and the bridge that copies them (`_run_dashboards_bridge`, `dashboards_snapshot`, `dash_bridge_nonce`, in the script) is listed with the tutorial above.
 
 | Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
 | --- | --- | --- | --- | --- | --- |
@@ -148,7 +148,7 @@ logic in `filterwin.py`.
 | Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
 | --- | --- | --- | --- | --- | --- |
 | `cfg_calendar` (`calwin.KEY`), `cfg_clock` | the settings | The committed calendar; whether durations count working time. | The calendar window's Apply and Remove; the rail's clock switch; a project being opened. | The rail (`clock`, `clock_calendar_json`), the cost model. | The session. Saved in a project. |
-| `cfg_cost_model` (`costwin.KEY`) | the settings (its rates may name a log's performers) | The committed cost model. | The cost model window's Apply; a project being opened. | The rail; the filter spec, which prices the events. | The session. Saved in a project. |
+| `cfg_cost_model` (`costwin.KEY`) | the settings (its rates may name a log's performers) | The committed cost model. | The cost model window's Apply; a project being opened. | The rail; the filter spec, which prices the events. | The session; dropped, with `cfg_calendar` and `cfg_clock`, when another log is taken after a protected one. Saved in a project. |
 | `_cal_gen`, `_cm_gen` | the session | The number of the window's current seeding. | `_cal_seed`, `_cm_seed`: each opening, and each re-seed inside the window (a preset, holidays added, a file loaded, Suggest). | The window, for its widgets' keys. | The session. |
 | `_cal_<table>_in_<n>`, `_cal_<table>_df_<n>`, `_cal_cols_<n>`, `_cm_<table>_df_<n>` | the window's seeding number `n` | The tables the window's editors start from, and what they hold. | The seeding; the editors. | `_cal_current`, `_cm_draft`. | Those of the seeding before are dropped by the next one. **The last ones stay after the window closes, and after another log is opened**: to decide (#315). |
 | the windows' drafts (`windows.draft_key("cal", …)`, `("cm", …)`) | the window, while it is open | The draft of the committed value. | The seeding. | The window. | As the tables above. |
@@ -160,6 +160,7 @@ logic in `filterwin.py`.
 | Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
 | --- | --- | --- | --- | --- | --- |
 | `log_bytes`, `log_name`, `log_kind`, `log_hash` | the open log | The log, and its identity. | `_accept_log_bytes` only. | Everything. | Replaced when another log is taken. That function is also where what described the log before is dropped: the filters and caps, the family, a Filters draft, a pin, the split, the cost columns and the two flags of the rail. |
+| `_protected_settings_dropped` | a run | Which of the cost model and the calendar were not carried over from a protected log. | `_accept_log_bytes`. | The script, which says so once. | One run: removed when read. |
 | `pending_project` | a run | A project to apply, with its log's bytes. | The Open window; a recent project; the start page's samples. | The script, at the top of the next run, before any widget is drawn. | One run: removed when applied. |
 | `project_loaded_id` | an opening | A new identifier for each project opened. | The script, when it applies a project. | The dashboards' restore token (`_stash_pending_dashboards`), so that two projects on one log each write their dashboards. | Replaced by the next project. |
 | `_opening` | a run | The Open window has just closed: draw the page as "no log" once, so that the closed window leaves the screen. | `_close_open_window`. | The script; the recent projects' fragment. | One run. |
