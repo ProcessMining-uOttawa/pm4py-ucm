@@ -45,7 +45,7 @@ import warnings
 import zipfile
 from datetime import date
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import pandas as pd
 import secrets
@@ -1414,7 +1414,8 @@ def _save_dismissed() -> None:
     st.session_state.pop(_SAVE_OPEN, None)
 
 
-def _save_dialog(doc, dash_snapshot, requested: bool = True):
+def _save_dialog(doc, dash_snapshot, requested: bool = True,
+                 ctx: Optional[Mapping[str, Any]] = None):
     """Open the Save… window for the project ``doc`` (built by the gather).
     ``requested`` is False when it is only kept open across a run that did
     not ask for it: if that run opened another window, this one gives way
@@ -1427,7 +1428,7 @@ def _save_dialog(doc, dash_snapshot, requested: bool = True):
         ss["_save_open_n"] = int(ss.get("_save_open_n") or 0) + 1
     ss[_SAVE_OPEN] = True
     try:
-        _save_window(doc, dash_snapshot)
+        _save_window(doc, dash_snapshot, dict(ctx or {}))
     except StreamlitAPIException as exc:
         ss.pop(_SAVE_OPEN, None)
         if requested or "dialog" not in str(exc).lower():
@@ -1712,7 +1713,7 @@ def _start_page() -> None:
 
 
 @st.dialog("Save or export", width="large", on_dismiss=_save_dismissed)
-def _save_window(doc, dash_snapshot):
+def _save_window(doc, dash_snapshot, _save_ctx):
     ss = st.session_state
     log_name, file_hash = doc.log.name, doc.log.sha256
     # The name of every file below: the log's, until it is changed. Kept in a
@@ -1867,7 +1868,7 @@ def _save_window(doc, dash_snapshot):
         _save_ctx.get("filter_spec") or (),
         tuple(_save_ctx.get("dropped") or ())) if chk_on else None
     with d_log.container(border=True):
-        _save_log_export(stem)
+        _save_log_export(stem, _save_ctx)
         _export_check_line(chk_log)
     with d_model.container(border=True):
         st.markdown("**:material/route: Model files**")
@@ -2035,7 +2036,7 @@ def _export_check_details(chk_bundle, chk_log, privacy_on: bool) -> None:
             _export_check_body(chk_log)
 
 
-def _save_log_export(stem: str) -> None:
+def _save_log_export(stem: str, _save_ctx) -> None:
     """The filtered event log — the exact log the model was mined from — as
     XES or CSV, built on request (moved here from the Model view, #189)."""
     ss = st.session_state
@@ -2086,10 +2087,9 @@ def _save_log_export(stem: str) -> None:
                        icon=":material/download:")
 
 
-#: What the log export needs from the run that opened the window (the
-#: filters, the mapping, the cases the infrequent paths dropped); set just
-#: before the window opens.
-_save_ctx: Dict[str, Any] = {}
+# (What the log export needs from the run that opens the window, the
+# filters, the mapping and the cases the infrequent paths dropped, is
+# handed to it: ``_save_dialog(..., ctx=...)``.)
 
 
 # ---- Log columns, performers & costs… window (V7, #191) --------------------
@@ -3395,7 +3395,7 @@ with st.sidebar:
             app_version=_version)
     except Exception as _proj_exc:  # never let this break the rail
         _proj_error = _proj_exc
-    _save_ctx.update(filter_spec=filter_spec, csv_columns=csv_columns,
+    _save_ctx = dict(filter_spec=filter_spec, csv_columns=csv_columns,
                      dropped=tuple(mined.get("dropped_case_ids") or ()))
     _save_asked = st.session_state.pop("_save_requested", False)
     if st.session_state.get("_guide_requested") and not _save_asked:
@@ -3408,7 +3408,8 @@ with st.sidebar:
             st.session_state.pop(_SAVE_OPEN, None)
             st.warning(f"Project save unavailable: {_proj_error}")
         else:
-            _save_dialog(_proj_doc, _dash_snapshot, requested=_save_asked)
+            _save_dialog(_proj_doc, _dash_snapshot, requested=_save_asked,
+                         ctx=_save_ctx)
     # 🧭 Next steps (#194): the project's fingerprint says what is unsaved.
     try:
         st.session_state["_guide_cfg_fp"] = _arg_fingerprint(
