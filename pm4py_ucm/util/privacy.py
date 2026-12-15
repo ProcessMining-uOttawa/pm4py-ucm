@@ -771,28 +771,35 @@ Permissions.to_dict`) for the log :func:`pseudonymise` returned with
     unchanged."""
     if not permissions or mapping is None:
         return permissions
-    from ..algo.authorisation import Permissions
     from .names import name_key
-    perms = Permissions.coerce(permissions)
+    # Plain data in, plain data out (util does not import algo): the dict
+    # of Permissions.to_dict, or anything with a to_dict giving it.
+    data = dict(permissions.to_dict() if hasattr(permissions, "to_dict")
+                and not isinstance(permissions, Mapping) else permissions)
     protected = set(protected_columns(mapping))
     lookup = pseudonym_lookup(mapping)
     cols = {"role": role_column, "resource": resource_column}
-    rows = []
-    for a, k, n, ok in perms.rows:
+    rows, seen = [], set()
+    checked = [a for a in data.get("checked") or ()]
+    for r in data.get("rows") or ():
+        r = list(r)
+        a, k, n = r[:3]
+        ok = r[3] if len(r) > 3 else True
+        checked.append(a)
         col = cols.get(k, "")
         if col not in protected:
-            rows.append((a, k, n, ok))
-            continue
-        targets = lookup.get(col, {}).get(name_key(n) or n, [])
-        if not targets and left_out is not None:
-            left_out.append([a, k, n, ok])
-        rows.extend((a, k, p, ok) for p in targets)
-    out = Permissions(rows=rows, checked=perms.activities(),
-                      left_out=perms.left_out).to_dict()
-    extra = {k: v for k, v in dict(permissions).items()
-             if k not in ("rows", "checked", "left_out")} \
-        if isinstance(permissions, Mapping) else {}
-    return {**extra, **out}
+            targets = [n]
+        else:
+            targets = lookup.get(col, {}).get(name_key(n) or n, [])
+            if not targets and left_out is not None:
+                left_out.append([a, k, n, ok])
+        for t in targets:
+            if (a, k, t) not in seen:
+                seen.add((a, k, t))
+                rows.append([a, k, t, ok])
+    data["rows"] = rows
+    data["checked"] = list(dict.fromkeys(checked))
+    return data
 
 
 __all__ += ["translate_calendar", "shift_holidays", "translate_permissions",
