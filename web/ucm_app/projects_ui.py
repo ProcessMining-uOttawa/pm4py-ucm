@@ -601,9 +601,9 @@ def _save_window(doc, dash_snapshot, _save_ctx):
     # The name of every file below: the log's, until it is changed. Kept in a
     # plain entry too: Streamlit drops the field's own value while the window
     # is closed, and the name should be there when it reopens.
-    if ss.get("_save_name_for") != file_hash:
+    if ss.get("_save_name_for") != (file_hash, log_name):
         ss["_save_name_keep"] = Path(log_name).stem or "project"
-        ss["_save_name_for"] = file_hash
+        ss["_save_name_for"] = (file_hash, log_name)
         ss.pop("save_name", None)
     if "save_name" not in ss:
         ss["save_name"] = ss["_save_name_keep"]
@@ -686,6 +686,30 @@ def _save_window(doc, dash_snapshot, _save_ctx):
             st.markdown("Self-contained: anyone can reopen it with "
                         "**Open…**. It ships the **pseudonymised** log, "
                         "never the original nor the mapping.")
+            from sessions.privacy import left_out
+            _out = left_out(doc, pmap)
+            _parts = []
+            if _out["dashboards"]:
+                _n = _out["dashboards"]
+                _parts.append(
+                    f"your {_n} dashboard{'s' if _n != 1 else ''} (a "
+                    "filter or a segment can name a person or a case of "
+                    "the original log; they stay in this browser)")
+            if _out["people"]:
+                _n = _out["people"]
+                _parts.append(
+                    f"{_n} rate{'s' if _n != 1 else ''} or shift "
+                    f"assignment{'s' if _n != 1 else ''} naming someone "
+                    "who is not in the log")
+            if _parts:
+                st.caption(":material/visibility_off: Left out of this "
+                           "bundle: " + "; ".join(_parts) + ".")
+            st.caption(
+                ":material/info: The privacy step protects the log this "
+                "bundle carries and the settings that name its people. It "
+                "is not a guarantee for everything a project can hold. "
+                "To work on protected data, or to hand it on, export the "
+                "filtered log below and open that file as a new log.")
         else:
             st.markdown("Self-contained: anyone can reopen it with "
                         "**Open…**. It ships the event data.")
@@ -934,8 +958,11 @@ def _save_log_export(stem: str, _save_ctx) -> None:
         note += (f" Without the {len(dropped):,} cases dropped with the "
                  "infrequent paths.")
     st.caption(note)
-    key = (f"logexp::{ss['log_hash']}::"
-           f"{_arg_fingerprint(spec, dropped)}")
+    # A mapping change can turn a retained attribute into a protected ID.
+    # Match the serialiser's inputs, including the table mapping and sheet.
+    identity = _arg_fingerprint(ss["log_hash"], ss["log_kind"],
+                                _save_ctx.get("csv_columns"), spec, dropped)
+    key = f"logexp::{identity}"
     if key not in ss:
         if st.button("Prepare XES and CSV", key="logexp_prepare",
                      icon=":material/build:",
