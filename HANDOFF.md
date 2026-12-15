@@ -395,8 +395,9 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     real downloads (Codex's `browser345.py` has one); the A → B
     transition matrix of every state group; the per-tab cut of Family;
     a memory bound for large grids; the newcomer study.
-- **The last issues before 0.10.0** (2026-12-15/16, one branch, PR
-  into `next`; built in parallel worktrees, merged and tested once):
+- **The last issues before 0.10.0** (2026-12-15, branch
+  `release/0.10-last-issues`, not pushed: Codex reviews it from a bundle
+  before CI runs; built in parallel worktrees, merged and tested once):
   - **#351, conditions in plain language**:
     `scenarios.plain_language.describe_condition(expr, specs)` reuses the
     minimiser's DNF parser; the synthesis keeps `group._attribute_specs`
@@ -413,7 +414,7 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     (the coverage channel, so the heat-map is off meanwhile). SVG only;
     PNG, BPMN, dashboards draw the plain model; no counts on stubs; a
     pair behind a dynamic stub is not placed. **The overlay's grey count
-    stays beside the orange hand-off count** (maintainer, 2026-12-16:
+    stays beside the orange hand-off count** (maintainer, 2026-12-15:
     context).
   - **#349, authorisation check**: library `algo/authorisation.py`
     (`Permissions`, `suggest_permissions` at 5 %, `check_authorisation`
