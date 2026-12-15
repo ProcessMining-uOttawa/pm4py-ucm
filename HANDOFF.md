@@ -301,6 +301,75 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   (`_page` in tests/test_v7_windows.py). `pending_pin` is dropped when
   another log is accepted and when a project is restored. Next by size: Model, Scenarios, Family; each assigns
   far more names than Dashboards did, so do the inventory first.
+- **Every view is a module** (#313, done 2026-12-14): `model_ui.py`,
+  `scenarios_ui.py`, `family_ui.py`, after `organisation_ui.py` and
+  `dashboards_ui.py`. Each has `Inputs` (`log: OpenLog` first, then its
+  own fields) and `view(inputs)`; the script's `if _view == "…":` block
+  is the call. `app.py` is 6,108 lines: imports, the script's own cached
+  functions, the windows still to move (#312), the rail, the mining, and
+  the five calls. What to know:
+  - **The bodies are the script's, unchanged**, compared by `ast.unparse`
+    (Scenarios 17 statements, Model 36, Family 4). A value the block read
+    from the script is a field unpacked at the top of the function under
+    the name the code used. Where the block *called* a script function
+    that reads the script's globals (`_model_heat_kwargs`,
+    `_view_heat_args`), the function itself is the field, under its own
+    name, so it is still called where the block called it.
+  - **What moved with each view** is what nothing else used: the
+    synthesis and simulation with Scenarios; the family's mining,
+    renderings and report with Family (the script imports back
+    `_build_family_report` for the dashboards and
+    `_detect_family_attributes` for Next steps). Shared by two views and
+    now in `ui.py`: `_ProgressUI`, `_AB_PICK_CSS`, the heat-map palettes'
+    names and words (`_HEAT_PALETTE_LABELS`, `_heat_palette_now`,
+    `_heat_colour_words`).
+  - **The mining stays in the script**: every view reads `mined`. The
+    Model view only draws it.
+  - **A module's marker is at its call site**, never where a moved
+    function was: `tests/app_source.py` puts the whole module back at the
+    marker, and a test that cuts the source between two functions
+    (`_read_log_for_scenarios` … `_load_log_df`) took all of
+    `scenarios_ui.py` in when the marker stood where `_synthesize` had
+    been. (Dashboards' marker predates this and sits in a harmless
+    place.)
+  - **A block that becomes a function can raise where the script did
+    not**: a name read before the block assigns it found the script's
+    earlier value at module level and is an UnboundLocalError in a
+    function. Checked for the three (none). The tools are kept,
+    untracked, in `qa-reports/2026-12-14-move-tools/`: `inventory.py`
+    (what a block reads and leaves behind), `deps.py` (who else uses a
+    script function), `move_view.py` with one configuration per view,
+    `verify_move.py` (the comparison), `check_unbound.py`. They will
+    serve for the windows.
+  - **A kept family has two guards, and both must name every input**
+    (the review of #334–#336): the script's `_family_base_fp` runs on
+    every view and drops `family_result`; the Cells tab's `_family_fp`
+    adds the attributes and runs only when that tab is drawn. The base
+    lacked the cost columns and the calendar (the Dashboards' session
+    report showed a stale family); the tab's lacked the replay (a second
+    family got the first one's kept drawings, since the renderers trust
+    the fingerprint and do not hash the family). A project restore drops
+    the family, its fingerprint and `family_attrs_mined`, even on the
+    same bytes. **To do before cutting the view per tab: one base
+    identity built once, extended with the partition settings**, with a
+    test that every mining input changes it and a visual setting does
+    not. `tests/test_v7_family.py` goes from the Family view to the
+    Dashboards and back; a tab tested alone would have shown none of the
+    five.
+  - Also from that review, not done: `_detect_family_attributes` belongs
+    in `logdata.py` (move it the next time it changes); the two
+    assignments of Pillow's pixel limit (script, `mining.py`) want one
+    place; a V7 behavioural test that the synthesis forwards the
+    decomposition (`test_release_consistency.py` reads the V6 shim).
+  - Tests that read a view's code out of the script read its module now
+    (`test_views.py`, `test_accessibility.py`).
+  - **Left as it is, to do next in each view:** all three are listed
+    long functions (Family's view is about 1,100 lines, one statement per
+    tab); cut each into one function per tab, then use the record's
+    names instead of unpacking. No view is drawn alone in a test yet
+    except Organisation and Dashboards: the other three need a mined
+    model or a family, and are tested through the real app
+    (`tests/test_v7_projects.py`).
 - **Review of #327–#331** (Codex, 2026-12-14; files in
   `qa-reports/2026-12-14-review-327-331/`): no regression from the five
   moves; seven older defects fixed on top of them (changelog). What to

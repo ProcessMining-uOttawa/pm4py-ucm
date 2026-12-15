@@ -347,7 +347,12 @@ def test_the_palette_is_called_colour_deficiency_safe():
     shared = (APP.parent / "ui.py").read_text(encoding="utf-8")
     assert '"cvd": "Colour-deficiency safe (yellow to navy)"' in shared
     assert '["cvd", "Colour-deficiency safe"]' in engine
-    for text in (src, shared, engine,
+    # Every module of the app: the views left the script (#313), and a
+    # check on the script alone would not see the word come back in one.
+    modules = [p.read_text(encoding="utf-8")
+               for p in sorted(APP.parent.glob("*.py"))]
+    assert len(modules) > 20
+    for text in (*modules, engine,
                  (ASSETS / "dash-ui.js").read_text(encoding="utf-8")):
         assert not re.search(r"colou?r[- ]?blind", text, re.I)
 

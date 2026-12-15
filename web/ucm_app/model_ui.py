@@ -76,6 +76,7 @@ def _model_view(inputs: "Inputs") -> None:
     # What the script handed in, under the names the view's code uses.
     (log_bytes, log_kind, csv_columns, file_hash, log_name,
      filter_spec) = inputs.log
+    log_name = log_name or "log"
     (_, mined, _VIEW_ABOUT, _filter_totals, _late, resource_attribute,
      split_attribute, cost_columns, currency, clock, prune_spec,
      prune_spec_wanted, replay_enabled, decomposition_preset, notation,
