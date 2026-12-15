@@ -964,13 +964,11 @@ if _dropped_settings:
          "cfg_calendar": "the business calendar",
          "cfg_permissions": "the permissions"}[k]
         for k in _dropped_settings)
-    st.info(
-        f"The log before this one was protected by the privacy step, so "
-        f"{_what} set for it "
-        f"{'were' if len(_dropped_settings) > 1 or 'cfg_permissions' in _dropped_settings else 'was'} not carried "
-        "over: rates, shifts and permissions name people. Set them again "
-        "for this log "
-        "if you need them.", icon=":material/shield_person:")
+    _were = len(_dropped_settings) > 1 or "cfg_permissions" in _dropped_settings
+    st.info(f"The log before this one was protected by the privacy step, so "
+            f"{_what} set for it {'were' if _were else 'was'} not carried "
+            "over: rates, shifts and permissions name people. Set them again "
+            "for this log if you need them.", icon=":material/shield_person:")
 
 
 # ---- View bar (V7, #187) ----------------------------------------------------
