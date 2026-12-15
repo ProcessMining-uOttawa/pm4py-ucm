@@ -314,9 +314,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in view; there is no count on the stubs. The heat-map is off while a
   hand-over is shown. The highlight is in the on-screen SVG and its SVG
   download; the PNG and BPMN downloads and the dashboards draw the plain
-  model. It is dropped when another log is opened, and with a note when
-  the pair is no longer in the network after a filter change; it is not
-  saved in a project. In the library:
+  model. Each arc's number is the hand-offs that walk it; one walking
+  several arcs is counted on each, so the chip's total is not their sum.
+  It is dropped when another log is opened, and with a note when the pair
+  is no longer in the network after a filter change. A name is not an
+  identity (with the privacy step on, *Resource 1* is a pseudonym, and
+  the original log may hold someone so named): the selection and the
+  picker are bound to the data's identities (the log, its sheet and
+  column mapping, the privacy step's settings, the performer attribute),
+  and a change of any of them, the privacy step turned on or off
+  included, clears the hand-over with a note inviting a fresh choice;
+  ordinary filters keep it. The picker's choices are the pairs
+  themselves, so a name holding the arrow cannot merge two (Codex's
+  review). It is not saved in a project. In the library:
   `pm4py_ucm.algo.performance.pairs_on_model` (which arcs and activities
   some activity pairs run on) and `model_to_svg(highlight_pairs=…)`.
 

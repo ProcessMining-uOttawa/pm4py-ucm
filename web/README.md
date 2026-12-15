@@ -606,8 +606,14 @@ Downloads:
   is in the on-screen SVG and its SVG download only: the PNG and BPMN
   downloads, the dashboards and the other views draw the plain model. It
   is dropped when another log is opened, and with a note when the pair is
-  no longer in the network (a filter changed, or the model was split); it
-  is not saved in a project. Mined when the view is opened (it replays
+  no longer in the network (a filter changed, or the model was split).
+  The arcs' numbers do not add up to the chip's total: a hand-off walking
+  several arcs is counted on each. A name is not an identity (with the
+  privacy step on, *Resource 1* is a pseudonym, and the original log may
+  hold someone so named), so turning the privacy step on or off, changing
+  its settings, the column mapping or sheet, or the performer attribute
+  clears the hand-over, with a note asking for a fresh choice; ordinary
+  filters keep it. It is not saved in a project. Mined when the view is opened (it replays
   every distinct sequence once more); cached for the log and settings
   afterwards. The view's **Performers** tab lists, per performer, the
   people behind it, its events, cases and activities, its cost (as a bar),
