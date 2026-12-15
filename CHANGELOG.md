@@ -24,6 +24,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unchanged: of two overlapping activities the one that ends first comes
   first. **Figures change** for logs with overlaps: means and totals of
   waits go up, minima are 0 at least. `docs/metrics.md` is updated.
+  What overlaps is read from the two instants, whatever clock the delay
+  is counted on (a calendar closed that day gave both the same working
+  second, and the overlap was not counted). An event **without a usable
+  start** gives no wait: the hand-over network measured to its completion
+  instead, or took a start later than its own end, and reported a delay
+  that was never observed; the hand-off is still counted. A mean wait is
+  over every transition measured, overlaps included as 0. A saved
+  dashboard or a target on waiting time is computed with the new rule
+  from this version on; a page exported earlier keeps the old one.
 - **Next steps says when a repeat is probably a duplicate row.** The
   card *Collapse repeated events* now also shows under the Model view,
   where the self-loop is seen, and says how many of the repeats carry
@@ -32,6 +41,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A log opened after a protected one took its rates and calendar
+  along.** The cost model and the business calendar belong to the
+  session and name people. Opening the exported filtered log in the same
+  session, as the Save window advises, gave the next project the first
+  one's rates and shifts, with every original name. After a protected
+  log they are no longer carried over, and the page says so. Without the
+  privacy step, settings follow from one log to the next as before.
+  Found by a recheck of the release fixes.
+- **Dashboards exported while the privacy step is on** carry what was
+  typed into them on the original log: a filter or a title that names a
+  person is written as it was, and matches nothing on the protected
+  data. This is not changed yet (#353); the Dashboards view now says so
+  while the step is on, and `docs/privacy.md` describes it.
+- **A dashboard date filter missed cases before 1970 or after 2106**: a
+  case's start was kept in a form that wraps around outside those years.
 - **A protected bundle could still name people** (a release review of
   15 December 2026; reproduced with made-up data, in one session):
   - a dashboard's filter kept a performer's real name in the bundle's

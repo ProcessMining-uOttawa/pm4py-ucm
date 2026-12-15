@@ -84,6 +84,26 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
         kind = "zip"
     else:
         kind = "xes"
+    # A log taken after a protected one may be that log's filtered export,
+    # opened to work on protected data (what the Save window advises). The
+    # rates and the calendars are the session's, not the log's, and name
+    # the people of the log before: they are not carried over to this
+    # one, and the page says so. A project sets its own after this; with
+    # the privacy step off, settings follow from one log to the next as
+    # they always did.
+    if (new_hash != st.session_state.get("log_hash")
+            and (st.session_state.get("flt_committed") or {}).get(
+                "pseudonymise")):
+        _had = [k for k in ("cfg_cost_model", "cfg_calendar")
+                if st.session_state.get(k)]
+        for key in list(st.session_state):
+            if (key in ("cfg_cost_model", "cfg_calendar", "cfg_clock",
+                        "_cm_rows", "_cm_gen", "_cal_gen")
+                    or str(key).startswith(("_cm_", "_cal_", "_draft::cm::",
+                                            "_draft::cal::"))):
+                st.session_state.pop(key, None)
+        if _had:
+            st.session_state["_protected_settings_dropped"] = tuple(_had)
     st.session_state["log_bytes"] = payload
     st.session_state["log_name"] = name
     st.session_state["log_hash"] = new_hash

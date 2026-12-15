@@ -316,7 +316,18 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   holds the journey back: a stage is "next" while one of its cards
   applies) and the repeats card's "same time as the event before" count.
   A fuller data-quality report (what the reader dropped or changed) is
-  an issue, not built.
+  #348, not built. From the recheck of the same day: **what overlaps is
+  read from the instants, the delay from the clock** (a closed period
+  maps two instants to one working second); **an event without a usable
+  start gives no wait** anywhere (hand-over fell back to the completion;
+  only a log with no start column measures completion to completion);
+  the `overlaps` fields are **last** in `HandoverEdge` and
+  `HandoverNetwork`, which are public and can be built by position;
+  `to_rows(overlaps=True)` is opt-in. `tests/test_wait_overlaps.py`.
+  The dashboards keep a case's start as unsigned 32-bit seconds only
+  when every start fits (1970 to 2106), else as exact numbers
+  (`contract.build_fact_table`); a single case longer than 136 years is
+  still out of range.
 - **Release review of 15 December 2026** (Codex, files in
   `qa-reports/2026-12-15-assessment-345/`; "keep the refactoring, hold
   the release"): seven findings, all fixed on `fix/release-gate`. The
@@ -327,6 +338,17 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   step is described as protecting a file, with the exported filtered log
   as the way to work on protected data (Save window, `docs/privacy.md`).
   He will ask for another review before any release. What to carry:
+  - **After a protected log, the session's cost model and calendar are
+    not carried to the next log** (`_accept_log_bytes`, when the
+    committed filters hold the privacy step and the bytes differ); the
+    script says so once (`_protected_settings_dropped`). The control:
+    without the step they follow. Not covered: the same bytes, a step
+    switched off before opening, the recent projects. Codex warned
+    against clearing preferences in general: this is the narrow case.
+  - **Dashboards under the privacy step are still the original log's**
+    (kept per file, not per filter): the view warns, a protected bundle
+    carries none, and a separate set is #353. Their exports are not
+    changed.
   - **Each was two valid things in sequence, or a log beside another
     part of the same download.** `tests/test_v7_sharing.py` reads a
     bundle as the recipient gets it, every member, and opens one project

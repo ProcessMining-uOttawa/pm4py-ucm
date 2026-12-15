@@ -313,6 +313,19 @@ def _dashboards_view(inputs: "Inputs"):
                          "function and operator, with examples."):
         _filterui.formula_reference()
 
+    # The dashboards are kept in the browser per file, not per filter: with
+    # the privacy step on, they are still the ones made on the original
+    # log, and what they export is what was typed then.
+    if any(k == "pseudonymise" for k, _v in (filter_spec or ())):
+        st.warning(
+            "The privacy step is on, and these are the dashboards made on "
+            "the original log. A filter, a segment or a title that names a "
+            "person or a case is exported **as it was written** (*Export "
+            "HTML*, the session report, *Save definition*), and matches "
+            "nothing on the protected data. Check each one before sharing "
+            "a page, or open the exported filtered log as a new log and "
+            "build its dashboards there.", icon=":material/shield_person:")
+
     # Behavioural variants come from the replay the Model view already
     # ran; when the user skipped that replay there is nothing to regroup,
     # and the dashboard simply has no such axis.

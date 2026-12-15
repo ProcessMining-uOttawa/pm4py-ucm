@@ -1,8 +1,8 @@
 # Pseudonymising a log before sharing (#186)
 
 PM4Py-UCM makes analyses easy to share: bundles with the log inside, `.jucm`
-and BPMN files, the family report, dashboards and their brief for an
-external LLM, the hand-over network, the Python export. Most of them carry
+and BPMN files, the family report, dashboards, the hand-over network,
+the Python export. Most of them carry
 identifying data from the log: case IDs (claim, patient or citizen
 numbers), the names of the people who did the work (and, through the
 hand-over and cost views, how each of them performs), and case attributes
@@ -112,10 +112,26 @@ Save window before the download:
 **The step protects a file, not a way of working.** It covers the log the
 bundle carries and the settings that name its people. It does not vouch
 for everything a project can hold, today or after a later feature. To
-work on protected data, or to hand it on, the surer route is to export
-the filtered log (**Save… › Filtered event log**, with the step on) and
-open that file as a new log: everything made from it afterwards never saw
-the original.
+hand protected data on, the surer file is the filtered log itself
+(**Save… › Filtered event log**, with the step on).
+
+**Opening that file in the same session.** A cost model and a business
+calendar belong to the session, not to a log, and name people. When a log
+is taken after a protected one, they are **not carried over**: the new
+log starts without them, and the page says so. (With the privacy step
+off, they follow from one log to the next, as before; a project always
+sets its own.) Dashboards are kept in the browser per file, so the new
+file starts with none of yours.
+
+**Dashboards while the step is on.** The dashboards shown with the step
+on are still the ones you made on the original log: they are kept per
+file, not per filter. A filter, a segment or a title that names a person
+or a case is exported as it was written, by *Export HTML*, *Export all*,
+the session report and *Save definition*, and matches nothing on the
+protected data. The Dashboards view says so while the step is on. Check
+each dashboard before sharing a page, or build them on the exported
+filtered log opened as a new log. A separate set of dashboards for
+protected data is planned, not built.
 
 A **cost model and business calendar** in the bundle name the pseudonyms
 too: the rates, the calendars per role and resource, and the model's own
@@ -211,7 +227,7 @@ filtered cases, send the filtered log.
 | Python pipeline (`.py`, `.ipynb`) | none: it reads the original log | **real** names and rates of a cost model or a calendar | every setting |
 | Model files (`.jucm`, BPMN, SVG, PNG) | none per case: counts, times and costs per element | performers as the model shows them (pseudonyms when the step is on) | activity names |
 | Hand-over network (SVG, CSV) | none per case: counts and delays per pair | performers, as above | |
-| Dashboard page (`.html`) | every case's events and case attributes, encoded for the page, **without case IDs** | performers, as above | the dashboards |
+| Dashboard page (`.html`) | every case's events and case attributes, encoded for the page, **without case IDs**; **and the dashboards' own definitions as you wrote them** (filters, segments, titles) | performers in the data, as above; a name typed into a filter or a title is not rewritten | the dashboards |
 | Family report (`.html`) | none per case: statistics and variants per member | none | the attribute values that name the members |
 
 A page that carries every case (the dashboard page) can show small

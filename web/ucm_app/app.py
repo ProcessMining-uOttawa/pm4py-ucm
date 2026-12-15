@@ -935,6 +935,19 @@ _rail_now = _railui.rail(_railui.Inputs(version=_version,
         overlay_nodes_picked, prune_spec_wanted, replay_enabled,
         resource_attribute) = _rail_now
 _ss = st.session_state
+# Said once, on the page of the log just taken (see _accept_log_bytes).
+_dropped_settings = _ss.pop("_protected_settings_dropped", None)
+if _dropped_settings:
+    _what = " and ".join(
+        {"cfg_cost_model": "the cost model",
+         "cfg_calendar": "the business calendar"}[k]
+        for k in _dropped_settings)
+    st.info(
+        f"The log before this one was protected by the privacy step, so "
+        f"{_what} set for it "
+        f"{'were' if len(_dropped_settings) > 1 else 'was'} not carried "
+        "over: rates and shifts name people. Set them again for this log "
+        "if you need them.", icon=":material/shield_person:")
 
 
 # ---- View bar (V7, #187) ----------------------------------------------------

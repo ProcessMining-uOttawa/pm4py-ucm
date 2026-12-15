@@ -697,10 +697,12 @@ def _save_window(doc, dash_snapshot, _save_ctx):
                     "the original log; they stay in this browser)")
             if _out["people"]:
                 _n = _out["people"]
+                # Stored references, not people: a calendar kept inside
+                # the cost model repeats the project's assignments.
                 _parts.append(
-                    f"{_n} rate{'s' if _n != 1 else ''} or shift "
-                    f"assignment{'s' if _n != 1 else ''} naming someone "
-                    "who is not in the log")
+                    f"{_n} stored reference{'s' if _n != 1 else ''} (a "
+                    "rate or a shift assignment) to someone who is not in "
+                    "the log")
             if _parts:
                 st.caption(":material/visibility_off: Left out of this "
                            "bundle: " + "; ".join(_parts) + ".")
@@ -708,8 +710,10 @@ def _save_window(doc, dash_snapshot, _save_ctx):
                 ":material/info: The privacy step protects the log this "
                 "bundle carries and the settings that name its people. It "
                 "is not a guarantee for everything a project can hold. "
-                "To work on protected data, or to hand it on, export the "
-                "filtered log below and open that file as a new log.")
+                "To hand protected data on, the filtered log below is "
+                "the surer file. Opened here as a new log, it starts "
+                "without this log's cost model and calendar; dashboards "
+                "are kept per file, so it starts without yours too.")
         else:
             st.markdown("Self-contained: anyone can reopen it with "
                         "**Open…**. It ships the event data.")
