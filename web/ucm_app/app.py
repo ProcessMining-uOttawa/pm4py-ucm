@@ -91,6 +91,7 @@ from ucm_app import inputs as _inputs
 from ucm_app import guide_ui as _guideui
 from ucm_app import dashboards_ui as _dashui
 from ucm_app import organisation_ui as _orgui
+from ucm_app import quality_ui as _dqui
 from ucm_app.projects_ui import (  # noqa: F401
     _close_open_window,
     _open_dialog,
@@ -946,7 +947,8 @@ if ("log_bytes" in st.session_state
 _rail_now = _railui.rail(_railui.Inputs(version=_version,
         prerelease=_PRERELEASE))
 (_cost_detected, _log_cols, _min_support_disabled, _prune_drop, _rail_card,
-        _split_slot, _transforms_slot, clock, clock_calendar_json,
+        _split_slot, _transforms_slot, _quality_slot, clock,
+        clock_calendar_json,
         cost_columns, cost_model_dict, currency, decomposition_preset,
         log_cost_columns, min_support, noise_threshold, notation,
         overlay_edges, overlay_edges_picked, overlay_heat_scope,
@@ -2147,6 +2149,8 @@ except Exception:
     # advice of an earlier run on the same log.
     st.session_state.pop("_guide_facts_last", None)
     st.session_state.pop("_guide_facts_for", None)
+# Data quality (#348), under the log's card, with this run's facts.
+_dqui.draw(_quality_slot, _log_here, resource_attribute)
 # The tutorial's mission, when one is running (#296): above the view.
 try:
     _tutui.strip(st.session_state.get("_tut_facts_last") or {}, _tut_host)

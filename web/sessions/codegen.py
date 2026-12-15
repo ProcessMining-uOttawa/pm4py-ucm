@@ -146,8 +146,21 @@ def _numeric_stamps(raw):
     return pd.to_datetime(raw, unit=unit, utc=True, errors="coerce")
 
 
-def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
-    """Read the event log as a pm4py DataFrame (mirrors the web app loader)."""
+def _reported(log, report, profile=None):
+    """``log``, with the data-quality notes of its reading added to
+    ``report`` (a list) when one is given: what the reader left out or
+    changed, and what the log holds (the web app's *Data quality*)."""
+    if report is not None:
+        df = (log if isinstance(log, pd.DataFrame)
+              else pm4py.convert_to_dataframe(log))
+        report.extend(pm4py_ucm.data_quality_report(
+            df, profile, RESOURCE_ATTRIBUTE or None))
+    return log
+
+
+def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS, report=None):
+    """Read the event log as a pm4py DataFrame (mirrors the web app loader).
+    ``report``, a list, receives the data-quality notes of the reading."""
     log_path = str(log_path)
     if kind in TABLE_KINDS:
         if not csv_columns:
@@ -185,6 +198,11 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
         else:
             df = _read_table(log_path, kind, sheet, case_col,
                              (activity_col, role_col, resource_col))
+        # The raw table's profile, before it is changed: the rows the
+        # reading leaves out and the values it changes are counted on it.
+        profile = pm4py_ucm.profile_table(
+            df, case_col, activity_col, ts_col, role_col, resource_col,
+            start_col, dayfirst)
         def _stamps(raw):
             if pd.api.types.is_datetime64_any_dtype(raw):
                 return pd.to_datetime(raw, utc=True, errors="coerce")
@@ -196,9 +214,14 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
             stamps = pd.to_datetime(text, format="ISO8601", errors="coerce", utc=True)
             rest = stamps.isna() & raw.notna()
             if rest.any():
-                stamps[rest] = pd.to_datetime(text[rest], format="mixed",
-                                              errors="coerce", utc=True,
-                                              dayfirst=dayfirst)
+                more = pd.to_datetime(text[rest], format="mixed",
+                                      errors="coerce", utc=True,
+                                      dayfirst=dayfirst)
+                # One resolution for both parts, as the app does: pandas
+                # may give the two in s and in us.
+                if stamps.dtype != more.dtype:
+                    stamps = stamps.astype(more.dtype)
+                stamps[rest] = more
             return stamps
 
         # The start timestamp makes this an interval log: parsed like the
@@ -240,6 +263,12 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
             ts_col = renames.get(ts_col, ts_col)
         df = _format_keeping_ids(df, case_col, activity_col, ts_col,
                                  ("org:role", "org:resource"))
+        if not pd.api.types.is_datetime64_any_dtype(df["time:timestamp"]):
+            # pm4py leaves a column it cannot parse as text (time zones
+            # mixed, say): parse it here, as the app does, and leave out
+            # the rows whose time cannot be read.
+            df["time:timestamp"] = _stamps(df["time:timestamp"])
+            df = df[df["time:timestamp"].notna()]
         # The mapped source columns were COPIED into the canonical ones
         # (pm4py.format_dataframe keeps its inputs). A copy of the case id
         # under its own name (Ticket) outlived the privacy step, which
@@ -267,7 +296,7 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
                 df["start_timestamp"] = df["start_timestamp"].dt.tz_localize(None)
             else:
                 df["start_timestamp"] = df["start_timestamp"].dt.tz_convert(done.dt.tz)
-        return _coerce_str_object(df)
+        return _reported(_coerce_str_object(df), report, profile)
     data = Path(log_path).read_bytes()
     if kind == "zip" or (len(data) >= 2 and data[:2] == b"PK"):
         import zipfile
@@ -288,8 +317,8 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
         with tempfile.TemporaryDirectory() as td:
             target = Path(td) / "log.xes"
             target.write_bytes(member)
-            return pm4py.read_xes(str(target))
-    return pm4py.read_xes(log_path)
+            return _reported(pm4py.read_xes(str(target)), report)
+    return _reported(pm4py.read_xes(log_path), report)
 
 
 def apply_rename(df, rename_map):
@@ -1403,7 +1432,9 @@ def _run_fn(include_scenarios: bool, include_family: bool,
         '    """Load the log, apply the pre-mining transform, and reproduce '
         'every configured artifact into OUT_DIR."""',
         "    OUT_DIR.mkdir(parents=True, exist_ok=True)",
-        "    log = read_log(log_path)",
+        "    quality = []",
+        "    log = read_log(log_path, report=quality)",
+        "    print(pm4py_ucm.format_data_quality(quality))",
         "    log = apply_log_filters(log, FILTER_SPEC)",
         "    write_export_check(log)",
         "    ucm = run_model(log)",
@@ -1660,9 +1691,11 @@ def generate_notebook(
         _nb_md("## 1 · Load the event log"),
         _nb_code(
             "OUT_DIR.mkdir(parents=True, exist_ok=True)\n"
-            "log = read_log(DEFAULT_LOG)\n"
+            "quality = []\n"
+            "log = read_log(DEFAULT_LOG, report=quality)\n"
             "print(f\"Loaded {log['case:concept:name'].nunique():,} cases, \"\n"
             "      f\"{len(log):,} events.\")\n"
+            "print(pm4py_ucm.format_data_quality(quality))\n"
             "log.head()"),
         _nb_md("## 2 · Apply the pre-mining transform\n\nActivity renaming and "
                "the log filters, exactly as configured (a no-op when the "

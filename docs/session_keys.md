@@ -66,6 +66,23 @@ See [next_steps.md](next_steps.md); the interface is
 | `_guide_facts_last` | a log with its filter and columns | The facts computed under the view's title. | The script, on every run with a log. | `_guide_inline` (the panels of the views and of the windows). | Replaced on every run with a log; a run without one leaves the last in place. Removed, with `_guide_facts_for`, by a run whose facts cannot be computed. |
 | `_guide_facts_for` | a log with its filter and columns (it is their name) | What those facts are about: the filter, the log's hash and its column mapping (`guide.population`). | The script, with `_guide_facts_last`. | `_guide_inline`. A panel shows nothing when the open log is another one (a window drawn in the run that opens a log). The Split window's panel also wants the same filter and columns, and shows the verdict of the run it opens in: the advisor has just run, and the kept facts are those of the run before. | As `_guide_facts_last`. |
 
+## Data quality
+
+The expander under the log's card (#348),
+[`quality_ui.py`](../web/ucm_app/quality_ui.py). The notes themselves are
+not kept in the session: they come from the cached
+`logdata._data_quality`, keyed on the log's bytes, its kind, the whole
+column mapping and the performer attribute. Its buttons (`dq_<code>`,
+`dq_card_<rule>`) hold nothing; a remedy's button sets what the Next
+steps card it borrows sets (`guide_ui._leave_and_do`), and the columns
+button sets `_cols_requested`.
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `_dq_seen` | a log (it holds hashes) | The hashes of the logs whose report was shown in this session: a set. | `quality_ui.expanded_for` only. | The same. | The session; never reset. |
+| `_dq_for` | a log (it is the hash) | The log the report was last drawn for. | `quality_ui.expanded_for` only. | The same, to tell a new visit from a rerun. | Replaced when the report is drawn for another log. |
+| `_dq_expanded` | the visit to the log in `_dq_for` | Whether the report opens: true on the first visit to a log in the session, false when it is opened again. | `quality_ui.expanded_for` only. | `quality_ui.panel`. | As `_dq_for`. |
+
 ## The Filters window
 
 [`filterwin_ui.py`](../web/ucm_app/filterwin_ui.py) (#312), beside its

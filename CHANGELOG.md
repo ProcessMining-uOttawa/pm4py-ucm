@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — a data-quality report when a log is opened (#348)
+
+- **Data quality, under the log's card.** What reading the log did to it,
+  one line per note with its count: rows left out for want of a case id,
+  an activity or a readable timestamp; case ids kept as text; timestamps
+  in several time zones; dates such as 03/06/2024 read month-first or
+  day-first; starts after their completion or missing; fractions of a
+  second; columns read under the standard names, and file columns of a
+  standard name that the mapping drops or replaces. Then what the log
+  holds: rows that repeat an earlier row exactly, an activity's start
+  recorded as a row of its own, back-to-back repeats, overlapping
+  activities, and events without a performer when a performer attribute
+  is chosen. The expander opens the first time a log is opened in the
+  session and stays available afterwards; with nothing to report it says
+  the log was read as is (requested by a user of a release candidate).
+  Where a filter is the remedy, the note has the button of the Next steps
+  card that applies it; *Keep complete cases* and *Merge near-duplicate
+  activities* follow the notes when they apply. The counts are taken
+  while the log is read, on the whole log, and cached with it.
+- **`pm4py_ucm.profile_table`, `pm4py_ucm.data_quality_report` and
+  `pm4py_ucm.format_data_quality`**: the same report in Python. The
+  exported pipeline prints it after reading the log (`read_log(...,
+  report=[...])`), and its notebook shows it under *Load the event log*.
+
+### Fixed — the exported pipeline reads mixed time zones
+
+- **A table whose timestamps pm4py cannot parse in one go** (time zones
+  mixed, or day-first stamps with fractions of a second) made the
+  exported pipeline stop with "the dataframe should (at least) contain a
+  column of type date", where the app read it. The pipeline now parses
+  such a column as the app does, and leaves out the rows whose time
+  cannot be read.
+
 ### Changed — a wait is never negative
 
 - **When two activities overlap in a case, the wait between them is 0.**

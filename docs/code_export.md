@@ -60,7 +60,7 @@ the constants is hand-written, below:
 
 | Session config | Emitted code |
 |---|---|
-| `LogRef` (name, kind, CSV columns) | `DEFAULT_LOG`, `LOG_KIND`, `CSV_COLUMNS` and an inlined `read_log(...)` — XES, zipped XES or CSV, sniffing encoding and delimiter as the app does |
+| `LogRef` (name, kind, CSV columns) | `DEFAULT_LOG`, `LOG_KIND`, `CSV_COLUMNS` and an inlined `read_log(...)` — XES, zipped XES or CSV, sniffing encoding and delimiter as the app does. `read_log(..., report=notes)` fills `notes` with the data-quality report of the reading (`pm4py_ucm.profile_table` on the raw table, then `pm4py_ucm.data_quality_report`, #348), and `run()` prints it with `format_data_quality`: the notes of the app's *Data quality* expander |
 | `filter_spec` (incl. `rename_map`, `attr_expr`) | inlined `apply_log_filters(log, FILTER_SPEC)` (see §6a) |
 | `split_attribute` | when set, `run_model` calls `discover_ucm_by_attribute(log, SPLIT_ATTRIBUTE, …)` instead of mining one tree |
 | `noise_threshold`, `notation`, `decomposition` | `pm4py.discover_process_tree_inductive(log, noise_threshold=…)`, then `discover_ucm_inductive(log, parameters={"process_tree": tree, …}, decomposition=…)`; `notation` is the `style=` of every render |

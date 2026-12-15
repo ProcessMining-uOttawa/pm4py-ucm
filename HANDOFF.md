@@ -316,7 +316,14 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   holds the journey back: a stage is "next" while one of its cards
   applies) and the repeats card's "same time as the event before" count.
   A fuller data-quality report (what the reader dropped or changed) is
-  #348, not built. From the recheck of the same day: **what overlaps is
+  #348: the *Data quality* expander under the log's card
+  (`ucm_app/quality_ui.py`; the notes are the library's
+  `util/data_quality.py`, which the exported pipeline prints too). The
+  raw table is profiled inside `_read_log_for_scenarios(..., profile)`,
+  before `_format_csv_df` changes it; `logdata._read_log_and_profile`
+  caches both, `_load_log_df` is now a plain wrapper over it. A remedy
+  is the button of a Next steps card of context `quality`
+  (`guide.PANELS`); the overlap count is `overlap_successions` for both. From the recheck of the same day: **what overlaps is
   read from the instants, the delay from the clock** (a closed period
   maps two instants to one working second); **an event without a usable
   start gives no wait** anywhere (hand-over fell back to the completion;

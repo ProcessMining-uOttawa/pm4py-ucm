@@ -96,6 +96,11 @@ from .util.case_filters import (  # noqa: E402
     filter_trace_length,
 )
 from .util.repeats import collapse_repeats, repeat_summary  # noqa: E402
+from .util.data_quality import (  # noqa: E402
+    data_quality_report,
+    format_data_quality,
+    profile_table,
+)
 from .util.privacy import pseudonymise, export_check  # noqa: E402
 from .util.wide import (  # noqa: E402
     wide_layout,
@@ -133,6 +138,9 @@ __all__ = [
     "filter_cases_without",
     "collapse_repeats",
     "repeat_summary",
+    "profile_table",
+    "data_quality_report",
+    "format_data_quality",
     "pseudonymise",
     "export_check",
     "wide_to_long",
