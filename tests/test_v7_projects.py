@@ -453,3 +453,49 @@ def test_a_pin_waiting_for_one_project_is_not_made_in_the_next(cases):
     assert _pin_in_the_page(at) is None
     assert "pending_pin" not in at.session_state
 
+
+# ---- the Scenarios view (#313) --------------------------------------------------
+
+def _on_view(at, view, name, data, **config):
+    doc = ProjectDoc(LogRef("upload", name, "csv", "", COLS),
+                     dict(config, active_view=view))
+    loaded, (lname, payload) = load(save_bundle(doc, name, data))
+    at.session_state["pending_project"] = dict(
+        config=loaded.config, log_bytes=payload, log_name=lname,
+        log_source="upload", csv_columns=loaded.log.csv_columns)
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["view"] == view
+    return at
+
+
+def _two_variants(n, second="C"):
+    rows = ["case,step,end,worker,start"]
+    for i in range(1, n + 1):
+        for j, step in enumerate(("A", "B") if i % 3 else ("A", second)):
+            rows.append(f"c{i:02d},{step},2026-03-02 1{j}:30,River,"
+                        f"2026-03-02 1{j}:00")
+    return ("\n".join(rows) + "\n").encode()
+
+
+def test_the_scenarios_view_synthesizes_on_the_log_it_is_handed():
+    """The view left the script with its synthesis (#313). A result is
+    kept with what it was computed from: another log in the same session
+    shows none of the first one's scenarios."""
+    at = _harness()
+    _on_view(at, "Scenarios", "first.csv", _two_variants(9))
+    assert "synth_result" not in at.session_state
+    at.button(key="run_synth").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    first = at.session_state["synth_result"]
+    assert first["n_sequence_variants"] == 2
+    assert any(t.label.endswith("Simulation") for t in at.tabs)
+    kept = at.session_state["synth_fp"]
+    _on_view(at, "Scenarios", "second.csv", _two_variants(9, second="X"))
+    # Nothing of the first log is shown, and its result is not this one's.
+    assert not at.tabs
+    assert "synth_result" not in at.session_state
+    at.button(key="run_synth").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["synth_fp"] != kept
+
