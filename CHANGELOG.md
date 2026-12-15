@@ -17,9 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   second; columns read under the standard names, and file columns of a
   standard name that the mapping drops or replaces. Then what the log
   holds: rows that repeat an earlier row exactly, an activity's start
-  recorded as a row of its own, back-to-back repeats, overlapping
+  recorded as a row of its own beside a completion of the same activity
+  in the same case (a start with no such completion is said apart, with
+  nothing offered to merge it), back-to-back repeats, overlapping
   activities, and events without a performer when a performer attribute
-  is chosen. The expander opens the first time a log is opened in the
+  is chosen (several attributes separated by commas, as in the
+  performer setting, so a column named `Assigned To` is one). The expander opens the first time a log is opened in the
   session and stays available afterwards; with nothing to report it says
   the log was read as is (requested by a user of a release candidate).
   Where a filter is the remedy, the note has the button of the Next steps
@@ -30,8 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `pm4py_ucm.format_data_quality`**: the same report in Python. The
   exported pipeline prints it after reading the log (`read_log(...,
   report=[...])`), and its notebook shows it under *Load the event log*.
+  Without `report` it skips the raw profile: the report costs about a
+  third more time to read a log with long, mostly unique timestamps
+  (`tools/benchmark.py --quality`, and its new `long-stamps` shape). The
+  tutorial notebook has an exercise on it.
 
-### Fixed — the exported pipeline reads mixed time zones
+### Fixed — the exported pipeline reads timestamps as the app does
 
 - **A table whose timestamps pm4py cannot parse in one go** (time zones
   mixed, or day-first stamps with fractions of a second) made the
@@ -39,6 +46,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   column of type date", where the app read it. The pipeline now parses
   such a column as the app does, and leaves out the rows whose time
   cannot be read.
+- **One policy for both readers** (`pm4py_ucm.util.timestamps`), from a
+  review of the above: the pipeline dropped every stamp it could not
+  read, where the app refuses a column in which fewer than half of the
+  values read as dates, so a rerun on a changed file could quietly
+  analyse a third of its events; it now refuses the mapping, naming the
+  column, as the app does, for the start column too. The app, with
+  *Day-first dates* ticked, read **numeric** stamps (epochs, Excel serial
+  days) as text and lost them all; day-first now changes ambiguous text
+  dates only. With day-first ticked the app also kept a column where
+  most stamps did not read; it is refused like any other. Both readers
+  give the same events and notes on every pair of eight kinds of stamp
+  (`tests/test_csv_timestamp_mapping.py`).
+- **The hand-over network read a performer attribute with a space in its
+  name** (`Assigned To`) as two missing attributes and found no
+  performers. Attributes are separated by commas, as in the app's
+  performer setting; a whitespace-separated list still reads when its
+  names are columns of the log.
 
 ### Changed — a wait is never negative
 

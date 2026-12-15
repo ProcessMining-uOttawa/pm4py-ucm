@@ -134,18 +134,6 @@ def _format_keeping_ids(df, case_col, activity_col, ts_col, ids=()):
     return df
 
 
-def _numeric_stamps(raw):
-    """A numeric column as timestamps: Excel serial days below 300000
-    (the app's rule), else an epoch with the unit guessed from its size."""
-    peak = float(pd.to_numeric(raw, errors="coerce").abs().max())
-    if peak < 3e5:
-        return pd.to_datetime(raw, unit="D", origin="1899-12-30", utc=True,
-                              errors="coerce")
-    unit = ("s" if peak < 1e11 else "ms" if peak < 1e14
-            else "us" if peak < 1e17 else "ns")
-    return pd.to_datetime(raw, unit=unit, utc=True, errors="coerce")
-
-
 def _reported(log, report, profile=None):
     """``log``, with the data-quality notes of its reading added to
     ``report`` (a list) when one is given: what the reader left out or
@@ -200,47 +188,35 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS, report=None):
                              (activity_col, role_col, resource_col))
         # The raw table's profile, before it is changed: the rows the
         # reading leaves out and the values it changes are counted on it.
-        profile = pm4py_ucm.profile_table(
+        # Taken only when the caller asks for the report.
+        profile = (pm4py_ucm.profile_table(
             df, case_col, activity_col, ts_col, role_col, resource_col,
-            start_col, dayfirst)
-        def _stamps(raw):
-            if pd.api.types.is_datetime64_any_dtype(raw):
-                return pd.to_datetime(raw, utc=True, errors="coerce")
-            if pd.api.types.is_numeric_dtype(raw):
-                return _numeric_stamps(raw)
-            # ISO stamps first (dateutil would apply day-first to those
-            # too and return 6 March for 2024-06-03), then the rest.
-            text = raw.astype(str).str.strip()
-            stamps = pd.to_datetime(text, format="ISO8601", errors="coerce", utc=True)
-            rest = stamps.isna() & raw.notna()
-            if rest.any():
-                more = pd.to_datetime(text[rest], format="mixed",
-                                      errors="coerce", utc=True,
-                                      dayfirst=dayfirst)
-                # One resolution for both parts, as the app does: pandas
-                # may give the two in s and in us.
-                if stamps.dtype != more.dtype:
-                    stamps = stamps.astype(more.dtype)
-                stamps[rest] = more
-            return stamps
+            start_col, dayfirst) if report is not None else None)
+        # Timestamps are read by the web app's policy, shared with it:
+        # numbers are Excel serials or epochs, text is ISO-8601 first and
+        # then day-first or month-first, and a column where fewer than half
+        # of the values read as dates is refused, not quietly cut down.
+        from pm4py_ucm.util.timestamps import read_timestamps
 
         # The start timestamp makes this an interval log: parsed like the
         # completion and written to the column the engines read. The mapping
         # is authoritative, so an unmapped start_timestamp column is dropped.
         starts = None
         if start_col:
-            starts = _stamps(df[start_col])
+            starts = read_timestamps(df[start_col], dayfirst, start_col,
+                                     "start timestamp")
             if start_col not in (case_col, activity_col, role_col, resource_col):
                 del df[start_col]
         if "start_timestamp" in df.columns and ts_col != "start_timestamp":
             del df["start_timestamp"]
         if starts is not None:
             df["start_timestamp"] = starts
-        if ts_col in df.columns and (
+        if ts_col in df.columns and \
+                not pd.api.types.is_datetime64_any_dtype(df[ts_col]) and (
                 dayfirst or pd.api.types.is_numeric_dtype(df[ts_col])):
             # Day-first text, or an Excel serial / epoch column, which
             # pm4py's format_dataframe would leave as numbers.
-            df[ts_col] = _stamps(df[ts_col])
+            df[ts_col] = read_timestamps(df[ts_col], dayfirst, ts_col)
         # Map role/resource to org:role / org:resource BEFORE format_dataframe:
         # format_dataframe writes the canonical concept:name / case:concept:name
         # / time:timestamp by dropping any same-named column, so a source column
@@ -267,7 +243,8 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS, report=None):
             # pm4py leaves a column it cannot parse as text (time zones
             # mixed, say): parse it here, as the app does, and leave out
             # the rows whose time cannot be read.
-            df["time:timestamp"] = _stamps(df["time:timestamp"])
+            df["time:timestamp"] = read_timestamps(df["time:timestamp"],
+                                                   dayfirst, ts_col)
             df = df[df["time:timestamp"].notna()]
         # The mapped source columns were COPIED into the canonical ones
         # (pm4py.format_dataframe keeps its inputs). A copy of the case id

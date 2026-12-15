@@ -4,6 +4,7 @@ synthetic logs of several shapes (#266).
     python tools/benchmark.py                       # every default shape
     python tools/benchmark.py --shapes tiny wide    # some of them
     python tools/benchmark.py --scale 4             # four times the cases
+    python tools/benchmark.py --shapes long-stamps --quality   # with the report
     python tools/benchmark.py --baseline docs/benchmark-reference.csv
     python tools/benchmark.py --list
 
@@ -41,13 +42,20 @@ columns. Each shape stresses one of them (see ``SHAPES``).
 the first pass in that process, imports included; ``warm`` is the median
 of the next ``--repeat`` passes over the same file.
 
+**Data quality.** ``--quality`` reads the log as the app does, with its
+data-quality report (#348): the raw table is profiled and the notes are
+taken, in the ``open`` stage. Without it the exported reader skips both,
+as a script that does not ask for the report does. The ``long-stamps``
+shape, with long and mostly unique timestamp strings, is the one where
+that profile costs most.
+
 **Columns of the result** (one row per shape, state and stage):
 ``wall_s`` elapsed seconds; ``cpu_s`` CPU seconds of the Python process
 (Graphviz' ``dot`` runs as a child and is not in it); ``peak_rss_mb`` the
 process's peak resident memory when the stage ended (a high-water mark:
 it never goes down within a run); then the log's size (``events``,
 ``cases``, ``variants``, ``activities``, ``attributes``), the ``clock``,
-and the versions. Compare runs made on **one machine** only.
+``quality`` (``on`` with ``--quality``) and the versions. Compare runs made on **one machine** only.
 """
 from __future__ import annotations
 
@@ -78,15 +86,22 @@ SHAPES = {
     "wide": (5000, "few", 40,
              "the same cases with forty attribute columns: readers, the "
              "privacy step, the export check"),
+    "long-stamps": (5000, "few", 2,
+                    "the few-variants log with long, mostly unique "
+                    "timestamps (seconds, microseconds, a zone): the "
+                    "timestamp reading, and the data-quality profile with "
+                    "--quality"),
 }
+#: Shapes whose timestamps are written long: 2025-01-06T09:00:12.345678+01:00.
+LONG_STAMPS = {"long-stamps"}
 DEFAULT_SHAPES = ("few-variants", "many-variants", "wide")
 STAGES = ("import", "open", "filter", "check", "model", "save", "total")
 #: What makes two rows the same job: compared before their times are.
 WORKLOAD = ("events", "cases", "variants", "activities", "attributes",
-            "clock")
+            "clock", "quality")
 FIELDS = ("shape", "state", "stage", "wall_s", "cpu_s", "peak_rss_mb",
           "events", "cases", "variants", "activities", "attributes",
-          "clock", "repeat", "python", "platform", "cpus", "pm4py_ucm",
+          "clock", "quality", "repeat", "python", "platform", "cpus", "pm4py_ucm",
           "pm4py", "pandas", "numpy", "graphviz", "date")
 
 #: The log's columns as the Open window would map them: case, activity,
@@ -98,13 +113,15 @@ LOG_NAME = "benchmark.csv"
 # ---- the synthetic log -------------------------------------------------------
 
 def make_log(path: Path, cases: int, variety: str, width: int,
-             seed: int = 266) -> None:
+             seed: int = 266, long_stamps: bool = False) -> None:
     """Write a synthetic claims-like log, deterministic for its arguments.
 
     ``few``: one order for the three checks, a rare extra step, no rework
     (a handful of variants). ``many``: the checks in any order, three
     optional steps, up to three rounds of rework, two endings (hundreds).
     ``width`` adds that many case attributes, half text, half numbers.
+    ``long_stamps`` writes each time to the microsecond with a zone, so
+    nearly every timestamp string is a value of its own.
     """
     rng = random.Random(seed)
     many = variety == "many"
@@ -117,6 +134,13 @@ def make_log(path: Path, cases: int, variety: str, width: int,
     people = {r: [f"{r} {i}" for i in range(1, 6)] for r in set(roles.values())}
     extra = [f"attr_{i:02d}" for i in range(width)]
     t0 = datetime(2025, 1, 6, 9, 0)
+
+    def stamp(t):
+        if not long_stamps:
+            return t.strftime("%Y-%m-%d %H:%M")
+        t = t.replace(second=rng.randint(0, 59),
+                      microsecond=rng.randint(0, 999999))
+        return t.strftime("%Y-%m-%dT%H:%M:%S.%f") + "+01:00"
     with path.open("w", newline="", encoding="utf-8") as fh:
         out = csv.writer(fh)
         out.writerow(["case", "activity", "start", "end", "role", "resource",
@@ -158,8 +182,7 @@ def make_log(path: Path, cases: int, variety: str, width: int,
                 role = roles[act]
                 out.writerow(
                     [f"CLM-{100000 + c}", act,
-                     start.strftime("%Y-%m-%d %H:%M"),
-                     end.strftime("%Y-%m-%d %H:%M"), role,
+                     stamp(start), stamp(end), role,
                      rng.choice(people[role])] + case_attrs)
 
 
@@ -225,9 +248,10 @@ def peak_rss_mb() -> float:
         return info.PeakWorkingSetSize / (1024 * 1024)
 
 
-def worker(here: Path, repeat: int) -> None:
+def worker(here: Path, repeat: int, quality: bool = False) -> None:
     """Run the stages in this (fresh) process: once cold, then ``repeat``
-    times warm. One JSON object per measured stage on stdout."""
+    times warm. One JSON object per measured stage on stdout. With
+    ``quality`` the log is read with its data-quality report."""
     wall0, cpu0 = time.perf_counter(), time.process_time()
     import runpy
 
@@ -255,7 +279,9 @@ def worker(here: Path, repeat: int) -> None:
          time.process_time() - cpu0)
 
     def open_():
-        keep["raw"] = ns["read_log"](str(here / LOG_NAME))
+        notes = [] if quality else None
+        keep["raw"] = ns["read_log"](str(here / LOG_NAME), report=notes)
+        keep["notes"] = notes
 
     def filter_():
         keep["log"] = ns["apply_log_filters"](keep["raw"], ns["FILTER_SPEC"])
@@ -337,7 +363,7 @@ def environment() -> dict:
 
 
 def run_shape(name: str, scale: float, repeat: int, clock: str,
-              keep: Path = None) -> list:
+              keep: Path = None, quality: bool = False) -> list:
     """Generate ``name``'s log and project, run them in a fresh process,
     and return the rows (cold, and the median of the warm passes)."""
     cases, variety, width, _about = SHAPES[name]
@@ -347,7 +373,8 @@ def run_shape(name: str, scale: float, repeat: int, clock: str,
     with tempfile.TemporaryDirectory() as tmp:
         here = Path(keep) / name if keep else Path(tmp)
         here.mkdir(parents=True, exist_ok=True)
-        make_log(here / LOG_NAME, cases, variety, width)
+        make_log(here / LOG_NAME, cases, variety, width,
+                 long_stamps=name in LONG_STAMPS)
         doc = project(clock)
         (here / "project.json").write_text(
             json.dumps(doc.to_dict()), encoding="utf-8")
@@ -357,7 +384,8 @@ def run_shape(name: str, scale: float, repeat: int, clock: str,
             encoding="utf-8")
         proc = subprocess.run(
             [sys.executable, str(Path(__file__).resolve()), "--worker",
-             str(here), "--repeat", str(repeat)],
+             str(here), "--repeat", str(repeat)]
+            + (["--quality"] if quality else []),
             capture_output=True, text=True, encoding="utf-8", cwd=str(here),
             env=dict(os.environ, PYTHONPATH=str(ROOT),
                      PYTHONIOENCODING="utf-8"))
@@ -388,6 +416,7 @@ def run_shape(name: str, scale: float, repeat: int, clock: str,
                 "peak_rss_mb": round(max(
                     m["peak_rss_mb"] for m in got), 1),
                 "repeat": len(got), "clock": clock,
+                "quality": "on" if quality else "off",
                 **{k: log.get(k, "") for k in (
                     "events", "cases", "variants", "activities",
                     "attributes")}})
@@ -513,6 +542,9 @@ def main(argv=None) -> int:
     ap.add_argument("--max-ratio", type=float,
                     help="with --baseline: exit 1 when a stage's wall time "
                          "is more than this many times the baseline's")
+    ap.add_argument("--quality", action="store_true",
+                    help="read the log with its data-quality report, as "
+                         "the app does (timed in the open stage)")
     ap.add_argument("--keep", help="keep each shape's log, project and "
                                    "outputs in this folder")
     ap.add_argument("--list", action="store_true",
@@ -520,7 +552,7 @@ def main(argv=None) -> int:
     ap.add_argument("--worker", help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     if args.worker:
-        worker(Path(args.worker), args.repeat)
+        worker(Path(args.worker), args.repeat, args.quality)
         return 0
     if args.list:
         for name, (cases, variety, width, about) in SHAPES.items():
@@ -534,7 +566,8 @@ def main(argv=None) -> int:
     for name in args.shapes:
         print(f"[benchmark] {name} ...", file=sys.stderr, flush=True)
         rows += [{**r, **env} for r in run_shape(
-            name, args.scale, max(0, args.repeat), args.clock, args.keep)]
+            name, args.scale, max(0, args.repeat), args.clock, args.keep,
+            args.quality)]
     write_csv(Path(args.out), rows)
     print(table(rows))
     print(f"\nWall seconds per stage; {args.out} has CPU time, memory and "

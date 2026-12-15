@@ -47,3 +47,30 @@ def name_keys(values):
     """:func:`name_key` for each of ``values``: an object array."""
     import numpy as np
     return np.array([name_key(v) for v in values], dtype=object)
+
+
+def attribute_names(spec, columns=None) -> list:
+    """The attribute names a performer setting names, in order.
+
+    The web app's convention (``ucm_app.constants._performer_names``): one
+    name, or several separated by **commas**, so a column whose name holds
+    a space (``Assigned To``) is one attribute. A part with spaces that is
+    not one of ``columns`` (when given) while some of its words are is read
+    as a whitespace-separated list, as the APIs that documented one always
+    did (``"org:resource org:role"``). A list or tuple is taken as given."""
+    if spec is None:
+        return []
+    if not isinstance(spec, str):
+        return [str(a) for a in spec]
+    have = None if columns is None else {str(c) for c in columns}
+    out = []
+    for part in (p.strip() for p in spec.split(",")):
+        if not part:
+            continue
+        words = part.split()
+        if have is not None and part not in have and len(words) > 1 \
+                and any(w in have for w in words):
+            out.extend(words)
+        else:
+            out.append(part)
+    return out

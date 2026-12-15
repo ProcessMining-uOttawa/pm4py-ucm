@@ -12,10 +12,12 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 
 - Open an event log and read its three numbers: cases, events and activities.
 - Say what a case, an event and an activity are in the log at hand.
+- Read what reading a log left out or changed before trusting its numbers.
 
 | Where | What | Relationship |
 | --- | --- | --- |
 | In the app | Open the claims sample (`open_sample`) | |
+| Notebook | `ex-main-quality-q` in [pm4py_ucm_tutorial.ipynb](../demo/pm4py_ucm_tutorial.ipynb) | extension |
 
 ### Tables that are not event logs
 
@@ -268,9 +270,10 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 - **Ask the split advisor** `split_advisor` (`families`)
 - **Split the model by an attribute** `split_by` (`families`)
 
-### In a notebook only (8)
+### In a notebook only (9)
 
 - **Keep the complete cases** `complete_cases` (`filtering`)
+- **Read what reading a log left out or changed** `data_quality` (`opening`)
 - **Tell removing events from removing cases** `filter-events-or-cases` (`filtering`)
 - **Prune infrequent paths** `drop_infrequent` (`fit-and-noise`)
 - **Price work with hourly rates** `price_work` (`costs`)
@@ -279,9 +282,8 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 - **Read the export check** `export-check` (`privacy`)
 - **Send a project with its log** `bundle` (`projects`)
 
-### Explained in a document, not exercised (8)
+### Explained in a document, not exercised (7)
 
-- **Read what reading a log left out or changed** `data_quality`: [data_quality.md](../docs/data_quality.md)
 - **Check who may do what against who did it** `authorisation`: [metrics.md](../docs/metrics.md)
 - **Define a metric of your own** `custom_metric`: [dashboards.md](../docs/dashboards.md)
 - **Carry dashboards with a project** `dashboards-travel`: [sessions.md](../docs/sessions.md)

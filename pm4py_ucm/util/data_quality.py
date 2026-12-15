@@ -199,17 +199,32 @@ def _duplicates(log_df) -> int:
         return int(d.astype(str).duplicated().sum())
 
 
-def _lifecycle_starts(log_df) -> int:
-    """Rows that record an activity's start as an event of its own: a
-    ``lifecycle:transition`` of ``start`` in a log that also has
-    ``complete`` rows."""
+def _lifecycle_starts(log_df) -> Tuple[int, int]:
+    """Rows that record an activity's start as an event of its own (a
+    ``lifecycle:transition`` of ``start``, in a log that also has
+    ``complete`` rows), as ``(paired, unpaired)``.
+
+    A start is *paired* when a completion of the same activity in the same
+    case can stand beside it: per case and activity, as many starts as there
+    are completions. Only those may record one piece of work twice. A start
+    in one case and a completion in another are unrelated work; without the
+    case and activity columns no start is called paired."""
     col = "lifecycle:transition"
     if col not in log_df.columns:
-        return 0
+        return 0, 0
     t = log_df[col].astype(str).str.strip().str.lower()
-    if not (t == "complete").any():
-        return 0
-    return int((t == "start").sum())
+    is_start, is_done = t == "start", t == "complete"
+    if not is_done.any() or not is_start.any():
+        return 0, 0
+    starts = int(is_start.sum())
+    if not {_CASE, _ACT} <= set(log_df.columns):
+        return 0, starts
+    import pandas as pd
+    keys = [log_df[_CASE].astype(str), log_df[_ACT].astype(str)]
+    flags = pd.DataFrame({"s": is_start.astype(int), "c": is_done.astype(int)})
+    per = flags.groupby(keys, sort=False).sum()
+    paired = int(per[["s", "c"]].min(axis=1).sum())
+    return paired, starts - paired
 
 
 def _reading_notes(p: TableProfile, log_df) -> List[DataQualityNote]:
@@ -297,8 +312,8 @@ def data_quality_report(log_df, profile: Optional[TableProfile] = None,
     given) and what the log itself holds that a reader should know before
     mining (exact duplicate rows, start and end rows, back-to-back repeats,
     overlapping activities, events without a performer when ``performer``
-    names the performer attribute: a name, several separated by commas, or
-    a list; an event lacks a performer when it has none of them). An empty
+    names the performer attribute: a name (spaces allowed), several
+    separated by commas, or a list; an event lacks a performer when it has none of them). An empty
     list: the log was read as is.
     """
     import pandas as pd
@@ -342,14 +357,22 @@ def data_quality_report(log_df, profile: Optional[TableProfile] = None,
             "duplicate_rows",
             f"{_n(dup)} {_s(dup, 'row repeats', 'rows repeat')} an earlier "
             "row exactly, in every column.", dup, "repeated_events"))
-    starts = _lifecycle_starts(log_df)
-    if starts:
+    paired, unpaired = _lifecycle_starts(log_df)
+    if paired:
         notes.append(DataQualityNote(
             "start_end_rows",
-            f"{_n(starts)} {_s(starts, 'row records', 'rows record')} an "
+            f"{_n(paired)} {_s(paired, 'row records', 'rows record')} an "
             "activity's start as an event of its own (lifecycle start), "
-            "beside its completion: each such activity counts twice.",
-            starts, "repeated_events"))
+            "beside a completion of the same activity in the same case: "
+            "if the two record one piece of work, it counts as two events.",
+            paired, "repeated_events"))
+    if unpaired:
+        notes.append(DataQualityNote(
+            "unpaired_starts",
+            f"{_n(unpaired)} {_s(unpaired, 'row records', 'rows record')} "
+            "an activity's start (lifecycle start) with no completion of "
+            "that activity in the same case left to pair it with: each is "
+            "read as an event of its own.", unpaired))
     if {_CASE, _ACT, _TS} <= set(log_df.columns):
         from .repeats import repeat_summary
         try:
@@ -373,8 +396,10 @@ def data_quality_report(log_df, profile: Optional[TableProfile] = None,
                 f"In {_n(ov)} {_s(ov, 'succession', 'successions')} an "
                 "activity started before the one before it ended: that "
                 "wait counts as 0.", ov))
-    attrs = ([a for a in re.split(r"[,\s]+", performer) if a]
-             if isinstance(performer, str) else list(performer or ()))
+    # Comma-separated, as the app's performer setting: a column name may
+    # hold spaces (``Assigned To``).
+    from .names import attribute_names
+    attrs = attribute_names(performer or None, log_df.columns)
     if attrs:
         names = " / ".join(f"`{a}`" for a in attrs)
         have = [a for a in attrs if a in log_df.columns]
