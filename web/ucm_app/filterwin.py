@@ -508,3 +508,17 @@ def dashboards_key(file_hash: str, committed, csv_columns=None) -> str:
         "utf-8")).hexdigest()[:12]
     return f"{file_hash}-p{mark}"
 
+
+def definition_scope(dashboards_key: str) -> str:
+    """The mark a dashboard definition saved on protected data carries.
+
+    Opaque and versioned: a digest of the dashboards' key
+    (:func:`dashboards_key`), so the file names neither the log's hash nor
+    the privacy settings. The caller decides that the data is protected
+    (the key differs from the file's hash) and passes the mark to the
+    page; the page never reads the key's format. Two definitions carry the
+    same mark when they were made on the same file under the same privacy
+    settings and column mapping (#353)."""
+    digest = hashlib.sha256(
+        f"pm4py-ucm:dashboards:{dashboards_key}".encode("utf-8")).hexdigest()
+    return f"v1:{digest[:24]}"

@@ -59,7 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   step on, the view opens on a new set and says so; yours are kept and
   come back when the step is off. A project opened with the step on
   restores only dashboards that were saved from that same protected
-  data. Found by two rechecks of the release fixes (#353).
+  data. **A definition file loaded in the page (*Load definition*) is
+  checked the same way**: on protected data it loads only if it was
+  saved on that same protected data, and a definition from the original
+  log, an older file, or another mapping leaves the dashboard as it was
+  and says why (it reported a successful load, then selected River's
+  cases for a filter on *Resource 1*). Without the privacy step,
+  definitions load on any log as before. Found by three rechecks of the
+  release fixes (#353).
 - **A dashboard date filter missed cases before 1970 or after 2106**: a
   case's start was kept in a form that wraps around outside those years.
 - **A start a fraction of a second after its own end** (a rounding in

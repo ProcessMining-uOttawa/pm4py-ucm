@@ -762,6 +762,10 @@ export class Dashboard {
   downloadDefinition() {
     const def = {
       pm4pyUcmDashboard: 1,
+      // Protected data only (#353): the host's opaque mark of the data
+      // this was made on. A plain definition stays portable, unmarked.
+      ...(this.opts.definitionScope
+        ? { dataScope: this.opts.definitionScope } : {}),
       name: this.name,
       log: this.table.logName,
       specs: this.exportSpecs(),
@@ -826,6 +830,18 @@ export class Dashboard {
       return;
     }
 
+    // A definition belongs to the data it was made on (#353). On protected
+    // data its filters and titles may name real people, or a pseudonym
+    // that is someone else's real name, so only a definition made on the
+    // same protected data is applied; anything else leaves the dashboard
+    // as it is. The host passes the mark; the page never derives it.
+    const scope = this.opts.definitionScope || "";
+    const fromScope = typeof def.dataScope === "string" ? def.dataScope : "";
+    if (scope !== fromScope) {
+      this._refuseDefinition(scope, fromScope);
+      return;
+    }
+
     const stamp = Date.now().toString(36);
     const specs = def.specs.map((s, i) => {
       const c = JSON.parse(JSON.stringify(s));
@@ -837,7 +853,8 @@ export class Dashboard {
       .map((s) => ({ spec: s, refs: E.unboundRefs(s, this.table) }))
       .filter((u) => u.refs.activities.length || u.refs.attributes.length);
 
-    const sameLog = def.log && def.log === this.table.logName;
+    // Same protected data → its filters apply; otherwise by the log's name.
+    const sameLog = !!scope || (def.log && def.log === this.table.logName);
     const filters = sameLog ? (def.filters || []).slice() : [];
     const droppedFilters = sameLog ? 0 : (def.filters || []).length;
 
@@ -851,6 +868,33 @@ export class Dashboard {
     this.render();
 
     this._reportLoad(specs.length, unbound, droppedFilters, def.log);
+  }
+
+  /** Say why a definition was not applied, and leave everything as is. */
+  _refuseDefinition(scope, fromScope) {
+    let why;
+    if (scope && !fromScope) {
+      why = "It was made on data without the privacy step (or saved " +
+        "before 0.10), and its filters and titles may name real people " +
+        "or select the wrong cases on pseudonyms. Build the dashboard " +
+        "again here, on the protected data.";
+    } else if (!scope) {
+      why = "It was made on protected data. Open the log with the same " +
+        "privacy step and column mapping to load it.";
+    } else {
+      why = "It was made on this data under another privacy mapping or " +
+        "column mapping, where the pseudonyms name other people.";
+    }
+    modal({
+      theme: this._theme(),
+      title: "Dashboard unchanged",
+      sub: `→ ${this.name}`,
+      body: h("div", { class: "pm-load-report" },
+        h("p", {}, "This definition belongs to other data, so nothing " +
+          "was loaded."),
+        h("p", { class: "pm-load-report__note" }, why)),
+      cancel: "Close",
+    });
   }
 
   /** Tell the user what loaded, and what could not bind. */

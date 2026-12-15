@@ -2215,6 +2215,30 @@ class TestSaveLoadDefinition:
         assert "pm4pyUcmDashboard == null" in body
         assert "Not a PM4Py-UCM dashboard file" in body
 
+    def test_a_definition_belongs_to_the_data_it_was_made_on(self):
+        """#353: the host's mark of protected data goes into the saved
+        file only when there is one, and Load compares it before it
+        changes anything (a refusal leaves the dashboard as it was)."""
+        ui = (ASSETS / "dash-ui.js").read_text(encoding="utf8")
+        save = ui.split("downloadDefinition()", 1)[1].split(
+            "_pickDefinition", 1)[0]
+        assert "this.opts.definitionScope" in save and "dataScope" in save
+        body = ui.split("_applyDefinition(def)", 1)[1].split(
+            "_reportLoad(total", 1)[0]
+        check = body.index("scope !== fromScope")
+        assert check < body.index("this.specs = specs")
+        assert check < body.index("this._save()")
+        assert "_refuseDefinition(scope, fromScope)" in body
+        t = build_fact_table(_log(), log_name="t")
+        cfg = json.loads(re.search(
+            r'id="pm-data"[^>]*>(.*?)</script>',
+            dashboard_html(t, definition_scope="v1:abc"), re.S).group(1))
+        assert cfg["definitionScope"] == "v1:abc"
+        cfg = json.loads(re.search(
+            r'id="pm-data"[^>]*>(.*?)</script>', dashboard_html(t),
+            re.S).group(1))
+        assert cfg["definitionScope"] == ""
+
     def test_load_report_uses_unbound_refs(self):
         ui = (ASSETS / "dash-ui.js").read_text(encoding="utf8")
         assert "E.unboundRefs(" in ui

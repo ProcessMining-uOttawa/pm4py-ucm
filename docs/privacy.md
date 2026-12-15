@@ -143,6 +143,17 @@ were saved from that same protected data; otherwise they are left out and
 the project's notes say so. A value you type yourself into a dashboard
 made on protected data (a title, a note) is of course written as typed.
 
+**A definition file belongs to its data too.** *Save definition* on
+protected data writes a mark of that data into the file (opaque: it names
+neither the file nor the privacy settings). *Load definition* applies a
+file only on the data it was made on: a definition saved on the original
+log, an older file without a mark, or one made under another privacy
+mapping or column mapping leaves the dashboard as it was and says why;
+so does a protected definition loaded on the original log. Build the
+dashboard again on the data in front of you. Without the privacy step,
+definitions stay portable from one log to another, as before. The mark
+guards against a mix-up; it proves nothing about who made the file.
+
 A **cost model and business calendar** in the bundle name the pseudonyms
 too: the rates, the calendars per role and resource, and the model's own
 copy of the calendar. When the step **shifts the dates**, the model's
