@@ -614,3 +614,28 @@ def test_the_dashboards_view_draws_a_log_without_a_name():
     ss, shown = _page(name=None)
     assert shown["log"]["name"] == "log"
 
+
+# ---- the windows that left the script with #312 ----------------------------------
+
+WINDOW_MODULES = {
+    "overlay_ui": ("_overlay_window", "_open_overlay_window"),
+    "decomp_ui": ("_decomp_window", "_decomp_edit"),
+    "rename_ui": ("_rename_dialog",),
+    "split_ui": ("_split_dialog",),
+}
+
+
+@pytest.mark.parametrize("module", sorted(WINDOW_MODULES))
+def test_a_window_s_module_imports_without_the_app(module):
+    """In a fresh interpreter: here, the app may already be loaded by
+    another test. A module that reached for the script would fail."""
+    import subprocess
+    names = WINDOW_MODULES[module]
+    code = (f"import sys; sys.path.insert(0, {str(ROOT / 'web')!r}); "
+            f"import ucm_app.{module} as m; "
+            f"assert all(callable(getattr(m, n)) for n in {names!r}); "
+            "assert 'ucm_app.app' not in sys.modules")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True,
+                          text=True, cwd=str(ROOT))
+    assert done.returncode == 0, done.stderr[-800:]
+
