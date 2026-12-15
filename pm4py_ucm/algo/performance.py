@@ -85,7 +85,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import (
-    TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple,
+    TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple,
 )
 
 from ..objects.ucm.obj import UCM
@@ -780,6 +780,106 @@ def _aggregate_pair_stats(
                   "case_frequency", "relative_frequency"):
             if k in e:
                 out[k] = e[k]
+    return out
+
+
+@dataclass
+class PairsOnModel:
+    """Where some activity pairs run on a drawn model (#350: one
+    hand-over between two performers, shown on the Model view).
+
+    Every element is keyed by ``id(element)`` of the :class:`UCM` it was
+    computed on, ready for the classic renderer."""
+
+    #: Arc → how many of the pairs' occurrences walk it: the sum, over the
+    #: pairs ``(a, b)`` whose ``a`` reaches the arc and whose ``b`` it
+    #: reaches through routing nodes only (the arc is on the segment from
+    #: ``a`` to ``b``).
+    arcs: Dict[int, int] = field(default_factory=dict)
+    #: The arcs that carry the count on the picture: every highlighted arc
+    #: but one that only continues the arc before it through a plain bend
+    #: (an empty point or a direction arrow with one arc in and one out),
+    #: whose count is that arc's.
+    labelled: Set[int] = field(default_factory=set)
+    #: The activities handing over and receiving (on a highlighted arc).
+    activities: Set[int] = field(default_factory=set)
+    #: Every node kept in view: the activities, the routing nodes and stubs
+    #: on the highlighted arcs, and the stubs that lead to a map holding
+    #: one (no count on those).
+    nodes: Set[int] = field(default_factory=set)
+    #: Indexes of the maps with a highlighted arc, in the model's order.
+    maps: List[int] = field(default_factory=list)
+    #: The pairs found on some arc, and those found on none (behind a
+    #: dynamic stub, or no longer in the model), with their counts.
+    placed: Dict[Tuple[str, str], int] = field(default_factory=dict)
+    unplaced: Dict[Tuple[str, str], int] = field(default_factory=dict)
+
+    @property
+    def count(self) -> int:
+        """The occurrences of the pairs placed on the model."""
+        return sum(self.placed.values())
+
+
+def _is_bend(node) -> bool:
+    return (isinstance(node, _ROUTING_TYPES)
+            and len(node.pred_connections) == 1
+            and len(node.succ_connections) == 1)
+
+
+def pairs_on_model(ucm: UCM, pairs) -> PairsOnModel:
+    """The arcs, activities and maps of ``ucm`` that the activity pairs
+    ``pairs`` (``{(activity, activity): count}``, as
+    :attr:`pm4py_ucm.HandoverEdge.activity_pairs`) run on.
+
+    An arc carries the pair ``(a, b)`` when ``a`` is among the activities
+    just before it and ``b`` among those just after it, walking through
+    routing nodes, forks, joins and static stubs as the edge statistics do
+    (:class:`_SegmentResolver`): it is then on a segment of the model from
+    ``a`` to ``b``. Each arc counts the occurrences of every pair it
+    carries, so an arc shared by two pairs (the arc after a join both
+    reach) shows their sum."""
+    want = {(str(a), str(b)): int(n) for (a, b), n in dict(pairs).items()
+            if n}
+    out = PairsOnModel()
+    if not want:
+        return out
+    resolver = _SegmentResolver(ucm)
+    seen_pairs: Set[Tuple[str, str]] = set()
+    for i, m in enumerate(ucm.maps):
+        for c in m.connections:
+            prevs = resolver.prev_activities(c)
+            if not prevs:
+                continue
+            nexts = resolver.next_activities(c)
+            on = [p for p in want if p[0] in prevs and p[1] in nexts]
+            if not on:
+                continue
+            seen_pairs.update(on)
+            out.arcs[id(c)] = sum(want[p] for p in on)
+            if not _is_bend(c.source):
+                out.labelled.add(id(c))
+            for node in (c.source, c.target):
+                out.nodes.add(id(node))
+                if isinstance(node, UCM.RespRef):
+                    out.activities.add(id(node))
+            if i not in out.maps:
+                out.maps.append(i)
+    out.placed = {p: n for p, n in want.items() if p in seen_pairs}
+    out.unplaced = {p: n for p, n in want.items() if p not in seen_pairs}
+    # The stubs that lead to a map with a highlighted arc, up to the root,
+    # so the way down to it stays in view.
+    lit = {id(ucm.maps[i]) for i in out.maps}
+    grew = True
+    while grew:
+        grew = False
+        for m in ucm.maps:
+            for n in m.nodes:
+                if (isinstance(n, UCM.Stub) and id(n) not in out.nodes
+                        and any(id(b.plugin) in lit for b in n.bindings)):
+                    out.nodes.add(id(n))
+                    if id(m) not in lit:
+                        lit.add(id(m))
+                        grew = True
     return out
 
 

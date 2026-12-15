@@ -246,6 +246,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **One hand-over shown on the model** (#350, from a user's feedback on a
+  release candidate). The Organisation view's *Hand-over network* tab
+  has a picker of the pairs of performers, most hand-offs first, and a
+  button *Show on the model*: the Model view then draws the activities
+  handing over and receiving, and the arcs between them, in dark orange,
+  with the number of hand-offs on each arc, and dims the rest. A chip
+  above the diagram says what is shown, with *Clear*. On a model cut into
+  several maps each map shows its part and the stubs leading to one stay
+  in view; there is no count on the stubs. The heat-map is off while a
+  hand-over is shown. The highlight is in the on-screen SVG and its SVG
+  download; the PNG and BPMN downloads and the dashboards draw the plain
+  model. It is dropped when another log is opened, and with a note when
+  the pair is no longer in the network after a filter change; it is not
+  saved in a project. In the library:
+  `pm4py_ucm.algo.performance.pairs_on_model` (which arcs and activities
+  some activity pairs run on) and `model_to_svg(highlight_pairs=…)`.
 - **A seventh case file in the tutorial, *Working days or calendar
   days?***: put the durations on a business calendar, work out the
   working hours of a step that spans a weekend, and read what the slowest

@@ -85,6 +85,9 @@ logic in `filterwin.py`.
 | --- | --- | --- | --- | --- | --- |
 | `ho_mined::<log hash>` (`mining._handover_flag`) | a log (the key carries its hash) | The hand-over network was asked for on this log. | The Organisation view, when it draws; the Dashboards view's *Mine the hand-over network* button; a project being opened. | The tutorial's tick (the hand-over lists), the dashboards (the hand-over metrics). | The session; a project that does not ask for it removes it. Saved in a project, as `handover_mined`. |
 | `_cm_requested` | a run | The Cost model window is asked for (the *Rates & calendar* tab's button, the rail). | That button; the rail's button; a Next steps card. | The script, which opens the window. | One run: removed when read. |
+| `ho_on_model` (`handover_model.KEY`) | a log with its filter (the names are the network's: pseudonyms with the privacy step on) | The hand-over shown on the model (#350): `{"from": performer, "to": performer}`. | *Show on the model* in the *Hand-over network* tab. | The Model view (`handover_model.chip`), which looks the pair up in the network mined as here. | Dropped by *Clear*; by the Model view, with a note, when the pair is not in the network any more (another filter, the privacy step, a split model); when another log opens (`_accept_log_bytes`) and on project restore. Not saved in a project. |
+| `ho_model_pick` (`handover_model.PICK`) | a log with its filter | The pair chosen in the picker, as its text (`from → to`). | The picker (a widget). | *Show on the model*. | Set again from `ho_on_model`, else the busiest pair, when it is not a pair of the network shown. |
+| `goto_view` | a run | The view asked for. | Here, *Show on the model* and the pin. | `views.apply_request`, before the bar. | One run: removed when read. |
 
 ## The Dashboards view
 
@@ -116,6 +119,7 @@ logic in `filterwin.py`.
 | --- | --- | --- | --- | --- | --- |
 | `pending_pin` | the open log in this project | See the Dashboards view. | Here, *Pin ▦*. | The Dashboards view. | See the Dashboards view. |
 | `goto_view` | a run | The view asked for. | Here, the pointer to the Organisation view and the pin; Next steps; the tutorial. | `views.apply_request`, before the bar. | One run: removed when read. |
+| `ho_on_model` | a log with its filter | See the Organisation view. | The Organisation view. | Here, the chip above the diagram and the highlight drawn (`mining._render_svg_cached(highlight_pairs=…)`); *Clear* removes it. | See the Organisation view. |
 
 ## The Family view
 
