@@ -818,6 +818,15 @@ it was built on.
 }
 ```
 
+**On protected data** (the privacy step on, in the web app) the file also
+carries `"dataScope"`, an opaque mark of that data, and ⬆ Load applies a
+file only on the data it was made on: a definition from the original log,
+an older unmarked file, or one made under another privacy or column
+mapping leaves the dashboard unchanged and says why, and so does a marked
+file on the original log. See [*A definition file belongs to its data
+too*](privacy.md) in the privacy page. Previously imported dashboards are
+not migrated.
+
 ⬆ Load reads such a file and *replaces* the current widgets (it does not
 merge). Widget ids are re-minted on load, so a file with blank or
 colliding ids — or the same file loaded twice — never breaks reorder or
