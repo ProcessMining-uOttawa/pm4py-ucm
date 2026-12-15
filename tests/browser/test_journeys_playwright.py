@@ -1060,3 +1060,65 @@ def test_a_click_inside_the_save_window_still_has_the_run_s_context(page):
         timeout=120000)
     assert not error.count()
     assert window.locator(".st-key-save_close").count()
+
+
+def test_dashboards_of_the_original_log_are_not_shown_on_protected_data(
+        page, tmp_path):
+    """A board made on the log as it is, then the same log opened with the
+    privacy step on: the board is not there (a filter of it could select
+    the wrong people on pseudonyms), the view says this is a separate
+    set, and the original board is still in the browser, under the
+    file's own key."""
+    from sessions import LogRef, ProjectDoc
+    from sessions.io import save_bundle
+    from tests.browser.conftest import LOG
+
+    _open_project(page, project_bundle(tmp_path, "CAD", "Original board"))
+    page.wait_for_function("k => localStorage.getItem(k) !== null",
+                           arg=LOG_KEY, timeout=60000)
+    assert "Original board" in page.evaluate(
+        "k => localStorage.getItem(k)", LOG_KEY)
+
+    protected = tmp_path / "protected.ucmproj.zip"
+    protected.write_bytes(save_bundle(ProjectDoc(
+        LogRef("upload", "cases.csv", "csv", "",
+               ["case", "step", "end", "", ""]),
+        {"active_view": "Dashboards", "filter_spec": [
+            ["pseudonymise", [["cases", True], ["resources", True]]]]}),
+        "cases.csv", LOG))
+    # A new page load, as the journey above does between two projects:
+    # the browser keeps its storage, the app starts with no log.
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    _open_project(page, protected)
+    page.get_by_text("these dashboards are a separate set",
+                     exact=False).first.wait_for(timeout=240000)
+    _idle(page, timeout=240000)
+    board = None
+    deadline = time.monotonic() + 120
+    while board is None and time.monotonic() < deadline:
+        for frame in page.frames:
+            try:
+                if frame.locator("#pm-data").count():
+                    board = frame
+                    break
+            except Exception:   # noqa: BLE001 - a rerun detached the frame
+                continue
+        page.wait_for_timeout(300)
+    assert board is not None
+    # The new set starts from the proposed Overview (the name is the
+    # chosen entry of the page's dashboard picker).
+    board.locator("option", has_text="Overview").first.wait_for(
+        state="attached", timeout=60000)
+    assert "Original board" not in board.locator("body").inner_text()
+    # Kept, under the file's own key; the protected set is under another.
+    assert "Original board" in page.evaluate(
+        "k => localStorage.getItem(k)", LOG_KEY)
+    keys = page.evaluate(
+        "() => Object.keys(localStorage).filter(k => k.startsWith("
+        "'pm4py-ucm:dash:'))")
+    prefix = LOG_KEY[:-len(":set")]
+    assert any(k.startswith(prefix + "-p") for k in keys) or all(
+        "Original board" not in (page.evaluate(
+            "k => localStorage.getItem(k)", k) or "")
+        for k in keys if k != LOG_KEY)

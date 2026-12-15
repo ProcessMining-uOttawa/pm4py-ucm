@@ -247,7 +247,9 @@ def _dashboard_html_cached(_table, specs_json: str, name: str,
     determine it: whatever the key does not capture, the cache will happily
     serve from a run with different data.
 
-    ``storage_key`` is the log's file hash, so it identifies the *file* — not
+    ``storage_key`` is the dashboards' key (``filterwin.dashboards_key``:
+    the file's hash, or another under the privacy step); it identifies the
+    *file* — not
     the filtered log the fact table is actually built from. ``filter_spec`` is
     therefore part of the key too. It was not, and the omission was masked
     only because ``model_svg`` happens to vary with the data as well (through

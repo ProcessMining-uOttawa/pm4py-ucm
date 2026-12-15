@@ -120,18 +120,28 @@ calendar belong to the session, not to a log, and name people. When a log
 is taken after a protected one, they are **not carried over**: the new
 log starts without them, and the page says so. (With the privacy step
 off, they follow from one log to the next, as before; a project always
-sets its own.) Dashboards are kept in the browser per file, so the new
-file starts with none of yours.
+sets its own.) This holds when the step is still on and the new file's
+content differs: check the settings yourself after switching the step off
+or reopening the same file. Dashboards are kept in the browser per file
+content, whatever its name: a file you opened before finds its own again.
 
-**Dashboards while the step is on.** The dashboards shown with the step
-on are still the ones you made on the original log: they are kept per
-file, not per filter. A filter, a segment or a title that names a person
-or a case is exported as it was written, by *Export HTML*, *Export all*,
-the session report and *Save definition*, and matches nothing on the
-protected data. The Dashboards view says so while the step is on. Check
-each dashboard before sharing a page, or build them on the exported
-filtered log opened as a new log. A separate set of dashboards for
-protected data is planned, not built.
+**Dashboards while the step is on.** The protected data has **a set of
+dashboards of its own**. A dashboard holds values typed against the data
+it was made on: a filter `resource is River`, a segment, a title. Shown
+on the protected log, such a filter would select nothing, or worse the
+wrong people: if someone is really called *Resource 1*, a filter for that
+name would select whoever was given that pseudonym. So with the step on,
+the Dashboards view opens on a new set (it starts from the proposed
+Overview) and says so; the dashboards you made on the original log are
+not shown, are kept, and come back when the step is off. Other privacy
+settings, or another column mapping, are another set again. What *Export
+HTML*, *Export all*, the session report and *Save definition* write is
+the set on screen.
+
+A project opened with the step on restores its dashboards only if they
+were saved from that same protected data; otherwise they are left out and
+the project's notes say so. A value you type yourself into a dashboard
+made on protected data (a title, a note) is of course written as typed.
 
 A **cost model and business calendar** in the bundle name the pseudonyms
 too: the rates, the calendars per role and resource, and the model's own
@@ -227,7 +237,7 @@ filtered cases, send the filtered log.
 | Python pipeline (`.py`, `.ipynb`) | none: it reads the original log | **real** names and rates of a cost model or a calendar | every setting |
 | Model files (`.jucm`, BPMN, SVG, PNG) | none per case: counts, times and costs per element | performers as the model shows them (pseudonyms when the step is on) | activity names |
 | Hand-over network (SVG, CSV) | none per case: counts and delays per pair | performers, as above | |
-| Dashboard page (`.html`) | every case's events and case attributes, encoded for the page, **without case IDs**; **and the dashboards' own definitions as you wrote them** (filters, segments, titles) | performers in the data, as above; a name typed into a filter or a title is not rewritten | the dashboards |
+| Dashboard page (`.html`) | every case's events and case attributes, encoded for the page, **without case IDs**; and the definitions of the dashboards on screen (filters, segments, titles), as written | performers in the data, as above; with the step on, the dashboards are the protected data's own set, so their definitions were written on pseudonyms | the dashboards |
 | Family report (`.html`) | none per case: statistics and variants per member | none | the attribute values that name the members |
 
 A page that carries every case (the dashboard page) can show small

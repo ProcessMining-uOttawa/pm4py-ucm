@@ -14,6 +14,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "web"))
+sys.path.insert(0, str(ROOT / "tests"))
 
 from pm4py_ucm.algo.dashboards import build_fact_table, per_case_values  # noqa: E402
 from pm4py_ucm.algo.handover import (  # noqa: E402
@@ -126,3 +127,66 @@ def test_the_overlap_fields_come_last():
     edge = HandoverEdge("P", "Q", 1, 1, 0, 0, 0, 0, 0, {("A", "B"): 1}, 8)
     assert edge.activity_pairs == {("A", "B"): 1} and edge.cost == 8
     assert edge.overlaps == 0
+
+
+# ---- a start a fraction of a second after its own end (the second recheck) -------
+
+def _late_by(milliseconds):
+    """A ends at 10:00; B ends at 10:10 and starts that many milliseconds
+    after its own end (a negative number: before it)."""
+    t = pd.Timestamp("2026-03-02 10:00", tz="UTC")
+    end = t + pd.Timedelta(minutes=10)
+    return pd.DataFrame({
+        "concept:name": ["A", "B"], "case:concept:name": ["c", "c"],
+        "org:resource": ["P", "Q"], "time:timestamp": [t, end],
+        "start_timestamp": [t, end + pd.Timedelta(milliseconds=milliseconds)]})
+
+
+@pytest.mark.parametrize("metric", ["actWaiting", "actService"])
+@pytest.mark.parametrize("engine", ["python", "js"])
+@pytest.mark.parametrize("late", [100, 0, -100])
+def test_a_start_is_checked_before_it_is_rounded(tmp_path, metric, engine,
+                                                 late):
+    """The dashboards count in whole seconds. A start 100 ms after its
+    own end rounded to the same second and passed for a valid one: the
+    event then had a service time of 0 and a wait of ten minutes that
+    nobody measured. The start is checked on the instants; every surface
+    agrees."""
+    from pm4py_ucm.algo.dashboards import catalog_json
+    from test_dashboards import _run_js
+    df = _late_by(late)
+    usable = late <= 0
+    assert compute_performance_stats(df).pair_time_samples["A", "B"] \
+        == int(usable)
+    net = discover_handover(df, mode="trace")
+    assert (net.edges["P", "Q"].mean_delay is not None) is usable
+    table = build_fact_table(df)
+    params = dict(activity="B")
+    if engine == "python":
+        value = per_case_values(table, metric, params)[0]
+    else:
+        spec = dict(id="a", metric=metric, params=params, agg="avg",
+                    viz="kpi")
+        value = _run_js(table.to_payload(), [spec], [[]],
+                        catalog_json(interval_log=True), tmp_path)[0]["value"]
+    if usable:
+        assert value == pytest.approx(
+            (600 if metric == "actWaiting" else 0) / 86400)
+    else:
+        assert value is None or pd.isna(value)
+
+
+def test_the_overlaps_column_is_only_there_when_asked_for():
+    net = discover_handover(_late_by(-601000), mode="trace")
+    ordinary = net.to_rows()[0]
+    asked = net.to_rows(overlaps=True)[0]
+    assert "overlaps" not in ordinary
+    assert asked.pop("overlaps") == 1
+    assert asked == ordinary
+
+
+def test_timestamps_of_two_resolutions_are_compared_as_instants():
+    df = _late_by(-601000)
+    df["time:timestamp"] = df["time:timestamp"].dt.as_unit("s")
+    df["start_timestamp"] = df["start_timestamp"].dt.as_unit("us")
+    assert discover_handover(df, mode="trace").overlaps == 1

@@ -49,13 +49,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   log they are no longer carried over, and the page says so. Without the
   privacy step, settings follow from one log to the next as before.
   Found by a recheck of the release fixes.
-- **Dashboards exported while the privacy step is on** carry what was
-  typed into them on the original log: a filter or a title that names a
-  person is written as it was, and matches nothing on the protected
-  data. This is not changed yet (#353); the Dashboards view now says so
-  while the step is on, and `docs/privacy.md` describes it.
+- **A dashboard made on the original log could report on the wrong
+  person once the privacy step was on.** Dashboards were kept per file,
+  whatever the filter: a saved filter for a performer really named
+  *Resource 1* selected, on the protected data, the cases of whoever had
+  been given that pseudonym, with a plausible figure and no sign of it;
+  and exported pages carried the names typed on the original log.
+  **The protected data now has its own set of dashboards.** With the
+  step on, the view opens on a new set and says so; yours are kept and
+  come back when the step is off. A project opened with the step on
+  restores only dashboards that were saved from that same protected
+  data. Found by two rechecks of the release fixes (#353).
 - **A dashboard date filter missed cases before 1970 or after 2106**: a
   case's start was kept in a form that wraps around outside those years.
+- **A start a fraction of a second after its own end** (a rounding in
+  the source system) was taken as valid by the dashboards, which count
+  in whole seconds: the event then showed a service time of 0 and a wait
+  as long as the gap before it. It is checked before rounding, as the
+  model and the hand-over network already did.
+- The hand-over network is computed about as fast as before the change
+  of the waits (the comparison of instants was made per event through
+  pandas; it is on plain arrays).
 - **A protected bundle could still name people** (a release review of
   15 December 2026; reproduced with made-up data, in one session):
   - a dashboard's filter kept a performer's real name in the bundle's

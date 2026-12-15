@@ -88,7 +88,7 @@ logic in `filterwin.py`.
 
 ## The Dashboards view
 
-[`dashboards_ui.py`](../web/ucm_app/dashboards_ui.py) (#313), with the four cached functions only it uses. The view owns no key of its own: the dashboards themselves live in the browser, and the bridge that copies them (`_run_dashboards_bridge`, `dashboards_snapshot`, `dash_bridge_nonce`, in the script) is listed with the tutorial above.
+[`dashboards_ui.py`](../web/ucm_app/dashboards_ui.py) (#313), with the four cached functions only it uses. The dashboards are kept in the browser under one key per run, `filterwin.dashboards_key`: the file's hash, or another key while the privacy step is on, so that protected data has its own set (#353). The view owns no key of its own: the dashboards themselves live in the browser, and the bridge that copies them (`_run_dashboards_bridge`, `dashboards_snapshot`, `dash_bridge_nonce`, in the script) is listed with the tutorial above.
 
 | Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
 | --- | --- | --- | --- | --- | --- |

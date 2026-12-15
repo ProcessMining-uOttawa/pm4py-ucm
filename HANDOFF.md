@@ -345,10 +345,22 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     without the step they follow. Not covered: the same bytes, a step
     switched off before opening, the recent projects. Codex warned
     against clearing preferences in general: this is the narrow case.
-  - **Dashboards under the privacy step are still the original log's**
-    (kept per file, not per filter): the view warns, a protected bundle
-    carries none, and a separate set is #353. Their exports are not
-    changed.
+  - **Protected data has its own set of dashboards** (#353, after two
+    rechecks; a filter for a real *Resource 1* selected the cases of
+    whoever got that pseudonym). `filterwin.dashboards_key(file_hash,
+    committed, csv_columns)` is the file's hash without the step, and
+    `<hash>-p<mark>` with it (the mark: the step's settings and the
+    column mapping). The script computes it once (`_dash_key`) and it is
+    the **one** identity of the dashboards in a run: the bridge, the
+    page's `storageKey` (handed to the view as `Inputs.dashboards_key`)
+    and a project's restore. **Never use `file_hash` for dashboards
+    again.** The bridge marks the snapshot it keeps for Save with that
+    key (`dashboards["key"]`); with the step on,
+    `_stash_pending_dashboards` restores only dashboards carrying the
+    same key, and the project's notes say when they were left out. Not
+    built: rebinding an old filter to pseudonyms; a check of an imported
+    definition (*Load definition* in the page) against the data it was
+    made on.
   - **Each was two valid things in sequence, or a log beside another
     part of the same download.** `tests/test_v7_sharing.py` reads a
     bundle as the recipient gets it, every member, and opens one project
