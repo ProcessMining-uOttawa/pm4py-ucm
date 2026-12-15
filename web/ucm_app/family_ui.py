@@ -23,6 +23,8 @@ from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Tup
 import pandas as pd
 import streamlit as st
 
+from pm4py_ucm.util.names import attribute_names as _attribute_names
+
 import pm4py_ucm
 from PIL import Image as _PILImage
 from pm4py_ucm.visualization.ucm import svg as _svgmod
@@ -213,8 +215,8 @@ def _mine_family(
                           _file_hash)
 
     params: Dict[str, Any] = {}
-    res_attrs = [a.strip() for a in resource_attribute.replace(",", " ").split()
-                 if a.strip()]
+    # Commas separate names; a column named with a space is one (#348).
+    res_attrs = _attribute_names(resource_attribute, df.columns)
     if not res_attrs:
         params["resource_attribute"] = False
     elif len(res_attrs) == 1:

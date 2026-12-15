@@ -19,6 +19,8 @@ from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 import pandas as pd
 import streamlit as st
 
+from pm4py_ucm.util.names import attribute_names as _attribute_names
+
 import pm4py_ucm
 from pm4py_ucm.algo.discovery.scenarios import reports as _reports
 from pm4py_ucm.algo.discovery.scenarios import synthesis as _scenarios
@@ -112,8 +114,8 @@ def _synthesize(
     # the model-mining path does, so the UCM the scenarios attach to
     # matches the Model tab when both use the same settings.
     params: Dict[str, Any] = {"process_tree": tree}
-    attrs = [a.strip() for a in resource_attribute.replace(",", " ").split()
-             if a.strip()]
+    # Commas separate names; a column named with a space is one (#348).
+    attrs = _attribute_names(resource_attribute, getattr(log, "columns", None))
     if not attrs:
         params["resource_attribute"] = False
     elif len(attrs) == 1:

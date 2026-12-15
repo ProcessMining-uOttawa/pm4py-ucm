@@ -554,8 +554,9 @@ def cost_params():
 def resource_params():
     """Build the ``parameters`` resource keys the way the app does."""
     params = {}
-    attrs = [a.strip() for a in RESOURCE_ATTRIBUTE.replace(",", " ").split()
-             if a.strip()]
+    # Commas separate names: a column named with a space is one.
+    from pm4py_ucm.util.names import attribute_names
+    attrs = attribute_names(RESOURCE_ATTRIBUTE)
     if not attrs:
         params["resource_attribute"] = False
     elif len(attrs) == 1:

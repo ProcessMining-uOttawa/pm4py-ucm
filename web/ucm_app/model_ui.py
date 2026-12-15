@@ -19,6 +19,8 @@ from typing import Any, Callable, Mapping, NamedTuple, Optional, Tuple
 import pandas as pd
 import streamlit as st
 
+from pm4py_ucm.util.names import attribute_names as _attribute_names
+
 from ucm_app import costwin as _costwin
 from ucm_app import handover_model as _homodel
 from ucm_app.calwin import KEY as _CAL_KEY
@@ -132,7 +134,7 @@ def _model_view(inputs: "Inputs") -> None:
     # The cost picture from the log's own cost columns: what each performer
     # (component) costs, beside the overlay's per-activity cost_* metrics.
     if cost_columns and resource_attribute.strip() and not split_attribute:
-        _cost_attr = (resource_attribute.replace(",", " ").split() or [""])[0]
+        _cost_attr = (_attribute_names(resource_attribute) or [""])[0]
         try:
             _cost_rows = _cost_by_performer(
                 log_bytes, log_kind, csv_columns, filter_spec, file_hash,

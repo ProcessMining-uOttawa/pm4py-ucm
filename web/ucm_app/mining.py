@@ -15,6 +15,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 import streamlit as st
 
+from pm4py_ucm.util.names import attribute_names as _attribute_names
+
 
 import pm4py
 import pm4py_ucm
@@ -473,8 +475,8 @@ def _mine(
     )
 
     params: Dict[str, Any] = {"process_tree": tree}
-    attrs = [a.strip() for a in resource_attribute.replace(",", " ").split()
-             if a.strip()]
+    # Commas separate names; a column named with a space is one (#348).
+    attrs = _attribute_names(resource_attribute, getattr(log, "columns", None))
     if not attrs:
         params["resource_attribute"] = False
     elif len(attrs) == 1:
@@ -884,8 +886,8 @@ def _mine_split(
     df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
                           _file_hash)
     params: Dict[str, Any] = {}
-    attrs = [a.strip() for a in resource_attribute.replace(",", " ").split()
-             if a.strip()]
+    # Commas separate names; a column named with a space is one (#348).
+    attrs = _attribute_names(resource_attribute, df.columns)
     if not attrs:
         params["resource_attribute"] = False
     elif len(attrs) == 1:
