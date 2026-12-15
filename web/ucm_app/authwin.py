@@ -270,6 +270,32 @@ def preview_counts(result) -> Dict[str, int]:
     return out
 
 
+def preview_text(counts: Mapping[str, Any], notes: Sequence[str] = ()) -> str:
+    """The window's preview, from :func:`preview_counts`: the violations
+    (or that no event can be judged), how many of them the unticked rows
+    name, the undetermined events and the activities not checked."""
+    judged = counts["checked"] - counts["undetermined"]
+    if not judged:
+        msg = (f"On the whole log: no event can be judged "
+               f"({counts['checked']:,} checked, all undetermined)")
+    else:
+        msg = (f"On the whole log: **{counts['violations']:,}** of "
+               f"{counts['checked']:,} checked events violate a "
+               f"permission, in {counts['cases_with_violation']:,} "
+               f"of {counts['cases']:,} cases")
+    if counts.get("exceptions"):
+        msg += (f"; **{counts['exceptions']:,}** of them by the "
+                "unticked rows (the exceptions the table lists)")
+    if counts["undetermined"] and judged:
+        msg += f"; {counts['undetermined']:,} undetermined"
+    if counts["unchecked"]:
+        na = counts.get("unchecked_activities", 0)
+        msg += (f"; {counts['unchecked']:,} events of {na} "
+                f"activit{'y' if na == 1 else 'ies'} not in the "
+                "table, not checked")
+    return msg + "." + "".join(" " + n for n in notes)
+
+
 def as_json(perms: Optional[Mapping[str, Any]]) -> str:
     """A stable text of the permissions, for a cache key (a value that
     cannot be read goes as it is, for the check to say why)."""

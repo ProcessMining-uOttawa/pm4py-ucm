@@ -113,6 +113,42 @@ def _open_authorisation_window() -> None:
     _authorisation_window()
 
 
+def _auth_table(inv: Dict[str, Any], seeded: Dict[str, Any], g: int) -> None:
+    """The window's table: a row per permission with its *Permitted* box
+    and the read-only *Share*; the edited frame goes to ``_auth_df_<g>``."""
+    ss = st.session_state
+    table_in = _authwin.frame(seeded, inv.get("shares"))
+    st.caption(":material/check_box: **Permitted** says whether the row "
+               "allows. The boxes at the far left only select rows, to "
+               "delete them. A row with an activity and no kind and no "
+               "name checks the activity with no one permitted.")
+    ss[f"_auth_df_{g}"] = st.data_editor(
+        table_in, key=f"auth_tbl_{g}", num_rows="dynamic", hide_index=True,
+        width="stretch", height=min(420, 38 + 35 * (len(table_in) + 1)),
+        disabled=["Share"],
+        column_config={
+            "Activity": st.column_config.SelectboxColumn(
+                options=_authwin.activity_options(inv, seeded),
+                required=True, width="medium"),
+            "Kind": st.column_config.SelectboxColumn(
+                options=["role", "resource"], default="role",
+                width="small"),
+            "Name": st.column_config.SelectboxColumn(
+                options=_authwin.name_options(inv, seeded),
+                width="medium",
+                help="A role (org:role) or a resource (org:resource)."),
+            "Permitted": st.column_config.CheckboxColumn(
+                default=True, width="small",
+                help="Ticked: this role or resource may perform the "
+                     "activity. Unticked: it may not, and its events are "
+                     "violations."),
+            "Share": st.column_config.NumberColumn(
+                format="percent", width="small",
+                help="The share of the activity's events this role or "
+                     "resource performs in the log (read-only)."),
+        })
+
+
 @st.dialog("Authorisation", width="large")
 def _authorisation_window():
     from pm4py_ucm.algo.authorisation import Permissions
@@ -180,36 +216,7 @@ def _authorisation_window():
     g = int(ss.get("_auth_gen", 1))
     seeded = ss.get(_DRAFT) or {}
 
-    table_in = _authwin.frame(seeded, inv.get("shares"))
-    st.caption(":material/check_box: **Permitted** says whether the row "
-               "allows. The boxes at the far left only select rows, to "
-               "delete them. A row with an activity and no kind and no "
-               "name checks the activity with no one permitted.")
-    ss[f"_auth_df_{g}"] = st.data_editor(
-        table_in, key=f"auth_tbl_{g}", num_rows="dynamic", hide_index=True,
-        width="stretch", height=min(420, 38 + 35 * (len(table_in) + 1)),
-        disabled=["Share"],
-        column_config={
-            "Activity": st.column_config.SelectboxColumn(
-                options=_authwin.activity_options(inv, seeded),
-                required=True, width="medium"),
-            "Kind": st.column_config.SelectboxColumn(
-                options=["role", "resource"], default="role",
-                width="small"),
-            "Name": st.column_config.SelectboxColumn(
-                options=_authwin.name_options(inv, seeded),
-                width="medium",
-                help="A role (org:role) or a resource (org:resource)."),
-            "Permitted": st.column_config.CheckboxColumn(
-                default=True, width="small",
-                help="Ticked: this role or resource may perform the "
-                     "activity. Unticked: it may not, and its events are "
-                     "violations."),
-            "Share": st.column_config.NumberColumn(
-                format="percent", width="small",
-                help="The share of the activity's events this role or "
-                     "resource performs in the log (read-only)."),
-        })
+    _auth_table(inv, seeded, g)
 
     problem, draft = None, None
     try:
@@ -266,26 +273,7 @@ def _authorisation_window():
         except Exception as exc:
             st.warning(f"The permissions could not be checked: {exc}")
         else:
-            judged = counts["checked"] - counts["undetermined"]
-            if not judged:
-                msg = (f"On the whole log: no event can be judged "
-                       f"({counts['checked']:,} checked, all undetermined)")
-            else:
-                msg = (f"On the whole log: **{counts['violations']:,}** of "
-                       f"{counts['checked']:,} checked events violate a "
-                       f"permission, in {counts['cases_with_violation']:,} "
-                       f"of {counts['cases']:,} cases")
-            if counts.get("exceptions"):
-                msg += (f"; **{counts['exceptions']:,}** of them by the "
-                        "unticked rows (the exceptions the table lists)")
-            if counts["undetermined"] and judged:
-                msg += f"; {counts['undetermined']:,} undetermined"
-            if counts["unchecked"]:
-                _na = counts.get("unchecked_activities", 0)
-                msg += (f"; {counts['unchecked']:,} events of {_na} "
-                        f"activit{'y' if _na == 1 else 'ies'} not in the "
-                        "table, not checked")
-            st.info(msg + "." + "".join(" " + n for n in notes),
+            st.info(_authwin.preview_text(counts, notes),
                     icon=":material/fact_check:")
             if unknown:
                 st.caption(":material/help: Not in this log: "
