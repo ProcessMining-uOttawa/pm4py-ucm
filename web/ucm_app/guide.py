@@ -742,8 +742,8 @@ RULES: Tuple[Rule, ...] = (
          done=lambda f: "Organisation view visited." if _seen(f, "Organisation") else None,
          where=('Model',)),
     Rule("overlaps", "explain", "Activities overlap in a case",
-         "Waits and hand-over delays are measured from one activity's end "
-         "to the next one's start; when they overlap there is no wait.",
+         "A wait runs from one activity's end to the next one's start: "
+         "when the two overlap, there is no wait.",
          _overlaps, Action("Organisation view", view="Organisation"),
          condition='activities overlap on an interval log',
          # A note on how to read the waits, with nothing to do: in the
