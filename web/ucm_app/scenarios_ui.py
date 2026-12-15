@@ -178,8 +178,6 @@ def _synthesize(
     condition_df: Optional[pd.DataFrame] = None
     if condition_csv is not None:
         condition_df = pd.read_csv(io.BytesIO(condition_csv))
-        if "in_words" in condition_df.columns:
-            condition_df["in_words"] = condition_df["in_words"].fillna("")
 
     return {
         "ucm": ucm,
@@ -630,7 +628,7 @@ def _scenarios_view(inputs: "Inputs") -> None:
                         "data-driven path cannot disambiguate from case-level "
                         "attributes."
                     )
-                    _cond_df = synth["condition_df"]
+                    _cond_df = synth["condition_df"].fillna({"in_words": ""})
                     if "in_words" in _cond_df.columns:
                         _cond_df = _cond_df.drop(
                             columns=["expression"] if _cond_words
