@@ -30,6 +30,7 @@ RESULT_TYPES = {
     "StructuralProblem": "listed by validate_ucm / check_ucm",
     "Comparison": "returned by compare (scenarios)",
     "NoScenariosError": "raised by traverse_all on a model without scenarios",
+    "AuthorisationResult": "returned by check_authorisation (main)",
 }
 
 #: Public functions no notebook shows yet. Shrink this list; do not grow it

@@ -235,6 +235,89 @@ def test_the_organisation_view_draws_a_log_without_a_name():
     assert any(b.key == "ho_pin_go" for b in at.button)
 
 
+# ---- the authorisation check (#349) ----------------------------------------------
+
+def test_the_organisation_view_checks_the_permissions_it_finds():
+    """No role on this log: an A by River is permitted by her resource row,
+    a B is undetermined (no role, no row for Lake), C and X (34) unchecked."""
+    perms = {"rows": [["A", "resource", "River"], ["B", "role", "Boss"]]}
+    at = _organisation(cfg_permissions=perms)
+    assert any("Authorisation" in tab.label for tab in at.tabs)
+    shown = {m.label: m.value for m in at.metric}
+    assert shown["Checked events"] == "72"
+    assert shown["Violations"] == "0"
+    assert shown["Undetermined"] == "35"
+    assert shown["Not checked"] == "34"
+    assert any("no role column" in c.value for c in at.caption)
+    assert any(b.key == "org_auth_btn" for b in at.button)
+
+
+def test_the_organisation_view_offers_to_set_up_permissions():
+    at = _organisation()
+    assert any("No permissions yet" in m.value for m in at.markdown)
+    at.button(key="org_auth_btn").click().run()
+    assert at.session_state["_auth_requested"] is True
+
+
+AUTH = """
+import hashlib
+import streamlit as st
+from ucm_app import authorisation_ui as ui
+
+ss = st.session_state
+ss["log_bytes"] = ss["data"]
+ss["log_kind"] = "csv"
+ss["log_hash"] = hashlib.sha256(ss["data"]).hexdigest()[:16]
+ss["applied_csv_columns"] = tuple(ss["cols"])
+if ss.pop("open", False):
+    ui._open_authorisation_window()
+elif ui._DRAFT in ss:
+    ui._authorisation_window()
+"""
+
+
+def _auth(**session):
+    at = AppTest.from_string(AUTH, default_timeout=120)
+    at.session_state["data"] = _csv()
+    at.session_state["cols"] = list(COLS)
+    at.session_state["open"] = True
+    for key, value in session.items():
+        at.session_state[key] = value
+    return _clean(at.run())
+
+
+def test_the_authorisation_window_suggests_and_applies():
+    at = _auth()
+    assert len(at.get("dialog")) == 1
+    g = at.session_state["_auth_gen"]
+    # No role column: Suggest reads the resources.
+    at.button(key=f"auth_suggest_{g}").click().run()
+    _clean(at)
+    draft = at.session_state[__import__("ucm_app.authorisation_ui",
+                                        fromlist=["_DRAFT"])._DRAFT]
+    assert sorted(draft["rows"]) == [["A", "resource", "River"],
+                                     ["B", "resource", "Lake"],
+                                     ["C", "resource", "Hill"],
+                                     ["X", "resource", "Pond"]]
+    assert any("0** of 106 checked" in i.value for i in at.info)
+    at.button(key="auth_apply").click().run()
+    _clean(at)
+    assert sorted(at.session_state["cfg_permissions"]["rows"]) == sorted(
+        draft["rows"])
+    from ucm_app.authorisation_ui import _DRAFT
+    assert _DRAFT not in at.session_state     # the draft is dropped
+
+
+def test_cancel_keeps_what_is_committed():
+    perms = {"rows": [["A", "resource", "River"]]}
+    at = _auth(cfg_permissions=perms)
+    g = at.session_state["_auth_gen"]
+    at.button(key=f"auth_clear_{g}").click().run()
+    at.button(key="auth_cancel").click().run()
+    _clean(at)
+    assert at.session_state["cfg_permissions"] == perms
+
+
 # ---- the Time tab between two valid states (the review of #327-#331) ------------
 
 def _five_days() -> bytes:
@@ -625,6 +708,8 @@ WINDOW_MODULES = {
     "columns_ui": ("_columns_window", "_column_mapper", "_wide_mapper"),
     "costmodel_ui": ("_cost_model_window", "_active_cost_model"),
     "calendar_ui": ("_calendar_window", "_open_calendar_window"),
+    "authorisation_ui": ("_authorisation_window",
+                         "_open_authorisation_window", "authorisation_tab"),
     # Open, Save and project restore (#314).
     "projects_ui": ("_open_dialog", "_save_dialog"),
     "projects_log": ("_accept_log_bytes", "_normalise_log"),

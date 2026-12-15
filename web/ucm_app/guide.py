@@ -1370,6 +1370,7 @@ VIEW_FEATURES: Dict[str, Tuple[str, ...]] = {
         "Colour hand-offs by count, delay or cost.",
         "Click a performer to highlight its in- and out-flow.",
         "Each performer's profile: cases, activities, cost, service time.",
+        "Authorisation: who may do what, and the events that break it.",
     ),
     "Dashboards": (
         "✦ Suggest: dashboards proposed from this log, each widget with its "
@@ -1391,7 +1392,7 @@ VIEW_FEATURE_IDS: Dict[str, Tuple[str, ...]] = {
     "Scenarios": ("synthesize", "conditions", "simulate",
                   "export-non-fitting"),
     "Family": ("cells", "compare", "report"),
-    "Organisation": ("colour", "highlight", "profile"),
+    "Organisation": ("colour", "highlight", "profile", "authorisation"),
     "Dashboards": ("suggest", "widgets", "targets-metrics", "load-save"),
 }
 

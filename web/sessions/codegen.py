@@ -1373,6 +1373,29 @@ def _handover_fn() -> str:
     )
 
 
+_AUTHORISATION_FN = '''def run_authorisation(log):
+    """The authorisation check (#349), as the Organisation view shows it:
+    each event against PERMISSIONS (its role, or its resource, may perform
+    its activity). Writes authorisation_violations.csv (the violating
+    events) and authorisation_by_activity.csv. Returns the result, or None
+    without permissions. Behind the privacy step the permissions are
+    translated to the pseudonyms, as the log is."""
+    perms = globals().get("PERMISSIONS")
+    if not perms or not perms.get("rows"):
+        print("[authorisation] skipped: no permissions")
+        return None
+    if globals().get("PRIVACY_MAPPING") is not None:
+        from pm4py_ucm.util.privacy import translate_permissions
+        perms = translate_permissions(perms, PRIVACY_MAPPING)
+    result = pm4py_ucm.check_authorisation(log, perms)
+    result.violations.to_csv(OUT_DIR / "authorisation_violations.csv",
+                             index=False)
+    result.by_activity.to_csv(OUT_DIR / "authorisation_by_activity.csv",
+                              index=False)
+    print("[authorisation] " + result.to_text())
+    return result'''
+
+
 def _run_fn(include_scenarios: bool, include_family: bool,
             include_dashboards: bool = False) -> str:
     body = [
@@ -1385,6 +1408,7 @@ def _run_fn(include_scenarios: bool, include_family: bool,
         "    write_export_check(log)",
         "    ucm = run_model(log)",
         "    run_handover(log)",
+        "    run_authorisation(log)",
     ]
     if include_scenarios:
         # The simulation consumes the synthesized model AND the clustering
@@ -1491,6 +1515,7 @@ def _blocks(
         ("helpers", _HELPERS.rstrip("\n")),
         ("model", _model_fn()),
         ("handover", _handover_fn()),
+        ("authorisation", _AUTHORISATION_FN),
     ]
     if include_scenarios:
         blocks.append(("scenarios", _scenarios_fn()))
@@ -1667,6 +1692,15 @@ def generate_notebook(
         _nb_code(_handover_fn() + "\n\nhandover = run_handover(log)"),
         _nb_md("The network — hover a performer or an edge for its numbers:"),
         _nb_code('preview("handover")'),
+        _nb_md("## 3c · Authorisation check\n\nEach event against the "
+               "permissions the session set (who may perform each "
+               "activity). Writes `authorisation_violations.csv` and "
+               "`authorisation_by_activity.csv`; skipped without "
+               "permissions."),
+        _nb_code(_AUTHORISATION_FN
+                 + "\n\nauthorisation = run_authorisation(log)\n"
+                   "authorisation.by_activity if authorisation is not None "
+                   "else None"),
     ]
     if include_scenarios:
         cells += [

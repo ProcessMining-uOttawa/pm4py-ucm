@@ -687,4 +687,29 @@ def shift_holidays(holidays, weeks: int):
     return out
 
 
-__all__ += ["translate_calendar", "shift_holidays"]
+def translate_permissions(permissions, mapping, role_column: str = "org:role",
+                          resource_column: str = "org:resource"):
+    """A permissions table (its dict, :meth:`~pm4py_ucm.algo.authorisation.\
+Permissions.to_dict`) for the log :func:`pseudonymise` returned with
+    ``mapping``: its role and resource rows name the pseudonyms, since the
+    permissions are typed against the real names (issue #349). Names
+    without a pseudonym (roles kept as they are) stay."""
+    if not permissions or mapping is None or len(mapping) == 0:
+        return permissions
+    from .names import name_key
+    table: Dict[str, Dict[str, str]] = {}
+    for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
+            index=False):
+        table.setdefault(str(col), {})[name_key(o) or str(o)] = str(p)
+    cols = {"role": role_column, "resource": resource_column}
+    out = dict(permissions)
+    rows = []
+    for r in out.get("rows") or ():
+        a, k, n = list(r)[:3]
+        rows.append([a, k, table.get(cols.get(k, ""), {}).get(
+            name_key(n) or str(n), n)])
+    out["rows"] = rows
+    return out
+
+
+__all__ += ["translate_calendar", "shift_holidays", "translate_permissions"]

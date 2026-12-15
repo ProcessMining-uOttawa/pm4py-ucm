@@ -61,6 +61,10 @@ from .algo.cost_model import (  # noqa: E402
     CostModel, apply_cost_model, suggest_rates, check_cost_model,
 )
 from .util.timing import BusinessCalendar, WorkingHours  # noqa: E402
+# The authorisation check (issue #349): who may do what, against who did it.
+from .algo.authorisation import (  # noqa: E402
+    Permissions, AuthorisationResult, check_authorisation, suggest_permissions,
+)
 
 # Scenario simulation. Note the neighbouring ``compute_traversal_stats``
 # above: despite the shared word, the two are unrelated. That one replays
@@ -156,6 +160,10 @@ __all__ = [
     "apply_cost_model",
     "suggest_rates",
     "check_cost_model",
+    "Permissions",
+    "AuthorisationResult",
+    "check_authorisation",
+    "suggest_permissions",
     "WorkingHours",
     "BusinessCalendar",
     "HandoverNetwork",
