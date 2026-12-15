@@ -26,6 +26,7 @@ shows the formula.
 from __future__ import annotations
 
 import math
+import re
 from typing import Dict, List, Mapping, Optional, Sequence
 
 from .expression_minimizer import Literal, _parse_dnf
@@ -34,6 +35,16 @@ __all__ = ["describe_condition", "VARIANT_VARIABLE"]
 
 #: The variable the variant-driven encoding writes its conditions on.
 VARIANT_VARIABLE = "variant_id"
+
+#: The names the synthesis gives its loop counters (``_loop_context_name``:
+#: ``Loop_AmendDoc``, or ``loop_counter_<id>``), used only when the caller
+#: does not say which variables are counters.
+_COUNTER_NAME = re.compile(r"^(Loop_\w+|loop_counter_\d+)$")
+#: What a paraphrase may stand on: a variable, and a value that is a
+#: number, an identifier or a boolean. Anything else (``5 + 3``) keeps the
+#: formula.
+_NAME = re.compile(r"^[A-Za-z_]\w*$")
+_LITERAL = re.compile(r"^(-?\d+(\.\d+)?|[A-Za-z_]\w*)$")
 
 _BOUND_WORDS = {
     ">": "above", ">=": "at least", "<": "below", "<=": "at most",
@@ -120,29 +131,41 @@ def _clause(clause, specs) -> str:
     return " and ".join(_about(n, lits, specs) for n, lits in by_name.items())
 
 
-def _not_a_rule(clauses) -> Optional[str]:
+def _is_counter(name: str, specs, counters) -> bool:
+    if specs and name in specs:
+        return False            # a real attribute, whatever its name
+    if counters is not None:
+        return name in counters
+    return bool(_COUNTER_NAME.match(name))
+
+
+def _not_a_rule(clauses, specs, counters) -> Optional[str]:
     """The sentence for a condition on the variant or a loop counter."""
     names = {lit[0] for c in clauses for lit in c}
-    if VARIANT_VARIABLE in names:
+    if VARIANT_VARIABLE in names and not (specs and VARIANT_VARIABLE in specs):
         variants = sorted({lit[2] for c in clauses for lit in c
                            if lit[0] == VARIANT_VARIABLE and lit[1] == "=="})
         which = _or_list(variants) if variants else "some variants"
         return ("not a rule about the case's data: taken by the recorded "
                 f"variant{'s' if len(variants) > 1 else ''} {which}")
-    if names and all(n.startswith("loop") for n in names):
+    if any(_is_counter(n, specs, counters) for n in names):
         return ("not a rule about the case's data: a count of the "
                 "loop's remaining iterations")
     return None
 
 
 def describe_condition(expression: str,
-                       attribute_specs: Optional[Mapping] = None
+                       attribute_specs: Optional[Mapping] = None,
+                       counters: Optional[Sequence[str]] = None,
                        ) -> Optional[str]:
     """The condition ``expression`` as a sentence, or ``None``.
 
     ``attribute_specs`` maps a jUCMNav variable name to its
     :class:`~.decision_mining.AttributeSpec`; without it the sentence
-    uses the expression's own names and values. ``"true"`` and
+    uses the expression's own names and values. ``counters`` names the
+    loop counters (the synthesis keeps them on the group); without it a
+    variable named as the synthesis names its counters, and not an
+    attribute of ``attribute_specs``, is taken for one. ``"true"`` and
     ``"false"`` have sentences of their own; an expression this module
     cannot read returns ``None``.
     """
@@ -156,7 +179,11 @@ def describe_condition(expression: str,
     clauses = _parse_dnf(text)
     if not clauses:
         return None
-    other = _not_a_rule(clauses)
+    if not all(_NAME.match(n) and _LITERAL.match(v)
+               for c in clauses for n, _, v in c):
+        return None
+    counters = None if counters is None else set(counters)
+    other = _not_a_rule(clauses, attribute_specs, counters)
     if other:
         return other
     # One attribute equal to one of several values: a list.

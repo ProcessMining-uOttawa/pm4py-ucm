@@ -144,6 +144,7 @@ OrForkMiningResult` records off the ``_mining_results`` slot the
     ]
     results = getattr(ucm_scenario_group, "_mining_results", None) or []
     specs = getattr(ucm_scenario_group, "_attribute_specs", None) or {}
+    counters = getattr(ucm_scenario_group, "_loop_counters", None)
 
     def _emit(writer):
         writer.writerow(fields)
@@ -159,7 +160,8 @@ OrForkMiningResult` records off the ``_mining_results`` slot the
                     r.skipped_reason or "",
                     r.per_branch_expression.get(k, ""),
                     ("" if r.skipped_reason else describe_condition(
-                        r.per_branch_expression.get(k, ""), specs) or ""),
+                        r.per_branch_expression.get(k, ""), specs,
+                        counters) or ""),
                 ])
 
     _with_writer(file_path, _emit)

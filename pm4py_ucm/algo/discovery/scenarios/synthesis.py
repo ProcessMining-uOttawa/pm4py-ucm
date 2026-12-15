@@ -347,6 +347,8 @@ def synthesize_scenarios(
     # (issue #351).
     group._attribute_specs = (  # type: ignore[attr-defined]
         dict(attribute_specs) if or_fork_mining_results else {})
+    group._loop_counters = sorted(  # type: ignore[attr-defined]
+        v.name for v in loop_counters.values())
 
     # The splicing above is done: gate before handing the model back, so a
     # malformed result can never reach an exporter, a renderer or a traversal.

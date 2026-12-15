@@ -121,6 +121,7 @@ def test_a_real_synthesis_says_its_conditions_in_the_log_s_words():
     group = synthesis.synthesize_scenarios(
         ucm, tree, clustering.cluster(log, tree),
         condition_strategy="data-driven", log=log, emit_conditions=True)
+    assert group._loop_counters == []      # no loop: no counter
     buf = io.StringIO()
     reports.write_condition_mining_report(group, buf)
     words = set(pd.read_csv(io.StringIO(buf.getvalue()))["in_words"])
@@ -130,3 +131,30 @@ def test_a_real_synthesis_says_its_conditions_in_the_log_s_words():
                     "when the Category is low channel",
                     "when the Category is not high",
                     "when the Category is not low channel"}, words
+
+
+def test_a_loop_counter_is_known_by_the_synthesis_s_names_not_a_prefix():
+    """Codex's review of dafd43e: ``Loop_AmendDoc`` is what the synthesis
+    names a counter, and a real attribute ``loop_length`` is not one."""
+    assert describe_condition("Loop_AmendDoc > 0").startswith(
+        "not a rule about the case's data: a count")
+    assert describe_condition("loop_counter_7 <= 0").startswith(
+        "not a rule")
+    spec = {"loop_length": AttributeSpec("loop_length", "loop_length",
+                                         "integer")}
+    assert describe_condition("loop_length > 3", spec) == \
+        "when the loop_length is above 3"
+    # The synthesis's own inventory wins over names when it is given.
+    assert describe_condition("Loop_X > 0", counters=[]) == \
+        "when the Loop_X is above 0"
+    assert describe_condition("Retries > 0", counters=["Retries"]).startswith(
+        "not a rule")
+
+
+@pytest.mark.parametrize("expr", ["Age > 5 + 3", "Age > f(x)",
+                                  "Channel == 'Web'", "Age > 5 && 3 < Age"])
+def test_only_supported_literals_are_said_in_words(expr):
+    """Anything but a name compared with a number, an identifier or a
+    boolean keeps its formula."""
+    assert describe_condition(expr, SPECS) is None
+
