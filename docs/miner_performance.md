@@ -393,7 +393,16 @@ privacy step and the export check.
 python tools/benchmark.py                                  # the three shapes below
 python tools/benchmark.py --baseline docs/benchmark-reference.csv
 python tools/benchmark.py --list
+python tools/benchmark.py --shapes long-stamps --quality   # with the data-quality report
 ```
+
+`--quality` reads the log with its data-quality report, as the app does
+(the raw table's profile and the notes, timed in `open`); without it the
+exported reader skips both. The `long-stamps` shape, not run by default,
+writes long and mostly unique timestamps, where that profile costs most
+([`data_quality.md`](data_quality.md) has the figure). The result's
+`quality` column says which was run, and `--baseline` does not compare the
+two.
 
 It is opt-in: nothing in the suite or in CI runs the measurement. Each
 shape runs in a fresh Python process; `cold` is its first pass, imports

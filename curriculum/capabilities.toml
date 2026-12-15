@@ -78,8 +78,8 @@ reason = "The claims sample has no overlapping activities; it needs an interval 
 [[capability]]
 id = "data_quality"
 title = "Read what reading a log left out or changed"
-disposition = "documentation"
-doc = "docs/data_quality.md"
+disposition = "notebook"
+topics = ["opening"]
 
 [[capability]]
 id = "rename"

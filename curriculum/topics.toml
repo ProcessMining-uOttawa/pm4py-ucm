@@ -49,8 +49,15 @@ title = "Opening a log"
 objectives = [
     "Open an event log and read its three numbers: cases, events and activities.",
     "Say what a case, an event and an activity are in the log at hand.",
+    "Read what reading a log left out or changed before trusting its numbers.",
 ]
 missions = ["open_sample"]
+
+[[topic.notebook]]
+path = "demo/pm4py_ucm_tutorial.ipynb"
+cell = "ex-main-quality-q"
+relationship = "extension"
+note = "The exercise reads the data-quality report of a small lifecycle table; the mission opens the sample and reads its size."
 
 [[topic]]
 id = "wide-tables"
