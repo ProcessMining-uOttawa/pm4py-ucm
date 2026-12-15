@@ -364,10 +364,18 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     again.** The bridge marks the snapshot it keeps for Save with that
     key (`dashboards["key"]`); with the step on,
     `_stash_pending_dashboards` restores only dashboards carrying the
-    same key, and the project's notes say when they were left out. Not
-    built: rebinding an old filter to pseudonyms; a check of an imported
-    definition (*Load definition* in the page) against the data it was
-    made on.
+    same key, and the project's notes say when they were left out.
+    **An imported definition is checked too** (the recheck of f9ccaae):
+    the dashboards view hands the page `definition_scope` =
+    `filterwin.definition_scope(key)` (an opaque `v1:` digest) only when
+    the key is not the file's hash; *Save definition* writes it as
+    `dataScope`, *Load definition* compares it **before** changing
+    anything and refuses, in a modal, a file from other data in both
+    directions (unmarked on protected, marked on the original, another
+    mapping). Unprotected definitions stay portable. Journey
+    `test_a_definition_loads_only_on_the_data_it_was_made_on`. Not built,
+    by decision: rebinding an old filter to pseudonyms. Dashboards made
+    with the step on before #352 are still under the file's hash.
   - **Each was two valid things in sequence, or a log beside another
     part of the same download.** `tests/test_v7_sharing.py` reads a
     bundle as the recipient gets it, every member, and opens one project
@@ -387,6 +395,45 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     real downloads (Codex's `browser345.py` has one); the A → B
     transition matrix of every state group; the per-tab cut of Family;
     a memory bound for large grids; the newcomer study.
+- **The last issues before 0.10.0** (2026-12-15/16, one branch, PR
+  into `next`; built in parallel worktrees, merged and tested once):
+  - **#351, conditions in plain language**:
+    `scenarios.plain_language.describe_condition(expr, specs)` reuses the
+    minimiser's DNF parser; the synthesis keeps `group._attribute_specs`
+    (names, `scale_factor`, raw enum values), the condition report has a
+    column `in_words`, the Conditions tab a sticky toggle
+    `scn_cond_words` (not persisted). Variant and loop-counter
+    conditions are said not to be rules. **Not written into the `.jucm`**
+    (byte stability; the maintainer may want it as a description).
+  - **#350, a hand-over on the model**: `ucm_app/handover_model.py`
+    (picker in the Hand-over network tab, chip on the Model view; key
+    `ho_on_model`, dropped by Clear, a new log, a restore, or with a
+    note when the pair is gone), library
+    `performance.pairs_on_model` and `model_to_svg(highlight_pairs=…)`
+    (the coverage channel, so the heat-map is off meanwhile). SVG only;
+    PNG, BPMN, dashboards draw the plain model; no counts on stubs; a
+    pair behind a dynamic stub is not placed. **The overlay's grey count
+    stays beside the orange hand-off count** (maintainer, 2026-12-16:
+    context).
+  - **#349, authorisation check**: library `algo/authorisation.py`
+    (`Permissions`, `suggest_permissions` at 5 %, `check_authorisation`
+    → `AuthorisationResult`); semantics: permitted by the event's role
+    or an explicit resource row; an activity without rows is *not
+    checked*; no role and no resource row is *undetermined*; neither is
+    a violation. Window `authorisation_ui.py` + `authwin.py`, committed
+    `cfg_permissions` (param `permissions`), Organisation tab
+    *Authorisation*, protected bundle translation (`translate_permissions`,
+    `_limit_people`), dropped after a protected log, exported
+    `PERMISSIONS` + `run_authorisation`. **Not built**: the mark on the
+    model, the dashboard metric, separation of duties, a rail button.
+  - **#346, share a completed tutorial**: `tutorial_present.share_card_svg`
+    (1200 × 630, rasterised in the browser by `share_png_island`, no new
+    dependency), `share_links` (Bluesky intent with text; LinkedIn
+    `share-offsite` with the repository's address only: not in
+    LinkedIn's current docs, the plugin's form), `completed` /
+    `completed_at` against the catalogue of the moment; local date from
+    `st.context.timezone`. Not tried: Safari/Firefox canvas export.
+  - #348 and #337: see their paragraphs above.
 - **What #315 still holds** (2026-12-15; a first part is done, see the
   changelog): (1) `tests/app_source.py` and the marker lines: 16 test
   files still cut the rebuilt source (`SOURCE_SLICING` in
