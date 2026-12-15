@@ -331,6 +331,22 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     and the columns module's marker is at the window's section, not
     where its first function was. The rule: a module's marker never goes
     inside a stretch a test cuts out and runs.
+  - **A choice kept for the session with a "done" flag kept per log is
+    a trap** (the review of #339–#341): `cfg_cost_cols` and the performer
+    choice are the session's, `cost_cols_seeded::<hash>` and
+    `performer_seeded::<hash>` say a log had its first rail. Taking
+    another log cleared the choice and not the flag of the log taken, so
+    a log opened again skipped its first choices. `_accept_log_bytes`
+    drops both flags for the log it takes. `tests/test_v7_rail.py` opens
+    one log after another in one session and reads what the script holds
+    after the rail (`HARNESS`: the script's globals, and a button that
+    takes a log as the Open window does); it also sets settings to values
+    of their own and reads them back, which the test of the record's
+    field names cannot do.
+  - The calendar and cost model windows seed their tables under a new
+    number at each opening (`_cal_gen`, `_cm_gen`); the seeding drops the
+    number before. The last draft still stays after the window closes:
+    to decide in #315.
   - Tools, untracked, in `qa-reports/2026-12-14-move-tools/`:
     `funcs.py` (what each function left in the script reads of it),
     `move_funcs.py` + `cfg_w_*.py`, `verify_funcs.py`, `move_rail.py`.

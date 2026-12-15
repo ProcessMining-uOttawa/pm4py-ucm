@@ -41,7 +41,13 @@ def _cal_preview(log_bytes: bytes, log_kind: str, csv_columns,
 
 def _cal_seed(calendar) -> None:
     ss = st.session_state
-    ss["_cal_gen"] = int(ss.get("_cal_gen", 0)) + 1
+    # These frames are ordinary session entries, not widget state.
+    previous = int(ss.get("_cal_gen", 0))
+    for field in ("week", "hol", "sh", "ro", "rs"):
+        for kind in ("in", "df"):
+            ss.pop(f"_cal_{field}_{kind}_{previous}", None)
+    ss.pop(f"_cal_cols_{previous}", None)
+    ss["_cal_gen"] = previous + 1
     g = ss["_cal_gen"]
     # The calendar as last seeded: the window's draft of ``cfg_calendar``.
     ss[_win.draft_key("cal", "cfg_calendar")] = dict(calendar or {})
@@ -270,11 +276,17 @@ def _cal_public_holidays(g: int) -> None:
                          "national ones.") or None
         y1, y2 = st.columns(2)
         lo, hi = years or (_dt.date.today().year, _dt.date.today().year)
+        if lo < 1900 or hi > 2100:
+            st.caption(f"The log spans {lo}–{hi}. Automatic holidays cover "
+                       "1900–2100. Enter other dates in the Holidays table.")
+            if hi < 1900 or lo > 2100:
+                return
+            lo, hi = max(1900, lo), min(2100, hi)
         y1.number_input("From year", 1900, 2100, value=lo, step=1,
                         key=f"cal_y1_{g}")
         y2.number_input("To year", 1900, 2100, value=hi, step=1,
                         key=f"cal_y2_{g}")
-        st.caption("Seeded with the years the log spans"
+        st.caption("Years selected by default"
                    + (f" ({lo}–{hi})." if years else "."))
         if st.button("Add them", key=f"cal_add_hol_{g}",
                      icon=":material/add:", disabled=not country):

@@ -30,7 +30,8 @@ def _rename_dialog(orig_acts, applied_map, seed_suffix):
     up = st.file_uploader(
         "Load a mapping (optional)", type=["csv", "json"],
         key="rename_dialog_upload",
-        help="CSV rows of `original,new` (a header row is skipped) or a JSON "
+        help="CSV rows of `original,new` (an initial `original,new` or `old,new` "
+             "header is skipped, ignoring case) or a JSON "
              "`{\"original\": \"new\"}` object. Only names that match an "
              "activity in the log are used. Seeds the table below.")
     seed = dict(applied_map)

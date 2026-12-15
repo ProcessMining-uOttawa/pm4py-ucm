@@ -633,6 +633,11 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
     # The cost columns are re-detected on the new log (unless a project
     # restore sets them, which happens after this).
     st.session_state.pop("cfg_cost_cols", None)
+    # The choices above are session-wide. Returning to a previously seen
+    # log must also recheck the available performers and detect its costs.
+    # Explicit choices supplied by Open or restore are installed afterwards.
+    st.session_state.pop(f"cost_cols_seeded::{new_hash}", None)
+    st.session_state.pop(f"performer_seeded::{new_hash}", None)
     if kind in _TABLE_KINDS:
         for k, _, _ in _CSV_AUTOPICK:
             st.session_state.pop(k, None)

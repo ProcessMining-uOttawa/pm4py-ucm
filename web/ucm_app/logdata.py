@@ -491,8 +491,8 @@ def _parse_rename_upload(uploaded) -> Dict[str, str]:
     """Parse an uploaded activity-rename mapping into ``{original: new}``.
 
     Accepts JSON (an ``{"old": "new", ...}`` object) or CSV (first column =
-    original, second = new; a header row is fine — it is skipped if it does
-    not match any activity). Blank / NaN new names are dropped."""
+    original, second = new; the first pair may be the original,new or
+    old,new header). Blank / NaN new names are dropped."""
     raw = uploaded.getvalue()
     name = (uploaded.name or "").lower()
     if name.endswith(".json"):
@@ -507,11 +507,13 @@ def _parse_rename_upload(uploaded) -> Dict[str, str]:
     dfu = pd.read_csv(io.BytesIO(raw), header=None, dtype=str,
                       keep_default_na=False)
     out: Dict[str, str] = {}
-    for _, row in dfu.iterrows():
+    for pos, row in dfu.iterrows():
         if len(row) < 2:
             continue
         old, new = str(row.iloc[0]).strip(), str(row.iloc[1]).strip()
-        if old and new and old.lower() != "old" and old != new:
+        if pos == 0 and old.lower() in {"original", "old"} and new.lower() == "new":
+            continue
+        if old and new and old != new:
             out[old] = new
     return out
 
