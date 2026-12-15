@@ -167,6 +167,35 @@ def test_start_and_end_rows_are_counted_from_the_lifecycle():
     assert "start_end_rows" not in _codes(data_quality_report(only))
 
 
+def test_a_start_is_paired_only_with_a_completion_in_its_case_and_activity():
+    """A start in one case and a completion in another are unrelated work:
+    no claim that anything counts twice, no offer to collapse it (Codex
+    review of #348)."""
+    rows = [("c1", "A", "2026-01-01 10:00"), ("c2", "A", "2026-01-01 10:30"),
+            ("c2", "B", "2026-01-01 11:00"), ("c1", "B", "2026-01-01 11:30")]
+    log = _log(rows, **{"lifecycle:transition":
+                        ["start", "complete", "start", "complete"]})
+    notes = {n.code: n for n in data_quality_report(log)}
+    assert "start_end_rows" not in notes
+    assert notes["unpaired_starts"].count == 2
+    assert notes["unpaired_starts"].remedy is None
+    assert not any("twice" in n.message or "two events" in n.message
+                   for n in notes.values())
+    # One start paired in its case and activity, one not.
+    mixed = _log(rows, **{"lifecycle:transition":
+                          ["start", "complete", "complete", "start"]})
+    c = _codes(data_quality_report(mixed))
+    assert (c.get("start_end_rows"), c.get("unpaired_starts")) == (None, 2)
+    paired = _log([("c1", "A", "2026-01-01 10:00"),
+                   ("c1", "A", "2026-01-01 10:30"),
+                   ("c2", "A", "2026-01-01 11:00")],
+                  **{"lifecycle:transition": ["start", "complete", "start"]})
+    notes = {n.code: n for n in data_quality_report(paired)}
+    assert notes["start_end_rows"].count == 1
+    assert notes["start_end_rows"].remedy == "repeated_events"
+    assert notes["unpaired_starts"].count == 1
+
+
 def test_overlaps_late_and_missing_starts_on_an_interval_log():
     log = _log([("c1", "A", "2026-01-01 10:00"), ("c1", "B", "2026-01-01 11:00"),
                 ("c1", "C", "2026-01-01 12:00"), ("c2", "A", "2026-01-01 10:00")])
@@ -216,6 +245,23 @@ def test_events_without_a_performer():
     assert _codes(data_quality_report(log, performer=["org:group"]))[
         "no_performer"] == 4
     assert "no_performer" not in _codes(data_quality_report(log))
+
+
+def test_a_performer_column_with_a_space_is_one_column():
+    """``Assigned To`` is one column, comma-separated as the app's
+    performer setting, not two missing ones (Codex review of #348)."""
+    log = _log(CLEAN, **{"Assigned To": ["Ann", None, "Bob", "Bob"],
+                         "org:role": ["R", "R", None, "R"]})
+    assert _codes(data_quality_report(log, performer="Assigned To"))[
+        "no_performer"] == 1
+    assert "no_performer" not in _codes(data_quality_report(
+        log, performer="Assigned To, org:role"))
+    note = [n for n in data_quality_report(log, performer="Assigned  By")
+            if n.code == "no_performer"][0]
+    assert "`Assigned  By` (no such column)" in note.message
+    # The whitespace list the report read before still reads.
+    assert _codes(data_quality_report(
+        log, performer="org:role Assigned"))["no_performer"] == 1
 
 
 def test_the_text_has_a_title_with_the_count_and_one_line_per_note():
