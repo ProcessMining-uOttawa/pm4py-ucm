@@ -625,6 +625,11 @@ WINDOW_MODULES = {
     "columns_ui": ("_columns_window", "_column_mapper", "_wide_mapper"),
     "costmodel_ui": ("_cost_model_window", "_active_cost_model"),
     "calendar_ui": ("_calendar_window", "_open_calendar_window"),
+    # Open, Save and project restore (#314).
+    "projects_ui": ("_open_dialog", "_save_dialog"),
+    "projects_log": ("_accept_log_bytes", "_normalise_log"),
+    "projects_restore": ("_apply_project_config",),
+    "bridges": (),
     # Not a window: the rail, which left the script with #313.
     "rail_ui": ("rail",),
 }

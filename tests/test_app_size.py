@@ -15,10 +15,10 @@ PKG = ROOT / "web" / "ucm_app"
 APP = PKG / "app.py"
 
 #: The app script's ceiling, in lines: a little above its size when this
-#: was last lowered (3,564 after the rail left, #313), so
+#: was last lowered (2,218 after Open, Save and restore left, #314), so
 #: that comments, annotations and clearer orchestration fit. Lower it after
 #: each extraction. A planning target, not a test: 500 to 1,500 lines.
-APP_LINES = 3_620
+APP_LINES = 2_270
 #: Uses of ``globals()`` in the app script: two, neither to compute a fact
 #: (#317). None elsewhere in the package.
 APP_GLOBALS = 2
@@ -30,10 +30,12 @@ LONG_FUNCTIONS = {
         "the cost model window: its table, its checks and its buttons",
     ("columns_ui.py", "_wide_mapper"):
         "the wide-table mapper: one step of the Open window",
-    ("app.py", "_save_window"): "project save, #314",
+    ("projects_ui.py", "_save_window"):
+        "the Save window: three cards, the export check and the log export",
     ("columns_ui.py", "_column_mapper"):
         "the column mapper, shared by two windows",
-    ("app.py", "_apply_project_config"): "project restore, #314",
+    ("projects_restore.py", "_apply_project_config"):
+        "project restore: every setting the registry does not carry",
     # Moved whole out of the script (#309): cutting them up is a change of
     # its own, with the tutorial's journeys as its check.
     ("tutorial_ui.py", "_tut_dialog"): "the Tutorial window, three tabs",

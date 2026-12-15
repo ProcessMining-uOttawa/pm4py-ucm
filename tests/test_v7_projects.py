@@ -172,7 +172,10 @@ def test_every_value_save_reads_directly_is_seeded_on_restore():
     gather = gather[:gather.index("_proj_doc = _sessions.ProjectDoc(")]
     read = set(re.findall(r'session_state\.get\(\s*"(cfg_[a-z_]+)"',
                           gather))
-    restore = src[src.index("def _apply_project_config("):]
+    # The restore is its own module since #314.
+    restore = (APP.parent / "projects_restore.py").read_text(
+        encoding="utf-8")
+    restore = restore[restore.index("def _apply_project_config("):]
     restore = restore[:restore.index("\ndef ", 10)]
     seeded = set(re.findall(r'ss\["(cfg_[a-z_]+)"\]\s*=', restore))
     assert read, "the guard found nothing to check"
@@ -203,7 +206,8 @@ def test_each_open_restores_its_own_dashboards():
         at.run()                       # a plain rerun keeps the same id
         assert at.session_state["project_loaded_id"] == ids[-1]
     assert all(ids) and ids[0] != ids[1]
-    src = APP.read_text(encoding="utf-8")
+    # The token is made where a project is applied (#314).
+    src = (APP.parent / "projects_restore.py").read_text(encoding="utf-8")
     assert "restore:{fh}:{st.session_state.get('project_loaded_id'" in src
 
 

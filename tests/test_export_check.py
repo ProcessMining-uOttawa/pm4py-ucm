@@ -339,7 +339,8 @@ def test_the_bundles_report_is_not_reused_for_other_settings(monkeypatch):
         bundle = pseudonymised_bundle(doc, frame, mapping, "audit.csv", raw)
         calls.append((doc, frame, mapping, raw, settings, bundle))
     assert calls[0][-1] == calls[1][-1]
-    path = root / "web" / "ucm_app" / "app.py"
+    # The Save window and its export check are projects_ui.py since #314.
+    path = root / "web" / "ucm_app" / "projects_ui.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
     function = next(n for n in tree.body if isinstance(n, ast.FunctionDef)
                     and n.name == "_bundle_export_check")

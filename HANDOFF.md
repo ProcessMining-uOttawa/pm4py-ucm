@@ -301,6 +301,33 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   (`_page` in tests/test_v7_windows.py). `pending_pin` is dropped when
   another log is accepted and when a project is restored. Next by size: Model, Scenarios, Family; each assigns
   far more names than Dashboards did, so do the inventory first.
+- **Opening, saving and restoring are modules** (#314, 2026-12-15):
+  `projects_ui.py` (the Open… window and its steps for a table, a wide
+  table and a project; the recent projects; the Save… window, its export
+  check and the filtered log's export; the two bridges' fragments),
+  `projects_log.py` (`_accept_log_bytes`, `_normalise_log`, the two
+  fingerprints) and `projects_restore.py` (`_apply_filter_spec_to_state`,
+  `_apply_project_config`, `_stash_pending_dashboards`). `bridges.py`
+  holds the guarded imports of `sessions` and of the two bridges, with
+  their `_…_OK` flags. `app.py` is 2,218 lines. What to know:
+  - **Three modules, not one, because of where tests cut the source.**
+    A module's body goes back whole at its marker. The restore tests cut
+    from `_sticky_seed` (in `state.py`) to `_stash_pending_dashboards`;
+    the upload tests cut from `_accept_log_bytes` to the state helpers'
+    heading. So taking a log sits before the state marker, the restore
+    right after it, and the windows further down. One module would have
+    put a dialog's decorator inside a stretch that is run with a stub for
+    `st`. When `tests/app_source.py` goes (#315), the three can be one.
+  - **The Save window is handed its run's context** (`_save_dialog(...,
+    ctx=...)`: the filter, the mapping, the cases the pruning dropped).
+    It was a dictionary at the script's top level, filled before the
+    window opened: in a module that would be every session's.
+  - `_accept_log_bytes` is the one place where what describes the log
+    before is dropped (filters, caps, family, Filters draft, pin, the
+    rail's first-choice flags, the split). Add a new such key there.
+  - Tests that read the Save window or the Open steps as text read
+    `projects_ui.py`; those that read the restore read
+    `projects_restore.py`.
 - **The windows and the rail are modules** (#312 and #313, 2026-12-15):
   `overlay_ui.py`, `decomp_ui.py`, `rename_ui.py`, `split_ui.py`,
   `columns_ui.py` (with the column and wide-table mappers),
