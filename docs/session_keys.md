@@ -46,6 +46,11 @@ The `_tut_*` functions named here are in
 | `dash_bridge_nonce` | the session | Asks the dashboards bridge to read the browser again. Owned by the dashboards. | Here, `_tut_check` and `_tut_start` (the dashboard mission) add one to it. | The dashboards bridge. | The session. |
 | `dashboards_snapshot` | a log (`_dash_snapshot_fh` names it) | The browser's dashboards for the open log, as a project stores them. | The dashboards bridge (`_run_dashboards_bridge`): owned there, not by the tutorial. | Here, `_tut_facts`, for a count before the view bar; elsewhere the Save… window, Next steps and the hand-over dashboards. | Set to nothing when another log opens, until the bridge answers for it. |
 
+The share section of *My journey* (#346) adds no key: what it shows is
+computed from `_tut` at each drawing, its two link buttons
+(`tut_go_bluesky`, `tut_go_linkedin`) keep nothing, and the learner's time
+zone is read from `st.context` each time.
+
 ## Next steps
 
 See [next_steps.md](next_steps.md); the interface is

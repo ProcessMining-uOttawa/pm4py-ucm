@@ -1,19 +1,30 @@
 """What the tutorial shows of a learner's progress (#299, #301): the
-activity log as CSV, the summary as HTML, the badges, and the journey and
-badges drawn as SVG.
+activity log as CSV, the summary as HTML, the badges, the journey and
+badges drawn as SVG, and the card and links to share a completed tutorial
+(#346).
 
 Reached through :mod:`ucm_app.tutorial`. Pure (no Streamlit).
 """
 from __future__ import annotations
 
+import base64
 import csv
+import datetime as _dt
 import html as _html
 import io
+import re
+import urllib.parse
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from ucm_app import guide as _guide
 from ucm_app.tutorial_catalogue import CASE, by_id, stage_label, stage_missions
-from ucm_app.tutorial_engine import _now, counts, is_done, stage_counts
+from ucm_app.tutorial_engine import (
+    _now,
+    completed,
+    completed_at,
+    counts,
+    is_done,
+    stage_counts)
 
 # ---- the activity log and the summary (#301) ----------------------------------
 
@@ -271,3 +282,179 @@ def badges_svg(state: Mapping[str, Any], theme: str = "light") -> str:
                    f'fill="{grey}">{e(how)}</text>')
     out.append("</svg>")
     return "".join(out)
+
+
+# ---- sharing a completed tutorial (#346) ---------------------------------------
+# Shown only when every mission of the catalogue is done. The app posts
+# nothing and sends nothing: it draws a card (an SVG, made a PNG by the
+# browser) and builds two links to the sites' own compose pages.
+
+#: The hosted app and the repository, as the README gives them.
+APP_URL = "https://pm4py-ucm.streamlit.app/"
+REPO_URL = "https://github.com/ProcessMining-uOttawa/pm4py-ucm"
+
+#: The card's size in pixels: the 1.91:1 of a link preview on both sites.
+CARD_SIZE = (1200, 630)
+
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July",
+           "August", "September", "October", "November", "December")
+
+
+def completion_date(state: Mapping[str, Any],
+                    tz: Optional[_dt.tzinfo] = None) -> Optional[str]:
+    """The day the tutorial was completed, in the learner's time zone
+    ``tz`` (UTC when it is not known), written out in English ("15
+    December 2026"); ``None`` while a mission is left."""
+    iso = completed_at(state)
+    if iso is None:
+        return None
+    try:
+        when = _dt.datetime.fromisoformat(iso)
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=_dt.timezone.utc)
+    day = when.astimezone(tz or _dt.timezone.utc).date()
+    return f"{day.day} {_MONTHS[day.month - 1]} {day.year}"
+
+
+def share_text(state: Mapping[str, Any]) -> str:
+    """The suggested post: what was completed, how many missions, and the
+    two addresses. No name: the person who posts says who did it. Short
+    enough for Bluesky (300 characters)."""
+    total = counts(state)[1]
+    return (f"I completed the PM4Py-UCM tutorial: all {total} missions, "
+            "from opening an event log to sharing a process model drawn "
+            "as a Use Case Map.\n\n"
+            f"Try it: {APP_URL}\n"
+            f"Code: {REPO_URL}")
+
+
+def share_links(text: str) -> Dict[str, str]:
+    """The two sites' own compose pages, each in a new tab:
+
+    * Bluesky, ``https://bsky.app/intent/compose?text=``, the text filled
+      in (its documented compose intent);
+    * LinkedIn, ``https://www.linkedin.com/sharing/share-offsite/?url=``,
+      which takes one address and builds the preview from that page: the
+      repository's, a picture chosen for it (the hosted app's preview is
+      a screenshot taken by the host, of a page that may be asleep). The
+      text is pasted by the learner.
+    """
+    q = lambda v: urllib.parse.quote(v, safe="")  # noqa: E731
+    return {
+        "bluesky": f"https://bsky.app/intent/compose?text={q(text)}",
+        "linkedin": ("https://www.linkedin.com/sharing/share-offsite/"
+                     f"?url={q(REPO_URL)}"),
+    }
+
+
+def _placed(svg: str, x: float, y: float, w: float, h: float) -> str:
+    """An SVG drawn by this module, nested in another at ``(x, y)`` in a
+    ``w`` by ``h`` box (scaled to fit, centred, its proportions kept)."""
+    head, rest = svg.split(">", 1)
+    head = re.sub(r'\swidth="[^"]*"', f' width="{w}"', head, count=1)
+    head = re.sub(r'\sheight="[^"]*"', f' height="{h}"', head, count=1)
+    return head.replace("<svg ", f'<svg x="{x}" y="{y}" ', 1) + ">" + rest
+
+
+def share_card_svg(state: Mapping[str, Any], version: str,
+                   date: Optional[str]) -> str:
+    """The card to attach to a post, :data:`CARD_SIZE`: the journey with
+    every mission ticked, the badges, the tool's name, the version that
+    ran, the day of completion, the number of missions and both
+    addresses. Light whatever the app's theme: it is read elsewhere."""
+    pale, _mid, ink, fill, _on, grey, line, text = PALETTE["light"]
+    e = _html.escape
+    width, height = CARD_SIZE
+    total = counts(state)[1]
+    shown = dict(state, active=None)        # no mission highlighted
+    app = APP_URL.split("//", 1)[1].rstrip("/")
+    repo = REPO_URL.split("//", 1)[1]
+    line2 = " · ".join(p for p in (f"Version {version}" if version else "",
+                                   f"Completed on {date}" if date else "")
+                       if p)
+    out = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
+        f'height="{height}" viewBox="0 0 {width} {height}" '
+        f'font-family="sans-serif" role="img" '
+        f'aria-label="PM4Py-UCM tutorial completed: {total} missions">',
+        f'<rect width="{width}" height="{height}" fill="#ffffff"/>',
+        f'<rect width="{width}" height="10" fill="{fill}"/>',
+        f'<text x="40" y="46" font-size="16" font-weight="700" '
+        f'letter-spacing="1.5" fill="{ink}">PM4PY-UCM · PROCESS MINING '
+        f'WITH USE CASE MAPS</text>',
+        f'<text x="40" y="92" font-size="40" font-weight="700" '
+        f'fill="{text}">Tutorial completed</text>',
+        f'<text x="40" y="124" font-size="18" fill="{grey}">'
+        f'{e(line2)}</text>',
+        f'<text x="{width - 40}" y="92" text-anchor="end" font-size="48" '
+        f'font-weight="700" fill="{fill}">{total}</text>',
+        f'<text x="{width - 40}" y="124" text-anchor="end" font-size="18" '
+        f'fill="{grey}">missions, every one done</text>',
+        _placed(journey_svg(shown, "light"), 40, 142, width - 80, 318),
+        _placed(badges_svg(shown, "light"), 40, 466, width - 80, 104),
+        f'<line x1="40" y1="582" x2="{width - 40}" y2="582" '
+        f'stroke="{line}" stroke-width="1.5"/>',
+        f'<text x="40" y="612" font-size="19" fill="{text}">Try it: '
+        f'<tspan font-weight="700" fill="{ink}">{e(app)}</tspan></text>',
+        f'<text x="{width - 40}" y="612" text-anchor="end" font-size="19" '
+        f'fill="{text}">Code: <tspan font-weight="700" fill="{ink}">'
+        f'{e(repo)}</tspan></text>',
+        "</svg>"]
+    return "".join(out)
+
+
+#: The island that makes the card a PNG in the browser: the SVG is drawn
+#: on a canvas of :data:`CARD_SIZE` and offered as a download (the iframe's
+#: sandbox allows downloads). No server and no library: social sites take
+#: no SVG, and the app adds no rasteriser to make a PNG on the server.
+_PNG_ISLAND = """<!doctype html><html><head><meta charset="utf-8">
+<style>
+html,body{margin:0;background:transparent}
+a{font-family:"Source Sans Pro",sans-serif;font-size:0.95rem;display:block;
+box-sizing:border-box;text-align:center;text-decoration:none;
+padding:0.45rem 0.9rem;border-radius:0.5rem;border:1px solid #6b36a8;
+background:#ffffff;color:#4a2380;cursor:pointer;width:100%}
+a:hover,a:focus-visible{background:#f5effc}
+a[aria-disabled="true"]{opacity:.55;cursor:default}
+</style></head><body>
+<a id="png" download="__NAME__" aria-disabled="true" role="button"
+>Download the image (PNG)</a>
+<script>
+(() => {
+  const a = document.getElementById("png");
+  const bin = atob("__SVG_B64__");
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(
+    new Blob([bytes], {type: "image/svg+xml;charset=utf-8"}));
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement("canvas");
+    c.width = __W__; c.height = __H__;
+    const g = c.getContext("2d");
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    c.toBlob((png) => {
+      if (!png) { a.textContent = "The image could not be made here"; return; }
+      a.href = URL.createObjectURL(png);
+      a.removeAttribute("aria-disabled");
+    }, "image/png");
+  };
+  img.onerror = () => { a.textContent = "The image could not be made here"; };
+  img.src = url;
+})();
+</script></body></html>"""
+
+
+def share_png_island(svg: str,
+                     name: str = "pm4py-ucm-tutorial-completed.png") -> str:
+    """The HTML of the island that offers ``svg`` as a PNG download."""
+    width, height = CARD_SIZE
+    return (_PNG_ISLAND
+            .replace("__SVG_B64__",
+                     base64.b64encode(svg.encode("utf-8")).decode("ascii"))
+            .replace("__W__", str(width)).replace("__H__", str(height))
+            .replace("__NAME__", _html.escape(name, quote=True)))

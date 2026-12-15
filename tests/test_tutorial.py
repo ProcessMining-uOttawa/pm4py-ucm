@@ -599,14 +599,16 @@ def test_a_mission_that_left_the_catalogue_is_dropped_on_loading(
 
 # ---- one name to import, whatever the files behind it (#308) -----------------
 
-NAMES = """ALL BADGES BADGE_STAGE CASE CASE_FILES CSV_COLUMNS EVENTS FIT_TARGET
-Facts MAGIC MISSIONS Mission OPENS_ITS_LOG PALETTE Question SAMPLE
-TIP_MISSIONS WHY WIDE adopt answer ask badges_svg by_id counts
-dashboard_baseline dashboards_count detected dump earned events_csv facts
-handover_facts has_progress is_done journey_svg leave load log_facts merge
-mission_for_tip mission_rows new_state next_mission on_log performers_hidden
-praise question_text record refresh retry skip solved stage_counts
-stage_label stage_missions start summary_html wants_lists why""".split()
+NAMES = """ALL APP_URL BADGES BADGE_STAGE CARD_SIZE CASE CASE_FILES CSV_COLUMNS EVENTS
+FIT_TARGET Facts MAGIC MISSIONS Mission OPENS_ITS_LOG PALETTE Question
+REPO_URL SAMPLE TIP_MISSIONS WHY WIDE adopt answer ask badges_svg by_id
+completed completed_at completion_date counts dashboard_baseline
+dashboards_count detected dump earned events_csv facts handover_facts
+has_progress is_done journey_svg leave load log_facts merge mission_for_tip
+mission_rows new_state next_mission on_log performers_hidden praise
+question_text record refresh retry share_card_svg share_links share_png_island
+share_text skip solved stage_counts stage_label stage_missions start
+summary_html wants_lists why""".split()
 
 
 def test_everything_is_still_reached_through_the_one_module():
@@ -791,3 +793,124 @@ def test_a_mission_played_again_keeps_its_first_completion():
     completed = [e for e in state["events"]
                  if e.get("mission") == "rename" and e.get("event") == "completed"]
     assert len(completed) == 2
+
+
+# ---- sharing a completed tutorial (#346) --------------------------------------
+
+def _all_done(last="2026-12-15T03:30:00+00:00"):
+    """Every mission done, the last one at ``last`` (UTC)."""
+    s = t.new_state()
+    for m in t.ALL:
+        s["done"][m.id] = "2026-12-01T10:00:00+00:00"
+    s["done"][t.ALL[-1].id] = last
+    return s
+
+
+def _grow_catalogue(monkeypatch):
+    """The catalogue with one more case file, everywhere it is read."""
+    import dataclasses
+    from ucm_app import tutorial_catalogue, tutorial_engine
+    extra = dataclasses.replace(t.ALL[-1], id="case_new",
+                                title="A case file added later")
+    grown = t.ALL + (extra,)
+    for module in (tutorial_catalogue, tutorial_engine, t):
+        monkeypatch.setattr(module, "ALL", grown)
+    monkeypatch.setattr(tutorial_catalogue, "_BY_ID",
+                        {m.id: m for m in grown})
+    return grown
+
+
+def test_completion_is_every_mission_of_the_catalogue_as_it_is(monkeypatch):
+    """Nothing partial, and no fixed number: a mission added to the
+    catalogue is not done until it is done too."""
+    s = _all_done()
+    assert t.completed(s) and t.completed_at(s) == "2026-12-15T03:30:00+00:00"
+    almost = dict(s, done={k: v for k, v in s["done"].items()
+                           if k != t.ALL[0].id})
+    assert not t.completed(almost) and t.completed_at(almost) is None
+    assert t.completion_date(almost) is None
+    assert not t.completed(t.new_state())
+    grown = _grow_catalogue(monkeypatch)
+    assert t.counts(s) == (len(grown) - 1, len(grown))
+    assert not t.completed(s) and t.completion_date(s) is None
+    s["done"]["case_new"] = "2026-12-20T09:00:00+00:00"
+    assert t.completed(s)
+    assert t.completion_date(s) == "20 December 2026"
+    assert f"all {len(grown)} missions" in t.share_text(s)
+
+
+def test_the_date_is_the_learner_s_day_of_the_last_mission():
+    from zoneinfo import ZoneInfo
+    s = _all_done("2026-12-15T03:30:00+00:00")
+    assert t.completion_date(s) == "15 December 2026"           # UTC
+    assert t.completion_date(s, ZoneInfo("America/Toronto")) == \
+        "14 December 2026"
+    assert t.completion_date(s, dt.timezone(dt.timedelta(hours=9))) == \
+        "15 December 2026"
+    # The first completion of each mission counts: the last of them is
+    # the day everything was done, whatever the order of the catalogue.
+    s["done"][t.ALL[0].id] = "2026-12-31T12:00:00+00:00"
+    assert t.completion_date(s) == "31 December 2026"
+
+
+def test_the_card_says_what_was_completed():
+    import xml.etree.ElementTree as ET
+    s = _all_done()
+    s["name"] = "Ada Lovelace"
+    s["active"] = t.ALL[3].id
+    svg = t.share_card_svg(s, "0.10.0rc8", "15 December 2026")
+    root = ET.fromstring(svg)
+    assert (root.get("width"), root.get("height")) == tuple(
+        str(n) for n in t.CARD_SIZE) == ("1200", "630")
+    assert "Tutorial completed" in svg
+    assert "Version 0.10.0rc8" in svg and "15 December 2026" in svg
+    assert f">{len(t.ALL)}</text>" in svg
+    for _bid, title, *_rest in t.BADGES:
+        assert f"{title} ✓" in svg, title            # every badge, earned
+    assert svg.count("✓ ") == len(t.ALL)               # every mission ticked
+    assert "pm4py-ucm.streamlit.app" in svg
+    assert "github.com/ProcessMining-uOttawa/pm4py-ucm" in svg
+    # No name, no learner id, nothing about being certified.
+    assert "Ada" not in svg and s["learner"] not in svg
+    assert "certif" not in svg.lower()
+    # Light whatever the app's theme, and no mission highlighted.
+    assert t.PALETTE["dark"][0] not in svg
+    assert f'fill="{t.PALETTE["light"][1]}"' not in svg
+
+
+def test_the_two_links_open_the_sites_own_pages_with_the_text():
+    from urllib.parse import parse_qs, urlsplit
+    s = _all_done()
+    text = t.share_text(s)
+    assert "completed the PM4Py-UCM tutorial" in text
+    assert f"all {len(t.ALL)} missions" in text
+    assert t.APP_URL in text and t.REPO_URL in text
+    assert len(text) <= 300                           # Bluesky's limit
+    links = t.share_links(text)
+    blue = urlsplit(links["bluesky"])
+    assert (blue.scheme, blue.netloc, blue.path) == (
+        "https", "bsky.app", "/intent/compose")
+    assert parse_qs(blue.query) == {"text": [text]}
+    # Every reserved character encoded: the addresses inside the text
+    # cannot end the parameter.
+    assert "%3A%2F%2Fpm4py-ucm.streamlit.app%2F" in blue.query
+    assert " " not in links["bluesky"] and "\n" not in links["bluesky"]
+    assert "%0A" in blue.query
+    linked = urlsplit(links["linkedin"])
+    assert (linked.scheme, linked.netloc, linked.path) == (
+        "https", "www.linkedin.com", "/sharing/share-offsite/")
+    assert parse_qs(linked.query) == {"url": [t.REPO_URL]}
+    assert linked.query == ("url=https%3A%2F%2Fgithub.com%2F"
+                            "ProcessMining-uOttawa%2Fpm4py-ucm")
+
+
+def test_the_png_is_made_in_the_browser_from_the_card():
+    import base64
+    svg = t.share_card_svg(_all_done(), "0.10.0", "15 December 2026")
+    page = t.share_png_island(svg)
+    assert base64.b64encode(svg.encode("utf-8")).decode("ascii") in page
+    assert "c.width = 1200; c.height = 630;" in page
+    assert 'download="pm4py-ucm-tutorial-completed.png"' in page
+    assert '"image/png"' in page
+    # Nothing leaves the browser.
+    assert "fetch(" not in page and "XMLHttpRequest" not in page

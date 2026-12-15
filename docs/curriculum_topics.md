@@ -279,13 +279,14 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 - **Read the export check** `export-check` (`privacy`)
 - **Send a project with its log** `bundle` (`projects`)
 
-### Explained in a document, not exercised (5)
+### Explained in a document, not exercised (6)
 
 - **Define a metric of your own** `custom_metric`: [dashboards.md](../docs/dashboards.md)
 - **Carry dashboards with a project** `dashboards-travel`: [sessions.md](../docs/sessions.md)
 - **Share a family as a report** `family_report`: [model_families.md](../docs/model_families.md)
 - **Export the model as BPMN 2.0** `export-bpmn`: [bpmn_export.md](../docs/bpmn_export.md)
 - **Redo the analysis in Python** `pipeline`: [code_export.md](../docs/code_export.md)
+- **Share a completed tutorial on LinkedIn or Bluesky** `share-completion`: [tutorial.md](../docs/tutorial.md)
 
 ### Worth teaching, not taught yet (11)
 

@@ -224,6 +224,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Share a completed tutorial on LinkedIn or Bluesky** (#346). Once
+  every mission of the catalogue is done, *My journey* offers an image to
+  download (a PNG of 1200 × 630 pixels: the journey with every mission
+  ticked, the seven badges, the version, the day of completion in the
+  browser's time zone, the number of missions, and the addresses of the
+  hosted app and of the repository), two buttons that open Bluesky's and
+  LinkedIn's own compose pages in a new tab, and the suggested text to
+  copy for any other network. The image says the tutorial was
+  *completed* and carries no name. Bluesky gets the text and both
+  addresses; LinkedIn takes only an address, the repository's (a better
+  preview than the hosted app's), and the text is pasted. Neither site
+  attaches an image from a link: the text beside the buttons says to
+  attach the downloaded one. The image is made in the browser; the app
+  posts nothing and sends nothing. A mission added in a later version
+  hides the section until it is done too.
 - **A seventh case file in the tutorial, *Working days or calendar
   days?***: put the durations on a business calendar, work out the
   working hours of a step that spans a weekend, and read what the slowest
