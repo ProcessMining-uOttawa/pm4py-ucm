@@ -382,6 +382,7 @@ def test_a_repeat_at_the_same_time_is_said_to_be_a_copy():
     text = g._collapse_repeats(f)
     assert "2 back-to-back repeats" in text
     assert "1 of them carry the same time" in text
+    assert "possibly duplicate rows" in text and "before collapsing" in text
     assert g._collapse_repeats(dict(f, repeat_exact=0)).count("same time") == 0
     rule = g.rule_by_id("collapse_repeats")
     assert "Model" in rule.where and rule.action.tab == "cleaning"

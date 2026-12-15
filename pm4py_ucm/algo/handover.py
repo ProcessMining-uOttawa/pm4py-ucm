@@ -71,9 +71,6 @@ class HandoverEdge:
     p90_delay: Optional[float] = None
     min_delay: Optional[float] = None
     max_delay: Optional[float] = None
-    #: Hand-offs whose receiving event started before the handing one
-    #: completed. Their delay counts as 0 in the statistics above.
-    overlaps: int = 0
     #: ``{(activity, activity): hand-offs}`` — which model edges carry the
     #: hand-off, most frequent first when iterated through
     #: :meth:`top_activity_pairs`.
@@ -81,6 +78,9 @@ class HandoverEdge:
     #: The cost of the work received: the sum of the receiving events'
     #: costs (``None`` without cost columns or costed events).
     cost: Optional[float] = None
+    #: Hand-offs whose receiving event started before the handing one
+    #: completed. Their delay counts as 0 in the statistics above.
+    overlaps: int = 0
 
     @property
     def cost_per_handover(self) -> Optional[float]:
@@ -144,9 +144,6 @@ class HandoverNetwork:
     #: ``"model"`` (along the replayed model) or ``"trace"`` (consecutive
     #: events).
     mode: str = _MODEL
-    #: Hand-offs whose receiver started before the hand-over (their delay
-    #: counts as 0): the sum of the edges' ``overlaps``.
-    overlaps: int = 0
     #: Whether delays run to the receiving event's *start* (interval log).
     interval: bool = False
     performers: Dict[str, PerformerStats] = field(default_factory=dict)
@@ -173,6 +170,9 @@ class HandoverNetwork:
     handovers: int = 0
     kept: int = 0
     unattributed: int = 0
+    #: Hand-offs whose receiver started before the hand-over (their delay
+    #: counts as 0): the sum of the edges' ``overlaps``.
+    overlaps: int = 0
 
     @property
     def counted_cases(self) -> int:
@@ -189,8 +189,11 @@ class HandoverNetwork:
                      key=lambda e: (-e.count, e.source, e.target))
         return out if n is None else out[:n]
 
-    def to_rows(self) -> List[Dict[str, Any]]:
-        """One plain dict per edge, for a table or a CSV."""
+    def to_rows(self, overlaps: bool = False) -> List[Dict[str, Any]]:
+        """One plain dict per edge, for a table or a CSV. With
+        ``overlaps``, also how many of an edge's hand-offs had a receiver
+        that started before the hand-over (their delay counts as 0); off
+        by default, so that an existing table keeps its columns."""
         rows = []
         for e in self.top_edges():
             pairs = "; ".join(f"{a} → {b} ({n})"
@@ -202,6 +205,8 @@ class HandoverNetwork:
                 "mean_delay_s": e.mean_delay,
                 "activity_pairs": pairs,
             }
+            if overlaps:
+                row["overlaps"] = e.overlaps
             if self.costed:
                 row["received_cost"] = e.cost
                 row["cost_per_handover"] = e.cost_per_handover
@@ -398,7 +403,7 @@ def _resolve_performers(frame, attributes: Sequence[str]):
 
 def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
                  timestamp_col, start_col, cost_columns=None, calendar=None):
-    """``[(case_id, activities, performers, ends, starts, costs)]`` in log
+    """``[(case_id, activities, performers, ends, starts, costs, positions, instants)]`` in log
     order, performers ``None`` where no priority attribute is set, and
     ``costs`` ``None`` without cost columns (else one float or ``None``
     per event)."""
@@ -409,7 +414,7 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
             f"The log needs `{case_col}` and `{activity_col}` columns.")
     cols = [case_col, activity_col]
     has_ts = timestamp_col in df.columns
-    has_start = start_col in df.columns and bool(df[start_col].notna().any())
+    has_start = start_col in df.columns
     if has_ts:
         cols.append(timestamp_col)
     if has_start:
@@ -428,6 +433,8 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
             if has_ts else None)
     starts = (pd.to_datetime(frame[start_col], utc=True, errors="coerce")
               if has_start else None)
+    if starts is not None and ends is not None:
+        starts = starts.where(starts <= ends)
     costs_all = None
     if cost_columns:
         from .cost import event_costs, resolve_cost_columns
@@ -442,6 +449,9 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
              if ends is not None else None)
     start_s = (pd.Series(clock_seconds(starts, calendar), index=starts.index)
                if starts is not None else None)
+    # Retain precise ordering even when a whole interval is outside a
+    # working shift. Reuse two arrays across all cases.
+    instants = ((ends.array, starts.array) if has_ts and has_start else None)
     out = []
     activities = frame[activity_col].astype(str)
     for cid, idx in frame.groupby(case_col, sort=False).indices.items():
@@ -455,7 +465,7 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
               for t in start_s.iloc[idx]] if start_s is not None else None)
         c = ([float(v) if v == v else None for v in costs_all.iloc[idx]]
              if costs_all is not None else None)
-        out.append((str(cid), acts, perfs, e, s, c))
+        out.append((str(cid), acts, perfs, e, s, c, idx, instants))
     return out, has_start
 
 
@@ -585,7 +595,7 @@ def discover_handover(
             p = net.performers[name] = PerformerStats(name=name)
         return p
 
-    for cid, acts, perfs, ends, starts, costs in cases:
+    for cid, acts, perfs, ends, starts, costs, idx, instants in cases:
         for k, p in enumerate(perfs):
             if p is not None:
                 ps = performer(p)
@@ -632,13 +642,13 @@ def discover_handover(
             ap = (acts[ei], acts[ej])
             edge.activity_pairs[ap] = edge.activity_pairs.get(ap, 0) + 1
             t0 = ends[ei]
-            t1 = (starts[ej] if starts is not None and starts[ej] is not None
-                  else ends[ej])
+            t1 = starts[ej] if starts is not None else ends[ej]
             if t0 is not None and t1 is not None:
                 # A receiver that started before the hand-over (branches
                 # that overlap) waited for nothing: 0, and counted.
                 d = max(0.0, t1 - t0)
-                if t1 < t0:
+                if (instants is not None and
+                        instants[1][idx[ej]] < instants[0][idx[ei]]):
                     edge.overlaps += 1
                     net.overlaps += 1
                 edge_delays.setdefault(key, []).append(d)

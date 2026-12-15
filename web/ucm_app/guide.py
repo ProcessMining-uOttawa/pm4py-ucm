@@ -207,7 +207,9 @@ def _collapse_repeats(f):
             # Rows written twice, or a log that records an activity's
             # start and its end as two rows: neither is rework.
             text += (f" {_n(exact)} of them carry the same time as the "
-                     "event before: likely duplicate rows, not rework.")
+                     "event before: possibly duplicate rows, not rework. "
+                     "Check the lifecycle, the performer and any event id "
+                     "before collapsing.")
         return text
     return None
 
@@ -216,9 +218,10 @@ def _overlaps(f):
     n = int(f.get("overlap_pairs") or 0)
     if n:
         return (f"In {_n(n)} successions the next activity started before "
-                "the one before it ended. Such a wait counts as 0, and of "
-                "two overlapping activities the one that ends first comes "
-                "first.")
+                "the one before it ended. Such a wait counts as 0 (a mean "
+                "wait is over every transition measured, these included), "
+                "and of two overlapping activities the one that ends first "
+                "comes first.")
     return None
 
 

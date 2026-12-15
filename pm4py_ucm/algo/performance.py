@@ -299,7 +299,9 @@ def compute_performance_stats(
     )
     if has_intervals:
         _end = pd.to_datetime(log_df[timestamp_col])
-        _start = pd.to_datetime(log_df[start_timestamp_col])
+        _start = pd.to_datetime(log_df[start_timestamp_col], errors="coerce")
+        if _start.isna().all():
+            _start = _end.where(_end.isna())
         # A start that is missing or after its own completion is not a
         # start (pm4py_ucm.util.timing; the dashboards' service time):
         # that event gives no service sample rather than a negative one.
@@ -390,7 +392,9 @@ def compute_performance_stats(
     if has_intervals:
         # The successor's start, when it is one (see the service time
         # above); otherwise the pair has no waiting sample.
-        _st = pd.to_datetime(ordered[start_timestamp_col])
+        _st = pd.to_datetime(ordered[start_timestamp_col], errors="coerce")
+        if _st.isna().all():
+            _st = end_ts.where(end_ts.isna())
         next_start = _st.where(_st <= end_ts).shift(-1)
     else:
         next_start = end_ts.shift(-1)
@@ -407,7 +411,8 @@ def compute_performance_stats(
         "b": act.shift(-1),
         "case": case.values,
         "delta": _gap.clip(lower=0).to_numpy(),
-        "overlap": (_gap < 0).to_numpy(),
+        # A closed shift can map distinct instants to one clock tick.
+        "overlap": (next_start < end_ts).to_numpy(),
     })[same_case.values]
     total_pairs = int(len(pdf))
     for (a, b), g in pdf.groupby(["a", "b"], sort=True):
