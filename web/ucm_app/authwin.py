@@ -49,7 +49,14 @@ def checked_of(perms: Optional[Mapping[str, Any]]) -> List[str]:
 def active(state: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
     """The committed permissions when they check at least one activity."""
     d = state.get(KEY)
-    return dict(d) if d and checked_of(d) else None
+    if not d:
+        return None
+    try:
+        return dict(d) if checked_of(d) else None
+    except (TypeError, ValueError):
+        # A malformed value (a hand-edited project): the tab's check says
+        # what is wrong rather than the view failing.
+        return dict(d)
 
 
 def _n(count: int, one: str, many: str) -> str:
@@ -59,7 +66,10 @@ def _n(count: int, one: str, many: str) -> str:
 def describe(perms: Optional[Mapping[str, Any]]) -> str:
     """One line: ``"9 permissions for 6 activities (2 by resource); 3
     rows not permitted"``."""
-    p = _perms(perms)
+    try:
+        p = _perms(perms)
+    except (TypeError, ValueError) as exc:
+        return f"Permissions that could not be read ({exc})"
     acts = p.activities()
     if not acts:
         return "No permissions"
@@ -261,5 +271,9 @@ def preview_counts(result) -> Dict[str, int]:
 
 
 def as_json(perms: Optional[Mapping[str, Any]]) -> str:
-    """A stable text of the permissions, for a cache key."""
-    return json.dumps(_perms(perms).to_dict(), sort_keys=True)
+    """A stable text of the permissions, for a cache key (a value that
+    cannot be read goes as it is, for the check to say why)."""
+    try:
+        return json.dumps(_perms(perms).to_dict(), sort_keys=True)
+    except (TypeError, ValueError):
+        return json.dumps(dict(perms or {}), sort_keys=True, default=str)

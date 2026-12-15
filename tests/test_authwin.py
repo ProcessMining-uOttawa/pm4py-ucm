@@ -141,3 +141,10 @@ def test_as_json_is_stable():
     assert aw.as_json(PERMS) == aw.as_json(dict(PERMS))
     assert aw.as_json(_full(PERMS)) == aw.as_json(PERMS)
     assert aw.as_json(None) == '{"checked": [], "rows": []}'
+
+
+def test_a_malformed_value_is_reported_not_raised():
+    bad = {"rows": [["A", "team", "X"]]}
+    assert aw.active({aw.KEY: bad}) == bad
+    assert aw.describe(bad).startswith("Permissions that could not be read")
+    assert '"team"' in aw.as_json(bad)
