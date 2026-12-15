@@ -301,6 +301,35 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   (`_page` in tests/test_v7_windows.py). `pending_pin` is dropped when
   another log is accepted and when a project is restored. Next by size: Model, Scenarios, Family; each assigns
   far more names than Dashboards did, so do the inventory first.
+- **Release review of 15 December 2026** (Codex, files in
+  `qa-reports/2026-12-15-assessment-345/`; "keep the refactoring, hold
+  the release"): seven findings, all fixed on `fix/release-gate`. The
+  maintainer's decisions: **a protected bundle carries no dashboard**
+  (`sessions.privacy.pseudonymised_bundle` sets none; `left_out` counts
+  them and the rates or shifts for people not in the log, which
+  `_limit_people` drops; the Save window says both); and the privacy
+  step is described as protecting a file, with the exported filtered log
+  as the way to work on protected data (Save window, `docs/privacy.md`).
+  He will ask for another review before any release. What to carry:
+  - **Each was two valid things in sequence, or a log beside another
+    part of the same download.** `tests/test_v7_sharing.py` reads a
+    bundle as the recipient gets it, every member, and opens one project
+    after another in one session. A new thing that travels in a bundle
+    gets a marker test there.
+  - **A live widget wins over what a restore seeds** (`state._sticky`).
+    A restore that means "nothing chosen" must remove the widget's key
+    and its `_keep::` mirror: `_apply_project_config` does it for the
+    Family pickers, `_accept_log_bytes` for a new log.
+  - **A session key that keeps something prepared must hold every input
+    of what prepared it**: the Save window's `logexp::` key lacked the
+    kind and the mapping. Third time after the dashboards' page and the
+    family's fingerprint.
+  - `_accept_log_bytes` returns early only for the same bytes **under
+    the same name**.
+  - Not done from that review: a browser journey of two mappings with
+    real downloads (Codex's `browser345.py` has one); the A → B
+    transition matrix of every state group; the per-tab cut of Family;
+    a memory bound for large grids; the newcomer study.
 - **What #315 still holds** (2026-12-15; a first part is done, see the
   changelog): (1) `tests/app_source.py` and the marker lines: 16 test
   files still cut the rebuilt source (`SOURCE_SLICING` in

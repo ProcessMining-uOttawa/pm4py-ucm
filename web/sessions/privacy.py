@@ -167,6 +167,65 @@ def bundle_log(doc: ProjectDoc, log_df, mapping, original_log=None):
     return _freeze_prices(cfg0, log_df, original_log)
 
 
+def _limit_people(cfg, mapping, privacy):
+    """Discard rate/shift references without a target in protected columns."""
+    options = dict(privacy)
+    protected = {col for col, action in options.get("attributes", ())
+                 if action != "keep"}
+    if options.get("resources", True):
+        protected.add("org:resource")
+    if options.get("roles", False):
+        protected.add("org:role")
+    known = set()
+    if mapping is not None and len(mapping):
+        known = {(str(col), str(name)) for col, name in
+                 mapping[["column", "original"]].itertuples(index=False)}
+
+    dropped: List[int] = []
+
+    def limit(source, key):
+        out = dict(source)
+        def keep(row):
+            kind, name = row[:2]
+            if kind not in ("role", "resource"):
+                return True
+            col = out.get(kind + "_column") or "org:" + kind
+            return col not in protected or (col, str(name)) in known
+        if out.get(key):
+            kept = [r for r in out[key] if keep(r)]
+            dropped.append(len(out[key]) - len(kept))
+            out[key] = kept
+        if out.get("working_hours"):
+            out["working_hours"] = limit(out["working_hours"], "assign")
+        return out
+
+    if cfg.get("business_calendar"):
+        cfg["business_calendar"] = limit(cfg["business_calendar"], "assign")
+    if cfg.get("cost_model"):
+        cfg["cost_model"] = limit(cfg["cost_model"], "rows")
+    return sum(dropped)
+
+
+def left_out(doc: ProjectDoc, mapping) -> Dict[str, int]:
+    """What a protected bundle of ``doc`` does not carry, for the sender
+    to be told before the download: the number of ``dashboards``, and the
+    number of rates and shift assignments (``people``) that name someone
+    the protected log does not hold.
+
+    Dashboards are left out whole. Their filters and segments hold values
+    typed against the original log (a performer's name, a case id): kept
+    as they are they would put those values back beside a log that no
+    longer has them, and would match nothing; translated blindly they
+    could be wrong, since a value such as ``Resource 1`` may be a
+    pseudonym or a real name. They stay in the sender's browser."""
+    cfg = copy.deepcopy(dict(doc.config or {}))
+    privacy = privacy_of(cfg.get("filter_spec"))
+    people = _limit_people(cfg, mapping, privacy) if privacy else 0
+    registry = (doc.dashboards or {}).get("registry") or {}
+    boards = registry.get("dashboards") or ()
+    return {"dashboards": len(boards), "people": int(people)}
+
+
 def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
                          log_name: str, original_log=None) -> bytes:
     """The bundle bytes: ``log_df`` (the log after the privacy step only)
@@ -195,6 +254,11 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
                      sha256=hashlib.sha256(data).hexdigest()[:16],
                      csv_columns=csv_columns)
     cfg: Dict[str, Any] = dict(new.config or {})
+    if freeze:
+        cfg["cost_model"] = frozen_model
+    privacy = privacy_of(cfg.get("filter_spec"))
+    if privacy:
+        _limit_people(cfg, mapping, privacy)
     if "filter_spec" in cfg:
         cfg["filter_spec"] = strip_privacy(cfg["filter_spec"])
     if "csv_columns" in cfg:
@@ -204,13 +268,15 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
             cfg["family_include_values"], mapping)
     if cfg.get("cost_model"):
         cfg["cost_model"] = _translate_cost_model(
-            frozen_model if freeze else cfg["cost_model"], mapping)
+            cfg["cost_model"], mapping)
     if cfg.get("business_calendar"):
         # Calendars per role and resource name real people too (#175).
         from pm4py_ucm.util.privacy import translate_calendar
         cfg["business_calendar"] = translate_calendar(
             cfg["business_calendar"], mapping)
     new.config = cfg
+    # Dashboards name values of the original log: left out (see left_out).
+    new.dashboards = None
     return write_bundle(dumps(new), name, data)
 
 

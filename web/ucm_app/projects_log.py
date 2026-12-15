@@ -24,7 +24,8 @@ from ucm_app.logio import _zip_table_member
 
 def _accept_log_bytes(name: str, payload: bytes) -> None:
     new_hash = hashlib.sha256(payload).hexdigest()[:16]
-    if new_hash == st.session_state.get("log_hash"):
+    if (new_hash == st.session_state.get("log_hash")
+            and name == st.session_state.get("log_name")):
         return
     # Loading a different log retires the project that was resumed earlier,
     # but Streamlit's file_uploader keeps its file attached until the widget
@@ -59,7 +60,8 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
             name_lower = name.lower()
             kind = _table_kind_of(name) or "csv"
             new_hash = hashlib.sha256(payload).hexdigest()[:16]
-            if new_hash == st.session_state.get("log_hash"):
+            if (new_hash == st.session_state.get("log_hash")
+                    and name == st.session_state.get("log_name")):
                 return
     if kind is None and name_lower.endswith(".zip"):
         # A zip around one table file (CSV, Excel, Parquet) is unwrapped
@@ -71,7 +73,8 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
             name_lower = name.lower()
             kind = _table_kind_of(name)
             new_hash = hashlib.sha256(payload).hexdigest()[:16]
-            if new_hash == st.session_state.get("log_hash"):
+            if (new_hash == st.session_state.get("log_hash")
+                    and name == st.session_state.get("log_name")):
                 return
     if kind is not None:
         pass
@@ -91,6 +94,15 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
     # Family/Compare tabs keep showing the PREVIOUS log's results
     # (the in-tab fingerprint check does not run when e.g. attribute
     # detection fails on the new log).
+    # A raw file must not inherit the previous log's family labels.
+    for key in list(st.session_state):
+        if (key in ("family_attr1", "family_attr2", "_keep::family_attr1",
+                    "_keep::family_attr2")
+                or key.startswith(("family_values_", "_keep::family_values_"))):
+            st.session_state.pop(key, None)
+    for key in ("cfg_family_attrs", "cfg_family_include_values",
+                "family_attrs_mined", "_family_auto_mine"):
+        st.session_state.pop(key, None)
     st.session_state.pop("family_fp", None)
     st.session_state.pop("family_result", None)
     # The applied activity-rename map is keyed by the previous log's activity

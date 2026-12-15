@@ -93,6 +93,30 @@ two attributes that happen to hold the same values are still two (a
 dropped one stays dropped, a kept one is not rewritten). A family's value
 selection is stored in pseudonyms, label by label.
 
+**What a protected bundle leaves out.** Two things, both said in the
+Save window before the download:
+
+- **Your dashboards.** A dashboard's filters and segments hold values
+  typed against the original log (a performer's name, a case id). Kept as
+  they are, they would put those values back beside a log that no longer
+  has them, and would match nothing; rewritten blindly they could be
+  wrong, since *Resource 1* may be a pseudonym or a real name. So a
+  protected bundle carries no dashboard. Yours stay in your browser, and
+  an ordinary bundle carries them as before.
+- **Rates and shift assignments for people who are not in the log.** A
+  rate sheet shared by a team, a shift for someone who has left: a name
+  that matches no one in the protected log has no pseudonym to become,
+  and is not written. The window says how many. A role or an attribute
+  you chose to keep is kept under its own name.
+
+**The step protects a file, not a way of working.** It covers the log the
+bundle carries and the settings that name its people. It does not vouch
+for everything a project can hold, today or after a later feature. To
+work on protected data, or to hand it on, the surer route is to export
+the filtered log (**Save… › Filtered event log**, with the step on) and
+open that file as a new log: everything made from it afterwards never saw
+the original.
+
 A **cost model and business calendar** in the bundle name the pseudonyms
 too: the rates, the calendars per role and resource, and the model's own
 copy of the calendar. When the step **shifts the dates**, the model's

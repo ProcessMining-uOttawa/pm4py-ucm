@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A protected bundle could still name people** (a release review of
+  15 December 2026; reproduced with made-up data, in one session):
+  - a dashboard's filter kept a performer's real name in the bundle's
+    project file, beside a log that no longer had it. **A protected
+    bundle now carries no dashboard**; the Save window says so before
+    the download, and yours stay in your browser;
+  - a rate or a shift assignment for someone who is not in the log was
+    written as it was. Such entries are left out, and counted in the
+    Save window.
+  The Save window and `docs/privacy.md` now also say what the step is
+  for: it protects the log a bundle carries and the settings that name
+  its people; to work on protected data, export the filtered log and
+  open that file.
+- **The filtered log prepared in Save… could be another mapping's.**
+  With the same file opened twice under two column mappings in one
+  session, the second opening was offered the XES and CSV prepared for
+  the first, in which a column since chosen as the case id was an
+  ordinary attribute, unprotected. The files are prepared again for each
+  mapping.
+- **A project opened after another on the same log could keep the first
+  one's family.** A project that restricts a family to some values
+  followed by one that names none mined the first one's values; another
+  attribute was saved as the first one's. Taking another log left the
+  previous family's attribute and values to be saved with it.
+- **The same content under another file name** kept the first name, in
+  the project and as the default name of what Save writes.
+- `pm4py_ucm.pseudonymise` no longer fails on a categorical column cut
+  down to some of its rows, nor on binning a nullable number column that
+  holds one value.
+- **Tutorial:** a mission played again keeps the day it was first
+  completed; loading an older progress file no longer changes the
+  summary's dates.
 - **A log opened again in the same session lost its costs, and could
   be given a performer it does not have.** After a second log, going
   back to the first left its cost columns out (the Model view showed no

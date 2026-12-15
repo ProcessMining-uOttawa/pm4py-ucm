@@ -758,3 +758,36 @@ def test_on_the_claims_sample_working_time_is_no_fixed_share(claims_facts):
     assert 0 < working < wall
     options, right = t.ask(t.by_id("case_clock"), claims_facts, 1)
     assert right == g._dur(working) and len(options) == 4
+
+
+# ---- a mission played again (the release review of 15 December 2026) -------------
+
+def test_a_mission_played_again_keeps_its_first_completion():
+    """A mission is done on the day it was first done. Playing it again
+    is recorded as events; it used to move the completion to the second
+    day, and merging an older file then moved it back: the summary's
+    dates changed with no new event. Merging takes the earliest, so the
+    engine keeps the earliest too."""
+    from datetime import datetime, timezone
+    from ucm_app import tutorial as t
+    from ucm_app.tutorial_present import mission_rows
+    state = t.new_state()
+    days = [datetime(2026, 12, d, tzinfo=timezone.utc) for d in (2, 3)]
+    facts = {"has_log": True, "sample": t.SAMPLE, "renamed": True}
+    earlier = None
+    for day in days:
+        t.start(state, "rename", now=day)
+        assert t.refresh(state, facts, now=day) == "rename"
+        state["active"] = None
+        if earlier is None:
+            earlier = t.load(t.dump(state))
+    first = state["done"]["rename"]
+    assert first == earlier["done"]["rename"]
+    before = mission_rows(state)
+    t.merge(state, earlier)
+    assert mission_rows(state) == before
+    assert state["done"]["rename"] == first
+    # Both plays are in the history.
+    completed = [e for e in state["events"]
+                 if e.get("mission") == "rename" and e.get("event") == "completed"]
+    assert len(completed) == 2

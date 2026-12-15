@@ -70,7 +70,7 @@ def _numbered(values, stem: str, order=None) -> Dict:
     if order is None:
         first = {v: i for i, v in enumerate(pd.unique(s))}
         counts = s.value_counts(sort=False)
-        order = sorted(counts.index, key=lambda v: (-counts[v], first[v]))
+        order = sorted(first, key=lambda v: (-counts[v], first[v]))
     return {v: f"{stem} {i}" for i, v in enumerate(order, start=1)}
 
 
@@ -97,7 +97,7 @@ def _bin(series):
     num = pd.to_numeric(series, errors="coerce")
     ok = num.dropna()
     if ok.nunique() < 2:
-        return series.where(series.isna(), "all")
+        return series.astype(object).where(series.isna(), "all")
     cats = pd.qcut(num, q=min(_BINS, ok.nunique()), duplicates="drop")
 
     def fmt(x):

@@ -259,3 +259,36 @@ def test_a_calendar_follows_the_shifted_dates():
     # No date shift: the holidays stay.
     _, plain = pseudonymise(df)
     assert translate_calendar(cal, plain)["holidays"] == cal["holidays"]
+
+
+# ---- two ordinary pandas inputs (the release review of 15 December 2026) ---------
+
+@pytest.mark.parametrize("column", ["org:resource", "team"])
+def test_a_category_with_no_row_left_is_no_one_to_number(column):
+    """A categorical column cut down to some of its rows keeps the others'
+    names as categories. Numbering sorted every category by where it
+    first occurs, and one that occurs nowhere raised ``KeyError``."""
+    import pandas as pd
+    from pm4py_ucm.util.privacy import pseudonymise
+    frame = pd.DataFrame(
+        {column: pd.Categorical(["Pat", "Lee", "Pat", "Jo"])}).iloc[:3]
+    before = frame.copy()
+    out, table = pseudonymise(frame, cases=False,
+                              attributes={"team": "pseudonymise"})
+    assert list(table.original) == ["Pat", "Lee"]
+    assert out[column].iloc[0] == out[column].iloc[2] != out[column].iloc[1]
+    assert out[column].iloc[0].endswith(" 1")
+    pd.testing.assert_frame_equal(before, frame)
+
+
+@pytest.mark.parametrize("dtype", ["Int64", "Float64"])
+def test_one_value_of_a_nullable_number_is_one_bin(dtype):
+    """A nullable numeric column with one value and a gap: its single bin
+    is the word *all*, which such a column cannot hold as it is. The gap
+    stays a gap."""
+    import pandas as pd
+    from pm4py_ucm.util.privacy import pseudonymise
+    frame = pd.DataFrame({"price": pd.Series([12, 12, None], dtype=dtype)})
+    out, _ = pseudonymise(frame, cases=False, attributes={"price": "bin"})
+    assert out.price[:2].tolist() == ["all", "all"]
+    assert pd.isna(out.price.iloc[2])

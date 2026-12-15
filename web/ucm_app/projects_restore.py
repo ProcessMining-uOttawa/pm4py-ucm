@@ -166,6 +166,13 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     if _cols:
         _seed_csv_state(_cols, fh)
     _apply_filter_spec_to_state(cfg.get("filter_spec", []), fh, pr)
+    # An omitted restriction means all values, even for a previously
+    # visited attribute. Reset both live widgets and sticky mirrors.
+    for key in list(ss):
+        if (key in ("family_attr1", "family_attr2", "_keep::family_attr1",
+                    "_keep::family_attr2")
+                or key.startswith(("family_values_", "_keep::family_values_"))):
+            ss.pop(key, None)
     _fa = cfg.get("family_attrs") or []
     if _fa:
         # The Family view's attribute selectboxes are main-area widgets, so
