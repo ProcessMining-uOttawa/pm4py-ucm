@@ -229,6 +229,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   limit is raised in one module; tests hold that the synthesis is handed
   the decomposition in force and that a pin does not follow to another
   log.
+- What a mined family is mined from is said once
+  (`ucm_app/family_id.py`): the guard that sets a stale family aside on
+  every view and the Family view's own fingerprint are derived from the
+  same record, where each had its own list and each lacked an input the
+  other had. A parameter added to the mining fails a test until it is in
+  that record (#337).
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small
