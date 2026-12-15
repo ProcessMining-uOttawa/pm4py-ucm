@@ -131,6 +131,8 @@ def _stage_done(stage: str):
 
 
 #: (id, title, how it is earned, icon as SVG paths on a 24 px grid, test).
+#: In the order of the stages that earn them, so that the row of badges
+#: sits under the journey's stages (the case files are the last stage).
 BADGES: Tuple[Tuple[str, str, str, str, Callable[[Mapping], bool]], ...] = (
     ("opener", "Opener", "Finish the Open stage",
      '<path d="M3 19V6h6l2 2h10v3"/><path d="M3 19l3-8h16l-3 8z"/>',
@@ -148,12 +150,12 @@ BADGES: Tuple[Tuple[str, str, str, str, Callable[[Mapping], bool]], ...] = (
      '<rect x="13" y="5" width="8" height="14" rx="1"/>'
      '<path d="M5.5 9h3M5.5 12h3M15.5 9h3M15.5 15h3"/>',
      _stage_done("compare")),
-    ("detective", "Detective", "Solve every case file",
-     '<circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/>',
-     _stage_done(CASE)),
     ("storyteller", "Storyteller", "Finish the Share stage",
      '<path d="M4 5h16v11H10l-6 4z"/><path d="M8 9h8M8 12h5"/>',
      _stage_done("share")),
+    ("detective", "Detective", "Solve every case file",
+     '<circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/>',
+     _stage_done(CASE)),
 )
 
 
@@ -250,20 +252,23 @@ def journey_svg(state: Mapping[str, Any], theme: str = "light") -> str:
     return "".join(out)
 
 
-def badges_svg(state: Mapping[str, Any], theme: str = "light") -> str:
+def badges_svg(state: Mapping[str, Any], theme: str = "light",
+               left: float = 0, how: bool = True) -> str:
     """The badges in a row: a drawn icon in a circle, filled when earned
-    and dashed when not, with its name and how to earn it."""
+    and dashed when not, with its name and (``how``) how to earn it.
+    ``left`` is a margin on both sides: with the journey's, each badge
+    sits under its stage's column (the share card draws both so)."""
     pale, _mid, ink, fill, on_fill, grey, _line, text = PALETTE.get(
         theme, PALETTE["light"])
     e = _html.escape
     got = set(earned(state))
-    col, height = 150, 118
-    width = col * len(BADGES)
+    col, height = 150, (118 if how else 94)
+    width = col * len(BADGES) + 2 * left
     out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
            f'height="{height}" viewBox="0 0 {width} {height}" '
            f'font-family="sans-serif" role="img" aria-label="Badges">']
-    for i, (bid, title, how, icon, _test) in enumerate(BADGES):
-        cx, cy, r = col * i + col / 2, 34, 24
+    for i, (bid, title, how_text, icon, _test) in enumerate(BADGES):
+        cx, cy, r = left + col * i + col / 2, 34, 24
         has = bid in got
         if has:
             out.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{fill}"/>')
@@ -275,11 +280,13 @@ def badges_svg(state: Mapping[str, Any], theme: str = "light") -> str:
                    f'stroke="{on_fill if has else grey}" stroke-width="1.8" '
                    f'stroke-linecap="round" stroke-linejoin="round">'
                    f'{icon}</g>')
-        out.append(f'<text x="{cx}" y="80" text-anchor="middle" font-size="13" '
+        out.append(f'<text x="{cx}" y="{80 if how else 84}" '
+                   f'text-anchor="middle" font-size="{13 if how else 16}" '
                    f'font-weight="700" fill="{ink if has else text}">'
                    f'{e(title)}{" ✓" if has else ""}</text>')
-        out.append(f'<text x="{cx}" y="98" text-anchor="middle" font-size="10.5" '
-                   f'fill="{grey}">{e(how)}</text>')
+        if how:
+            out.append(f'<text x="{cx}" y="98" text-anchor="middle" '
+                       f'font-size="10.5" fill="{grey}">{e(how_text)}</text>')
     out.append("</svg>")
     return "".join(out)
 
@@ -374,6 +381,16 @@ def share_card_svg(state: Mapping[str, Any], version: str,
     line2 = " · ".join(p for p in (f"Version {version}" if version else "",
                                    f"Completed on {date}" if date else "")
                        if p)
+    # The journey and the badges on one grid and one scale, each badge
+    # under its stage; the badges without how they are earned (all are),
+    # so that the journey gets the height and its text stays legible.
+    journey = journey_svg(shown, "light")
+    badges = badges_svg(shown, "light", left=40, how=False)
+    jw, jh = (float(v) for v in re.search(
+        r'width="([\d.]+)" height="([\d.]+)"', journey).groups())
+    bh = float(re.search(r'height="([\d.]+)"', badges).group(1))
+    k = min((width - 80) / jw, (574 - 136 - 6) / (jh + bh))
+    x0 = (width - jw * k) / 2
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" '
         f'height="{height}" viewBox="0 0 {width} {height}" '
@@ -392,8 +409,8 @@ def share_card_svg(state: Mapping[str, Any], version: str,
         f'font-weight="700" fill="{fill}">{total}</text>',
         f'<text x="{width - 40}" y="124" text-anchor="end" font-size="18" '
         f'fill="{grey}">missions, every one done</text>',
-        _placed(journey_svg(shown, "light"), 40, 142, width - 80, 318),
-        _placed(badges_svg(shown, "light"), 40, 466, width - 80, 104),
+        _placed(journey, x0, 136, jw * k, jh * k),
+        _placed(badges, x0, 136 + jh * k + 6, jw * k, bh * k),
         f'<line x1="40" y1="582" x2="{width - 40}" y2="582" '
         f'stroke="{line}" stroke-width="1.5"/>',
         f'<text x="40" y="612" font-size="19" fill="{text}">Try it: '

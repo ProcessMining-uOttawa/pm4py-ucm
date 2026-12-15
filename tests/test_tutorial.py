@@ -914,3 +914,25 @@ def test_the_png_is_made_in_the_browser_from_the_card():
     assert '"image/png"' in page
     # Nothing leaves the browser.
     assert "fetch(" not in page and "XMLHttpRequest" not in page
+
+
+def test_the_badges_follow_the_stages_that_earn_them():
+    """The badge row sits under the journey's stages, on the card and in
+    My journey: each badge under its stage (Codex's review of dafd43e
+    found Detective under Share and Storyteller under the case files)."""
+    from ucm_app import guide as _guide
+    from ucm_app import tutorial_present as tp
+    stages = [sid for sid, _ in _guide.STAGES] + [tp.CASE]
+    assert [tp.BADGE_STAGE[b[0]] for b in tp.BADGES] == stages
+
+
+def test_on_the_card_each_badge_sits_under_its_stage():
+    """The share card draws the journey and the badges on one grid and
+    one scale: a badge's centre and its stage's cross are at the same x
+    once both are placed."""
+    import re as _re
+    svg = t.share_card_svg(_all_done(), "0.10.0", "15 December 2026")
+    nested = _re.findall(r'<svg x="([\d.]+)" y="[\d.]+" [^>]*?'
+                         r'width="([\d.]+)"[^>]*viewBox="0 0 ([\d.]+) ', svg)
+    (jx, jw, jv), (bx, bw, bv) = nested[:2]
+    assert (jx, jw, jv) == (bx, bw, bv)
