@@ -455,3 +455,9 @@ title = "Set the map's height"
 sources = ["view:Model/notation"]
 disposition = "none"
 reason = "A layout setting."
+
+[[capability]]
+id = "share-completion"
+title = "Share a completed tutorial on LinkedIn or Bluesky"
+disposition = "documentation"
+doc = "docs/tutorial.md"
