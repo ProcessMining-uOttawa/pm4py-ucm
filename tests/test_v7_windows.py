@@ -622,6 +622,9 @@ WINDOW_MODULES = {
     "decomp_ui": ("_decomp_window", "_decomp_edit"),
     "rename_ui": ("_rename_dialog",),
     "split_ui": ("_split_dialog",),
+    "columns_ui": ("_columns_window", "_column_mapper", "_wide_mapper"),
+    "costmodel_ui": ("_cost_model_window", "_active_cost_model"),
+    "calendar_ui": ("_calendar_window", "_open_calendar_window"),
 }
 
 
