@@ -39,6 +39,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same time as the event before them (a row written twice, or a
   start row and an end row), which is not rework.
 
+### Added — the mined conditions in plain language (#351)
+
+- The **Conditions** tab of the Scenarios view says each guard mined per
+  OR-fork as a sentence: `Amount > 500000 && Channel == Web` reads *when
+  the Amount is above 5,000.00 and the channel is Web*. Names are the
+  log's (without `case:`), numbers are at their own scale (an amount
+  with cents is mined as a whole number a hundred times larger), values
+  are as written before they were made model identifiers; ranges, lists
+  of values and negations have phrasings of their own. A switch goes
+  back to the formula, and `condition_mining.csv` carries both (new
+  column `in_words`). A deterministic rendering, no language model.
+  A condition on the variant (`variant_id == v3`) is said not to be a
+  rule about the case's data. The sentence is not written into the
+  `.jucm`.
+
 ### Fixed
 
 - **A log opened after a protected one took its rates and calendar

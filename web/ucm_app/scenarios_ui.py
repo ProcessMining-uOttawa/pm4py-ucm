@@ -178,6 +178,8 @@ def _synthesize(
     condition_df: Optional[pd.DataFrame] = None
     if condition_csv is not None:
         condition_df = pd.read_csv(io.BytesIO(condition_csv))
+        if "in_words" in condition_df.columns:
+            condition_df["in_words"] = condition_df["in_words"].fillna("")
 
     return {
         "ucm": ucm,
@@ -609,14 +611,31 @@ def _scenarios_view(inputs: "Inputs") -> None:
         if _scn_tabs[1].open:
             with _scn_tabs[1]:
                 if synth["condition_df"] is not None:
+                    # The guards as sentences or as formulas (#351); both
+                    # are in the exported CSV. A main-area widget, so its
+                    # state is sticky.
+                    _sticky("scn_cond_words", lambda: True)
+                    _cond_words = st.toggle(
+                        "In plain language", key="scn_cond_words",
+                        help="Each condition as a sentence on the log's "
+                             "attributes, or as the formula written into "
+                             "the model. Both are in the exported "
+                             "condition_mining.csv.")
+                    _sticky_save("scn_cond_words")
                     st.caption(
                         "Per-XOR DecisionTreeClassifier accuracy and the "
-                        "post-minimisation expression emitted on each branch. "
-                        "`skipped_reason=inside_loop` marks forks the "
+                        "post-minimisation condition on each branch"
+                        + (", in words. " if _cond_words else ". ")
+                        + "`skipped_reason=inside_loop` marks forks the "
                         "data-driven path cannot disambiguate from case-level "
                         "attributes."
                     )
-                    st.dataframe(synth["condition_df"], width="stretch")
+                    _cond_df = synth["condition_df"]
+                    if "in_words" in _cond_df.columns:
+                        _cond_df = _cond_df.drop(
+                            columns=["expression"] if _cond_words
+                            else ["in_words"])
+                    st.dataframe(_cond_df, width="stretch")
                 else:
                     st.info(
                         "Conditions are mined only with the **data-driven** "

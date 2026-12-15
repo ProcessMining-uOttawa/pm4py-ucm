@@ -106,6 +106,7 @@ logic in `filterwin.py`.
 | `synth_result` | a log with its filter, its columns and the synthesis settings (`synth_fp` names them) | The last synthesis: the model with its scenarios, the tables, the counts. | The view, on *Synthesize scenarios*. | The view (its tabs and the Export menu). | Removed by the view as soon as `synth_fp` is not the fingerprint of what is on screen: another log, filter or setting. |
 | `synth_fp` | the same | The fingerprint of what `synth_result` was computed from. | The view, with `synth_result`. | The view. | Replaced by the next synthesis. |
 | `scn_tab` | the session | The open tab. | `st.tabs`; a project being opened; an old view name (`views.ALIASES`). | The view. | The session (sticky, not saved). |
+| `scn_cond_words` | the session | Whether the Conditions tab shows the mined guards in plain language (#351) or as formulas. | The toggle. | The Conditions tab. | The session (sticky, not saved). |
 
 ## The Model view
 

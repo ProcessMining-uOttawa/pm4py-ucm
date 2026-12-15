@@ -99,6 +99,9 @@ log before the miner is started. The full walkthrough is in
   offers the downloads: the `.jucm`
   with the synthesized scenario group, `variants.csv`,
   `case_variant_map.csv`, and (data-driven mode) `condition_mining.csv`.
+  The **Conditions** tab says each mined guard in plain language
+  (*when the Amount is above 5,000.00 and the channel is Web*), with a
+  switch back to the formula; the CSV carries both.
   Runs on flat and decomposed UCMs alike.
 
   ![Scenarios view](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Scenarios.png)

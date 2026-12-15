@@ -342,6 +342,11 @@ def synthesize_scenarios(
     # them (the group is the only object the caller keeps a reference to
     # in the variant-driven path).
     group._mining_results = or_fork_mining_results  # type: ignore[attr-defined]
+    # And the attributes they are written on, so a report can say a
+    # condition in words: the log's names, numbers at their own scale
+    # (issue #351).
+    group._attribute_specs = (  # type: ignore[attr-defined]
+        dict(attribute_specs) if or_fork_mining_results else {})
 
     # The splicing above is done: gate before handing the model back, so a
     # malformed result can never reach an exporter, a renderer or a traversal.

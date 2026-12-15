@@ -190,6 +190,11 @@ concrete instance of the "LLM naming" referenced by `goal_insights.md`
 **business-policy sentence**, (b) **flag suspicious rules**, and (c) name the
 fork.
 
+Part (a) has a deterministic first step since #351: the report's
+`in_words` column (`scenarios.plain_language.describe_condition`) says each
+rule as a sentence on the log's own names, values and scales; a language
+model would only polish it.
+
 **Inputs (already structured):** `condition_mining.csv` — per `(OR-fork,
 branch)` accuracy, sample size, feature set, `skipped_reason`, and the emitted
 expression.
