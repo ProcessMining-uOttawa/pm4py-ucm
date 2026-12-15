@@ -142,7 +142,6 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
     st.session_state.pop("pending_pin", None)
     # ... and other performers: the hand-over shown on the model (#350).
     st.session_state.pop("ho_on_model", None)
-    st.session_state.pop("ho_model_note", None)
     # ... and the split names one of its attributes.
     st.session_state.pop("cfg_split_attr", None)
     st.session_state.pop("_keep::cfg_split_attr", None)

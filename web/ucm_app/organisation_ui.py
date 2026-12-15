@@ -184,7 +184,8 @@ def _organisation_view(inputs: "Inputs") -> None:
                " Delays run between the two events' completions.")
             + " Hover a node or an edge for its numbers.")
         # One hand-over shown on the model (#350).
-        _homodel.picker(_ho_net)
+        _homodel.picker(_ho_net,
+                        _homodel.scope_of(inputs.log, resource_attribute))
         _ho_rows = _ho_net.to_rows()
         _ho_df = pd.DataFrame(_ho_rows) if _ho_rows else None
         if _ho_df is not None:

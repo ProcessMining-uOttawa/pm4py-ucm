@@ -238,7 +238,8 @@ def _model_view(inputs: "Inputs") -> None:
     _heat_kwargs = _model_heat_kwargs()
     # One hand-over shown on the model (#350): its chip, and what the
     # renderer highlights.
-    _ho_hl = _homodel.chip(_handover, mined["jucm"], split_attribute)
+    _ho_hl = _homodel.chip(_handover, mined["jucm"], split_attribute,
+                           _homodel.scope_of(inputs.log, resource_attribute))
     _hl_kwargs = ({"highlight_pairs": _ho_hl[0], "highlight_title": _ho_hl[1]}
                   if _ho_hl else {})
     _heat_tag = (

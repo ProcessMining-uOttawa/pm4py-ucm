@@ -19,11 +19,11 @@ pseudonym, and the original log may hold someone literally called
 *Resource 1*. So the selection and the picker are bound to an **identity
 scope** (:func:`scope`: the log, its sheet and column mapping, the
 privacy settings and the performer attribute), kept under
-:data:`SCOPE`. When the scope changes (:func:`sync_scope`, once per run)
-both are dropped, and a selection that was shown leaves a note
-(:data:`NOTE`) saying why and inviting a fresh choice. Ordinary filters
-keep the scope, so they keep the selection (the pair may still go, with
-the note above).
+:data:`SCOPE`. The picker and the chip compare it with the scope they
+are drawn in (:func:`_sync`) before reading the pair: when it changed,
+both are dropped, and a selection that was shown is said to be cleared,
+with an invitation to choose again. Ordinary filters keep the scope, so
+they keep the selection (the pair may still go, with the note above).
 
 Nothing is kept in a module variable.
 """
@@ -48,8 +48,6 @@ PICK = "ho_model_pick"
 #: The identity scope :data:`KEY` and :data:`PICK` were made in
 #: (:func:`scope`).
 SCOPE = "ho_model_scope"
-#: The note left when a change of scope dropped the hand-over shown.
-NOTE = "ho_model_note"
 
 
 def scope(file_hash: str, committed, csv_columns,
@@ -65,12 +63,19 @@ def scope(file_hash: str, committed, csv_columns,
         "utf-8")).hexdigest()[:16]
 
 
-def sync_scope(current: str) -> None:
-    """Once per run, before the picker and the chip: when the identity
-    scope changed, drop the hand-over shown and the picker's choice; a
-    hand-over that was shown leaves :data:`NOTE`. The same label may now
-    be someone else (*Resource 1*, a pseudonym, or a real name before the
-    privacy step), so it is never looked up again."""
+def scope_of(log: OpenLog, performer: Optional[str]) -> str:
+    """:func:`scope` of the open log: its filter carries the privacy
+    step's settings, as the window committed them."""
+    return scope(log.log_hash, dict(log.filter_spec or ()), log.csv_columns,
+                 performer)
+
+
+def _sync(current: str) -> None:
+    """Before the picker or the chip reads the pair: when the identity
+    scope changed since the pair was made, drop it and the picker's
+    choice, and say so. The same label may now be someone else
+    (*Resource 1*, a pseudonym, or a real name before the privacy step),
+    so it is never looked up again."""
     ss = st.session_state
     before = ss.get(SCOPE)
     ss[SCOPE] = current
@@ -79,12 +84,7 @@ def sync_scope(current: str) -> None:
     shown = ss.pop(KEY, None)
     ss.pop(PICK, None)
     if shown:
-        ss[NOTE] = _pair_text(shown.get("from"), shown.get("to"))
-
-
-def _show_note() -> None:
-    name = st.session_state.pop(NOTE, None)
-    if name:
+        name = _pair_text(shown.get("from"), shown.get("to"))
         st.info(f"The hand-over **{name}** is no longer highlighted: the "
                 "data's identities changed (the privacy step, the column "
                 "mapping or the performer attribute), so the same name may "
@@ -110,10 +110,11 @@ def _pair_text(source: str, target: str) -> str:
     return f"{source} → {target}"
 
 
-def picker(net) -> None:
+def picker(net, here: str) -> None:
     """In the *Hand-over network* tab: the pairs of performers, most
-    hand-offs first, and *Show on the model*."""
-    _show_note()
+    hand-offs first, and *Show on the model*. ``here`` is the identity
+    scope the network is mined in (:func:`scope_of`)."""
+    _sync(here)
     edges = sorted(net.edges.values(),
                    key=lambda e: (-e.count, e.source, e.target))
     if not edges:
@@ -150,12 +151,14 @@ def _clear() -> None:
 
 
 def chip(handover: Callable[[], Any], jucm: bytes,
-         split_attribute: Optional[str]) -> Optional[Tuple[Tuple, str]]:
+         split_attribute: Optional[str],
+         here: str) -> Optional[Tuple[Tuple, str]]:
     """In the Model view, above the diagram: what is highlighted, with
     *Clear*. Returns ``(pairs, title)`` for the renderer, or ``None`` when
-    nothing is to be highlighted. A pair that is gone is dropped with a
+    nothing is to be highlighted. A pair that is gone, or made in another
+    identity scope than ``here`` (:func:`scope_of`), is dropped with a
     note."""
-    _show_note()
+    _sync(here)
     ss = st.session_state
     shown = ss.get(KEY)
     if not shown:

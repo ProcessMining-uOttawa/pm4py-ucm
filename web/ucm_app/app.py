@@ -1310,11 +1310,6 @@ with _transforms_slot:
     filter_spec = _fw.build_spec(rename_map, _ss.get("_activity_cap"),
                                  _ss.get("_variant_cap"),
                                  _ss.get(_fw.COMMITTED))
-    # The hand-over shown on the model (#350) names performers: bound to
-    # the data's identities (log, mapping, privacy step, performer
-    # attribute), dropped with a note when they change.
-    _homodel.sync_scope(_homodel.scope(
-        file_hash, _ss.get(_fw.COMMITTED), csv_columns, resource_attribute))
     # What a project saves; the computing spec below may also carry the
     # cost model, which prices the events first (#175 stage 1) and so
     # belongs in every cache key the filtered log goes through.
