@@ -232,3 +232,29 @@ def test_a_view_draws_a_log_without_a_name(monkeypatch, name):
         _clean(at.button(key="run_synth").click().run())
         assert at.session_state["synth_result"]
     assert drawn
+
+
+# ---- one function per tab (#337) -------------------------------------------------
+
+#: What only each tab draws.
+OWN = {"Cells": "**Cells**", "Compare": "**Family overview**",
+       "Report": "**Interactive report**"}
+
+
+def test_the_tabs_go_from_one_to_the_next_and_back():
+    """Each tab is a function handed its own record, and only the open
+    one runs. Cells, Compare, Report and back to Cells: each is drawn
+    from the one family mined in the first, none asks for it to be mined
+    again, and none mines it again or drops it."""
+    from ucm_app.family_ui import _FAMILY_TAB_BY_NAME
+    at = _mined()
+    ss = at.session_state
+    kept, fp = ss["family_result"], ss["family_fp"]
+    for tab in ("Cells", "Compare", "Report", "Cells"):
+        ss["family_tab"] = _FAMILY_TAB_BY_NAME[tab]
+        _clean(at.run())
+        drawn = [m.value for m in at.markdown]
+        for name, own in OWN.items():
+            assert any(own in d for d in drawn) is (name == tab), (tab, own)
+        assert not any("Mine the family" in i.value for i in at.info), tab
+        assert ss["family_result"] is kept and ss["family_fp"] == fp, tab

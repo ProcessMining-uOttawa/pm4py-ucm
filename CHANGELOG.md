@@ -328,6 +328,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same record, where each had its own list and each lacked an input the
   other had. A parameter added to the mining fails a test until it is in
   that record (#337).
+- The Family view is cut into one function per tab: Cells, Compare and
+  Report are each handed a record of what they read (the open log and
+  the view's settings), their code unchanged. The view itself draws the
+  title, the attribute row and the tabs. A test goes from one tab to the
+  next and back on one mined family (#337).
 - Opening and saving left the script (#314): the Open… and Save…
   windows with their steps and the export check (`projects_ui.py`),
   taking a log into the session (`projects_log.py`), and applying a
