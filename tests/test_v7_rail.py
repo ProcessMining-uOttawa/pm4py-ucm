@@ -120,6 +120,21 @@ def test_a_project_can_still_say_no_costs_and_no_performer():
     assert (held["cost_columns"], held["resource_attribute"]) == ((), "")
 
 
+def test_a_pin_does_not_follow_to_a_log_taken_from_the_open_window():
+    """The reset a project restore has (tests/test_v7_projects.py), at
+    its other site: a log taken directly."""
+    at = _app()
+    _take(at, "role")
+    at.session_state["pending_pin"] = {
+        "id": "old", "dashboard": "Overview",
+        "spec": {"id": "pin-old", "metric": "duration", "viz": "model",
+                 "title": "Old model"}}
+    _clean(at.run())
+    assert "pending_pin" in at.session_state      # a rerun keeps it
+    _take(at, "resource")
+    assert "pending_pin" not in at.session_state
+
+
 def test_the_rail_hands_the_script_each_setting_under_its_own_name():
     """The script binds what the rail returns by position. Two values of
     the same type swapped on the way would be the right names in the

@@ -374,3 +374,23 @@ def test_the_shared_record_stays_the_open_log_and_its_filter():
         node = next(n for n in _tree(PKG / module).body
                     if isinstance(n, ast.ClassDef) and n.name == record)
         assert ast.unparse(node.body[1].annotation) == "OpenLog", module
+
+
+def test_pillow_s_pixel_limit_is_raised_in_one_place():
+    """Large composites (family grids, decomposed stacks) need Pillow's
+    limit raised. One module does it, ``mining.py``, and every module
+    that opens such an image imports it (#338): two assignments could
+    come to disagree."""
+    setters, users = [], []
+    for path in _modules():
+        text = path.read_text(encoding="utf-8")
+        if "MAX_IMAGE_PIXELS =" in text:
+            setters.append(path.name)
+        if "from PIL import Image" in text:
+            users.append(path.name)
+    assert setters == ["mining.py"], setters
+    for name in users:
+        if name != "mining.py":
+            text = (PKG / name).read_text(encoding="utf-8")
+            assert "from ucm_app.mining import" in text, name
+

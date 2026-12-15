@@ -76,11 +76,8 @@ from pm4py_ucm.visualization.ucm import stacked as _stacked
 from pm4py_ucm.visualization.ucm import dot as _dotmod
 from pm4py_ucm.visualization.ucm import svg as _svgmod
 
-# Pillow's default decompression-bomb guard (~178M px) rejects very
-# large composites (family grids, decomposed stacks); raise it to a
-# still-sane 1B-pixel cap.
-from PIL import Image as _PILImage
-_PILImage.MAX_IMAGE_PIXELS = 1_000_000_000
+# (Pillow's pixel limit for large composites is raised in one place,
+# ucm_app/mining.py, which every module that draws one imports.)
 
 # V7: helpers moved out of the script (#196).
 from ucm_app import assets as _assets
@@ -94,6 +91,7 @@ from ucm_app import inputs as _inputs
 from ucm_app import guide_ui as _guideui
 from ucm_app import dashboards_ui as _dashui
 from ucm_app import organisation_ui as _orgui
+from ucm_app.logdata import _detect_family_attributes  # noqa: F401,E402
 from ucm_app import rail_ui as _railui
 from ucm_app.calendar_ui import (  # noqa: F401
     _calwin_describe,
@@ -136,7 +134,6 @@ from ucm_app.overlay_ui import (  # noqa: F401
 from ucm_app import family_ui as _famui
 from ucm_app.family_ui import (  # noqa: F401
     _build_family_report,
-    _detect_family_attributes,
 )
 from ucm_app import model_ui as _modelui
 from ucm_app.ui import (  # noqa: F401

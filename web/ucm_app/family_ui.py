@@ -6,8 +6,9 @@ The app script calls :func:`view` with an :class:`Inputs`: what it holds
 of the log and the settings when the view is drawn. The view reads
 nothing else of the script, so this module imports without the app. The
 family's mining, its renderings and their cached helpers came with it;
-the script still uses two of them (the attributes a log can be split on,
-for Next steps, and the family's report, for the dashboards).
+the script still uses one of them, the family's report, for the
+dashboards. (The attributes a log can be split on are read by Next steps
+and the log's card too: that function is in ``logdata.py``.)
 Nothing is kept in a module variable.
 """
 from __future__ import annotations
@@ -31,7 +32,7 @@ from ucm_app import filterwin_ui as _filterui
 from ucm_app.constants import _DISPLAY_WIDTH_PX, _NONE_OPT
 from ucm_app.hosting import _CACHE_TTL
 from ucm_app.inputs import OpenLog
-from ucm_app.logdata import _filtered_log_df
+from ucm_app.logdata import _detect_family_attributes, _filtered_log_df
 from ucm_app.logio import _arg_fingerprint, _safe_download_name
 from ucm_app.mining import (
     _cost_params,
@@ -77,32 +78,6 @@ class Inputs(NamedTuple):
     overlay_heat_scope: str
     #: The heat-map a family's models are drawn with, read at each drawing.
     view_heat_args: Callable[[], Mapping[str, Any]]
-
-
-@st.cache_data(show_spinner="Detecting case attributes...", ttl=_CACHE_TTL)
-def _detect_family_attributes(
-    log_bytes: bytes, log_kind: str, csv_columns, filter_spec: Tuple,
-    _file_hash: str,
-) -> List[Dict[str, Any]]:
-    """Case-constant attributes usable as partition axes, with the
-    context a user needs to pick one (type, cardinality, missing %).
-    Detected on the filtered log, so the axes match what the family mines."""
-    from pm4py_ucm.algo.discovery.families import detect_case_attributes
-
-    df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
-                          _file_hash)
-    specs, per_case_raw = detect_case_attributes(df)
-    rows: List[Dict[str, Any]] = []
-    for spec in specs.values():
-        series = per_case_raw[spec.source_name]
-        rows.append({
-            "attribute": spec.source_name,
-            "type": spec.type,
-            "distinct": int(series.nunique(dropna=True)),
-            "missing_pct": round(float(series.isna().mean()) * 100, 1),
-        })
-    rows.sort(key=lambda r: r["attribute"])
-    return rows
 
 
 @st.cache_data(show_spinner="Ranking attributes by discriminative power...", ttl=_CACHE_TTL)

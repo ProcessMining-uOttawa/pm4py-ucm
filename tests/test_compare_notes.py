@@ -51,7 +51,10 @@ def test_the_link_points_at_the_section_that_exists():
 
 
 def test_the_compare_view_shows_them():
-    # The Compare tab is in the Family view's module since #313.
+    # The Compare tab is in the Family view's module since #313. This is
+    # the cheap check, run without Streamlit; the tab itself is drawn, and
+    # its notes read, by tests/test_v7_projects.py
+    # (test_the_compare_tab_names_a_side_with_few_cases).
     view = (ROOT / "web" / "ucm_app" / "family_ui.py").read_text(
         encoding="utf-8")
     assert "_compare.comparison_notes(" in view

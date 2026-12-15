@@ -523,3 +523,30 @@ def test_the_model_view_counts_what_the_filter_kept_of_the_log():
     assert not at.exception, [e.value for e in at.exception]
     assert at.session_state["pending_pin"]["spec"]["viz"] == "model"
 
+
+@pytest.mark.parametrize("choice", ["off", "auto"])
+def test_the_synthesis_is_handed_the_decomposition_in_force(monkeypatch,
+                                                           choice):
+    """Scenarios are attached to a model built as the Model view's is:
+    cut into maps the same way, or not at all (#338; the check that reads
+    the source is on the deployed V6 file). The synthesis is watched, not
+    its source read."""
+    from ucm_app import scenarios_ui
+    real, seen = scenarios_ui._synthesize, []
+
+    def watched(*args, **kwargs):
+        seen.append(args[8])                 # decomposition_spec
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(scenarios_ui, "_synthesize", watched)
+    at = _harness()
+    _on_view(at, "Scenarios", "nine.csv", _two_variants(9),
+             decomposition=("off" if choice == "off"
+                            else [["max_leaves_per_map", "auto"]]))
+    in_force = at.session_state["applied_decomp"]
+    assert (in_force == "off") is (choice == "off")
+    at.button(key="run_synth").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert seen == [in_force]
+    assert at.session_state["synth_result"]["n_maps"] >= 1
+

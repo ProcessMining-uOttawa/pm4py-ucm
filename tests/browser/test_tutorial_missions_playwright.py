@@ -417,7 +417,19 @@ def _convert_the_wide_table(page, mission_id):
         "Use the layout saved with this sample")).first.click()
     _idle(page, timeout=120000)
     convert.first.click(timeout=120000)     # enabled once the check passes
-    _dialog(page).first.wait_for(state="hidden", timeout=120000)
+    try:
+        _dialog(page).first.wait_for(state="hidden", timeout=120000)
+    except Exception as exc:    # noqa: BLE001 - say what the window shows
+        # Seen twice in Firefox with two sessions on one server (#338):
+        # the window was still there after two minutes. What it shows
+        # tells a click that was lost (the step, its button) from an
+        # opening that never ended.
+        shown = _dialog(page).first.inner_text()[-600:]
+        state = page.locator('[data-testid="stApp"]').first.get_attribute(
+            "data-test-script-state")
+        raise AssertionError(
+            f"the Open window did not close (app: {state}); it shows: "
+            f"{shown!r}") from exc
 
 
 def play_case_wide(page):
