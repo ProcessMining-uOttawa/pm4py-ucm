@@ -192,6 +192,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its renderings, its report and their cached helpers. With it every
   view is a module that is handed what it needs: `app.py` is 6,108
   lines, less than half of what it was at 0.10.0rc7 (#313).
+- Four windows left the script, each to a module of its own beside its
+  logic: Performance overlay… (`overlay_ui.py`), Custom decomposition
+  (`decomp_ui.py`), Rename activities… (`rename_ui.py`) and Split by
+  attribute… (`split_ui.py`). None read anything of the script: they
+  already took what they needed as arguments. `app.py` is 5,503 lines
+  (#312).
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small

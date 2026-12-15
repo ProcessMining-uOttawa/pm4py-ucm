@@ -122,7 +122,9 @@ def test_the_app_offers_the_three_heat_palettes_and_saves_the_choice():
     shared = (APP.parent / "ui.py").read_text(encoding="utf-8")
     m = re.search(r"_HEAT_PALETTE_LABELS = \{(.*?)\}", shared, re.S)
     assert set(re.findall(r'"(\w+)":', m.group(1))) == set(c.HEAT_PALETTES)
-    assert 'key="ovl_palette"' in src                 # the window's control
+    # The window is its own module since #312.
+    window = (APP.parent / "overlay_ui.py").read_text(encoding="utf-8")
+    assert 'key="ovl_palette"' in window              # the window's control
     assert '"overlay_heat_palette": _heat_palette_now()' in src   # saved
     from sessions.registry import param_ids
     assert "overlay_heat_palette" in param_ids()
@@ -294,9 +296,10 @@ def test_the_bridge_frames_declare_a_language_and_a_title():
 
 def _overlay_ns():
     """``_ovl_chip_css``, ``_heat_colour`` and ``_overlay_preview_svg`` cut
-    out of the app's source."""
+    out of the window's source (``overlay_ui.py`` since #312; cut out
+    rather than imported, so that this file needs no Streamlit)."""
     from typing import List, Optional
-    src = APP.read_text(encoding="utf-8")
+    src = (APP.parent / "overlay_ui.py").read_text(encoding="utf-8")
     code = src[src.index("def _ovl_chip_css("):
                src.index('@st.dialog("Performance overlay"')]
     ns = {"Optional": Optional, "List": List,
@@ -335,7 +338,7 @@ def test_the_first_pick_is_coloured_in_the_chosen_palette(palette, colour):
 
 
 def test_the_window_draws_its_picks_and_preview_in_the_palette_being_chosen():
-    src = APP.read_text(encoding="utf-8")
+    src = (APP.parent / "overlay_ui.py").read_text(encoding="utf-8")
     assert '_ovl_pal = ss.get("ovl_palette", "standard")' in src
     assert "_ovl_chip_css(side, picks, has_costs, _ovl_pal)" in src
     assert "_overlay_preview_svg(n1, e1, heat, _ovl_pal)" in src
