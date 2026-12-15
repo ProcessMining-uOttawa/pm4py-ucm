@@ -223,6 +223,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The rail (the sidebar) is `ucm_app/rail_ui.py`: it reads a run's
   settings from their widgets and returns them, with the three places
   the script fills later, in one record. `app.py` is 3,564 lines (#313).
+- Small things from the reviews of those changes (#338): the attributes
+  a log can be split on are found by a function of `logdata.py`, which
+  Next steps, the log's card and the Family view share; Pillow's pixel
+  limit is raised in one module; tests hold that the synthesis is handed
+  the decomposition in force and that a pin does not follow to another
+  log.
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small
