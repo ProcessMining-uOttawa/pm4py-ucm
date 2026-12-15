@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A log opened again in the same session lost its costs, and could
+  be given a performer it does not have.** After a second log, going
+  back to the first left its cost columns out (the Model view showed no
+  cost) and kept the second log's performer attribute, even when the
+  first log has no such attribute. A log taken again is now given its
+  first choices again; what a project sets still comes after. Found by
+  a review of #339–#341; older than those changes.
+- **A rename mapping file's header.** The Rename window says a header
+  line is skipped. `original,new` was read as a mapping, so an activity
+  named *original* was renamed; and every line whose first name was
+  *Old* was dropped, a real one included. The first line is skipped when
+  it is `original,new` or `old,new` (in any case), and nothing else is.
+- **The Business calendar window did not open on a log dated before
+  1900 or after 2100**: the holidays' year boxes stopped the whole
+  window, the working week with it. The boxes offer the years the log
+  shares with 1900–2100, and the window says so.
+- The Business calendar and Cost model windows no longer keep the
+  tables of their earlier openings in the session.
 - **A family mined again could be drawn as the one before.** With
   traversal figures on the model, a family mined with the replay and
   then again with the replay dropped showed the first family's grid: the
@@ -202,6 +220,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and wide-table mappers (`columns_ui.py`), Cost model…
   (`costmodel_ui.py`) and Business calendar… (`calendar_ui.py`).
   `app.py` is 4,063 lines. The Open… and Save… windows wait for #314.
+- The rail (the sidebar) is `ucm_app/rail_ui.py`: it reads a run's
+  settings from their widgets and returns them, with the three places
+  the script fills later, in one record. `app.py` is 3,564 lines (#313).
 - The tutorial's interface (the button, the strip, the window, the
   invitation and the tick) left the app script for
   `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small

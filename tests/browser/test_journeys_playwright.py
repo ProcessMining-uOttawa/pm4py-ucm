@@ -997,3 +997,38 @@ def test_a_card_inside_a_window_leaves_it_for_another(page):
     _click_until(page, page.locator(".st-key-open_filters button"),
                  window.locator(".st-key-fw_apply"))
     assert not error.count()
+
+
+def test_a_log_opened_again_keeps_its_performer_and_its_costs(page):
+    """Three logs through the Open window in one session: roles only,
+    resources only, and the first again. Each time the log's card names a
+    performer attribute the log has, and the Model view sums its costs
+    (5 events at 12.50). The third opening named the second log's
+    attribute and showed no cost (the review of #339-#341)."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from test_v7_rail import _xes
+
+    for n, who in enumerate(("role", "resource", "role")):
+        _idle(page)
+        opener = (".st-key-open_btn button:visible" if n
+                  else ".st-key-open_btn_main button:visible")
+        upload = page.locator('[role="dialog"] input[type=file]')
+        _click_until(page, page.locator(opener), upload)
+        upload.first.set_input_files(dict(
+            name=f"{who}.xes", mimeType="application/xml",
+            buffer=_xes(who)))
+        page.get_by_role("button", name="Open log", exact=True).click(
+            timeout=30000)
+        page.get_by_role("dialog").wait_for(state="hidden", timeout=60000)
+        page.locator(".pm-log__name").filter(
+            has_text=f"{who}.xes").first.wait_for(timeout=60000)
+        page.locator(".pm-log__chips").first.wait_for(timeout=60000)
+        page.locator(".st-key-model_toolbar").first.wait_for(timeout=240000)
+        _idle(page, timeout=240000)
+        chips = page.locator(".pm-log__chips").first.inner_text()
+        assert f"org:{who} ✓" in chips, (n, chips)
+        assert page.get_by_text("Costs by performer — 62.50",
+                                exact=False).count(), (n, who)
+

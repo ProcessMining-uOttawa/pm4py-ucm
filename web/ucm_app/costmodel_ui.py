@@ -93,7 +93,11 @@ def _cm_seed(model: Optional[Dict[str, Any]]) -> None:
     m = dict(model or {})
     # The model as last seeded: the window's draft of ``cfg_cost_model``.
     ss[_win.draft_key("cm", "cfg_cost_model")] = m
-    ss["_cm_gen"] = int(ss.get("_cm_gen", 0)) + 1
+    # Retire data-editor results after their draft has been read.
+    previous = int(ss.get("_cm_gen", 0))
+    for field in ("roles", "res", "act"):
+        ss.pop(f"_cm_{field}_df_{previous}", None)
+    ss["_cm_gen"] = previous + 1
     ss["_cm_rows"] = [list(r) for r in m.get("rows") or ()]
     g = ss["_cm_gen"]
     ss[f"cm_source_{g}"] = _costwin.SOURCE_LABELS[m.get("source", "model")]

@@ -625,6 +625,8 @@ WINDOW_MODULES = {
     "columns_ui": ("_columns_window", "_column_mapper", "_wide_mapper"),
     "costmodel_ui": ("_cost_model_window", "_active_cost_model"),
     "calendar_ui": ("_calendar_window", "_open_calendar_window"),
+    # Not a window: the rail, which left the script with #313.
+    "rail_ui": ("rail",),
 }
 
 
@@ -641,4 +643,28 @@ def test_a_window_s_module_imports_without_the_app(module):
     done = subprocess.run([sys.executable, "-c", code], capture_output=True,
                           text=True, cwd=str(ROOT))
     assert done.returncode == 0, done.stderr[-800:]
+
+
+def test_the_rail_returns_what_the_script_reads_of_it():
+    """The rail's block became a function (#313). What the rest of the
+    script, the views and the Save window read of it comes back in one
+    record, which the script binds under the names its code uses: a name
+    the script reads and the record lacks would keep an older value, or
+    none. Held here by the script's own unpacking."""
+    import ast
+    from ucm_app import rail_ui
+    app = ast.parse((ROOT / "web" / "ucm_app" / "app.py").read_text(
+        encoding="utf-8"))
+    unpack = next(
+        n for n in app.body if isinstance(n, ast.Assign)
+        and isinstance(n.value, ast.Name) and n.value.id == "_rail_now")
+    bound = [e.id for e in unpack.targets[0].elts]
+    assert [b.lstrip("_") for b in bound] == list(rail_ui.Rail._fields)
+    # The settings every view is handed, and the three places the script
+    # fills after the rail.
+    assert {"noise_threshold", "resource_attribute", "cost_columns",
+            "currency", "notation", "overlay_nodes", "overlay_edges",
+            "replay_enabled", "clock_calendar_json"} <= set(bound)
+    assert {"_rail_card", "_split_slot", "_transforms_slot"} <= set(bound)
+    assert rail_ui.Inputs._fields == ("version", "prerelease", "open_dialog")
 

@@ -15,10 +15,10 @@ PKG = ROOT / "web" / "ucm_app"
 APP = PKG / "app.py"
 
 #: The app script's ceiling, in lines: a little above its size when this
-#: was last lowered (4,063 after the windows left, #312), so
+#: was last lowered (3,564 after the rail left, #313), so
 #: that comments, annotations and clearer orchestration fit. Lower it after
 #: each extraction. A planning target, not a test: 500 to 1,500 lines.
-APP_LINES = 4_120
+APP_LINES = 3_620
 #: Uses of ``globals()`` in the app script: two, neither to compute a fact
 #: (#317). None elsewhere in the package.
 APP_GLOBALS = 2
@@ -49,6 +49,9 @@ LONG_FUNCTIONS = {
     # statements are the script's, in the script's order.
     ("dashboards_ui.py", "_dashboards_view"):
         "the Dashboards view: one page built from one fact table",
+    ("rail_ui.py", "_rail"):
+        "the rail: one sidebar block, moved whole; it returns what the "
+        "script reads of it",
     ("family_ui.py", "_family_view"):
         "the Family view: the attribute row and its four tabs",
     ("family_ui.py", "_mine_family"):

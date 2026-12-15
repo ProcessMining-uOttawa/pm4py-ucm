@@ -85,7 +85,7 @@ jobs:
         run: >-
           pytest -v --tb=short tests/test_v7_smoke.py tests/test_v7_launcher.py tests/test_v7_projects.py
           tests/test_v7_tutorial.py tests/test_v7_guide_facts.py tests/test_v7_windows.py
-          tests/test_v7_family.py
+          tests/test_v7_family.py tests/test_v7_rail.py
           tests/test_sessions_codegen.py::test_the_app_reader_keeps_case_ids_that_look_missing
 
   browsers:
