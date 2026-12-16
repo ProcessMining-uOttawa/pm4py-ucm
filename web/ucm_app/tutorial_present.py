@@ -386,26 +386,21 @@ def _placed(svg: str, x: float, y: float, w: float, h: float) -> str:
     return head.replace("<svg ", f'<svg x="{x}" y="{y}" ', 1) + ">" + rest
 
 
-#: The app's logo (``web/assets/logo.png``), drawn at the card's top left.
-LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "logo.png"
+#: The app's logo, drawn at the card's top left: ``web/assets/logo-240.png``,
+#: the logo (``logo.png``, 720 px, 370 KB) scaled to 240 px once and
+#: committed, so that drawing the card needs no image library.
+LOGO_PATH = Path(__file__).resolve().parent.parent / "assets" / "logo-240.png"
 
 
 @functools.lru_cache(maxsize=1)
-def _logo_data_uri(px: int = 240) -> str:
-    """The logo as a ``data:`` URI, downscaled to ``px`` (the original is
-    720 px and 370 KB; the card shows it at about 110). Empty when the
-    file or Pillow is missing: the card is then drawn without it."""
+def _logo_data_uri() -> str:
+    """The logo as a ``data:`` URI; empty when the file is missing (the
+    card is then drawn without it)."""
     try:
-        from PIL import Image
-        with Image.open(LOGO_PATH) as im:
-            im = im.convert("RGB")
-            im.thumbnail((px, px), Image.LANCZOS)
-            buf = io.BytesIO()
-            im.save(buf, format="PNG", optimize=True)
-    except Exception:   # noqa: BLE001 - a card without a logo is fine
+        data = LOGO_PATH.read_bytes()
+    except OSError:
         return ""
-    return "data:image/png;base64," + base64.b64encode(
-        buf.getvalue()).decode("ascii")
+    return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
 
 
 def share_card_svg(state: Mapping[str, Any], version: str,
