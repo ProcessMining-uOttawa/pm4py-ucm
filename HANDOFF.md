@@ -1,4 +1,25 @@
-# Handoff — after 0.9.7, with web app V7 at 0.10.0rc7 on `next`
+# Handoff — 0.10.0 released: web app V7 is the main app
+
+## State on arrival (2026-12-16)
+
+**0.10.0 is cut** from `next` into `main` (release PR from
+`release/0.10.0`; the tag `v0.10.0`, `--target main`). The PyPI upload
+waits at the `pypi` environment gate for the maintainer's approval; check
+`pip index versions pm4py-ucm` before assuming it is live.
+`web/streamlit_app.py` runs **V7**, so the main deployment
+(https://pm4py-ucm.streamlit.app/, which follows `main`) serves V7 once it
+redeploys; V6, V5, V3 and V2 are deprecated files. Issues #337, #346,
+#348–#351, #353 and the umbrella #195 close with the release PR.
+
+**From here on there is one line again.** Work branches from `main`; the
+"two lines" text below is history. Decide with the maintainer whether
+`next` is kept (for the next pre-release cycle) or deleted. The README's
+Overviews links point at the published site again (github.io), which the
+docs workflow rebuilds from `main`.
+
+**Remaking the screenshots:** `python tools/screenshots.py`
+(docs/screenshots.md); never edit `web/` or `pm4py_ucm/` while it runs.
+
 
 ## On the `next` branch: web app V7 (read this first when working on V7)
 

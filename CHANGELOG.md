@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-16
+
+**The release of web app V7.** 0.10.0 is everything since 0.9.7: this
+section and the seven release candidates below it (rc1 to rc7, each a
+GitHub pre-release, none on PyPI). The main app at
+`pm4py-ucm.streamlit.app` now serves V7.
+
+**Before upgrading from 0.9.7**, what a user will notice:
+
+- **A new web app.** A view bar (Model, Scenarios, Family, Organisation,
+  Dashboards; Next steps and the Tutorial) and a rail of windows that
+  apply when asked (*Open…*, *Save…*, *Log columns & costs…*, *Cost
+  model…*, *Business calendar…*, *Filter the log…*, *Performance
+  overlay…*) replace V6's sidebar. BPMN is the default notation. V6 and
+  the older apps stay in `web/` but are deprecated.
+- **Projects saved by the 0.9 app are not opened**: open the log again
+  and set it up (the app says so). Projects saved by a 0.10 release
+  candidate open.
+- **Some numbers change**, each written up in its section: a wait is
+  never negative (an overlap counts as 0), the working clock counts
+  elapsed time across daylight-saving changes, table logs keep case ids
+  as written, and opening a project resets what it leaves out. The
+  *Before upgrading* notes of rc3 to rc7 list the rest.
+- **New since 0.9.7**, in short: costs from a cost model and a business
+  calendar with a working clock, an authorisation check, a data-quality
+  report, the hand-over of work drawn on the model, mined conditions in
+  plain language, Next steps, an in-app tutorial with a share card,
+  wide tables (one row per case), and a privacy step that pseudonymises
+  a log before it is shared.
+
+What follows was added since rc7.
+
 ### Added — a data-quality report when a log is opened (#348)
 
 - **Data quality, under the log's card.** What reading the log did to it,

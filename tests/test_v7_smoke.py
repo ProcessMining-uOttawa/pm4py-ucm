@@ -53,8 +53,12 @@ def test_the_start_page_renders(app):
 
 def test_the_rail_names_the_version_that_is_running(app):
     """The label is the imported library's version: it read 0.10.0a2 under
-    the 0.10.0a3 app while the launcher kept the previous library."""
-    assert f"pm4py-ucm {pm4py_ucm.__version__}" in _texts(app)
+    the 0.10.0a3 app while the launcher kept the previous library. The
+    rail's byline links to that release (a pre-release's banner names it
+    too, but a final release has no banner: 0.10.0 found this)."""
+    v = pm4py_ucm.__version__
+    assert f'releases/tag/v{v}"' in _texts(app)
+    assert f">v{v}</a>." in _texts(app)
 
 
 def test_the_rail_ends_with_the_as_is_line_and_its_links(app):
