@@ -396,8 +396,23 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     transition matrix of every state group; the per-tab cut of Family;
     a memory bound for large grids; the newcomer study.
 - **The last issues before 0.10.0** (2026-12-15, branch
-  `release/0.10-last-issues`, not pushed: Codex reviews it from a bundle
-  before CI runs; built in parallel worktrees, merged and tested once):
+  `release/0.10-last-issues`, reviewed by Codex in four rounds from
+  bundles, then pushed as PR #354 into `next`; built in parallel
+  worktrees, merged and tested once). **2026-12-16, the documentation
+  pass before the release:** Codex's last fix (a blank performer is
+  missing in discovery, hand-over and data quality:
+  `names.performer_present`); a real bug found while making the
+  screenshots (a project's cost overlay was dropped by the two-step
+  open, `rail_ui`; test in `test_v7_projects`); `tools/screenshots.py`
+  remakes every screenshot (`docs/screenshots.md`; do not edit `web/` or
+  `pm4py_ucm/` while it runs: the launcher's reload resets the version
+  shown); the start page's gallery is `constants._START_GALLERY`; both
+  READMEs, tests/README (generated), session keys, a new
+  `docs/maintaining.md`, the architecture page and the goal model are
+  current; `web/streamlit_app.py` now runs V7 (the cut-over's switch,
+  effective when this reaches `main`). Seen, not fixed: the suggested
+  *Bottlenecks* dashboard squeezes three KPI tiles into slivers at
+  1280 px wide. Earlier rounds:
   - **#351, conditions in plain language**:
     `scenarios.plain_language.describe_condition(expr, specs)` reuses the
     minimiser's DNF parser; the synthesis keeps `group._attribute_specs`
