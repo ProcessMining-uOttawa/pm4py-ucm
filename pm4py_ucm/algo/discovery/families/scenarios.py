@@ -37,7 +37,7 @@ the single-model synthesizer too).
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 from ....objects.ucm.obj import UCM
 from ..scenarios.synthesis import (
@@ -131,7 +131,7 @@ def synthesize_family_scenarios(
     # ``fork_order`` gives a deterministic (map, node) position for
     # emission ordering — python ids vary run to run and must never
     # drive anything observable.
-    fork_by_pyid: Dict[int, UCM.PathNode] = {}
+    fork_by_pyid: Dict[int, UCM.OrFork] = {}
     fork_order: Dict[int, Tuple[int, int]] = {}
     loop_pyids = set(loop_var_by_pyid)
     for m_idx, m in enumerate(container.maps):
@@ -250,10 +250,10 @@ def synthesize_family_scenarios(
                 if key is None:
                     continue
                 loops_pyid[key] = int(iterations)
-                var = loop_var_by_pyid.get(key)
-                if var is not None:
+                loop_var = loop_var_by_pyid.get(key)
+                if loop_var is not None:
                     capped = min(int(iterations), int(max_loop_iterations))
-                    scenario.add_initialization(var, str(capped))
+                    scenario.add_initialization(loop_var, str(capped))
 
             scenario.add_start_point(start)
             scenario.add_end_point(end, mandatory=True)
@@ -330,7 +330,8 @@ def synthesize_family_scenarios(
         n_branches, loop_py = inside_loop_xors[xor_py]
         _set_inside_loop_xor_conditions(
             fork_by_pyid[xor_py], xor_py, n_branches, loop_py,
-            shim_variants, loop_var_by_pyid,
+            # The shims carry every field a Variant is read for here.
+            cast(List[_clustering.Variant], shim_variants), loop_var_by_pyid,
             max_loop_iterations=max_loop_iterations,
             variant_var_name="family_variant",
         )

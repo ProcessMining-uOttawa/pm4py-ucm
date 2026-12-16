@@ -15,7 +15,6 @@ from pathlib import Path
 import pytest
 
 st = pytest.importorskip("streamlit")
-from streamlit.testing.v1 import AppTest  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 

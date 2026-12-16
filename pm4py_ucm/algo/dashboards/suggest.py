@@ -20,7 +20,7 @@ sampled table the reasons quote the same estimates the widgets show.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 from .contract import BEHAVIOUR_ATTRIBUTE, FactTable, SLOWEST_HANDOVER_ATTRIBUTE
 from .engine import (
@@ -778,7 +778,8 @@ def _handover(table, ctx) -> Tuple[str, List[Dict[str, Any]]]:
     slow_axis = f"attr:{SLOWEST_HANDOVER_ATTRIBUTE}" if slow_attr else None
     slow_top, slow_share = "", 0.0
     if slow_attr is not None:
-        codes, labels = segment_keys(table, slow_axis)
+        # set with slow_attr just above
+        codes, labels = segment_keys(table, cast(str, slow_axis))
         have = codes >= 0
         if have.any():
             cnt = np.bincount(codes[have], minlength=len(labels))

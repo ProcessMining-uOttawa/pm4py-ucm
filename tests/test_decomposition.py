@@ -14,10 +14,10 @@ import tempfile
 import unittest
 
 from pm4py_ucm import (
-    UCM, convert_to_ucm, save_vis_ucm, view_ucm,
+    UCM, convert_to_ucm, save_vis_ucm,
 )
 from pm4py_ucm.objects.ucm.conversion import (
-    decomposition as _decomp, from_process_tree as _ft,
+    decomposition as _decomp,
 )
 from pm4py_ucm.objects.ucm.exporter.variants.jucm import serialize_to_string
 from pm4py_ucm.objects.ucm.importer.variants.jucm import parse_string

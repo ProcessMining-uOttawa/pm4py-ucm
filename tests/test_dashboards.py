@@ -970,7 +970,7 @@ class TestCatalog:
 # ---------------------------------------------------------------------------
 
 from pm4py_ucm.algo.dashboards import (  # noqa: E402
-    FormulaError, compile_formula, parse_formula, result_type,
+    FormulaError, compile_formula,
 )
 from pm4py_ucm.algo.dashboards.engine import custom_values  # noqa: E402
 

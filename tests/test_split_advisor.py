@@ -1,7 +1,6 @@
 """The split advisor (issue #167): a union of unrelated processes is
 flagged with the attribute that separates them; a process with variants
 is not; a shared vocabulary routed differently is a family."""
-import os
 import zipfile
 from pathlib import Path
 

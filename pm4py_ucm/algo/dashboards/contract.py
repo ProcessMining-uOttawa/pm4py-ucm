@@ -326,7 +326,6 @@ class FactTable:
 def _uint_dtype(n_values: int) -> str:
     """Narrowest unsigned dtype holding ``0..n_values`` *and* a distinct
     maximum-value sentinel for "missing"."""
-    import numpy as np
 
     for width, name in ((8, "uint8"), (16, "uint16"), (32, "uint32")):
         if n_values < (1 << width) - 1:  # room left for the sentinel
@@ -343,7 +342,6 @@ def _sentinel(dtype: str) -> int:
 def _code_column(values, dictionary: Sequence[str]):
     """Dictionary-encode ``values`` into a typed array, mapping anything
     outside ``dictionary`` (including NaN) to the missing sentinel."""
-    import numpy as np
     import pandas as pd
 
     dtype = _uint_dtype(len(dictionary))

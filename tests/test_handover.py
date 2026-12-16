@@ -176,7 +176,7 @@ def test_parallel_block_counts_along_the_model_and_conserves():
 
 
 def test_non_fitting_case_counts_along_its_aligned_path():
-    pm4py = pytest.importorskip("pm4py")
+    pytest.importorskip("pm4py")
     from pm4py.objects.process_tree.obj import Operator, ProcessTree
 
     def leaf(l):

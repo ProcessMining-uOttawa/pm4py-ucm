@@ -42,7 +42,7 @@ import csv
 import io
 import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, cast
 
 from ..util.names import name_keys
 from ..util.timing import BusinessCalendar, WorkingHours, worked_seconds
@@ -154,7 +154,7 @@ class CostModel:
     """
 
     rows: List[CostRow] = field(default_factory=list)
-    working_hours: Optional[WorkingHours] = None
+    working_hours: Optional[BusinessCalendar] = None
     currency: str = ""
     source: str = "model"
     role_column: str = "org:role"
@@ -180,7 +180,8 @@ class CostModel:
 
     # -- plain data (projects, the exported script) -------------------------
     def to_dict(self) -> Dict[str, Any]:
-        out = {"source": self.source, "currency": self.currency,
+        out: Dict[str, Any] = {"source": self.source,
+               "currency": self.currency,
                "role_column": self.role_column,
                "resource_column": self.resource_column,
                "working_hours": (self.working_hours.to_dict()
@@ -263,9 +264,12 @@ class CostModel:
                 rows.append(CostRow(
                     kind=str(rec.get("kind") or "").strip().lower(),
                     name=rec.get("name") or "",
-                    rate_per_hour=rec.get("rate_per_hour"),
-                    fixed_cost=rec.get("fixed_cost"),
-                    working_hours=rec.get("working_hours"),
+                    # text: CostRow.__post_init__ parses the numbers
+                    rate_per_hour=cast(Optional[float],
+                                       rec.get("rate_per_hour")),
+                    fixed_cost=cast(Optional[float], rec.get("fixed_cost")),
+                    working_hours=cast(Optional[float],
+                                       rec.get("working_hours")),
                     valid_from=rec.get("valid_from")))
             except ValueError as exc:
                 raise ValueError(f"line {i}: {exc}") from None

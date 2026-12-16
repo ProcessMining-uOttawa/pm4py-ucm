@@ -565,8 +565,8 @@ class _SyntheticOp:
     """
     __slots__ = ("value",)
 
-    def __init__(self, value: str):
-        self.value = value
+    def __init__(self, value: Optional[str]):
+        self.value = value          # None stands for a silent (tau) leaf
 
 
 class _SyntheticNode:
@@ -576,7 +576,7 @@ class _SyntheticNode:
     """
     __slots__ = ("operator", "label", "children")
 
-    def __init__(self, operator: str, children):
+    def __init__(self, operator: Optional[str], children):
         self.operator = _SyntheticOp(operator)
         self.label = None
         self.children = list(children)
@@ -695,7 +695,7 @@ def _build_ucm(
     urn_name: str,
     root_map_name: str,
     container: Optional[UCM] = None,
-) -> UCM:
+) -> Tuple[UCM, List[Tuple[UCM.Stub, "_PlanNode"]], Dict[int, "UCM.UCMmap"]]:
     """Materialise every map of ``plan`` into a fresh :class:`UCM` (or
     into ``container`` when given — the model-family assembly path).
 

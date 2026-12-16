@@ -29,26 +29,11 @@ Run locally:
 """
 from __future__ import annotations
 
-import base64
-import datetime as _dt
-import hashlib
-import html
-import io
 import json as _json
-import os
-import re
-import tempfile
-import time
 import traceback
-import uuid
-import warnings
-import zipfile
-from datetime import date
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
-import pandas as pd
-import secrets
 import streamlit as st
 
 # Make the in-repo package win over any environment-installed copy.
@@ -64,17 +49,7 @@ _REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 if _REPO_ROOT not in _sys.path:
     _sys.path.insert(0, _REPO_ROOT)
 
-import pm4py
 import pm4py_ucm
-from pm4py_ucm.util import privacy as _privacy_lib
-from pm4py_ucm.algo import complexity as _complexity
-from pm4py_ucm.algo.discovery.scenarios import reports as _reports
-from pm4py_ucm.algo.discovery.scenarios import synthesis as _scenarios
-from pm4py_ucm.algo.discovery.variants import clustering as _clustering_mod
-from pm4py_ucm.visualization.ucm import visualizer as _visualizer
-from pm4py_ucm.visualization.ucm import stacked as _stacked
-from pm4py_ucm.visualization.ucm import dot as _dotmod
-from pm4py_ucm.visualization.ucm import svg as _svgmod
 
 # (Pillow's pixel limit for large composites is raised in one place,
 # ucm_app/mining.py, which every module that draws one imports.)
@@ -83,7 +58,6 @@ from pm4py_ucm.visualization.ucm import svg as _svgmod
 from ucm_app import assets as _assets
 from ucm_app import views as _views
 from ucm_app import windows as _win
-from ucm_app import decomp as _decomp
 from ucm_app import filterwin as _fw
 from ucm_app import filterwin_ui as _filterui
 from ucm_app import guide as _guide
@@ -174,19 +148,11 @@ from ucm_app.ui import (  # noqa: F401
     _ProgressUI,
     _AB_PICK_CSS,
 )
-from ucm_app import wide as _wide
-from ucm_app import tips as _tips
-from ucm_app import tutorial as _tut
 from ucm_app import tutorial_ui as _tutui
 from ucm_app import start_ui as _startui
 from ucm_app import gate_ui as _gateui
 from ucm_app import costwin as _costwin
 from ucm_app import calwin as _calwin
-from ucm_app import compare as _compare
-from pm4py_ucm.util.wide import (  # noqa: E402
-    layout_missing_columns as _wide_missing,
-    milestone_activity as _wide_activity,
-)
 from ucm_app.ui import (  # noqa: F401
     _fmt_cost_v,
     _fmt_duration_s,
@@ -286,7 +252,6 @@ from ucm_app.mining import (  # noqa: F401
 from ucm_app.tables import (  # noqa: F401
     _TABLE_LABELS,
 )
-from ucm_app.logdata import _export_check  # noqa: E402
 from ucm_app.logdata import (  # noqa: F401
     _activity_names,
     _as_hashable,

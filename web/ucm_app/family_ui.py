@@ -1051,7 +1051,7 @@ def _cells_tab(inputs: CellsTab) -> None:
                        if attr.startswith("case:") else attr)
             options = base_preview["axes"].get(display, [])
             _vkey = f"family_values_{attr}"
-            _sticky(_vkey, lambda o=options: list(_rv(_vkey, o)),
+            _sticky(_vkey, lambda o=options, k=_vkey: list(_rv(k, o)),
                     options=options)
             picked = filter_cols[i].multiselect(
                 f"Values of {display}",

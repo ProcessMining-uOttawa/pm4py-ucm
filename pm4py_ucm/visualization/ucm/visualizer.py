@@ -18,7 +18,7 @@ import os
 import shutil
 import tempfile
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, cast
 
 from graphviz import Digraph
 
@@ -32,7 +32,8 @@ class Variants(Enum):
     CLASSIC = _classic
 
 
-DEFAULT_VARIANT = Variants.CLASSIC
+# mypy reads a module-valued member as the module itself; it is a member.
+DEFAULT_VARIANT = cast(Variants, Variants.CLASSIC)
 
 
 def apply(
@@ -64,8 +65,9 @@ def save(gviz: Digraph, output_file_path: str) -> str:
     return output_file_path
 
 
-def view(gviz: Digraph) -> None:
-    """Render ``gviz`` to a temporary file and open it in the system viewer.
+def view(gviz: Digraph) -> str:
+    """Render ``gviz`` to a temporary file and open it in the system viewer;
+    returns the rendered file's path.
 
     On headless systems this falls back to writing the rendered file into a
     temporary directory and printing the path.

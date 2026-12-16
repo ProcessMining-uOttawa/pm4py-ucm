@@ -136,8 +136,8 @@ def _aggregate(values: List[str], strategy: str, min_support: float) -> Optional
                 seen.add(v); unique.append(v)
         return "+".join(unique) if len(unique) > 1 else unique[0]
     if strategy == "unbound":
-        unique = set(values)
-        return next(iter(unique)) if len(unique) == 1 else None
+        distinct = set(values)
+        return next(iter(distinct)) if len(distinct) == 1 else None
     # default: "mode"
     counts = Counter(values)
     # Sort by (-count, name) for deterministic tie-breaking.

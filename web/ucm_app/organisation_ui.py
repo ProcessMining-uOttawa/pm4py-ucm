@@ -24,7 +24,6 @@ from ucm_app.state import _sticky, _sticky_save
 from ucm_app import mining as _mining
 from ucm_app.logio import _arg_fingerprint, _safe_download_name
 from ucm_app.mining import _handover_flag, _pin_target_picker
-from ucm_app.state import _sticky, _sticky_save
 from ucm_app.ui import _fmt_cost_v, _fmt_duration_s, _svg_viewer
 
 
@@ -358,7 +357,7 @@ def _org_rates_tab(log_cost_columns) -> None:
     model = ss.get(_costwin.KEY)
     on = _costwin.active(ss)
     if on:
-        st.markdown(f"**Costs come from the cost model** "
+        st.markdown("**Costs come from the cost model** "
                     + ("added to the log's own columns"
                        if on["source"] == "both" else "")
                     + f" · {_costwin.describe(on)}")

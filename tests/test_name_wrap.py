@@ -9,9 +9,9 @@ attribute value)."""
 
 import unittest
 
-from pm4py_ucm import UCM, convert_to_ucm
+from pm4py_ucm import convert_to_ucm
 from pm4py_ucm.objects.ucm.util.name_wrap import (
-    wrap_name, label_dimensions, DEFAULT_MAX_WIDTH,
+    wrap_name, label_dimensions,
 )
 from pm4py_ucm.objects.ucm.exporter.variants.jucm import serialize_to_string
 from pm4py_ucm.objects.ucm.importer.variants.jucm import parse_string

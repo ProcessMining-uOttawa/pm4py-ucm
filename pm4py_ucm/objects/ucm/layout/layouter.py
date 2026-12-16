@@ -46,7 +46,7 @@ from collections import defaultdict
 from typing import Dict, List, Optional, Set, Tuple
 
 from ..obj import UCM
-from ..util.name_wrap import label_dimensions, DEFAULT_MAX_WIDTH as _WRAP_WIDTH
+from ..util.name_wrap import label_dimensions
 
 
 # Default spacing — chosen for a tight but readable view.
@@ -79,26 +79,6 @@ _RESP_MIN_HALF = 32
 _RESP_X_PADDING = 14
 #: Extra vertical padding inside a RespRef rectangle around the text.
 _RESP_Y_PADDING = 10
-
-
-def apply_layout(
-    ucm: UCM,
-    x_gap: int = DEFAULT_X_GAP,
-    y_gap: int = DEFAULT_Y_GAP,
-    x_origin: int = DEFAULT_X_ORIGIN,
-    y_origin: int = DEFAULT_Y_ORIGIN,
-) -> None:
-    """Lay out every map of ``ucm`` in place.
-
-    After this call every PathNode has integer ``x`` / ``y`` coordinates,
-    and every ComponentRef has ``x`` / ``y`` / ``width`` / ``height``
-    fitted so that unrelated component rectangles never overlap and
-    nested ones are fully enclosed in their parent.
-
-    The function is idempotent and overwrites any previous coordinates.
-    """
-    for ucm_map in ucm.maps:
-        _layout_map(ucm_map, x_gap, y_gap, x_origin, y_origin)
 
 
 def _node_half_size(n: "UCM.PathNode") -> Tuple[int, int]:

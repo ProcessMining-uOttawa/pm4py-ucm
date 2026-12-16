@@ -22,7 +22,7 @@ frequency before numbering, so ``v1`` is always the modal variant.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from . import choice_signature as _cs
 from . import parses as _parses

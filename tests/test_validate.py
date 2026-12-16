@@ -321,7 +321,7 @@ class TestGeneratorGate:
     @staticmethod
     def _tree():
         """A process tree the converter turns into a well-formed UCM."""
-        pm4py = pytest.importorskip("pm4py")
+        pytest.importorskip("pm4py")
         from pm4py.objects.process_tree.obj import ProcessTree, Operator
         root = ProcessTree(operator=Operator.SEQUENCE)
         for label in ("A", "B"):

@@ -38,7 +38,7 @@ quacks the same way — useful for testing without an installed PM4Py.
 """
 from __future__ import annotations
 
-from typing import Callable, Iterable, List, Optional
+from typing import Callable, List, Optional, cast
 
 from ..obj import UCM
 
@@ -278,7 +278,9 @@ def _attach(tree, entry: UCM.PathNode, exit: UCM.PathNode,
             _connect(ucm_map, entry, exit, tree)
         else:
             r = UCM.RespRef(name=str(label))
-            r.set_resp_def(ucm_map._owner.get_or_add_responsibility(str(label)))
+            # The map being filled is always owned by the UCM under construction.
+            owner = cast(UCM, ucm_map._owner)
+            r.set_resp_def(owner.get_or_add_responsibility(str(label)))
             ucm_map.add_node(_tag(r, tree))
             _connect(ucm_map, entry, r, tree)
             _connect(ucm_map, r, exit, tree)

@@ -100,7 +100,7 @@ def test_overlay_text_and_metadata_carry_the_cost():
 
 
 def test_annotate_performance_reads_cost_columns_from_parameters():
-    pm4py = pytest.importorskip("pm4py")
+    pytest.importorskip("pm4py")
     import pm4py_ucm
     log = _log()
     ucm = pm4py_ucm.discover_ucm_inductive(log, parameters={"resource_attribute": False})
@@ -218,7 +218,7 @@ def test_handover_carries_the_cost_of_the_work_received():
 # ---- the family statistics -------------------------------------------------------
 
 def test_family_cell_cost_per_case():
-    pm4py = pytest.importorskip("pm4py")
+    pytest.importorskip("pm4py")
     import pm4py_ucm
     log = _log()
     log["case:kind"] = log["case:concept:name"].map({"c1": "x", "c2": "y"})
@@ -317,7 +317,7 @@ def test_cost_heat_map_emphasises_the_costly_activity():
     """Regression: the renderer reads a value back from the formatted
     metadata, and a cost with a thousands separator did not parse, so the
     expensive activity was drawn cold and the cheap one hot."""
-    pm4py = pytest.importorskip("pm4py")
+    pytest.importorskip("pm4py")
     pytest.importorskip("graphviz")
     import pm4py_ucm
     from pm4py_ucm.visualization.ucm.variants import classic as c

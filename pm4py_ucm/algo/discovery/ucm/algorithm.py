@@ -10,7 +10,7 @@ notations have a familiar API::
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, cast
 
 from .variants import inductive as _inductive
 from ....objects.ucm.obj import UCM
@@ -21,7 +21,9 @@ class Variants(Enum):
     INDUCTIVE = _inductive
 
 
-DEFAULT_VARIANT = Variants.INDUCTIVE
+# mypy does not see a module-valued attribute as an enum member, but
+# Enum makes it one at run time.
+DEFAULT_VARIANT = cast(Variants, Variants.INDUCTIVE)
 
 
 def apply(

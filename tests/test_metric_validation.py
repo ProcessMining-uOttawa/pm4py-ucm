@@ -32,7 +32,6 @@ It validates the activity / edge / process / choice metrics against
 """
 from __future__ import annotations
 
-import statistics as _st
 
 import pytest
 

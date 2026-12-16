@@ -29,10 +29,10 @@ fails for the wrong reason and teaches people to ignore it.
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
-import pytest
 
 _ROOT = Path(__file__).resolve().parent.parent
 _WEB = _ROOT / "web"
@@ -276,7 +276,10 @@ def test_the_release_tooling_is_present_and_runnable():
         assert p.exists(), f"missing {p.relative_to(_ROOT)}"
 
     # The checker must run and report, whatever its verdict on today's tree.
-    proc = subprocess.run([sys.executable, str(checker)],
+    # ruff and mypy are release-time checks (the maintainer's choice, CI is
+    # slow enough): skipped here, but their rows must be there.
+    env = dict(os.environ, PM4PY_UCM_RELEASE_CHECK_SKIP_STATIC="1")
+    proc = subprocess.run([sys.executable, str(checker)], env=env,
                           capture_output=True, text=True, cwd=str(_ROOT))
     assert "version sites" in proc.stdout, proc.stdout + proc.stderr
     # The static scan is part of the gate; a release must not go out with a
@@ -284,6 +287,9 @@ def test_the_release_tooling_is_present_and_runnable():
     bandit_row = [l for l in proc.stdout.splitlines() if "] bandit" in l]
     assert bandit_row, "release_check.py no longer reports the bandit scan"
     assert "[FAIL]" not in bandit_row[0], bandit_row[0]
+    for tool in ("ruff", "mypy"):
+        assert any(f"] {tool}" in l for l in proc.stdout.splitlines()), (
+            f"release_check.py no longer reports {tool}")
 
     # Every command the skill tells a reader to run must exist.
     text = skill.read_text(encoding="utf-8")

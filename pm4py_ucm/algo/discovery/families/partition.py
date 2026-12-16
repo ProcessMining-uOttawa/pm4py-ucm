@@ -32,7 +32,7 @@ therefore byte-identical exports downstream.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from ..scenarios.decision_mining import (
     DEFAULT_NUMERIC_COERCION_THRESHOLD,
@@ -679,10 +679,10 @@ def partition_log(
     cells: List[PartitionCell] = []
     skipped: List[Tuple[Tuple[PartitionValue, ...], int]] = []
     case_series = log_df[case_id_col].astype(str)
-    for key in sorted(combo_cases):
-        case_ids = combo_cases[key]
+    for combo in sorted(combo_cases):
+        case_ids = combo_cases[combo]
         values = tuple(
-            part_attrs[i].values[j] for i, j in enumerate(key)
+            part_attrs[i].values[j] for i, j in enumerate(combo)
         )
         if min_cases and len(case_ids) < min_cases:
             skipped.append((values, len(case_ids)))
@@ -695,7 +695,7 @@ def partition_log(
     # Trim axes down to values that actually survived into a cell or a
     # skipped combination — an Unknown/Other bucket with zero cases
     # must not become a grid row.
-    seen_value_ids = set()
+    seen_value_ids: Set[int] = set()
     for c in cells:
         seen_value_ids.update(id(v) for v in c.values)
     for values, _ in skipped:

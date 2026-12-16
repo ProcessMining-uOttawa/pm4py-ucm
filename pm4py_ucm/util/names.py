@@ -12,7 +12,7 @@ with the integer 42 and missed it. :func:`name_key` is the one conversion.
 from __future__ import annotations
 
 import numbers
-from typing import Any, Optional
+from typing import Any, Optional, SupportsInt, cast
 
 
 def name_key(value: Any) -> Optional[str]:
@@ -40,7 +40,7 @@ def name_key(value: Any) -> Optional[str]:
     if isinstance(value, numbers.Integral):
         return str(int(value))
     if isinstance(value, numbers.Real) and float(value).is_integer():
-        return str(int(value))
+        return str(int(cast(SupportsInt, value)))
     return str(value).strip() or None
 
 

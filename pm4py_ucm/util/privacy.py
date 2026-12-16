@@ -217,14 +217,14 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
         # The shift moves datetime columns. An event's own timestamps held
         # as text would stay where they were while the mapping said they
         # moved: read them as dates first, or refuse.
-        for col in (timestamp_col, start_timestamp_col):
-            if (col and col in df.columns
-                    and not pd.api.types.is_datetime64_any_dtype(df[col])):
+        for ts_col in (timestamp_col, start_timestamp_col):
+            if (ts_col and ts_col in df.columns
+                    and not pd.api.types.is_datetime64_any_dtype(df[ts_col])):
                 try:
-                    df[col] = pd.to_datetime(log_df[col])
+                    df[ts_col] = pd.to_datetime(log_df[ts_col])
                 except (TypeError, ValueError) as exc:
                     raise ValueError(
-                        f"the timestamp column {col!r} could not be read "
+                        f"the timestamp column {ts_col!r} could not be read "
                         f"as dates, so it cannot be shifted: {exc}") from exc
     if time_shift:
         weeks = _week_shift(log_df, timestamp_col, start_timestamp_col)
@@ -564,8 +564,8 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
         rare = sizes[sizes < k]
         if len(rare):
             held = int(rare.sum())
-            share = 100.0 * held / n_cases
-            share = "less than 1%" if share < 0.5 else f"{share:.0f}%"
+            pct = 100.0 * held / n_cases
+            share = "less than 1%" if pct < 0.5 else f"{pct:.0f}%"
             findings.append(Finding(
                 "rare_paths", "",
                 f"{_plural(len(rare), 'variant')} out of {len(sizes):,} "

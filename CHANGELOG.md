@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`case_durations(..., calendar={})` raised** (or `calendar=""`): an
+  empty calendar, which `calendar_from` reads as no calendar, now means
+  the wall clock instead of an `AttributeError`. Found by mypy.
+
+### Added — for maintainers
+
+- **ruff and mypy in the release check.** `tools/release_check.py` runs
+  `ruff check .` (pyflakes and syntax errors; `[tool.ruff]` in
+  pyproject.toml) and `mypy` on the library (`[tool.mypy]`) beside Bandit;
+  any finding fails the gate. They run at release, not in CI. Both are in
+  the `dev` extra. The library now passes both: 105 ruff findings fixed
+  (unused imports and variables, a dead second copy of `apply_layout`, an
+  unused per-call computation in the dashboards' formula engine) and 162
+  mypy errors fixed by correcting annotations, with no `# type: ignore`
+  added.
+
 ## [0.10.1] — 2026-12-16
 
 A patch release: a correction to the dashboards' privacy message, three

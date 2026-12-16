@@ -18,7 +18,7 @@ one-word change in user code::
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, Optional, Union
+from typing import Any, Dict, Optional, cast
 
 from .objects.ucm.obj import UCM
 from .objects.ucm.validate import check_generated as _check_generated
@@ -125,7 +125,8 @@ def discover_ucm_inductive(
         params["decomposition"] = decomposition
     ucm = _discovery.apply(
         log,
-        variant=_discovery.Variants.INDUCTIVE,
+        # an enum member at run time; mypy sees the module value
+        variant=cast(_discovery.Variants, _discovery.Variants.INDUCTIVE),
         parameters=params,
     )
     return _check_generated(ucm, "discover_ucm_inductive") if validate else ucm
@@ -248,7 +249,7 @@ def view_ucm(
     style: str = "ucm",
     parameters: Optional[Dict[str, Any]] = None,
     map: Optional[str] = None,
-) -> None:
+) -> Optional[str]:
     """Render and display the UCM in the system viewer.
 
     Parameters
@@ -827,7 +828,6 @@ def write_bpmn_family(
     ``heatmap_node`` / ``heatmap_edge`` metric, every file is coloured on
     one **family-wide** range (the cells' and the assembled model's values
     together), so a colour means the same thing in every member."""
-    import io as _io
     import zipfile as _zipfile
     from .visualization.ucm.variants import classic as _classic
 

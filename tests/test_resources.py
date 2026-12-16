@@ -9,7 +9,6 @@ map. These tests cover the full pipeline."""
 import unittest
 
 from pm4py_ucm import UCM, discover_resources, bind_performers
-from pm4py_ucm.algo.discovery.resources.variants import activity_attribute
 
 
 class _Event(dict):

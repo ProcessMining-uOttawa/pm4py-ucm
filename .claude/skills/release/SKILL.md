@@ -32,7 +32,10 @@ the tag is free (**by version order** — a lexical sort puts `v0.7.10` before
 `.github/workflows/publish.yml` is present at HEAD, and the **Bandit scan**
 (`bandit -r pm4py_ucm web -ll`): a medium- or high-severity finding fails the
 gate; fix it or document it with a justified `# nosec`, never by lowering the
-threshold. It changes nothing.
+threshold. It also runs **ruff** (`ruff check .`: unused or undefined names,
+redefinitions, syntax; rules in `[tool.ruff]`) and **mypy** on the library
+(`[tool.mypy]`): any finding fails the gate. These three run here, at release,
+not in CI on every pull request (the maintainer's choice). It changes nothing.
 
 Then the suite, which carries the drift guards:
 

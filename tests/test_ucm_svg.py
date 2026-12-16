@@ -282,7 +282,6 @@ class TestNoInternalNamesLeak:
     @staticmethod
     def _mined():
         pm4py = pytest.importorskip("pm4py")
-        import pm4py_ucm
         from pathlib import Path
         import zipfile
         root = Path(__file__).resolve().parent.parent

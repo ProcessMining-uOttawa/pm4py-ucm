@@ -48,8 +48,8 @@ Idea credited to the authors of logprep4pm (``transposeColumnsToEventLog``).
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, \
-    Tuple, Union
+from typing import Any, Dict, Iterable, List, Mapping, Sequence, \
+    Union
 
 __all__ = ["wide_to_long", "wide_layout", "wide_layout_from_dict",
            "milestone_activity", "LAYOUT_FORMAT"]

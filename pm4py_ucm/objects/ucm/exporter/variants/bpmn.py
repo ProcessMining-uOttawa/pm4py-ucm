@@ -35,7 +35,7 @@ from __future__ import annotations
 import io
 import re
 import warnings
-from typing import IO, Dict, List, Optional, Sequence, Tuple, Union
+from typing import IO, Callable, Dict, List, Optional, Sequence, Tuple, Union, cast
 
 from ...obj import UCM
 from ...layout.layouter import apply_layout, _node_half_size
@@ -630,7 +630,7 @@ def _compute_heat(model: _Model) -> None:
             [model.ucm], opts.heatmap_node, opts.heatmap_edge)
     for p in model.all_models():
         if opts.heatmap_node:
-            vals = {}
+            vals: Dict[object, float] = {}
             for n in p.nodes:
                 if isinstance(n, UCM.RespRef):
                     v = _c._perf_metric_value(n, opts.heatmap_node)
@@ -950,7 +950,7 @@ def _emit_flow_node(w, model: _Model, p: _ProcessModel, n) -> None:
 def _classify(model: _Model, p: _ProcessModel, n, attrs):
     """``(tag, extension attrs, deferred child emitters)`` for node ``n``."""
     ext: List[Tuple[str, str]] = []
-    children = []
+    children: List[Callable[..., None]] = []
     if isinstance(n, UCM.StartPoint):
         if n.pre_condition is not None:
             ext += _condition_ext("precondition", n.pre_condition)
@@ -1031,8 +1031,8 @@ def _emit_sequence_flow(w, p: _ProcessModel, f: _Flow) -> None:
     attrs = [("id", f.id), ("sourceRef", p.node_ids[f.source]),
              ("targetRef", p.node_ids[f.target])]
     label_parts = []
-    if _has_condition(f) and f.condition.label:
-        label_parts.append(f.condition.label)
+    if _has_condition(f) and cast("UCM.Condition", f.condition).label:
+        label_parts.append(cast("UCM.Condition", f.condition).label)
     if p.opts.annotate in ("edges", "all") and f.branch >= 0:
         text = _metadata_value(f.source, f"{_PERF_KEY}_branch{f.branch}")
         if text:
@@ -1051,7 +1051,7 @@ def _emit_sequence_flow(w, p: _ProcessModel, f: _Flow) -> None:
     if _has_condition(f) and not is_default:
         w.text_element("bpmn:conditionExpression",
                        [("xsi:type", "bpmn:tFormalExpression")],
-                       f.condition.expression)
+                       cast("UCM.Condition", f.condition).expression)
     w.close("bpmn:sequenceFlow")
 
 
@@ -1092,7 +1092,8 @@ class _StubBody:
         self.cy = self.height / 2
 
     def flows(self) -> List[Tuple[str, str, str, Optional["UCM.Condition"]]]:
-        out = [(f"{self.sid}_f0", self.start, self.fork, None)]
+        out: List[Tuple[str, str, str, Optional["UCM.Condition"]]] = [
+            (f"{self.sid}_f0", self.start, self.fork, None)]
         for i, (cid, b, _) in enumerate(self.calls):
             out.append((f"{self.sid}_fin{i}", self.fork, cid, b.precondition))
             out.append((f"{self.sid}_fout{i}", cid, self.join, None))
@@ -1102,7 +1103,7 @@ class _StubBody:
     def positions(self) -> Dict[str, Tuple[float, float, float, float]]:
         """``id → (x, y, w, h)`` with the top-left at the origin."""
         x = 20.0
-        pos = {}
+        pos: Dict[str, Tuple[float, float, float, float]] = {}
         pos[self.start] = (x, self.cy - EVENT_SIZE / 2, EVENT_SIZE, EVENT_SIZE)
         x += EVENT_SIZE + 60
         pos[self.fork] = (x, self.cy - GATEWAY_SIZE / 2, GATEWAY_SIZE, GATEWAY_SIZE)
@@ -1356,10 +1357,11 @@ def _emit_plane_content(w, model: _Model, p: _ProcessModel,
         w.open("bpmndi:BPMNEdge", attrs)
         for x, y in pts:
             w.empty("di:waypoint", _point(x, y))
-        if _has_condition(f) and f.condition.label:
-            lx = pts[0][0] + 8 + f.condition.delta_x
-            ly = pts[0][1] - 18 + f.condition.delta_y
-            lw = max(30, min(140, 7 * len(f.condition.label)))
+        cond = cast("UCM.Condition", f.condition)  # non-None when _has_condition
+        if _has_condition(f) and cond.label:
+            lx = pts[0][0] + 8 + cond.delta_x
+            ly = pts[0][1] - 18 + cond.delta_y
+            lw = max(30, min(140, 7 * len(cond.label)))
             w.open("bpmndi:BPMNLabel", [])
             w.empty("dc:Bounds", _bounds(lx, ly, lw, 14))
             w.close("bpmndi:BPMNLabel")

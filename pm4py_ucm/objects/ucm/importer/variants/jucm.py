@@ -31,7 +31,7 @@ from __future__ import annotations
 import re
 # B405: DTDs are rejected by _forbid_dtd() before anything is parsed.
 import xml.etree.ElementTree as ET  # nosec B405
-from typing import Dict, IO, List, Optional, Tuple, Union
+from typing import Any, Dict, IO, List, Optional, Tuple, Union
 
 from ...obj import UCM
 
@@ -76,6 +76,14 @@ def _forbid_dtd(data: Union[str, bytes]) -> None:
     appear there, and because XML must escape ``<`` inside element
     content, a literal ``<!DOCTYPE`` elsewhere cannot be mistaken for
     markup, so there are no false positives on well-formed files."""
+    # The scan below is identical for str and bytes; the tokens match ``data``.
+    lt: Any
+    pi_o: Any
+    pi_c: Any
+    cmt_o: Any
+    cmt_c: Any
+    doctype: Any
+    entity: Any
     if isinstance(data, bytes):
         lt, pi_o, pi_c = b"<", b"<?", b"?>"
         cmt_o, cmt_c = b"<!--", b"-->"
@@ -416,9 +424,9 @@ def _parse_ucmspec(root, ucm: UCM, by_id, by_xpath) -> None:
             if scenario._id is not None:
                 ucm._counter.reserve(scenario._id)
             for i_el in s_el.findall("initializations"):
-                var = _resolve(by_id, by_xpath, i_el.get("variable", ""))
-                if isinstance(var, UCM.Variable):
-                    scenario.add_initialization(var, i_el.get("value", ""))
+                init_var = _resolve(by_id, by_xpath, i_el.get("variable", ""))
+                if isinstance(init_var, UCM.Variable):
+                    scenario.add_initialization(init_var, i_el.get("value", ""))
             for sp_el in s_el.findall("startPoints"):
                 sp = _resolve(by_id, by_xpath, sp_el.get("startPoint", ""))
                 if isinstance(sp, UCM.StartPoint):

@@ -106,6 +106,12 @@ class UCM:
         list of ``Metadata`` annotations.
         """
 
+        # Provenance stamp set by the process-tree converter (``id()`` of the
+        # source tree node). Declared only — no class attribute, so it stays
+        # absent until stamped and ``getattr(e, "_tree_python_id", None)``
+        # keeps working.
+        _tree_python_id: int
+
         def __init__(
             self,
             id: Optional[int] = None,
