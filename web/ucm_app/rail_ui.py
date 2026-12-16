@@ -533,11 +533,15 @@ def _rail(inputs: "Inputs") -> "Rail":
         if _edge_key not in st.session_state:
             st.session_state[_edge_key] = [
                 "traversal_frequency", "traversal_percentage"]
-        # The cost metrics are offered only while the log has cost columns.
-        if not cost_columns and st.session_state.get(_node_key):
+        # The cost metrics are offered only while the log has cost columns,
+        # judged once the log is read (_cost_ready): the run that lets the
+        # Open window go has no log yet, and stripping there dropped a
+        # resumed project's cost overlay.
+        _no_costs = _cost_ready and not cost_columns
+        if _no_costs and st.session_state.get(_node_key):
             st.session_state[_node_key] = [
                 m for m in st.session_state[_node_key] if m not in _COST_METRICS]
-        if not cost_columns and st.session_state.get(_edge_key):
+        if _no_costs and st.session_state.get(_edge_key):
             st.session_state[_edge_key] = [
                 m for m in st.session_state[_edge_key]
                 if m not in _COST_EDGE_METRICS]
@@ -550,7 +554,7 @@ def _rail(inputs: "Inputs") -> "Rail":
                                     list(st.session_state[_node_key])[:2])
         st.session_state.setdefault(_applied_edge_key,
                                     list(st.session_state[_edge_key])[:2])
-        if not cost_columns:
+        if _no_costs:
             st.session_state[_applied_node_key] = [
                 m for m in st.session_state[_applied_node_key]
                 if m not in _COST_METRICS]
