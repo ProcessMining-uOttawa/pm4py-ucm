@@ -50,6 +50,14 @@ def name_keys(values):
     return np.array([name_key(v) for v in values], dtype=object)
 
 
+def performer_present(values):
+    """A boolean mask of the Series ``values``: True where a performer is
+    present, False where it is missing (NaN, None, ``pd.NA``) or text that
+    is empty or only spaces, the rule of :func:`name_key`. The values
+    themselves are not changed: "Ann Lee" keeps its inner space."""
+    return values.notna() & values.astype(str).str.strip().ne("")
+
+
 def attribute_names(spec, columns=None) -> list:
     """The attribute names a performer setting names, in order.
 

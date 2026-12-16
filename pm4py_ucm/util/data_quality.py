@@ -398,13 +398,16 @@ def data_quality_report(log_df, profile: Optional[TableProfile] = None,
                 "wait counts as 0.", ov))
     # Comma-separated, as the app's performer setting: a column name may
     # hold spaces (``Assigned To``).
-    from .names import attribute_names
+    from .names import attribute_names, performer_present
     attrs = attribute_names(performer or None, log_df.columns)
     if attrs:
         names = " / ".join(f"`{a}`" for a in attrs)
         have = [a for a in attrs if a in log_df.columns]
         if have:
-            n = int(log_df[have].isna().all(axis=1).sum())
+            missing = pd.Series(True, index=log_df.index)
+            for col in have:
+                missing &= ~performer_present(log_df[col])
+            n = int(missing.sum())
             what = f"no {names}"
         else:
             n, what = int(len(log_df)), f"no {names} (no such column)"

@@ -390,6 +390,7 @@ def _resolve_attributes(resource_attribute, columns=None) -> Tuple[str, ...]:
 def _resolve_performers(frame, attributes: Sequence[str]):
     """Each event's performer: the first of ``attributes`` (present in
     ``frame``) that is set and non-empty, as a string; else ``None``."""
+    from pm4py_ucm.util.names import performer_present
     import pandas as pd
 
     resolved = pd.Series(None, index=frame.index, dtype=object)
@@ -398,7 +399,7 @@ def _resolve_performers(frame, attributes: Sequence[str]):
         if col not in frame.columns:
             continue
         s = frame[col]
-        is_set = unset & s.notna() & (s.astype(str) != "")
+        is_set = unset & performer_present(s)
         resolved[is_set] = s[is_set].astype(str)
         unset &= ~is_set
     return resolved
