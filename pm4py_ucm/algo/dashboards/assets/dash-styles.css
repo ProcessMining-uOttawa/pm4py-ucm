@@ -38,8 +38,8 @@
   /* -- ink ----------------------------------------------------------- */
   --ink: #1c1b1a;
   --ink-2: #57534b;
-  --muted: #8a857c;
-  --faint: #a09b91;
+  --muted: #6b665e;   /* 5.6:1 on white (was #8a857c, 3.7:1) */
+  --faint: #6e6960;   /* 5.3:1 on white (was #a09b91, 2.8:1) */
 
   /* -- lines --------------------------------------------------------- */
   --border: #e2dfd8;
@@ -72,7 +72,7 @@
 
   /* -- target states ------------------------------------------------- */
   --met-bg: #e6f4ec;   --met-fg: #166b42;
-  --risk-bg: #fdf3d7;  --risk-fg: #8a6d00;  --warn-bar: #e2b93b;
+  --risk-bg: #fdf3d7;  --risk-fg: #7a6000;  --warn-bar: #e2b93b;
   --missed-bg: #fbeaec; --missed-fg: #8f001a;
   --positive: #21a366;
 
@@ -170,6 +170,79 @@
   --missed-bg: #3a1a20; --missed-fg: #ff8095;
   --positive: #35d07f;
 }
+
+/* -- palettes (accessibility) -------------------------------------------
+ * A palette is one more set of token values, chosen in the header and
+ * mirrored by the JS into `data-palette` on the root (and on <html> for
+ * the page background). The JS-computed heat ramp follows the same choice
+ * (dash-engine.js `heat`). Each palette is declared for both themes; the
+ * JS always sets `data-theme`, so the attribute selectors are enough.
+ *
+ * "cvd": no meaning rests on telling green from red. Met is blue, at risk
+ * amber, missed vermilion (the Okabe-Ito set), and the accent is blue.
+ */
+html[data-palette="cvd"] .pm-dash,
+.pm-dash[data-palette="cvd"] {
+  --garnet: #00609a;
+  --garnet-hover: #004a78;
+  --garnet-tint: #e1eef7;
+  --garnet-fill: #00609a;
+  --garnet-fill-hover: #004a78;
+  --met-bg: #e1eef7;    --met-fg: #00507f;
+  --risk-bg: #fdf3d7;   --risk-fg: #765900;  --warn-bar: #e69f00;
+  --missed-bg: #fbe9df; --missed-fg: #9a3d00;
+  --positive: #0072b2;
+}
+html[data-palette="cvd"] .pm-dash[data-theme="dark"],
+.pm-dash[data-theme="dark"][data-palette="cvd"] {
+  --garnet: #6cc0ee;
+  --garnet-hover: #9ad5f5;
+  --garnet-tint: #14303f;
+  --garnet-fill: #00609a;
+  --garnet-fill-hover: #1785c6;
+  --met-bg: #12303f;    --met-fg: #7cc8f2;
+  --risk-bg: #33290f;   --risk-fg: #e6b93b;  --warn-bar: #e69f00;
+  --missed-bg: #3d2414; --missed-fg: #ff9a57;
+  --positive: #56b4e9;
+}
+
+/* "contrast": black on white (or white on black), strong borders, no
+ * tinted surfaces behind text. */
+html[data-palette="contrast"] .pm-dash,
+.pm-dash[data-palette="contrast"] {
+  --paper: #ffffff; --rail: #ffffff; --desk: #f2f2f2; --card: #ffffff;
+  --ink: #000000; --ink-2: #1a1a1a; --muted: #333333; --faint: #3d3d3d;
+  --border: #5a5a5a; --border-ctl: #000000;
+  --garnet: #6e0014; --garnet-hover: #4a000d; --garnet-tint: #ffffff;
+  --garnet-fill: #6e0014; --garnet-fill-hover: #4a000d;
+  --head-bg: #ffffff; --stripe-a: #f2f2f2; --stripe-b: #ffffff;
+  --met-bg: #ffffff;    --met-fg: #0b4a2b;
+  --risk-bg: #ffffff;   --risk-fg: #5a4500;  --warn-bar: #5a4500;
+  --missed-bg: #ffffff; --missed-fg: #6e0014;
+  --positive: #0b4a2b;
+}
+html[data-palette="contrast"] .pm-dash[data-theme="dark"],
+.pm-dash[data-theme="dark"][data-palette="contrast"] {
+  --paper: #000000; --rail: #000000; --desk: #141414; --card: #000000;
+  --ink: #ffffff; --ink-2: #f2f2f2; --muted: #dddddd; --faint: #cccccc;
+  --border: #b0b0b0; --border-ctl: #ffffff;
+  --garnet: #ffa3b1; --garnet-hover: #ffc2cb; --garnet-tint: #000000;
+  --garnet-fill: #8f001a; --garnet-fill-hover: #a8102c;
+  --head-bg: #000000; --stripe-a: #141414; --stripe-b: #000000;
+  --met-bg: #000000;    --met-fg: #8ff0b8;
+  --risk-bg: #000000;   --risk-fg: #ffd75e;  --warn-bar: #ffd75e;
+  --missed-bg: #000000; --missed-fg: #ffa3b1;
+  --positive: #8ff0b8;
+}
+/* Target chips keep a visible edge where the palette removed their tint. */
+.pm-dash[data-palette="contrast"] .pm-pill,
+.pm-dash[data-palette="contrast"] .pm-w__badge,
+.pm-dash[data-palette="contrast"] .pm-chip { border: 1px solid currentColor; }
+
+html[data-theme][data-palette="contrast"],
+html[data-theme][data-palette="contrast"] body { background: #ffffff; }
+html[data-theme="dark"][data-palette="contrast"],
+html[data-theme="dark"][data-palette="contrast"] body { background: #000000; }
 
 .pm-dash *, .pm-dash *::before, .pm-dash *::after { box-sizing: border-box; }
 
@@ -433,6 +506,9 @@
 .pm-w__tool {
   border: 0; background: none; cursor: pointer;
   color: var(--faint); font-size: 11px; padding: 1px 3px;
+  /* WCAG 2.5.8: a target of at least 24 x 24 CSS px. */
+  min-width: 24px; min-height: 24px;
+  display: inline-flex; align-items: center; justify-content: center;
   font-family: var(--f-mono);
   border-radius: 4px;
 }

@@ -18,8 +18,26 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-#: Bump only on a breaking change to the on-disk shape; add a migration.
-SCHEMA_VERSION = 1
+#: Bump only on a breaking change to the on-disk shape; add a migration —
+#: or, as for v1, list the old version in :data:`UNSUPPORTED` with the
+#: reason it cannot be opened.
+#:
+#: v2 is the web app V7 (#196). V7 regroups and renames settings while it is
+#: rebuilt, and the maintainer chose not to carry V6 projects across: there
+#: are too few in use to justify migration code, so v1 files are refused with
+#: a message instead.
+SCHEMA_VERSION = 2
+
+#: Schema versions this app refuses, with what to tell the user.
+UNSUPPORTED = {
+    # No link to a hosted 0.9 app: the address that serves it today serves
+    # this app once 0.10.0 is out, and the message would send the reader
+    # back to where they are.
+    1: ("This project was saved with the V6 web app (PM4Py-UCM 0.9.x), "
+        "and this app does not open V6 projects. Open its log here and set "
+        "the project up again: the log is the file the project was saved "
+        "from, or the one inside its bundle."),
+}
 
 #: Marker so we can recognise (and refuse) unrelated files.
 FORMAT = "pm4py-ucm-project"
@@ -116,6 +134,9 @@ class ProjectDoc:
         if d.get("format") != FORMAT:
             raise ProjectError(
                 f"Not a PM4Py-UCM project file (missing format={FORMAT!r}).")
+        v = d.get("schema_version", SCHEMA_VERSION)
+        if isinstance(v, int) and v in UNSUPPORTED:
+            raise ProjectError(UNSUPPORTED[v])
         from .migrate import migrate  # local import: avoid a cycle
         d = migrate(dict(d))
         log = d.get("log")

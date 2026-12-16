@@ -1,12 +1,12 @@
 """PM4Py-UCM web front-end — V3 (model + scenarios + families +
-reports). **Deprecated** — the four-tab app V5 and then V6 replaced.
+reports). **Deprecated** — the four-tab app V5, V6 and then V7 replaced.
 
-.. DEPRECATED — superseded by V6 ......................................
-   ``streamlit_app_v6.py`` is the app under development and the one
-   ``streamlit_app.py`` serves. This file is kept runnable so older
-   results stay reproducible; it gets no new features, and a setting
-   added to the session registry is saved here but only *restored* by
-   V6. Point new work at V6.
+.. DEPRECATED — superseded by V7 ......................................
+   ``streamlit_app_v7.py`` is the current app and the one
+   ``streamlit_app.py`` serves (since 0.10.0). This file is kept runnable
+   so older results stay reproducible; it gets no new features, and a
+   setting added to the session registry is saved here but only
+   *restored* by V7. Point new work at V7.
 ......................................................................
 
 Tabs: **Model** (inductive-mine a UCM, preview in UCM or BPMN

@@ -350,8 +350,9 @@ def catalog_json(*, interval_log: bool,
             reason = ("Needs an interval log (a start_timestamp column "
                       "alongside the completion timestamp).")
         elif m.needs_handover and not handover:
-            reason = ("Needs the hand-over network: mine it under "
-                      "Hand-over of work in the Model view.")
+            reason = ("Needs the hand-over network (Hand-over of "
+                      "work): open the Organisation view, or mine it "
+                      "above the dashboards.")
         elif m.needs_cost and not cost:
             reason = ("Needs a cost column: pick one under Costs in the "
                       "sidebar (a numeric column of the log).")

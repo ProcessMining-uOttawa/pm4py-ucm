@@ -1,0 +1,357 @@
+# The curriculum: what PM4Py-UCM teaches, and where (#307).
+#
+# One entry per topic. A topic names the in-app missions (web/ucm_app/
+# tutorial_catalogue.py) and the notebook exercises (demo/*.ipynb) that
+# teach it, so that a change to one is a reason to look at the other.
+# This file owns those links and nothing else: each environment keeps its
+# own text and its own examples, and the app does not read it.
+#
+# A topic:
+#   id             stable, lower case, never reused; other topics and the
+#                  docs refer to it
+#   title          a few words
+#   objectives     what a learner can do afterwards, one sentence each
+#   prerequisites  ids of topics to take first (optional)
+#   missions       ids of in-app missions and case files (optional)
+#   [[topic.notebook]]   one per notebook exercise (optional):
+#     path          the notebook, from the repository's root, inside it
+#     cell          the id of the exercise's question cell: a Markdown
+#                   cell, "ex-…-q", with that id only once in the notebook.
+#                   The cell's id, not its heading, so a heading can be
+#                   reworded freely
+#     relationship  how the exercise relates to the topic's missions:
+#                     equivalent            same task, inputs, settings and
+#                                           expected result
+#                     complementary         another exercise on the concept
+#                     extension             goes further than the missions
+#                     environment-specific  only makes sense in a notebook
+#     note          why that relationship (optional, one sentence)
+#   An exercise has one link, so one relationship, in a topic. An
+#   "equivalent" link needs a mission in the same topic to be equivalent to.
+#
+# Links are many to many: a mission or an exercise may appear under several
+# topics. Only "equivalent" promises the same numbers on both sides.
+#
+#     [topic.notebook.equivalence]   required for "equivalent", and only there:
+#       call    the library call both sides get their result from
+#       inputs  the inputs both sides use, in words
+#       result  the expected result, with its unit
+#
+# Every mission and every notebook exercise is in at least one topic (#310).
+# What the app can do, and where each capability is taught, is in
+# capabilities.toml beside this file.
+#
+# Checked by tests/test_curriculum.py (tools/curriculum.py --check).
+
+[[topic]]
+id = "opening"
+title = "Opening a log"
+objectives = [
+    "Open an event log and read its three numbers: cases, events and activities.",
+    "Say what a case, an event and an activity are in the log at hand.",
+    "Read what reading a log left out or changed before trusting its numbers.",
+]
+missions = ["open_sample"]
+
+[[topic.notebook]]
+path = "demo/pm4py_ucm_tutorial.ipynb"
+cell = "ex-main-quality-q"
+relationship = "extension"
+note = "The exercise reads the data-quality report of a small lifecycle table; the mission opens the sample and reads its size."
+
+[[topic]]
+id = "wide-tables"
+title = "Tables that are not event logs"
+objectives = [
+    "Recognise a table with one row per case and one timestamp column per milestone.",
+    "Convert such a table into an event log, and say what its rows and columns became.",
+]
+prerequisites = ["opening"]
+missions = ["wide_table", "case_wide"]
+
+[[topic]]
+id = "filtering"
+title = "Filtering events and cases"
+objectives = [
+    "Tell removing events from removing cases, and predict what each does to the model.",
+    "Keep the main variants of a log, and say what share of the cases they cover.",
+    "Keep only the complete cases of a log extracted while work was in progress.",
+]
+prerequisites = ["opening"]
+missions = ["variants"]
+
+[[topic.notebook]]
+path = "demo/pm4py_ucm_tutorial.ipynb"
+cell = "ex-main-1-q"
+relationship = "complementary"
+note = "The exercise filters by endpoints and by activity on six hand-made tickets; the mission keeps the main variants of the claims sample."
+
+[[topic]]
+id = "naming"
+title = "Naming activities"
+objectives = [
+    "Rename an activity, and merge two spellings of one activity into one.",
+]
+prerequisites = ["opening"]
+missions = ["rename"]
+
+[[topic]]
+id = "privacy"
+title = "Pseudonymising before sharing"
+objectives = [
+    "Pseudonymise case ids and performers, and shift dates, before a log leaves the team.",
+    "Read what the export check reports, and tell a warning from a note.",
+    "Say which saved file still names a person or a case, and which does not.",
+]
+prerequisites = ["opening"]
+missions = ["pseudonymise"]
+
+[[topic.notebook]]
+path = "demo/pm4py_ucm_tutorial.ipynb"
+cell = "ex-main-2-q"
+relationship = "complementary"
+note = "The exercise reads the export check on five hand-made claims; the mission hides the performers of the claims sample on the map."
+
+[[topic.notebook]]
+path = "demo/sessions_tutorial.ipynb"
+cell = "ex-ses-2-q"
+relationship = "complementary"
+note = "The exercise compares a plain and a pseudonymised bundle member by member; the mission stays in the app's views."
+
+[[topic]]
+id = "reading-a-model"
+title = "Mining and reading a model"
+objectives = [
+    "Read a mined model: its sequences, choices, concurrency and loops, in UCM and in BPMN.",
+    "Predict the shape of a model from a few cases before mining it.",
+    "Read how many cases a model replays without repair.",
+]
+prerequisites = ["opening"]
+missions = ["read_map", "ucm"]
+
+[[topic.notebook]]
+path = "demo/pm4py_ucm_tutorial.ipynb"
+cell = "ex-main-3-q"
+relationship = "complementary"
+note = "The exercise predicts a model from four hand-made cases; the missions read the claims sample's map and switch its notation."
+
+[[topic]]
+id = "fit-and-noise"
+title = "Fit, noise and infrequent paths"
+objectives = [
+    "Say what the noise threshold does to a model and to the share of cases that fit it.",
+    "Find the cases a model does not fit, and say why they matter.",
+    "Prune an infrequent path, and say which cases the pruned model no longer describes.",
+]
+prerequisites = ["reading-a-model"]
+missions = ["read_map", "noise", "case_unfit"]
+
+[[topic.notebook]]
+path = "demo/pm4py_ucm_tutorial.ipynb"
+cell = "ex-main-4-q"
+relationship = "extension"
+note = "The exercise prunes an infrequent path by its share at a decision point, which no mission does; the missions tune the noise threshold and read the cases that do not fit."
+
+[[topic]]
+id = "decomposition"
+title = "Maps and sub-maps"
+objectives = [
+    "Say when a model is split into several maps, and follow a stub into its sub-map.",
+    "Count the maps of a model under a decomposition setting.",
+]
+prerequisites = ["reading-a-model"]
+missions = ["maps"]
+
+[[topic.notebook]]
+path = "demo/pm4py_ucm_tutorial.ipynb"
+cell = "ex-main-7-q"
+relationship = "complementary"
+note = "The exercise counts the maps of a six-activity model under three settings; the mission counts those of the claims sample."
+
+[[topic]]
+id = "performance"
+title = "Where the time goes"
+objectives = [
+    "Put a time metric on the map and read the slowest activity from the heat-map.",
+    "Find the rework in a process, and say what it costs in time.",
+]
+prerequisites = ["reading-a-model"]
+missions = ["slowest", "case_slow"]
+
+[[topic]]
+id = "working-time"
+title = "Working time and elapsed time"
+objectives = [
+    "Tell a duration around the clock from a duration in working time, and say which one a number is.",
+    "Work out the working time between two timestamps on a business calendar.",
+    "Compare the steps of a process on the working clock.",
+]
+prerequisites = ["performance"]
+missions = ["case_clock"]
+
+[[topic.notebook]]
+path = "demo/costs_tutorial.ipynb"
+cell = "ex-cost-1-q"
+relationship = "equivalent"
+note = "The case file's first question is the exercise's second: the same week, the same two timestamps and the same library call give the same 2 hours. The exercise's holiday and the case file's question on the claims sample have no counterpart on the other side."
+
+[topic.notebook.equivalence]
+call = "pm4py_ucm.util.timing.BusinessCalendar.worked_seconds"
+inputs = "Friday 6 March 2026 16:00 to Monday 9 March 2026 10:00, on a week of Monday to Friday, 09:00 to 17:00, no holiday"
+result = "2 hours"
+
+[[topic]]
+id = "costs"
+title = "What the work costs"
+objectives = [
+    "Read the cost of a process by activity and by performer.",
+    "Price work with an hourly rate, and say which hours the rate is applied to.",
+]
+prerequisites = ["reading-a-model"]
+missions = ["price", "case_cost"]
+
+[[topic.notebook]]
+path = "demo/costs_tutorial.ipynb"
+cell = "ex-cost-2-q"
+relationship = "extension"
+note = "The exercise prices one piece of work with an hourly rate on three clocks; the missions read the costs the claims sample already carries."
+
+[[topic]]
+id = "performers"
+title = "Who does the work"
+objectives = [
+    "Choose the attribute that gives the performers, and read them on the map.",
+    "Say who performs an activity when several people do, and what a minimum support changes.",
+    "Read a performer's profile: cases, activities, cost and service time.",
+]
+prerequisites = ["reading-a-model"]
+missions = ["columns", "performers"]
+
+[[topic.notebook]]
+path = "demo/pm4py_ucm_tutorial.ipynb"
+cell = "ex-main-5-q"
+relationship = "complementary"
+note = "The exercise assigns performers from roles, from people and with a minimum support on four hand-made cases; the missions read the claims sample's performers."
+
+[[topic]]
+id = "handover"
+title = "Hand-over of work"
+objectives = [
+    "Tell a hand-over, where work passes from one performer to another between two activities of a case, from work kept by the same performer.",
+    "Explain why hand-overs are counted along the mined model and not along each case's order of events, so that activities the model puts in parallel hand nothing to each other.",
+    "Read a hand-over network: which pair hands over most often, and which hand-over has the longest median delay.",
+]
+prerequisites = ["performers"]
+missions = ["case_handover"]
+
+[[topic.notebook]]
+path = "demo/pm4py_ucm_tutorial.ipynb"
+cell = "ex-main-6-q"
+relationship = "complementary"
+note = "The exercise explains the counting on four hand-made cases; the case file reads the claims sample, ranks only its four most frequent hand-overs and compares the median delays of those four."
+
+[[topic]]
+id = "authorisation"
+title = "Who may do what"
+objectives = [
+    "Write a permissions table: for each activity, the roles or people permitted, and those listed as not permitted.",
+    "Tell a violation from an undetermined event and from an activity that is not checked.",
+    "Explain why a log need not pass the permissions suggested from it: a role below the threshold is listed as an exception.",
+]
+prerequisites = ["performers"]
+
+[[topic.notebook]]
+path = "demo/pm4py_ucm_tutorial.ipynb"
+cell = "ex-main-8-q"
+relationship = "environment-specific"
+note = "No mission teaches the check yet; the exercise predicts the suggestion and the violations for 21 hand-made cases, then compares them with a declared policy."
+
+[[topic]]
+id = "families"
+title = "One process or several"
+objectives = [
+    "Split a model by a case attribute, and say when a split rests on evidence.",
+    "Mine a family of models and compare two of its members.",
+    "Read a comparison beside the number of cases behind each member.",
+]
+prerequisites = ["reading-a-model"]
+missions = ["split", "family", "case_split"]
+
+[[topic.notebook]]
+path = "demo/model_families_tutorial.ipynb"
+cell = "ex-fam-1-q"
+relationship = "complementary"
+note = "The exercise works out a family's members and coverage under a minimum number of cases; the missions split and compare the claims sample."
+
+[[topic.notebook]]
+path = "demo/model_families_tutorial.ipynb"
+cell = "ex-fam-2-q"
+relationship = "complementary"
+note = "The exercise reads a five-fold difference resting on two cases; the missions compare members without that trap."
+
+[[topic]]
+id = "scenarios"
+title = "Variants and scenarios"
+objectives = [
+    "Tell a sequence variant from a concurrency-aware variant.",
+    "Turn a model into executable scenarios, and say what a loop becomes in one.",
+]
+prerequisites = ["reading-a-model"]
+missions = ["scenarios"]
+
+[[topic.notebook]]
+path = "demo/scenario_synthesis_tutorial.ipynb"
+cell = "ex-scn-1-q"
+relationship = "complementary"
+note = "The exercise counts both kinds of variants on four hand-made cases; the mission synthesizes the claims sample's scenarios."
+
+[[topic.notebook]]
+path = "demo/scenario_synthesis_tutorial.ipynb"
+cell = "ex-scn-2-q"
+relationship = "extension"
+note = "The exercise follows a loop's counter into a scenario, which no mission does."
+
+[[topic]]
+id = "dashboards"
+title = "Dashboards"
+objectives = [
+    "Start a dashboard and add a widget to it.",
+    "Choose the aggregation of a metric, and say what the number then means.",
+    "Set a target on a widget, and say over which cases it is met.",
+]
+prerequisites = ["opening"]
+missions = ["dashboard"]
+
+[[topic.notebook]]
+path = "demo/dashboards_tutorial.ipynb"
+cell = "ex-dash-1-q"
+relationship = "extension"
+note = "The exercise tells an average from a sum on two cases; the mission only starts a dashboard."
+
+[[topic.notebook]]
+path = "demo/dashboards_tutorial.ipynb"
+cell = "ex-dash-2-q"
+relationship = "extension"
+note = "The exercise meets a target by filtering, and says over how many cases; the mission only starts a dashboard."
+
+[[topic]]
+id = "projects"
+title = "Saving and sharing a project"
+objectives = [
+    "Save a project, and say what a settings file carries and what it leaves out.",
+    "Choose between a settings file and a bundle with its log for the person who will open it.",
+]
+prerequisites = ["opening"]
+missions = ["save"]
+
+[[topic.notebook]]
+path = "demo/sessions_tutorial.ipynb"
+cell = "ex-ses-1-q"
+relationship = "complementary"
+note = "The exercise reads what a settings file holds of a three-claim project; the mission saves the claims sample's project."
+
+[[topic.notebook]]
+path = "demo/sessions_tutorial.ipynb"
+cell = "ex-ses-2-q"
+relationship = "complementary"
+note = "The exercise compares a plain and a pseudonymised bundle; the mission saves without the privacy step."

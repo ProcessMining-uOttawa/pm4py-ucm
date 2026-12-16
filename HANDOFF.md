@@ -1,4 +1,1402 @@
-# Handoff — after 0.9.7
+# Handoff — 0.10.0 released: web app V7 is the main app
+
+## State on arrival (2026-12-16)
+
+**0.10.0 is cut** from `next` into `main` (release PR from
+`release/0.10.0`; the tag `v0.10.0`, `--target main`). The PyPI upload
+waits at the `pypi` environment gate for the maintainer's approval; check
+`pip index versions pm4py-ucm` before assuming it is live.
+`web/streamlit_app.py` runs **V7**, so the main deployment
+(https://pm4py-ucm.streamlit.app/, which follows `main`) serves V7 once it
+redeploys; V6, V5, V3 and V2 are deprecated files. Issues #337, #346,
+#348–#351, #353 and the umbrella #195 close with the release PR.
+
+**From here on there is one line again.** Work branches from `main`; the
+"two lines" text below is history. Decide with the maintainer whether
+`next` is kept (for the next pre-release cycle) or deleted. The README's
+Overviews links point at the published site again (github.io), which the
+docs workflow rebuilds from `main`.
+
+**Remaking the screenshots:** `python tools/screenshots.py`
+(docs/screenshots.md); never edit `web/` or `pm4py_ucm/` while it runs.
+
+
+## On the `next` branch: web app V7 (read this first when working on V7)
+
+**Two lines.** `main` is the 0.9 line: the live deployment
+(https://pm4py-ucm.streamlit.app/, V6 through the shim) and 0.9.x patches.
+`next` is the V7 line (umbrella #195; the plan, the decisions and the order
+of issues #187–#200 are there). Merge `main` into `next` after each 0.9.x
+release, never the other way; a fix to `web/streamlit_app_v6.py` must be
+ported to `web/ucm_app/` by hand. 0.10 ships as PyPI pre-releases from
+`next` (see the release skill). The maintainer creates the second Streamlit
+Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
+
+**What #196 (PR #201) put in place.**
+- `web/streamlit_app_v7.py` runs `web/ucm_app/app.py` with `runpy` on every
+  rerun. V6 was *moved* into the package: `constants`, `logio`, `tables`,
+  `logdata`, `mining`, `state`, `ui` hold the helpers verbatim; `app.py` is
+  the UI script. Where a section left `app.py` there is a marker line
+  `# (<name> — moved to ucm_app/<name>.py)`; **keep those markers**.
+- `tests/app_source.py` rebuilds the app as one text by putting each
+  module back at its marker, so the tests that slice and `exec` app code
+  (they cut between two `def` names) still work. If you move a function to
+  another module, a slice that spans it may break: run the suite.
+- Siblings that import each other (`logio` ↔ `tables`, `mining` ↔
+  `logdata`) keep those imports at the **end** of the module.
+- `ucm_app.windows` is the draft / apply pattern for every modal window:
+  `open_drafts` on the button click (never inside the dialog), widgets keyed
+  `draft_key("<window>", "cfg_…")` with no `value=`, `buttons(...)` for
+  Apply / Cancel. The Split window uses it. The drift guard reads the
+  `draft_key(...)` calls, so a window's settings stay guarded.
+- Project schema **v2**; v1 (V6) files are refused with a message
+  (`sessions.schema.UNSUPPORTED`) — the maintainer's decision, no migration.
+- Browser journeys (`tests/browser`, docs/browser_testing.md): CI job
+  `browsers` runs Chromium, Firefox and WebKit on every PR; `safari.yml`
+  runs the real Safari (label a PR `safari`, or on a published release).
+  Locally: `PM4PY_UCM_BROWSER_TESTS=1 BROWSER=chromium
+  BROWSER_CHANNEL=msedge pytest tests/browser`.
+- `tools/layout_check.py <url> --channel msedge` captures every view at
+  1440 / 1024 / 390 px. Playwright's bundled Chromium is not installed on
+  the maintainer's machine; use `--channel msedge`.
+- `tools/cache_audit.py web/ucm_app` audits the package.
+- Project settings are declarative (#174): a `Param` names its widget key
+  and `bind` (`key` / `sticky` / `slot`), and `sessions.gather_bound` /
+  `restore_bound` carry 21 of the 38 parameters; the other 17 stay
+  `bind="custom"` with hand-written code in the app (docs/sessions.md §5,
+  §17). `WIDGET_PARAMS` is derived from the registry.
+
+- The views are a registry (`ucm_app/views.py`, #187): name, icon, group.
+  The bar at the top of the main area is drawn from it (a segmented
+  control per group; two dropdowns below 640 px). The open view is the
+  plain session key `view`, never a widget key; `goto_view` requests are
+  consumed by `views.apply_request` before the bar. Edits to a module under
+  `ucm_app/` other than `app.py` need a server restart (it is imported once,
+  `app.py` is re-run).
+
+- Logs and projects open through the **Open…** window (#188, `_open_dialog`
+  in `app.py`), at the top of the rail and on the empty page; the
+  main-area "Resume a saved project" / "Log source & columns" expanders are
+  gone. A project is applied at the TOP of the next run (`pending_project`
+  with the log's bytes, even for the log already open): applying it after the
+  sidebar is drawn raises, since the sidebar's widget keys can no longer be
+  written. A table opens through the window's column step (#188 part 2);
+  its main-area "<format> columns" expander stays for later edits. Recent
+  projects live in the browser (`web/recent_bridge`). The view bar ignores a
+  value equal to what it last showed (`viewbar_shown`): after a restore the
+  browser may resend the old value as if clicked.
+
+- Saving is the **Save…** window (#189, `_save_window`), next to Open…: one
+  name for every file, three cards (settings, bundle, Python pipeline) and
+  the filtered-log export (moved out of the Model view). The rail's Save…
+  only sets `_save_requested`; the window is drawn at the END of the rail,
+  after the project's settings are gathered (that gather still runs every
+  run, as the drift guards expect). The bundle is built only while the window
+  is open.
+
+- **Log columns & costs…** (#191, `_columns_window`) replaces the rail's
+  Performers and Costs expanders: same keys (`cfg_resource_choice`,
+  `cfg_resource_custom`, `cfg_min_support`, `cfg_cost_cols`,
+  `cfg_currency`), now plain committed values edited through drafts. A
+  performer attribute that is neither org:role nor org:resource is stored as
+  "Other..." + its name, as before. The performer table is
+  `logdata._performer_candidates`. A table's columns use `_column_mapper`,
+  shared with the Open window; the main-area mapping panel only shows while a
+  mapping waits for Apply.
+
+- **Performance overlay…** (#192, `_overlay_window`) replaces the rail
+  expander; same keys (`overlay_{nodes,edges}[_applied]::<hash>`,
+  `overlay_heatmap::`, `overlay_heat_scope::`, `overlay_replay::`), order
+  stored as before (first = ① = heat-map). Trap found here: a widget whose
+  options or labels change is a NEW widget to Streamlit and loses its value,
+  so the chips have fixed labels (no ① badge on them) and the folded
+  statistics are a separate chip row.
+
+- **Custom decomposition** (#193, `_decomp_window`; pure helpers in
+  `ucm_app/decomp.py`): Custom in the Decomposition box (its `on_change`) or
+  ✎ seeds drafts and sets `_decomp_requested`; the window is drawn just
+  before mining (so a mining failure cannot keep it shut) and previews with
+  `decomposition.plan_outline` on the cached `_model_tree`. Its Apply sets
+  `applied_decomp` itself; Cancel / Escape (`on_dismiss`) puts back the
+  choice the box had (`_decomp_revert`). `decomp_custom_{mx,mn,br}` and
+  `decomp_on_*` are now plain committed keys (no widget); the operator
+  checkboxes are gone, a project that turns one off is honoured with a note.
+
+- **Organisation view** (#198, `_organisation_view`): the hand-over
+  section moved out of the Model view (which keeps a pointer button) into
+  tabs Hand-over network · Performers · Rates & calendar (the cost model,
+  read-only, with its Edit button; see below).
+  Opening the view sets `ho_mined::<hash>` (it is the request to mine).
+  Click-to-highlight lives in `_SVG_VIEWER_TEMPLATE` (anchors
+  `#pm-performer-…`, classes from `handover_graph(node_urls=True)`); the
+  performers table is `pm4py_ucm.performer_profile` via the cached
+  `mining._performer_profile`, which reuses `_handover_network`, as the
+  dashboards do, so all three agree. Pass cached functions their arguments
+  spelled out: `tools/cache_audit.py` cannot see through `*args`.
+
+- **Cost model** (#175 stage 1, `_cost_model_window`, pure helpers in
+  `ucm_app/costwin.py`, library `pm4py_ucm.algo.cost_model` +
+  `util.timing.WorkingHours`). The committed model is the plain dict
+  `cfg_cost_model` (registry `cost_model`, bind `key`). It reaches every
+  cost consumer through **one** door: when its source is `model`/`both`,
+  the app adds `("cost_model", <json>)` to the filter spec it computes with
+  (`filter_spec`; the saved one is `filter_spec_saved`), and
+  `_apply_log_filters` prices the events FIRST (before the privacy step,
+  since rates name real performers), writing column `cost:model`;
+  `cost_columns` then names that column (`log_cost_columns` is what the
+  project saves). The exported script mirrors it (`COST_MODEL`,
+  `cost_model_active()`, `cost_columns()`). The window's widgets are keyed
+  `cm_*_<gen>`; Suggest and a CSV load re-seed under a new generation. Its
+  working-hours widgets are always drawn (greyed at 24/7): Streamlit
+  forgets an undrawn widget's value. With privacy on, the window still
+  lists real names (it reads the raw log), and a bundle translates the
+  model's names to pseudonyms (`sessions.privacy._translate_cost_model`).
+
+- **Business calendar** (#175 stage 2, part 1; `_calendar_window`, pure
+  helpers `ucm_app/calwin.py`, library `util.timing.BusinessCalendar`).
+  Committed dict `cfg_calendar` (registry `business_calendar`) and the
+  rail's switch `cfg_clock` (registry `clock`, drawn only with a
+  calendar). `clock_calendar_json` (the calendar on the working clock,
+  else "") is the extra cache-key argument of `_mine`, `_mine_split`,
+  `_mine_family`, `_handover_network`, `_performer_profile`;
+  `_cost_params(cost_columns, calendar_json)` hands it on. Every duration
+  is a difference of `calendar.clock(t)` values (working seconds since a
+  Monday), so the formulas did not change, only their timestamps. The
+  dashboards (part 2, #175) read `wdt`/`wsdt` built by `build_fact_table(
+  calendar=…)`: `engine._dur_dt` / `_sdt(durations=True)` in Python, `t.ddt`
+  / `sdtDurOf` in JS; `fmt(…, working)` / module flag `WORKING` (set by
+  `decodePayload`) print `work-h`. Dates and endpoint order keep `dt`.
+  The cost model now stores `hours` ("24/7"/"calendar");
+  `costwin.priced` injects the calendar in force into the spec.
+  Calendars per role and resource (#175, after part 2): the window's
+  *Calendars per role and resource* expander (`_cal_people`; tables
+  `_cal_sh/_ro/_rs_*_{g}`, all read by `_cal_current(g)`, which every
+  re-seed uses so a preset or a holiday load keeps them). The calendar
+  dict gains `shifts` / `assign` (and `process_holidays` when false);
+  only an event's own time moves (`timing.event_seconds`: overlay service,
+  cost hours, `performer_profile`, the dashboards' `wsvc` buffer).
+  Privacy: the app translates the computing calendar
+  (`clock_calendar_json`) with `_privacy_mapping`, bundles via
+  `sessions.privacy`, the export keeps `PRIVACY_MAPPING` for `calendar()`.
+  Cost along the model (#175, last item): `performance._BranchCostIndex`
+  climbs from an arc's `_tree_python_id` to the child of its fork's tree
+  node and sums the activities' `cost_total` there (duplicate labels
+  shared by leaf traversals); edge metrics `cost_branch_*`
+  (`COST_EDGE_METRICS` ⊂ `TRAVERSAL_METRICS`, so they trigger the
+  replay), the overlay window's edge *Cost* chip row. Per scenario:
+  `_scenario_cost_table` (cached on the synthesis fingerprint; scenarios
+  zip with `clustering.variants` in order) and `_scenario_cost_panel`
+  under the Simulation tab's coverage/compare figures.
+
+- **Family = Family + Compare** (#199): one view, the attribute row
+  (`family_attr1/2` + Suggest popover) above `st.tabs(..., key="family_tab",
+  on_change="rerun")` — lazy tabs: only the open one runs (`tab.open`).
+  `family_tab` is sticky (NOT_PERSISTED). `views.ALIASES` maps an old
+  "Compare" to Family + `_view_tab::Family`. `family_attrs_mined` records
+  the attributes a family was mined with; Compare/Report say so when the
+  pickers moved on. Report tab = the interactive report + the old
+  Downloads block.
+
+- **Scenarios tabs** (#200): settings + *Synthesize* + an **Export**
+  popover (`_scn_exp_c`, filled at the END of the view so it sees the
+  Simulation's selection) above lazy `st.tabs(key="scn_tab")` — Scenarios ·
+  Conditions · Simulation. The filtered log moved from the Simulation into
+  Export; `_sim_selection` reads the sticky `sim_*` mirrors so it works
+  with the Simulation tab closed. A/B pickers share `_AB_PICK_CSS` with
+  Family's Compare (`--pm-a` / `--pm-b` tokens lift them on dark).
+
+- **Filter the log… window** (#190, `_filter_window`; pure parts in
+  `ucm_app/filterwin.py`): committed filters = plain dict
+  `flt_committed` (+ `_activity_cap`, `_variant_cap`, `rename_map_applied`
+  as before) → `filterwin.build_spec` → `filter_spec` (same shape as V6).
+  The rail button seeds a draft (`_fw_draft`, plain dict); every widget is
+  seeded from it (`_fw_seed`) and writes back via on_change/on_click
+  CALLBACKS — a button handled in the body runs after the summary at the
+  top, which then shows stale counts. Tabs are buttons (`_fw.TAB`), not
+  st.tabs. `before(spec, stage)` = a tab's population; the apply order in
+  `_apply_log_filters`/codegen was changed so the time window is stage 4
+  (before cycle time, variants); then (follow-up) ƒ moved to stage 1,
+  before activities, and variant_cap to stage 5, with the ranks — tab
+  order = apply order, held by tests/test_filter_window.py
+  (`test_tabs_follow_the_order_filters_apply_in` parses both
+  `_apply_log_filters` and codegen). ƒ `starts_with` / `ends_with` are
+  variadic (FUNCTIONS arity -1) in formula.py AND dash-engine.js. Restore: `_apply_filter_spec_to_state` →
+  `filterwin.coerce`; the old `flt_*` widget keys and `log_filter_on` are
+  gone. `st.html` strips SVG — the mode pictures go through `st.image`.
+
+- **Cleaning tab** (#185): `pm4py_ucm.util.case_filters` (public),
+  stage 1 in `filterwin.ORDER` (before ƒ), keys start/end_activities,
+  length_range, require_activities (+require_mode), forbid_activities.
+  Since #184 the case filters are stage 2 and every later stage moved up
+  by one.
+- **Next steps** (#194): `ucm_app/guide.py` (pure: STAGES, STAGE_DONE,
+  RULES, suggest, journey, log_facts, VIEW_FEATURES, LEARN); app side =
+  `_guide_facts` (reads cached `_guide_log_facts` + session state),
+  `_guide_do` (sets, filter tab, `_<window>_requested` flag, `goto_view`),
+  `_guide_dialog` drawn after the Save dialog. Every window now also opens
+  from a `_<name>_requested` flag (open, save, cols, filter, rename,
+  overlay, split; decomp via `_decomp_open`). Session-only state:
+  `_guide_views_seen`, `_guide_saved_fp`/`_guide_cfg_fp` (unsaved
+  changes), `_guide_split_verdict` (set when the split window opens).
+  Explain is "done" only by visiting Scenarios/Organisation/Dashboards (the
+  heat-map is on by default). `tools/guide_journey_ucm.py` generates the
+  journey UCM from the table. Docs: docs/next_steps.md.
+  Follow-up: `Rule.where` + `guide.contexts`/`context_cards` drive the
+  `_guide_inline(ctx, here=)` panel (end of each window body; under every
+  view's title, where this run's facts are stored in `_guide_facts_last`
+  for the windows of the next run). `suggest` picks distinct destinations
+  first. `_context_facts` = the contextual numbers. Start page =
+  `_start_page` (samples via `_start_open_sample`, gallery crops of
+  web/PM4Py-UCM-*.png at 16:9). docs table = `guide_journey_ucm.py --docs`
+  (test-held).
+- **Size guards and static text** (#311): `tests/test_app_size.py` holds a
+  ceiling on `app.py`'s lines (`APP_LINES`, to lower after each
+  extraction; the test also fails when it is more than 200 above the
+  script), the count of `globals()`, the list of functions over 150
+  lines (`LONG_FUNCTIONS`, with reasons; an entry that is no longer long
+  must be taken off), no module importing the script, no module changing
+  its own module-level value (`MODULE_STATE`), and the list of tests
+  that still read `tests/app_source.py` (`SOURCE_SLICING`, to shrink).
+  The SVG viewer's page and the main style sheet are
+  `ucm_app/assets/svg_viewer.html` and `app.css`, read by
+  `assets.text(name)` on their modification time (no restart needed
+  after editing one); tests read the files, not the script.
+- **The Organisation view** (#313, the pilot view):
+  `ucm_app/organisation_ui.py`, `view(Inputs)`. `Inputs` is a NamedTuple
+  of ten fields (the shared record `log`, then nine of its own) the
+  script fills where it used to call the function; the view unpacks it
+  into the names its code used, so the body is the script's, unchanged. The viewer (`_svg_viewer`, with its notes) and
+  `_fmt_cost_v` / `_fmt_duration_s` moved to `ui.py`, so a view needs
+  nothing of the script to draw a model. After the second checkpoint of
+  #305 (decided 2026-12-14): the six fields every view repeats are one
+  record, `inputs.OpenLog` (log bytes, kind, columns, hash, name, filter),
+  built once by the script (`_log_here`) and held as `log` by `guide.Run`
+  and by each view's own `Inputs`. Nothing else goes in it: a test holds
+  its six fields. A view's own needs go in its own record.
+- **The Filters window** (#312): `ucm_app/filterwin_ui.py`, 36
+  definitions moved under their names (`window`, `open_drafts`,
+  `min_group`, `privacy_switch`, `formula_reference` for the script). It
+  already took what it needs as one mapping (`ctx`), so no host record.
+  `_image` moved to `ui.py`; `_RES_BUILTIN` / `_RES_OTHER` to
+  constants.py. Its cached functions are plain imports from `logdata`
+  (no test replaces them; look one up at call time if a test must).
+  `tests/test_v7_windows.py` draws a window alone on the 37-case log.
+  **Session keys are one page now, `docs/session_keys.md`**, with what
+  each value is about: add a moved feature's keys there.
+- **Next steps' interface** (#312, first step): `ucm_app/guide_ui.py`
+  holds `_guide_inline`, `_guide_do`, `_guide_card`, `_guide_grid`,
+  `_guide_dialog` under their names; the script uses `inline` and
+  `dialog`, and `do` is there for a test and for the tutorial's
+  interface; `_guide_facts(run)` stays in the script (it
+  calls a cached function defined there). `decomp.open_window(state,
+  revert_to)` is what opens the decomposition window (the script's
+  `_decomp_open` calls it); `_SAVE_OPEN` is in constants.py. A window
+  that moves out next imports `guide_ui.inline` directly.
+- **The Dashboards view** (#313, the first view that was script
+  body): `ucm_app/dashboards_ui.py`, `view(Inputs)` **returns the fact
+  table**, and the script binds it where it used to compute it:
+  `_ft = _dashui.view(...)`, the name the parity corpus reads from the
+  script's globals. The pattern for a script-body view: what later code
+  or a harness reads becomes the return value, bound in the script under
+  its old name; nothing is put in session state for a test. Its
+  statements are the script's in the script's order (compared with
+  `ast.unparse`), with three differences: the heat-map of a pinned model
+  is handed in (`model_heat=_model_heat_kwargs()`, which reads the
+  script's globals), the family's report is a function the script hands
+  over (`_dash_family_report`, called where the block was, so a table
+  that cannot be built still stops the view before any report), and
+  `return _ft`. The cached `_fact_table`, `_dashboard_suggestions`,
+  `_dashboard_html_cached`, `_behaviour_clustering` and
+  `_DEFAULT_DASHBOARD_SPECS` moved with it (nothing else used them);
+  their marker is where the *Dashboards (cached)* section was. The view's
+  body keeps the script's four-space indentation on purpose: its
+  *About these numbers* text is an f-string with lines at column 0, so
+  `textwrap.dedent` / `indent` cannot be used on a block that holds one.
+  The parity harness now forgets `p_doc`, `p_jucm`, `p_log`, `p_facts`
+  before each run. **The cached page's key must hold every input of the
+  table** (`table_inputs`; the table itself is not hashed): a review of
+  #333 found the page of another name, currency or column mapping
+  served from the cache while `_ft` was right, so parity passed. Where
+  a Python result is shown through another cache, test what the page
+  holds, without clearing the cache between two renders
+  (`_page` in tests/test_v7_windows.py). `pending_pin` is dropped when
+  another log is accepted and when a project is restored. Next by size: Model, Scenarios, Family; each assigns
+  far more names than Dashboards did, so do the inventory first.
+- **A wait is never negative** (2026-12-15, the maintainer's decision
+  after a user's report; it replaces the recorded rule "reported
+  negative, not clamped"): an overlap is a wait of 0 in
+  `performance.compute_performance_stats` (edge waits),
+  `handover.discover_handover` (edge delays, as the per-case figures
+  already did) and the dashboards' `actWaiting` in **both** engines
+  (`engine.py`, `dash-engine.js`: change one, change the other; the JS
+  parity test holds them). The count of overlaps is kept beside the
+  statistic (`pair_overlaps`, `HandoverEdge.overlaps`,
+  `HandoverNetwork.overlaps`). Order is still by completion time.
+  Next steps has two data notes for it: the card *Activities overlap in
+  a case* (stage *explain*, so that a note with nothing to do never
+  holds the journey back: a stage is "next" while one of its cards
+  applies) and the repeats card's "same time as the event before" count.
+  A fuller data-quality report (what the reader dropped or changed) is
+  #348: the *Data quality* expander under the log's card
+  (`ucm_app/quality_ui.py`; the notes are the library's
+  `util/data_quality.py`, which the exported pipeline prints too). The
+  raw table is profiled inside `_read_log_for_scenarios(..., profile)`,
+  before `_format_csv_df` changes it; `logdata._read_log_and_profile`
+  caches both, `_load_log_df` is now a plain wrapper over it. A remedy
+  is the button of a Next steps card of context `quality`
+  (`guide.PANELS`); the overlap count is `overlap_successions` for both. From the recheck of the same day: **what overlaps is
+  read from the instants, the delay from the clock** (a closed period
+  maps two instants to one working second); **an event without a usable
+  start gives no wait** anywhere (hand-over fell back to the completion;
+  only a log with no start column measures completion to completion);
+  the `overlaps` fields are **last** in `HandoverEdge` and
+  `HandoverNetwork`, which are public and can be built by position;
+  `to_rows(overlaps=True)` is opt-in. `tests/test_wait_overlaps.py`.
+  The dashboards keep a case's start as unsigned 32-bit seconds only
+  when every start fits (1970 to 2106), else as exact numbers
+  (`contract.build_fact_table`); a single case longer than 136 years is
+  still out of range.
+- **Release review of 15 December 2026** (Codex, files in
+  `qa-reports/2026-12-15-assessment-345/`; "keep the refactoring, hold
+  the release"): seven findings, all fixed on `fix/release-gate`. The
+  maintainer's decisions: **a protected bundle carries no dashboard**
+  (`sessions.privacy.pseudonymised_bundle` sets none; `left_out` counts
+  them and the rates or shifts for people not in the log, which
+  `_limit_people` drops; the Save window says both); and the privacy
+  step is described as protecting a file, with the exported filtered log
+  as the way to work on protected data (Save window, `docs/privacy.md`).
+  He will ask for another review before any release. What to carry:
+  - **After a protected log, the session's cost model and calendar are
+    not carried to the next log** (`_accept_log_bytes`, when the
+    committed filters hold the privacy step and the bytes differ); the
+    script says so once (`_protected_settings_dropped`). The control:
+    without the step they follow. Not covered: the same bytes, a step
+    switched off before opening, the recent projects. Codex warned
+    against clearing preferences in general: this is the narrow case.
+  - **Protected data has its own set of dashboards** (#353, after two
+    rechecks; a filter for a real *Resource 1* selected the cases of
+    whoever got that pseudonym). `filterwin.dashboards_key(file_hash,
+    committed, csv_columns)` is the file's hash without the step, and
+    `<hash>-p<mark>` with it (the mark: the step's settings and the
+    column mapping). The script computes it once (`_dash_key`) and it is
+    the **one** identity of the dashboards in a run: the bridge, the
+    page's `storageKey` (handed to the view as `Inputs.dashboards_key`)
+    and a project's restore. **Never use `file_hash` for dashboards
+    again.** The bridge marks the snapshot it keeps for Save with that
+    key (`dashboards["key"]`); with the step on,
+    `_stash_pending_dashboards` restores only dashboards carrying the
+    same key, and the project's notes say when they were left out.
+    **An imported definition is checked too** (the recheck of f9ccaae):
+    the dashboards view hands the page `definition_scope` =
+    `filterwin.definition_scope(key)` (an opaque `v1:` digest) only when
+    the key is not the file's hash; *Save definition* writes it as
+    `dataScope`, *Load definition* compares it **before** changing
+    anything and refuses, in a modal, a file from other data in both
+    directions (unmarked on protected, marked on the original, another
+    mapping). Unprotected definitions stay portable. Journey
+    `test_a_definition_loads_only_on_the_data_it_was_made_on`. Not built,
+    by decision: rebinding an old filter to pseudonyms. Dashboards made
+    with the step on before #352 are still under the file's hash.
+  - **Each was two valid things in sequence, or a log beside another
+    part of the same download.** `tests/test_v7_sharing.py` reads a
+    bundle as the recipient gets it, every member, and opens one project
+    after another in one session. A new thing that travels in a bundle
+    gets a marker test there.
+  - **A live widget wins over what a restore seeds** (`state._sticky`).
+    A restore that means "nothing chosen" must remove the widget's key
+    and its `_keep::` mirror: `_apply_project_config` does it for the
+    Family pickers, `_accept_log_bytes` for a new log.
+  - **A session key that keeps something prepared must hold every input
+    of what prepared it**: the Save window's `logexp::` key lacked the
+    kind and the mapping. Third time after the dashboards' page and the
+    family's fingerprint.
+  - `_accept_log_bytes` returns early only for the same bytes **under
+    the same name**.
+  - Not done from that review: a browser journey of two mappings with
+    real downloads (Codex's `browser345.py` has one); the A → B
+    transition matrix of every state group; the per-tab cut of Family;
+    a memory bound for large grids; the newcomer study.
+- **The last issues before 0.10.0** (2026-12-15, branch
+  `release/0.10-last-issues`, reviewed by Codex in four rounds from
+  bundles, then pushed as PR #354 into `next`; built in parallel
+  worktrees, merged and tested once). **2026-12-16, the documentation
+  pass before the release:** Codex's last fix (a blank performer is
+  missing in discovery, hand-over and data quality:
+  `names.performer_present`); a real bug found while making the
+  screenshots (a project's cost overlay was dropped by the two-step
+  open, `rail_ui`; test in `test_v7_projects`); `tools/screenshots.py`
+  remakes every screenshot (`docs/screenshots.md`; do not edit `web/` or
+  `pm4py_ucm/` while it runs: the launcher's reload resets the version
+  shown); the start page's gallery is `constants._START_GALLERY`; both
+  READMEs, tests/README (generated), session keys, a new
+  `docs/maintaining.md`, the architecture page and the goal model are
+  current; `web/streamlit_app.py` now runs V7 (the cut-over's switch,
+  effective when this reaches `main`). Then fixed: the suggested
+  *Bottlenecks* dashboard squeezed three KPI tiles into slivers at
+  1280 px (a widget's saved span of 4 beat the two-column rule of the
+  < 900 px frame; `dash-ui.js` `_fitSpan` caps it; browser journey
+  `test_a_widget_saved_four_wide_fits_a_two_column_grid`). Earlier rounds:
+  - **#351, conditions in plain language**:
+    `scenarios.plain_language.describe_condition(expr, specs)` reuses the
+    minimiser's DNF parser; the synthesis keeps `group._attribute_specs`
+    (names, `scale_factor`, raw enum values), the condition report has a
+    column `in_words`, the Conditions tab a sticky toggle
+    `scn_cond_words` (not persisted). Variant and loop-counter
+    conditions are said not to be rules. **Not written into the `.jucm`**
+    (byte stability; the maintainer may want it as a description).
+  - **#350, a hand-over on the model**: `ucm_app/handover_model.py`
+    (picker in the Hand-over network tab, chip on the Model view; key
+    `ho_on_model`, dropped by Clear, a new log, a restore, or with a
+    note when the pair is gone; since Codex's review, bound to an
+    identity scope `ho_model_scope` = file, privacy settings, column
+    mapping and performer attribute, cleared with a note when it
+    changes, picker values are `(from, to)` tuples), library
+    `performance.pairs_on_model` and `model_to_svg(highlight_pairs=…)`
+    (the coverage channel, so the heat-map is off meanwhile). SVG only;
+    PNG, BPMN, dashboards draw the plain model; no counts on stubs; a
+    pair behind a dynamic stub is not placed. **The overlay's grey count
+    stays beside the orange hand-off count** (maintainer, 2026-12-15:
+    context).
+  - **#349, authorisation check**: library `algo/authorisation.py`
+    (`Permissions`, `suggest_permissions` at 5 %, `check_authorisation`
+    → `AuthorisationResult`); semantics: permitted by the event's role
+    or an explicit resource row; no role and no resource row is
+    *undetermined*, not a violation. **Since Codex's review of dafd43e**:
+    the committed value is `{"rows": [[activity, kind, name, permitted]],
+    "checked": [activity, …]}` (+ `left_out`); an activity is checked
+    when it is in `checked`, even with no ticked row (then every
+    determinate event is a violation); the window has a *Permitted* tick
+    and a *Share* column (the maintainer's bug: he ticked the delete
+    boxes); a protected column's names are translated only through the
+    mapping (`mapping.attrs["protected"]`, which since Codex's review of
+    a2435fc names the role/resource columns asked for even when the log
+    lacks them; typed keys by column and pseudonym in
+    `attrs["keys_by_alias"]`, so 42.0 and "42.0" stay two people in
+    memory, not through a mapping CSV), an unmatched name is dropped,
+    never matched to a pseudonym; a blank or space-only role/resource is
+    missing (`names.name_key` gives `None`); rates and shifts in a
+    protected bundle use the same typed lookup; the Organisation tabs are
+    keyed (`org_tab`) so Apply returns to *Authorisation*; sharing drops grant rows of absent people but keeps
+    coverage; labels are kept exactly; a result with nothing judged is
+    not a pass. Window `authorisation_ui.py` + `authwin.py`, committed
+    `cfg_permissions` (param `permissions`), Organisation tab
+    *Authorisation*, protected bundle translation (`translate_permissions`,
+    `_limit_people`), dropped after a protected log, exported
+    `PERMISSIONS` + `run_authorisation`. **Not built**: the mark on the
+    model, the dashboard metric, separation of duties, a rail button.
+  - **#346, share a completed tutorial**: `tutorial_present.share_card_svg`
+    (1200 × 630, rasterised in the browser by `share_png_island`, no new
+    dependency), `share_links` (Bluesky intent with text; LinkedIn
+    `share-offsite` with the repository's address only: not in
+    LinkedIn's current docs, the plugin's form), `completed` /
+    `completed_at` against the catalogue of the moment; local date from
+    `st.context.timezone`. Not tried: Safari/Firefox canvas export.
+  - #348 and #337: see their paragraphs above. Since Codex's review,
+    **one timestamp policy** for the app and the exported script,
+    `pm4py_ucm/util/timestamps.read_timestamps` (numbers are Excel serials
+    or epochs, day-first only for text, a column is accepted when at
+    least one and half of its present values read); start rows are
+    paired with completions per case and activity; and **every reader of
+    a performer or cost setting uses `util.names.attribute_names`**
+    (commas separate names: `Assigned To` is one column).
+  - #351 since the review: counters come from the synthesis's inventory
+    (`group._loop_counters`), only supported literals are paraphrased.
+    #346: badges in stage order, the card with the logo, two share texts
+    (Bluesky ≤ 300 characters; a longer one to copy).
+- **What #315 still holds** (2026-12-15; a first part is done, see the
+  changelog): (1) `tests/app_source.py` and the marker lines: 16 test
+  files still cut the rebuilt source (`SOURCE_SLICING` in
+  `tests/test_app_size.py`). Most cut a function that is now in a module
+  importable by name; the reason they cut instead of importing is that
+  the plain CI job has no Streamlit. Converting one means moving it to
+  the `v7-app` job or giving it `importorskip`. When the last is gone,
+  the three `projects_*` modules can be one, the markers can go, and
+  `_seed_csv_state` can go back beside its callers. (2) The keys no
+  extraction touched are still missing from `docs/session_keys.md`
+  (the Scenarios' `sim_*`, the overlay's per-log keys, the split, the
+  cost screen and replay gate, the tutorial bridge's own). (3) The drafts
+  and tables of the calendar and cost model windows stay in the session
+  after the window closes and after another log opens: decide whether a
+  dismissal and `_accept_log_bytes` should drop them. (4) The `_tut_*`
+  and `_guide_*` names behind public aliases; `tutorial.WHY` and
+  `tutorial.TIP_MISSIONS`. (5) The long functions: every view, the rail,
+  `_save_window`, `_cost_model_window`, the two mappers,
+  `_apply_project_config` (the list in `tests/test_app_size.py` is the
+  to-do list). (6) What the script still is, at 2,218 lines: the page
+  set-up and style tokens, the start page, the log's reading and column
+  mapping in the main area, the filters' gathering, the split, the cost
+  screen and the replay gate, the mining, the project gather, the log
+  card and the view bar, and five calls. The planning target was 500 to
+  1,500 lines.
+- **One record for what a cached result depends on** is now the pattern
+  in two places: `family_id.Base` (#337) and `dashboards_ui.TableKey`.
+  Both exist because a cache that does not hash its big argument was
+  keyed by a hand-written list that missed inputs. Each has a test that
+  holds the record to the parameters of the function that computes.
+- **Opening, saving and restoring are modules** (#314, 2026-12-15):
+  `projects_ui.py` (the Open… window and its steps for a table, a wide
+  table and a project; the recent projects; the Save… window, its export
+  check and the filtered log's export; the two bridges' fragments),
+  `projects_log.py` (`_accept_log_bytes`, `_normalise_log`, the two
+  fingerprints) and `projects_restore.py` (`_apply_filter_spec_to_state`,
+  `_apply_project_config`, `_stash_pending_dashboards`). `bridges.py`
+  holds the guarded imports of `sessions` and of the two bridges, with
+  their `_…_OK` flags. `app.py` is 2,218 lines. What to know:
+  - **Three modules, not one, because of where tests cut the source.**
+    A module's body goes back whole at its marker. The restore tests cut
+    from `_sticky_seed` (in `state.py`) to `_stash_pending_dashboards`;
+    the upload tests cut from `_accept_log_bytes` to the state helpers'
+    heading. So taking a log sits before the state marker, the restore
+    right after it, and the windows further down. One module would have
+    put a dialog's decorator inside a stretch that is run with a stub for
+    `st`. When `tests/app_source.py` goes (#315), the three can be one.
+  - **The Save window is handed its run's context** (`_save_dialog(...,
+    ctx=...)`: the filter, the mapping, the cases the pruning dropped).
+    It was a dictionary at the script's top level, filled before the
+    window opened: in a module that would be every session's.
+  - `_accept_log_bytes` is the one place where what describes the log
+    before is dropped (filters, caps, family, Filters draft, pin, the
+    rail's first-choice flags, the split). Add a new such key there.
+  - Tests that read the Save window or the Open steps as text read
+    `projects_ui.py`; those that read the restore read
+    `projects_restore.py`.
+- **The windows and the rail are modules** (#312 and #313, 2026-12-15):
+  `overlay_ui.py`, `decomp_ui.py`, `rename_ui.py`, `split_ui.py`,
+  `columns_ui.py` (with the column and wide-table mappers),
+  `costmodel_ui.py`, `calendar_ui.py`, and `rail_ui.py`. `app.py` is
+  3,564 lines: imports, the tokens and style, the Open… and Save…
+  windows with project restore (#314), the start page, the call of the
+  rail, the log's reading and mapping, the filters, the cost screen, the
+  replay gate, the mining, the log card and view bar, and the five view
+  calls. What to know:
+  - **No window read a script variable**: each took what it needs as
+    arguments, so there is no record. A window's functions and constants
+    moved as they are and the script imports back the names it calls
+    (`from ucm_app.overlay_ui import (…)`).
+  - **The rail returns what the script reads of it.**
+    `rail_ui.rail(Inputs) -> Rail`: the `with st.sidebar:` block, moved
+    whole, and a record of the 27 names it assigns that anything later
+    reads; the script unpacks it at once under the names its code uses
+    (`_rail_now`). **A setting added to the rail that the script, a view
+    or the Save window must read is a new field of `Rail` and a new name
+    in that unpacking**: a test holds the two to each other. A name the
+    script only reads through `globals()` (`_view_heat_args`,
+    `_model_heat_kwargs` read `overlay_*` so) must be in the unpacking
+    too. Every field is assigned on every path through the block; keep
+    it so, or the `return` raises where the script went on.
+  - **Two placements exist for the tests that cut the source**:
+    `_seed_csv_state` is in `state.py` (the restore tests cut from
+    `_sticky_seed` to `_stash_pending_dashboards` and need it there),
+    and the columns module's marker is at the window's section, not
+    where its first function was. The rule: a module's marker never goes
+    inside a stretch a test cuts out and runs.
+  - **A choice kept for the session with a "done" flag kept per log is
+    a trap** (the review of #339–#341): `cfg_cost_cols` and the performer
+    choice are the session's, `cost_cols_seeded::<hash>` and
+    `performer_seeded::<hash>` say a log had its first rail. Taking
+    another log cleared the choice and not the flag of the log taken, so
+    a log opened again skipped its first choices. `_accept_log_bytes`
+    drops both flags for the log it takes. `tests/test_v7_rail.py` opens
+    one log after another in one session and reads what the script holds
+    after the rail (`HARNESS`: the script's globals, and a button that
+    takes a log as the Open window does); it also sets settings to values
+    of their own and reads them back, which the test of the record's
+    field names cannot do.
+  - The calendar and cost model windows seed their tables under a new
+    number at each opening (`_cal_gen`, `_cm_gen`); the seeding drops the
+    number before. The last draft still stays after the window closes:
+    to decide in #315.
+  - Tools, untracked, in `qa-reports/2026-12-14-move-tools/`:
+    `funcs.py` (what each function left in the script reads of it),
+    `move_funcs.py` + `cfg_w_*.py`, `verify_funcs.py`, `move_rail.py`.
+  - **Still reading script variables**, so not movable as they are:
+    `_save_window` and `_save_log_export` (`_save_ctx`), the start page
+    (`_tut_host`), `_replay_cost` (seven), `_dash_family_report` (two).
+- **Every view is a module** (#313, done 2026-12-14): `model_ui.py`,
+  `scenarios_ui.py`, `family_ui.py`, after `organisation_ui.py` and
+  `dashboards_ui.py`. Each has `Inputs` (`log: OpenLog` first, then its
+  own fields) and `view(inputs)`; the script's `if _view == "…":` block
+  is the call. `app.py` is 6,108 lines: imports, the script's own cached
+  functions, the windows still to move (#312), the rail, the mining, and
+  the five calls. What to know:
+  - **The bodies are the script's, unchanged**, compared by `ast.unparse`
+    (Scenarios 17 statements, Model 36, Family 4). A value the block read
+    from the script is a field unpacked at the top of the function under
+    the name the code used. Where the block *called* a script function
+    that reads the script's globals (`_model_heat_kwargs`,
+    `_view_heat_args`), the function itself is the field, under its own
+    name, so it is still called where the block called it.
+  - **What moved with each view** is what nothing else used: the
+    synthesis and simulation with Scenarios; the family's mining,
+    renderings and report with Family (the script imports back
+    `_build_family_report` for the dashboards and
+    `_detect_family_attributes` for Next steps). Shared by two views and
+    now in `ui.py`: `_ProgressUI`, `_AB_PICK_CSS`, the heat-map palettes'
+    names and words (`_HEAT_PALETTE_LABELS`, `_heat_palette_now`,
+    `_heat_colour_words`).
+  - **The mining stays in the script**: every view reads `mined`. The
+    Model view only draws it.
+  - **A module's marker is at its call site**, never where a moved
+    function was: `tests/app_source.py` puts the whole module back at the
+    marker, and a test that cuts the source between two functions
+    (`_read_log_for_scenarios` … `_load_log_df`) took all of
+    `scenarios_ui.py` in when the marker stood where `_synthesize` had
+    been. (Dashboards' marker predates this and sits in a harmless
+    place.)
+  - **A block that becomes a function can raise where the script did
+    not**: a name read before the block assigns it found the script's
+    earlier value at module level and is an UnboundLocalError in a
+    function. Checked for the three (none). The tools are kept,
+    untracked, in `qa-reports/2026-12-14-move-tools/`: `inventory.py`
+    (what a block reads and leaves behind), `deps.py` (who else uses a
+    script function), `move_view.py` with one configuration per view,
+    `verify_move.py` (the comparison), `check_unbound.py`. They will
+    serve for the windows.
+  - **A kept family has two guards, and both must name every input**
+    (the review of #334–#336): the script's `_family_base_fp` runs on
+    every view and drops `family_result`; the Cells tab's `_family_fp`
+    adds the attributes and runs only when that tab is drawn. The base
+    lacked the cost columns and the calendar (the Dashboards' session
+    report showed a stale family); the tab's lacked the replay (a second
+    family got the first one's kept drawings, since the renderers trust
+    the fingerprint and do not hash the family). A project restore drops
+    the family, its fingerprint and `family_attrs_mined`, even on the
+    same bytes. **Since #337 the two are one record**:
+    `family_id.Base` (every mining input but the partition), built once
+    a run by the script (`_family_base`) and handed to the view; the
+    script's guard is `family_id.base_fingerprint(base)`, the Cells tab's
+    is `family_id.fingerprint(base, Partition(...))`. **A new mining
+    input is a new field of `Base`**; `tests/test_family_id.py` fails a
+    parameter added to `_mine_family` until it is placed, checks that
+    each field changes the identity, and that no drawing setting
+    (notation, heat-map, palette, currency) is in it: those belong to
+    the renderings' own cache keys, and in the identity they would force
+    a re-mining. `tests/test_v7_family.py` goes from the Family view to
+    the Dashboards and back; a tab tested alone would have shown none of
+    the five.
+  - **The Family view is one function per tab** (the last box of #337):
+    `_family_view` draws the title, the attribute row and the tabs, and
+    calls `_cells_tab(CellsTab)`, `_compare_tab(CompareTab)` or
+    `_report_tab(ReportTab)` for the open one. Each record holds
+    `log: OpenLog` (its `log_name` already ``log`` when the log has
+    none) and what that tab reads of the view, unpacked at the top under
+    the names the code used; the bodies are the tabs' own, compared by
+    `ast.unparse` (15, 2 and 2 statements; no name read before it is
+    assigned). Nothing a tab assigns is read after it: the tabs share
+    only `st.session_state` (`family_result`, `family_fp`). **A value a
+    tab newly reads of the view is a new field of that tab's record.**
+    `tests/test_v7_family.py` goes Cells, Compare, Report and back on
+    one mined family. The three are still on the long-function list.
+  - Also from that review, done in #338: `_detect_family_attributes` is
+    in `logdata.py`, Pillow's pixel limit is raised in `mining.py` only,
+    and a test watches the synthesis being handed the decomposition.
+  - Tests that read a view's code out of the script read its module now
+    (`test_views.py`, `test_accessibility.py`).
+  - **Left as it is, to do next in each view:** all three are listed
+    long functions; cut each into one function per tab (Family's is done,
+    #337, above), then use the record's names instead of unpacking. No view is drawn alone in a test yet
+    except Organisation and Dashboards: the other three need a mined
+    model or a family, and are tested through the real app
+    (`tests/test_v7_projects.py`).
+- **Review of #327–#331** (Codex, 2026-12-14; files in
+  `qa-reports/2026-12-14-review-327-331/`): no regression from the five
+  moves; seven older defects fixed on top of them (changelog). What to
+  carry forward:
+  - **A card under a view's title acts in its button's callback**
+    (`guide_ui._leave_and_do`): the rail's widgets are drawn before the
+    view, so a card that sets one (Decomposition → Custom) cannot do it
+    in the body. A card inside a window still acts in the body and
+    reruns, after the window's `on_leave` (Filters passes its Cancel).
+    A window that moves out and keeps a draft passes its own.
+  - **A test that draws a panel alone cannot see the widgets the app
+    drew before it.** The decomposition card's isolated test passed for
+    two weeks while the real route raised. One test through the real app
+    per route that sets a widget's key.
+  - **The Time tab's mode is in the filters only with dates**; without,
+    it is the draft's `mode` (a preference). Both reset routes go
+    through `_clear_dates`.
+  - **`FILTERS` in tests/test_v7_windows.py draws the window on every
+    run**, so it cannot show that a draft was removed; `ONE_OPENING`
+    draws it from its opening to its Apply or Cancel. After a dialog
+    closes, AppTest (1.57) cannot draw its widgets again in the same
+    session: reopen in a fresh one that holds what was committed. In the
+    full app under AppTest 1.57, a button *inside* a window is handled
+    only if the run draws the window, and the app does not: test such a
+    button in the isolated harness.
+  - Guards added: relative imports of the script, mutable default
+    arguments, `log: OpenLog` by annotation. The module-state check is a
+    heuristic and says so.
+  - Not done, by choice: full keyboard navigation of the performer
+    picker; cutting the Organisation view into one renderer per tab (the
+    next change to that view); call-time lookup of the Filters window's
+    cached functions (plain imports stay the default).
+  - **Before moving a script-body view**, the review's checklist: list
+    the names the block assigns that are read later (also outside
+    `app.py`: parity reads `_proj_doc`, `mined`, `_filtered_log_df`,
+    `log_bytes`, `log_kind`, `csv_columns`, `filter_spec`, `file_hash`,
+    `_ft`; the project tests read `_proj_doc`), return what the script
+    must keep and bind it there under the same name, and make the
+    harness clear what it read before each run so that a value from the
+    run before cannot pass for this run's.
+- **Tutorial** (#293, parts #294-#301; docs/tutorial.md): `ucm_app/tutorial.py`
+  (pure: MISSIONS, CASE_FILES, checks, the learner's state and events, the
+  progress file, summary, CSV, the journey and badge SVGs; since #308 it
+  only gathers the names of `tutorial_catalogue`, `tutorial_facts`,
+  `tutorial_engine`, `tutorial_progress` and `tutorial_present`, flat
+  siblings so that every scan of `ucm_app/*.py` still sees them, and a
+  mission's `why` and `tips` are in its own entry). Since #309 the
+  functions named below as the app side are in `ucm_app/tutorial_ui.py`
+  under the same `_tut_*` names; the script calls `_tutui.tick`,
+  `.facts`, `.strip`, `.dialog`, `.button`, `.invitation`, `.start`,
+  `.state` and hands over `_tut_host` (`tutorial_ui.Host`: open_sample,
+  sample_label, guide_facts, picture, theme). That module looks the
+  cached functions up on `logdata` / `mining` at each call, so a test can
+  replace them, and calls them by their own names, so the cache audit
+  still reads the calls. `curriculum/topics.toml` (#307, a pilot: one
+  topic, hand-over) links missions and notebook exercises;
+  `tools/curriculum.py --check` and tests/test_curriculum.py hold its
+  references, docs/curriculum.md explains it. Since #310 every mission
+  and exercise is in a topic, `curriculum/capabilities.toml` gives each
+  capability a teaching disposition, and every `guide.RULES` id and
+  `guide.VIEW_FEATURE_IDS` entry must be a source of one: a new card or
+  feature line fails `tests/test_curriculum.py` until registered
+  (`deferred` with a reason is fine). After any edit:
+  `python tools/curriculum.py --docs` (the index is test-held).
+  The case file `case_clock` (working time) was the trial of #305's first
+  checkpoint: a mission is one entry in `tutorial_catalogue.py`, a new
+  observation goes in `tutorial_facts.py` (and one argument in
+  `tutorial_ui._tut_facts`), a window a button opens must be in
+  `guide.WINDOWS`, a question answers nothing on empty facts, and its
+  journey goes in `ORDER`; `app.py` and the engine did not change.
+  The tick runs before the view: a fact a view computes during its
+  own run is not there for the strip above it in that run (the hand-over
+  lists were not, and the case file was stuck on Skip); `_tut_lists`
+  therefore mines the network itself when the view shown is
+  Organisation. A journey that reaches a view through an earlier mission
+  hides this: test a mission from a fresh page too.
+  The window takes the host only (`dialog(host)`):
+  facts are computed once a run, for the tick. A test can draw the window
+  alone from a script with a host of lambdas (`WINDOW` in
+  tests/test_v7_tutorial.py); in AppTest draw it on every run, since the
+  run a click starts must draw the dialog again for its button to be
+  handled. The bridge's stale-render mark is per tab (sessionStorage),
+  the progress and the reset token per browser. App side:
+  `_tut_facts` (= `_guide_facts` + cached `logdata._tutorial_log_facts`;
+  since #306 it only gathers the inputs of the pure `tutorial.facts`,
+  after `_tut_note_view` and `_tut_arm_dashboards` recorded what the
+  run records: docs/tutorial.md, *The order of a run* and the table of
+  session keys, to which every part of #305 adds its keys; since #317
+  `_guide_facts(run)` and `_tut_facts(run)` take `guide.Run`, the record
+  the script builds just before the view bar (`_run_here`, completed with
+  the dashboards after it) and `guide.facts` is pure: a new fact that
+  needs a script variable gets a field there, never `globals()`; the
+  split advisor's verdict is kept with what it ran on, `(filter, log hash,
+  columns)` (`guide.population`), and `_guide_facts_for` says what
+  `_guide_facts_last` is about: session state that describes a log must
+  say which log, filter and columns; a window drawn before the run's
+  facts exist reads the facts of the run before),
+  `_tut_tick` once per run just BEFORE the view bar (so the purple button
+  counts a mission this run completed; the dashboards count is read from
+  the session there, since the rail's gather comes later), `_tut_strip`
+  under the view's title and at the top of the start page, `_tut_dialog`
+  (opened from `_tut_requested`, after the Save and Next steps windows:
+  one dialog at a time; `on_dismiss="rerun"`, and a load or a reset inside
+  reruns the window only, `scope="fragment"`: an app rerun closes it),
+  `_tut_invitation` on the start page. State = the plain dict `_tut` in
+  the session, copied (as the text of a progress file) to the browser by
+  `web/tutorial_bridge` (key `pm4py-ucm:tutorial:v1`; a fragment drawn at
+  the END of `_tut_tick` so it stores what the run found; it answers once
+  per page load and only when the browser holds unread progress, #282)
+  and to the project as the top-level key `tutorial` (`ProjectDoc.extra`,
+  not the config: the drift guards and the parity corpus are untouched),
+  added by `_save_window` only when *Include my tutorial progress* is
+  ticked (off by default: it names a learner; so Recent holds none
+  either). The window draws its own bridge instance
+  (`tutorial_bridge_window`): a load or reset inside is written at once.
+  After the release review of 2026-12-12: a mission counts only on the
+  sample itself (`_tut_sample_label` compares bytes, `_tut_wide_hash`
+  for the converted wide sample; fact `sample`); `_tut_start` never
+  replaces an open log (the strip warns and offers it); fit questions
+  read the replay's `fit_total`/`fit_cases`, and the ranked lists leave
+  out the dropped cases and are computed only while a mission with
+  questions runs; `tutorial.solved` re-checks a kept answer against
+  today's facts; events carry an `id`; a reset rotates the uploader's
+  key (`_tut_upload_n`); `performers_hidden` for the privacy mission;
+  `WHY` + `praise` + `retry` for the feedback (Daniel: no flat "No",
+  congratulate, say why it matters); the complete-cases mission (moot on
+  this log) became `variants`.
+  A project's progress is adopted only by a session with none or by the
+  same learner (`tutorial.adopt`). The launcher watches `tutorial_bridge`
+  too. Tokens `--pm-tut-*` (purple, light and dark); keys start with
+  `tut_` (`tut_main_*` filled, `tut_go_*` / `tut_small_*` outlined,
+  `tut_ans_*` answers, `tut_m_<id>` the window's missions, `tut_count`).
+  The window's tab labels are fixed: a label that changes is a new tab
+  and the window jumps back to the first. The default notation is BPMN,
+  so the notation mission asks for UCM. A question's options come from
+  the same ranking as its right answer; a tie for the first place asks
+  nothing. The hand-over questions read the Organisation view's network,
+  only once that view was opened. `TIP_MISSIONS` links start-page tips to
+  missions. The current view counts as seen in `_tut_facts`
+  (the guide notes it after the tick). **Check again** in the strip
+  (`_tut_check`) bumps `dash_bridge_nonce`: the dashboards bridge reads
+  the browser only when its arguments change, and its fragment reruns the
+  app once when the count differs from `_tut_recheck`. Journeys:
+  `tests/browser/test_tutorial_missions_playwright.py` plays all 24 in one
+  session (`ORDER`, held to the catalogue; `PM4PY_UCM_TUT_FROM` to start
+  at one), plus five in `test_journeys_playwright.py`. CI installs the
+  newest Streamlit allowed (1.68 in December 2026, 1.57 locally): find
+  widgets by role and `.st-key-*`, never `data-baseweb`. Never click an
+  answer while the app runs (after a filter it is mining): the click
+  restarts the run and is lost.
+- **Privacy** (#186): `pm4py_ucm.util.privacy` (public `pseudonymise`),
+  spec key `pseudonymise` = sorted pairs (attributes, case_jitter, cases,
+  resources, roles, seed, time_shift; seed kept only with case_jitter > 0,
+  drawn by the app with `secrets` when first needed), ORDER 0 and applied BEFORE the rename; first tab.
+  The committed spec is in PSEUDONYM space: switching the step restates the
+  ƒ condition and time window (`filterwin.carry_filters`, app
+  `_privacy_switch`). The variant cap's base drops the key (its base is
+  applied to the already-pseudonymised log). Bundle with the step on =
+  `sessions.privacy.pseudonymised_bundle` (CSV with std column names, spec
+  minus the step). Leak test `tests/test_privacy_leaks.py` (uses the DOT
+  source of the hand-over graph — rendering it with Graphviz on Windows
+  took minutes). Docs: docs/privacy.md.
+- **Repeated events** (#184): `pm4py_ucm.util.repeats` (`collapse_repeats`,
+  `repeat_summary`, public), spec key `collapse_repeats = (activities |
+  None, within_s | None, "first"|"last"|"merge", sum_columns)` — the cost
+  columns in force when it was set are stored in the spec, so the export
+  sums the same ones. Stage `filterwin.REPEATS_STAGE` = 1, right after the
+  rename; drawn at the top of the Cleaning tab (whose stage is now 2:
+  a tab's stage is that of its LAST filters). Trap: a widget seeded with
+  `_fw_seed` in a run that does NOT draw it (here: the toggle was off)
+  came back with no selection — seed in the run that draws it.
+- **Opening in two steps**: a closed st.dialog stays on screen (greyed)
+  until the NEXT run ends. `_close_open_window(name)` sets `_opening`; the
+  next run holds `log_bytes` aside so the page draws as "no log" (the
+  rail's widgets still render — a run that skips a widget makes Streamlit
+  DROP its value: noise went to 0.0 and decomposition to "off" when that
+  run stopped before the sidebar), shows "Opening…", and a
+  `st.fragment(run_every=0.3)` reruns the app. Then `_read_new_log` shows a
+  Reading status. Don't add an early st.stop() before the sidebar.
+- **ƒ reference**: `formula.REFERENCE` rendered by `_fw_formula_reference`
+  (Cases tab + Dashboards view); a test checks it, dash-engine.js and
+  dash-ui.js name every FUNCTIONS entry.
+
+- **View bar in green**: `views.CSS` restyles the active segment
+  (`stBaseButton-segmented_controlActive`) from the `--pm-view-*` tokens in
+  `_TOKENS_LIGHT/_DARK`. `views.py` is an imported module: a dev server
+  must be restarted to pick up a change to it (app.py reruns).
+
+**0.10.0a1** (2026-12-02): `next` carries version `0.10.0a1` — a GitHub
+pre-release only, **not on PyPI** (the maintainer's choice: the Streamlit
+app installs the checkout with `-e .`, so it needs no PyPI build). The
+second Streamlit Cloud app follows `next` (main file
+`web/streamlit_app_v7.py`; the maintainer creates and owns it). While the
+version is a pre-release (`constants._prerelease_kind`) the app says so:
+"(pre-release)" in the tab title, an amber rail badge, and a strip above
+the view bar linking to the stable app. Bump to `0.10.0a2` / `b1` / `rc1`
+in the same three places (pyproject, `__version__`,
+`codegen.GENERATOR_VERSION`); the label disappears at `0.10.0`.
+
+**0.10.0a2** (2026-12-03): the second GitHub pre-release on `next`, again
+**not on PyPI**: Privacy (#186), 🧭 Next steps with the start page and
+the per-view/per-window panels (#194, PRs #223–#225). Trap seen while
+cutting it: PRs that branch before a pre-release and merge after it add
+their CHANGELOG lines under the *dated* pre-release section (their anchor
+lines moved there); before cutting, check `[Unreleased]` is not empty and
+move what merged after the last tag into the new section. Creating the
+GitHub release can start `publish.yml`, whose upload waits at the `pypi`
+gate: for these pre-releases, do not approve it (cancel the run).
+
+**V7 launcher and concurrent sessions** (after 0.10.0a2): every browser
+session runs `web/streamlit_app_v7.py` in its own thread over one
+`sys.modules`. The #222 refresh dropped the `ucm_app` modules whenever one
+was unstamped — i.e. while another session was still importing them —
+giving `KeyError: 'ucm_app'` when two sessions started together. Now: only
+a *stamped* module can be stale, a purge waits (20 s at most) until no
+other run is active, and the shared state is a module in `sys.modules`
+(`_ucm_launcher_state`), since the launcher's globals are rebuilt on every
+run. `tests/test_v7_launcher.py` drives it with a fake package.
+
+**0.10.0a3** (2026-12-04): the third GitHub pre-release on `next`, again
+**not on PyPI**: the launcher fix (#227), the fixes from the V6→V7 parity
+audit (#228), the registry-driven Python export (#204, PR #229), wide logs
+converted on open with a saved layout (#183, PR #230) and the start page's
+"Did you know?" tips, read from the guide's catalogue (`web/ucm_app/tips.py`,
+PR #231).
+
+**0.10.0a4** (2026-12-04): the fourth GitHub pre-release on `next`, again
+**not on PyPI**, fixes only: the QA pass (#233: audit, mutation testing,
+a black-box review), six input-boundary bugs from an external review of
+0.10.0a3 (#234: CSV case ids read as text, wide-table name clashes, mixed
+time zones and sub-second stamps, repeated index labels in performer
+statistics, a fact table with a missing case id), and the launcher. The
+second deployment had shown "Running pm4py-ucm 0.10.0a2" under the a3
+app: `web/streamlit_app_v7.py` refreshed only `ucm_app` after a pull, so
+the server kept the library it had first imported. It now watches
+`ucm_app`, `pm4py_ucm` and `sessions` (`_PKGS`) and drops them together;
+a state left by a launcher with other roots (`state.roots`) is purged
+once, so no reboot is needed for the change itself. Left open from that
+review: the V6-project refusal in `web/sessions/schema.py` names the main
+hosted URL (wrong once that URL serves V7), `publish.yml` has no test
+gate, and CI never starts V7.
+
+**0.10.0rc1** (2026-12-05): the release candidate, a GitHub pre-release on
+`next`, again **not on PyPI**. Since a4: the three items left open above
+are closed (PR #236: the refusal names no hosted address, `publish.yml`
+has a `test` job the upload waits for, and the `v7-app` CI job installs
+`web/requirements.txt` and runs `tests/test_v7_smoke.py` through
+Streamlit's test harness); the view bar is green again on Streamlit 1.68,
+whose segmented control is a different element from 1.57's (`views.CSS`
+styles both; not checked in a browser when merged); `--check-targets` in
+the exported script and `check_targets` in the dashboards package (#165,
+PR #237); `complexity.screen_split` / `estimate_replay_split` and the V7
+gate and replay prompt per value under a split (#167, PR #238). Issues
+closed on `next` are closed by hand: `Closes #n` only fires on `main`.
+To test on the second deployment before the cut-over: upload and column
+mapping, a wide table through to the model, scenario simulation,
+dashboards, project save and reopen, model download, a split model, and
+a browser session left open across an update. Still as they were: CSV
+case ids `NA` / `null` are read as missing (pandas' list is per file),
+and the V6 app is not maintained. Next: the 0.10.0 cut-over (merge `next`
+into `main`, point the main app at V7, update both READMEs, deprecate
+V6, release on PyPI; closes #195).
+
+**0.10.0rc2** (2026-12-06): the second release candidate, a GitHub
+pre-release on `next`, again **not on PyPI**. **The cut-over waits until
+after 2026-12-13**: 0.9.7 and the main app stay live and unchanged while
+the ICPM demo paper is under review, and more 0.10 features may land on
+`next` before it. Since rc1:
+
+- **Privacy** (PR #240): every `st.cache_data` of the V7 app shares one
+  expiry, `_CACHE_TTL` from `web/ucm_app/hosting.py` (2 h on Streamlit
+  Community Cloud, none locally, `PM4PY_UCM_CACHE_TTL_MINUTES` on any
+  deployment), and each log uploader says where the log goes. A test that
+  executes a slice of the app's source must put `_CACHE_TTL` in its
+  namespace; a new cache without `ttl=_CACHE_TTL` fails
+  `tests/test_hosted_privacy.py`.
+- **Accessibility** (PR #241): `docs/accessibility.md` holds the audit
+  (axe-core and a keyboard pass), a comparison with commercial tools, what
+  is left and the statement, which is to be revised whenever a fix lands.
+  Dashboards have palettes (`data-palette`, `heat(u, dark, palette)`,
+  saved as the registry's `palette`); the model's heat-map has palettes
+  (`classic.HEAT_PALETTES`, carried as `"kind@palette"` in the heat
+  tuple's flag, app key `cfg_heat_palette`, registry parameter
+  `overlay_heat_palette`). The term is "colour-deficiency safe". Light
+  theme `primaryColor` is the garnet (`.streamlit/config.toml`,
+  `[theme.light]`); the app must be started from the repository root for
+  it to apply. The rail ends with the as-is line and links to the privacy
+  and accessibility pages.
+
+Left open by choice: activities and edges that explain themselves from
+the keyboard. Decided against (2026-12-10, #268): the model as a table. Not
+tested: a screen reader, the dark theme, Streamlit 1.68, a project saved
+with a palette and reopened in a browser. The BPMN file, the hand-over
+network and the session report keep the standard colours. To look at on
+the second deployment: the garnet buttons, the upload notice, the palette
+selects (dashboard header; *Performance overlay…*), and the foot of the
+rail.
+
+**0.10.0rc3** (2026-12-07): the third release candidate, a GitHub
+pre-release on `next`, **not on PyPI**. It completes **cost analysis**
+(issue #175, closed): the cost model (PR #244), the business calendar and
+the working clock (#245), the dashboards on it (#246), calendars per role
+and resource (#247), and what branches and scenarios cost (#248). And the
+**notebooks** (PR #249):
+
+- `demo/costs_tutorial.ipynb` is new; every public function of
+  `pm4py_ucm` is shown in some notebook except the three `view_*`
+  (desktop viewer), and all six notebooks were re-run on this version.
+- `tests/test_notebook_coverage.py` guards it: a public name no notebook's
+  code shows fails CI unless excused (the excuse list may only shrink), as
+  does a notebook missing from the READMEs, committed without outputs, or
+  carrying a local path in an output.
+- `tools/run_notebooks.py` executes them against the checkout (this
+  checkout first on the import path, outputs written back and scrubbed;
+  `--check`, `--scrub-only`). The release skill runs it before every
+  release and pre-release. The guard catches a missing *name*, not a
+  missing *feature*: read the changelog against the notebooks too.
+- Trap met while writing notebooks from shell heredocs: a `"\n"` inside
+  generated cell source became a real newline twice. Build cells in a
+  `.py` file (Write tool) or with `chr(92)`.
+
+`tools/release_check.py` now sorts pre-release tags properly (`a` < `b`
+< `rc` < the release); it used to call `v0.10.0a4` the latest tag.
+
+**0.10.0rc4** (2026-12-08): the fourth release candidate, a GitHub
+pre-release on `next`, **not on PyPI**. Fixes and browser tests only, from
+four rounds of external review (Codex) after rc3: PRs #251, #252, #253,
+#255, and the browser journeys (#254). The reports and the reviewers'
+hand-offs are untracked in the main checkout's `qa-reports/`. What changed
+for a user is at the top of the changelog section. Things to know:
+
+- **Opening a project resets what it does not set** (`restore_bound` and
+  `_apply_project_config`): a setting absent or null in the file goes back
+  to its default. `tests/test_v7_projects.py` (Streamlit's AppTest, run in
+  the `v7-app` CI job) opens projects in a row in the real app and reads
+  what Save would write; a guard there lists every value the Save gather
+  reads straight from session state and checks the restore seeds it.
+- **Each open action gets its own `project_loaded_id`**, the input of the
+  dashboards' restore token; V7 never set it before, and two projects on
+  one log shared a token (the second one's dashboards were never written).
+- **Table logs**: `_format_keeping_ids` (nested inside
+  `tables._format_csv_df`, because tests rebuild the loader from slices
+  cut between `def` names) hands the identifier columns to pm4py as
+  categories so `001` / `2026` are not parsed as dates; the case column is
+  re-read with `keep_default_na=False` (pandas 3.1 applies NA tokens
+  before converters); activity, role and resource are read as text; the
+  mapped source columns of case, activity and timestamp are dropped. The
+  exported reader mirrors all of it.
+- **Privacy**: identify identifiers by the mapping, never by equal values
+  (round 3's equality rule leaked numeric ids and broke drop/keep; round 4
+  removed it). A date-shifted bundle with a cost model ships its prices
+  (`CostModel.priced_in_log`) and needs `original_log=`; the calendar's
+  holidays move with the whole-log shift (`translate_calendar`), per-case
+  jitter makes working time a close approximation (the Privacy tab says
+  so).
+- **Working clock**: elapsed seconds across DST, counted from a fixed
+  anchor (`_DST_ANCHOR`), fractions of a second kept.
+- **Simulator**: dynamic stubs run every plug-in whose precondition holds
+  and rejoin on the exits taken (`_Join`); jUCMNav 10.0.8 runs only the
+  first, and is to follow (JUCMNAV/jUCMNavPlus#32). The headless jUCMNav
+  run is in `jUCMNav2026/jUCMNavPlus` (`mvn -B -o verify -pl
+  seg.jUCMNav,seg.jUCMNav.tests -Dtest=X -DfailIfNoTests=false`).
+- **Browser journeys** (`tests/browser`, docs/browser_testing.md): job
+  `browsers` (Chromium in new headless mode, Firefox, WebKit) on every PR;
+  `safari.yml` runs the real Safari on a macOS runner (by hand, on a PR
+  labelled `safari`, on a published release). Safari's driver cannot
+  upload through a file input (the request leaves the file out: 400
+  "Expected 1 file, but got 0"), so the test drops the file from the page.
+  The maintainer has no Mac or iOS device: CI is the only Safari.
+- `tests/conftest.py`: in CI, a test skipped for want of node fails.
+- Traps met: `pyflakes` is the linter installed here (flake8 and ruff are
+  not, and a `flake8 && ...` guard skipped the check silently); patch
+  scripts with backslashes must be written with the Write tool, not shell
+  heredocs; every `st.cache_data` needs `ttl=_CACHE_TTL`; the generated
+  script's helpers are a non-raw string (escape `\\x1f`).
+
+**State after rc4** (2026-12-08): `next` is at 0.10.0rc4 with no open
+pull request; `main` is at 0.9.7 and untouched since its release. PyPI
+has 0.9.7; every 0.10 tag is a GitHub pre-release whose publish run was
+cancelled. The non-functional items of the last assessment (security
+reporting route, accessibility of the narrow screen and of diagrams,
+tutorials, benchmarks, small-cohort policy, parity corpus) are for a
+separate session (the reviewer's `issues.csv`, 26 candidates). Open
+issues as after rc3. Next: the cut-over after 2026-12-13 (merge `next`
+into `main`, point the main app at V7, update both READMEs, deprecate V6,
+release 0.10.0 on PyPI). Nothing is to be merged into `main`, published
+to PyPI or pointed at V7 before that date.
+
+**State after rc7** (2026-12-13): `next` is at 0.10.0rc7, a GitHub
+pre-release; `main` is at 0.9.7 and untouched; PyPI has 0.9.7. rc7 is rc6
+plus #292 (the launcher refreshes the bridges after an update) and #303,
+the **in-app tutorial** (#293; its section is further up). #303 went
+through three review rounds by Codex on 2026-12-12, all answered in the
+changelog; the maintainer's intention is that the tutorial is **not for
+marking**, and review points that assume grading are declined
+(docs/tutorial.md says so). The same PR made the Organisation and
+Scenarios tables sort times and costs as numbers (they were text: a
+number shown in a table stays a number, formatted with a Styler), and
+changed the Next steps card *Look at the cases that do not fit* (below
+95 % of fitting cases, opens the Model view; `guide.FIT_TARGET`, shared
+with the tutorial). Traps learned: a bridge drawn directly in a dialog
+hides the whole dialog (the CSS hides the block around a bridge frame:
+wrap it in `st.container()`); a keyed widget in a dialog keeps its value
+after the dialog closes while it draws clear when reopened (give each
+opening its own key, `_save_open_n`); two instances of one bridge, or
+two tabs, can write stale state back (renders are ordered per session,
+and a reset is shared by the tabs through `sessionStorage`); never run
+the suites while editing files (27 false failures). Not checked: the
+tutorial's browser storage on the hosted deployment, and the balloons
+timing (changed by reasoning). Next: the cut-over, due after 2026-12-13.
+
+**State after rc6** (2026-12-10): `next` is at 0.10.0rc6, a GitHub
+pre-release; `main` is at 0.9.7 and untouched; PyPI has 0.9.7. rc6 is rc5
+plus five pull requests: #285 (three fixes to the export check, from a
+review of rc5), #286 (#268 decided against, in `docs/accessibility.md`),
+#288 (both overviews refreshed), #289 (**#282 fixed**, below) and #290
+(the Overviews links of the README go through a previewer until the
+cut-over: put them back then, see the note further down). No issue of the
+non-functional assessment is open. Next: the cut-over after 2026-12-13.
+
+**#282, a click lost just after a page appears** (fixed in #289). The
+browser sent the click and, in the same instant, a whole-app rerun request
+from one of the two invisible bridges reporting its value (recent projects
+after the start page shows, dashboards after a model shows). Streamlit's
+`runner.fastReruns` (default on; `AppSession.request_rerun`) stops the
+runner that holds the click, before its callback, and starts a new one
+from the second request only. Found with a probe on CI WebKit: 60 fresh
+sessions, one click each, every websocket frame decoded with
+`streamlit.proto` (9 stuck before, 0 after). What holds now, and must keep
+holding: a bridge with nothing to report sends nothing (`have`), both
+bridges are fragments, the recent fragment asks for the whole app when it
+finds `_opening` set, and the dashboards snapshot is this log's or nothing
+(`_dash_snapshot_fh`). Traps: fragments alone were not enough (Streamlit's
+page merges a click and a fragment's answer made in the same tick into one
+fragment-scoped request); a fragment adds an empty layout block that must
+be hidden with the frame; **any component that sets its value on its own,
+on mount or on a timer, can cost a click**. Left open: a browser that
+already holds recent projects or dashboards still gets one answer after
+the page shows, and a click on a button other than a log opener in that
+same tick can still be lost. The journeys keep their retries. The real
+Safari did not run on #289 (no macOS runner was assigned, twice; the
+maintainer suspects the macOS budget is spent): if the Safari job of a
+release is cancelled with no step run, that is why.
+
+**State after rc5** (2026-12-10): `next` is at 0.10.0rc5, a GitHub
+pre-release; `main` is at 0.9.7 and untouched; PyPI has 0.9.7. rc5 is
+rc4 plus twelve pull requests (#272–#283): the non-functional assessment
+of rc3 (issues #259–#271), the review of the result at 65b4089 (below),
+and what they turned up. **#268**, the model as a table, was closed as
+not planned on 2026-12-10 (the reasoning is in `docs/accessibility.md`
+§5: do not reopen it as "the one accessibility gap left" without new
+arguments). Open then: **#282** (a WebKit session that ignores clicks on
+the start page), fixed in rc6, above.
+First runs to check after this release: `constraints.yml` (the asset on
+the release) and the Safari journeys with the retry added in #274 and
+#281. Both overviews in `docs/` were refreshed for rc5 on 2026-12-10 (the
+architecture page shows `parity.yml`, `constraints.yml`, the benchmark and
+the export check; the goal model drops the papers and presentations,
+uses the four jUCMNav contribution labels, is laid out wider, and its
+graphs are interactive; every box of the architecture diagrams links to
+its source). Next:
+the cut-over after 2026-12-13, as stated for rc4; nothing is to be merged
+into `main`, published to PyPI or pointed at V7 before that date.
+**At the cut-over**, put the two Overviews links of `README.md` back to
+`https://processmining-uottawa.github.io/pm4py-ucm/architecture/` and
+`.../goals/` and drop the previewer sentence there and in
+`docs/README.md`: since 2026-12-10 they point at htmlpreview.github.io, which
+shows the pages of `next`, because the docs workflow publishes from
+`main` only.
+
+**Review of 0.10.0rc5** (2026-12-10, three probes, all valid; the file
+is in `qa-reports/2026-12-10-rc5-followup/`). Two were side effects of the
+round before, worth remembering as a pair: making a single value "a group,
+not free text" silenced a lone sentence at k = 1 (now `_reads_like_prose`),
+and dropping rows without a case id from group support also dropped
+their values from the inventory (now `reindex(shipped, fill_value=0)`).
+**A fix to one rule of `export_check` needs the other rules' tests run on
+the same tiny inputs.** The third: `_bundle_check_memo` is keyed by the
+bundle's hash, the threshold, the cost columns AND the privacy settings.
+
+**Review of `next` at 65b4089** (2026-12-10; the reviewer's files are in
+`qa-reports/`, untracked). Thirteen of fourteen findings fixed, see the
+changelog. What to carry forward:
+- **A source column keeps its name only if the mapping writes it**
+  (`written` in `tables._format_csv_df`, mirrored in the exported
+  reader): "canonical name" alone is not a reason to keep a mapped
+  source column. The parity fixture `case_id_under_another_columns_name`
+  holds app, bundle and script to it.
+- **Describe a file from the frame it is written from.** The bundle's
+  check read the privacy step's output, not the bundle's log
+  (`sessions.privacy.bundle_log` is that frame now; the Save window keeps
+  the report for the bundle at hand in `_bundle_check_memo`, keyed by the
+  bundle's hash).
+- **A kept-open Save… must give way to any window opened later in the
+  run**: today that is only the guide (`_guide_requested`, checked just
+  before the Save draw site). A new window drawn after that site needs
+  the same line.
+- `export_check`: settings that omit a flag take `pseudonymise`'s
+  defaults; rows without a case id support no group; `n_cases` counts
+  cases.
+- **Declined:** branch-relative notebook links in the README (PyPI
+  renders it).
+- **Open, cause unknown:** the WebKit session that ignores clicks on the
+  start page (#282). The journeys' reload after three lost clicks
+  is a workaround, not a fix; the reviewer asks that a fix be verified
+  without it.
+- The reviewer's tests read files with the platform's default encoding
+  and one reads `proto.title` of a dialog: on Windows / Streamlit 1.57
+  three of them fail for those reasons, not for the code (`PYTHONUTF8=1`
+  clears two).
+
+**The diagram in the first screen** (2026-12-09, #269). The Model
+view's paragraph lives in `_VIEW_ABOUT["Model"]`, shown as the help of the
+counts line (`st.markdown(html, help=…)` after a raw HTML block prints a
+literal `:help[]`, so the heading itself cannot carry it). The mining
+status is drawn in `_mine_status_slot` (an `st.empty()`) and cleared on
+success. `_fit_note` has a one-line form for the usual case. The phone
+rule for the toolbar sits BEFORE the `@container (max-width: 760px)`
+block: `tests/test_accessibility.py` slices from that block and refuses a
+`display: none` in it. `test_the_diagram_starts_in_the_first_screen`
+(browser journeys) measures the diagram frame's top at three sizes; to
+measure by hand, the same lines in a temporary test print the numbers.
+
+**Notes beside a comparison** (2026-12-09, #263).
+`ucm_app/compare.py` (`comparison_notes`, pure): the Compare tab shows
+its lines under the cards, a side with fewer cases than `_min_group()`
+(the project's *Smallest group*, shared with the export check) and the
+working clock. Said only when it applies: the maintainer declined a
+standing disclaimer in the footer earlier. The inventory found case
+counts already shown everywhere else; a segmented dashboard widget shows
+them in its tooltips only. To exercise the Compare tab in AppTest: a
+project with `family_attrs` and `active_view` "Family" auto-mines the
+family on the second run, then set `family_tab` to the Compare label
+(`tests/test_v7_projects.py`).
+
+**Pinned actions and a constraints file** (2026-12-09, #270). Workflow
+actions are pinned by commit with the tag in a comment; to update one,
+resolve the new tag (`gh api repos/<owner>/<repo>/commits/<tag> -q .sha`)
+and change both. `constraints.yml` runs on a published release (attaches
+`constraints-<version>.txt`) and by hand (artifact only). It could not be
+run before its first release: check the asset on the release after it is
+published, and read the run if it is missing.
+
+**Exercises in the notebooks** (2026-12-09, #267). Seventeen, as cells
+whose ids start with `ex-<notebook>-<n>`: `-q` (markdown, the answer in a
+`<details>` block), `-setup` (the tiny log, visible), `-answer` (code,
+`jupyter.source_hidden` and the tag `answer`: it asserts the answer, so
+`tools/run_notebooks.py` fails when a change alters one). Their variables
+are prefixed (`ex1`, `ex_two`, …) so that they shadow nothing the
+notebook uses. The maintainer asked for: more in the main tutorial, on
+decomposition, performers, hand-over, filtering and pruning; answers in a
+collapsed cell; no open questions. Facts the exercises rest on, checked
+against the code: a duration target is in days; hand-overs are counted
+along the model, not along each case's order; `min_support` leaves an
+activity unbound rather than giving it to the nearest performer.
+`tests/test_notebook_coverage.py` holds the cells' structure.
+
+**The benchmark** (2026-12-09, #266). `tools/benchmark.py`: synthetic
+logs by shape (`SHAPES`), each run in a fresh process (`--worker`), the
+stages being the generated pipeline's own functions plus
+`export_check` and `pseudonymised_bundle`; rows to a CSV, `--baseline`
+for ratios. Reference: `docs/benchmark-reference.csv`, described in
+`docs/miner_performance.md` §7. Run-to-run noise on the maintainer's
+machine: up to 30 % on a stage, so do not read small ratios.
+`tests/test_benchmark_tool.py` holds the tool (one 30-case run), not the
+figures. It measures no concurrency, no Streamlit overhead and no energy.
+
+**The parity corpus** (2026-12-09, #265). `tests/test_parity.py` +
+`tests/parity/` (`corpus.py` the fixtures, `run.py` the three runners):
+each fixture through the app (AppTest running `app.py` with `runpy`, its
+globals read for the filtered log, `mined["jucm"]` and `_ft`), through the
+bundle the app's Save window offers (captured by patching
+`download_button`, both the `DeltaGenerator` method and `st.`'s own bound
+copy), and through the generated script (its own `read_log`,
+`apply_log_filters`, `run_model`, `run_dashboards`, in a subprocess with
+`PYTHONPATH` on the checkout). When a boundary bug is fixed, add its
+fixture there. Three mutations were tried and caught (script seed,
+script day-first, prices not frozen in a bundle). Found by it and left
+as written-down differences (`corpus.KNOWN`): the
+behavioural-variant attribute (always in the app, on demand in the
+script), and representation only (timestamp resolution per reader,
+string dtype, case order of a bundle's log). It also found the
+dashboard page's log name differing (file name in the app, stem in the
+script): the maintainer chose the stem, and `_fact_table` now passes it.
+The corpus is **off by default** (`PM4PY_UCM_PARITY_TESTS=1`, about three
+minutes) and runs in `parity.yml` before a release (by hand, label
+`parity`, on a published release), by the maintainer's decision. Not covered: family models
+and scenario synthesis (computed on a click in their views).
+
+**The Save… window stays open** (2026-12-09, PR #274). `_SAVE_OPEN`
+(`_save_open`) is set by `_save_dialog` and cleared by Close, by
+`_save_dismissed` (the dialog's `on_dismiss`) and by a guide button that
+leaves the window (`_guide_inline`); the draw site reopens the window
+while it is set. If another window was already opened in that run,
+Streamlit raises on the second one: `_save_dialog(requested=False)` drops
+the flag and swallows that one error. The other windows are still drawn
+only in the run that asks for them. Trap: after a button whose handler
+calls `st.rerun()` inside a dialog, AppTest keeps a stale copy of the
+dialog and the next `run()` raises on its widgets: check session state
+and end the test there.
+
+**Non-functional assessment, triaged** (2026-12-09). The 27 candidates
+became issues #259–#271; the institutional ones (deployment profile,
+retention rehearsal, concurrency, governance) and the studies with people
+were left out by decision. Done: #259–#262 (PR #272: SECURITY.md and
+private vulnerability reporting, the narrow toolbar's names, picture
+alternatives, README route, sample questions) and **#264, the export
+check** (`pm4py_ucm.util.privacy.export_check`, cached as
+`logdata._export_check`, shown by `_export_check_line` /
+`_export_check_details` in `_save_window`). The maintainer's scope for
+privacy: exporting a log after pseudonymising and filtering it, not
+end-to-end handling of a raw log. His decisions on the check: it is opt-in
+(the Save window's toggle, session key `_export_check_on`, off by default,
+nothing computed until then; the exported script runs it only behind the
+privacy step); it only informs (no gate on a download); k is the project setting
+`privacy_min_group` (`cfg_privacy_min_group`, edited in the Privacy tab
+through the filter window's draft, `_FW_MIN_GROUP`; not in the filter spec,
+so changing it re-mines nothing); the bundle keeps the whole log behind the
+privacy step and its check says so; combinations of attributes are not
+checked in this version. Treatments are read from the settings, never from
+values (the lesson of #255). Open: #263 (a caveat for small groups in the
+app), #265 parity corpus, #266 benchmark, #267 tutorials, #268 model as a
+table, #269, #270, #271. Trap: two golden tests ran the generated script
+against whichever `pm4py_ucm` was installed; they now set `PYTHONPATH` to
+the checkout (`_THIS_CHECKOUT`).
+
+**Two overviews in `docs/`, and two guards** (2026-12-09, PR #257, merged
+into `next` as f09e952; the maintainer asked for HTML pages, not Markdown,
+and kept the GRL figures drawn by the generator rather than jUCMNav's
+image export, whose layout he finds worse):
+
+- `docs/architecture/index.html` is a dated overview of the whole system in
+  six diagrams (context, the library's five layers, the flow of a log
+  through them, the V7 app, the dashboards' two engines, delivery) plus a
+  status table that compares the code with the recorded intent.
+  `tools/architecture_page.py` generates it from a diagram specification
+  (boxes, groups and labelled edges on a grid, in the script itself) and
+  writes each figure as a standalone SVG under `figures/`. A refactoring is
+  reflected by editing the specification and re-running; `--check` says
+  whether a regeneration is needed. The page names the commits it
+  describes in `STATE` at the top of the script: update them, and the
+  status table, when the picture changes, in particular at the cut-over.
+- `docs/goals/PM4Py-UCM-goals.jucm` is a GRL model of the project's goals:
+  five actors (maintainer and researcher, process analyst, developer and
+  modeller, development team, the system), 104 intentional elements
+  decomposed AND/OR, 193 links, six GRL graphs, one evaluation strategy
+  for the status at 0.10.0rc4 (built 100, partial 50, planned 0, tabled
+  -25). **The `.jucm` is the source of truth**: edit it in jUCMNav (it
+  loads in jUCMNav 10; checked headless), then run `tools/goals_page.py`,
+  which renders `docs/goals/index.html` and the figures from the
+  coordinates stored in the file, so moving nodes in jUCMNav moves them on
+  the page. The generator relies on two conventions inside the file: an
+  element's `description` ends with `(Explicit goal.)` or `(Implicit
+  goal.)`, preceded by `Source: ...` and, for a task, `Status: built |
+  partial | planned | tabled.`; and the first strategy is the status
+  strategy. Keep them when adding an element. The pm4py-ucm importer does
+  not read the GRL part; the script parses the XML itself.
+- `tests/test_architecture_layers.py` computes the package's import graph
+  with `ast` and freezes the **ten imports that run against the layer
+  order** facade > algo > visualization > objects > util, in three groups:
+  layout and the BPMN exporter borrowing from rendering (by design),
+  rendering reading analysis results (`svg` and `handover` import
+  `algo.performance`, `algo.cost`, `algo.handover`), and three modules
+  importing the facade from below (`families.report`, the BPMN exporter,
+  `complexity`). A new upward import fails the suite until it is removed
+  or added to the list and explained on the architecture page.
+- `tests/test_docs_pages.py` checks the goal model the way jUCMNav reads it
+  (unique ids, `nextGlobalID` = max + 1, every `//@...` reference
+  resolving, each link listed on both of its elements) and runs both
+  generators with `--check`, so a stale page fails CI. Trap met on the way:
+  an escaped quote inside an f-string expression is a syntax error on
+  Python 3.10 and 3.11 and only fails in those CI jobs.
+- `docs.yml` copies both folders into the Pages artifact beside the pdoc
+  output, so they are served at `/architecture/` and `/goals/` under the
+  documentation site; GitHub shows HTML files as source in a tree view,
+  which is why the READMEs link to the Pages addresses. Those addresses
+  resolve only once this reaches `main`, since `docs.yml` builds from
+  `main`. `docs/README.md` gained the "Overview" kind and an Overviews
+  section; `CONTRIBUTING.md` has the two new rules.
+- `tests/gen_readme.py` now handles tests in subfolders (`tests/browser`
+  had broken it, so `tests/README.md` had not been regenerated since PR
+  #254); run it after adding a test, as before.
+- **Revision of 2026-12-10** (the maintainer's review of the first
+  version): the goal model describes the tool only, papers and
+  presentations are out of its scope; contributions use the four jUCMNav
+  labels (Make ++, Help +, Hurt -, Break --), never SomePositive or
+  SomeNegative; the drawing follows jUCMNav's notation (cloud, rounded
+  rectangle, hexagon; a bar at the child end of a decomposition and the
+  AND / OR word once per parent; the contribution label at the
+  arrowhead); the graphs were widened (205 px columns, 170 px rows, the
+  rows ordered by a barycentre pass) and every element sits inside its
+  own actor's boundary; the figures are interactive (click an element to
+  see what it is directly linked to, hover for its description; the same
+  script is embedded in the standalone SVGs). In the architecture
+  diagrams every box is a link that opens the module, document, workflow
+  or site it stands for in a new tab. The maintainer prefers the
+  generator's GRL figures to jUCMNav's image export (worse layout), and
+  HTML pages to Markdown for these overviews.
+---
 
 **0.9.7 is released.** Two features and one sidebar change: the
 **split advisor** (issue #167; PR #181 — `suggest_splits` /
@@ -1132,6 +2530,26 @@ Carried forward because each one bit during development:
 - Docs-only merges can skip CI with `[skip ci]` in the **merge commit** subject
   (`gh pr merge --subject`). It skips every workflow for that push, including
   the pdoc deploy.
+- **A script run from outside the repository imports the installed
+  `pm4py_ucm`, not the worktree's.** The editable install points at the
+  main checkout, which is on `main`. A render script in a scratch folder
+  drew the old colours until it was run with `PYTHONPATH` set to the
+  worktree; pytest and the V7 launcher put the right folder first by
+  themselves.
+- **Every `st.cache_data` takes `ttl=_CACHE_TTL`** (rc2). A test that
+  executes a slice of the app's source needs `_CACHE_TTL` in its
+  namespace, or the slice fails with a `NameError` at the first decorator.
+- **The app's theme colour comes from `.streamlit/config.toml` in the
+  folder Streamlit is started from.** Started elsewhere, the app runs but
+  keeps Streamlit's red.
+- **Scanning the app for accessibility**: axe-core injected through
+  Playwright with `channel="msedge"` (Playwright's own browsers are not
+  installed on the maintainer's machine), into the page *and every
+  frame*; the model viewer and the dashboards are frames, and a scan of
+  the page alone reports nothing about them.
+- **Windows may refuse to delete a removed worktree's folder**
+  ("Permission denied") although git has dropped it. The folder is left
+  empty; `rmdir` clears it later.
 - **This repository does not allow GitHub auto-merge** ("Auto merge is not
   allowed for this repository"). To merge once CI is green, chain it:
   `gh pr checks <n> --watch --fail-fast && gh pr merge <n> --merge
@@ -1193,11 +2611,30 @@ B. **One decision is the maintainer's.** `docs/ai_insights.md` §3 specifies
    *external* LLM fed an exported brief (`dashboard_suggestions.md` §3).
    The two documents now flag the conflict instead of hiding it.
 
+000. **Accessibility, next steps** (`docs/accessibility.md` §5; the
+   maintainer chose not to build the first two for rc2):
+   - ~~The model as a table or an outline.~~ Decided against on
+     2026-12-10 (#268): faithful is not readable at the size of real
+     maps, readable is not faithful. `docs/accessibility.md` §5 has the
+     reasoning; the statement names the tables that exist instead.
+   - **Activities and edges focusable in the viewer**, with their
+     explanation on focus, and the dynamic-stub picker from the keyboard.
+     Today only stub links take the focus.
+   - The heat-map palette in the BPMN file and the hand-over network, and
+     the dashboard palette in the session report and in the exported
+     script's `--check-targets` page.
+   - A screen-reader pass, the dark theme, Streamlit 1.68, and reordering
+     dashboard widgets without dragging: none was tested.
+   - Whether the hosted research app counts as a university website under
+     Ontario's AODA is a question for the university, not for the code.
+
 00. **Split model, next steps** (none built):
    - **Scenarios per value.** The Scenarios view and simulation assume one
      tree; on a mixed log they run on the unreadable whole-log model. The
      maintainer said "not now".
-   - **The cost screen and the replay estimate ignore the split.**
+   - ~~The cost screen and the replay estimate ignore the split.~~ Done
+     in 0.10.0rc1 (#167, PR #238): `complexity.screen_split` and
+     `estimate_replay_split`, used by the V7 gate and replay prompt.
    - **The decomposition cap is not hard.** `_enforce_cap` only cuts
      subtrees at or above `min_leaves_to_decompose`, and a wide operator
      with only leaf children has nothing to cut: on the mixed log "auto"

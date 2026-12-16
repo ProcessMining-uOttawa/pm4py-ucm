@@ -11,8 +11,9 @@ Public surface:
 * io — :func:`dumps`, :func:`loads`, :func:`save_settings`,
   :func:`save_bundle`, :func:`load`.
 * registry — the persisted-parameter registry (:data:`REGISTRY`) with
-  :func:`collect`, :func:`param_ids` and :func:`defaults`. Restoring is the
-  app's job (``_apply_project_config``).
+  :func:`collect`, :func:`param_ids` and :func:`defaults`, and the
+  generic :func:`gather_bound` / :func:`restore_bound` for the parameters
+  bound to one widget; the rest are the app's (``_apply_project_config``).
 * dashboards — :func:`wrap_registry` / :func:`unwrap_registry`, the versioned
   envelope for the browser-island dashboards a project carries (§11); the
   Streamlit-side transport lives in ``web/dashboards_bridge``.
@@ -24,7 +25,15 @@ from __future__ import annotations
 from .codegen import generate_notebook, generate_script
 from .dashboards import BRIDGE_VERSION, unwrap_registry, wrap_registry
 from .io import dumps, load, loads, save_bundle, save_settings
-from .registry import REGISTRY, Param, collect, defaults, param_ids
+from .registry import (
+    REGISTRY,
+    Param,
+    collect,
+    defaults,
+    gather_bound,
+    param_ids,
+    restore_bound,
+)
 from .schema import (
     FORMAT,
     SCHEMA_VERSION,
@@ -44,6 +53,8 @@ __all__ = [
     "collect",
     "defaults",
     "param_ids",
+    "gather_bound",
+    "restore_bound",
     "generate_script",
     "generate_notebook",
     "dumps",

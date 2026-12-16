@@ -1,0 +1,81 @@
+name: constraints
+
+# Records the exact package versions a release was tested with (#270), so
+# that whoever installs that release later can get the same set:
+#
+#     pip install -c constraints-<version>.txt -r web/requirements.txt
+#
+# web/requirements.txt admits ranges (streamlit>=1.57,<2, pm4py>=2.7), and
+# a deployment rebuilt a year on would resolve them differently. This job
+# installs what the deployment installs, runs the app's start-up tests on
+# that set, and attaches `pip freeze` to the release, headed by the Python
+# and Graphviz versions of the build.
+#
+#   - when a release (or pre-release) is published: the file is attached
+#     to it;
+#   - by hand (Actions > constraints > Run workflow): the file is kept as
+#     a workflow artifact, to look at before a release.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  constraints:
+    name: Tested versions of this release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write        # to attach the file to the release
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Install Graphviz binary
+        run: sudo apt-get update && sudo apt-get install -y graphviz
+
+      - name: Install the deployment's requirements
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r web/requirements.txt pytest
+
+      - name: Start the app on these versions
+        run: pytest -q --tb=short tests/test_v7_smoke.py tests/test_v7_launcher.py
+
+      - name: Write the constraints file
+        run: |
+          name="constraints-${GITHUB_REF_NAME#v}.txt"
+          name="${name//\//-}"
+          {
+            echo "# pm4py-ucm ${GITHUB_REF_NAME}: the versions its web app was tested with."
+            echo "# Commit ${GITHUB_SHA}, $(date -u +%Y-%m-%d)."
+            echo "# $(python --version), $(uname -sm), Graphviz: $(dot -V 2>&1)."
+            echo "# The app's start-up tests passed on this set (tests/test_v7_smoke.py)."
+            echo "#"
+            echo "# Use:  pip install -c ${name} -r web/requirements.txt"
+            echo "# Graphviz itself is a system package, not installed by pip."
+            python -m pip freeze --exclude-editable --exclude pytest
+          } > "$name"
+          echo "CONSTRAINTS=$name" >> "$GITHUB_ENV"
+          head -n 12 "$name"
+
+      - name: Keep the file as a workflow artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: constraints
+          path: ${{ env.CONSTRAINTS }}
+          if-no-files-found: error
+
+      - name: Attach the file to the release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" "$CONSTRAINTS" --clobber

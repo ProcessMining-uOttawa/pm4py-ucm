@@ -1,7 +1,8 @@
 # Sessions & projects — save, share, resume
 
-**Status:** design note, built (0.7.1; `web/sessions/`, the app's **Project**
-group in the rail). It describes the feature as it stands and why it was
+**Status:** design note, built (0.7.1; `web/sessions/`; in V7 the app's
+**Open…** and **Save…** windows, before them the **Project** group in the
+rail). It describes the feature as it stands and why it was
 shaped this way. The registry (§5), its drift guards (§6) and the maintenance
 checklist (§17) are held to the code by `tests/test_sessions_registry.py`.
 
@@ -83,22 +84,52 @@ class Param:
                           # | "csv" | "scenarios" | "simulation" | "family"
                           # | "compare" | "view"
     default: Any = None   # value when absent from a file
+    widget: str = None    # session key of the widget that edits it
+    bind: str = "custom"  # "key" | "sticky" | "slot" | "custom" (§7)
+    to_widget: Callable = None    # project value -> widget value (restore)
+    from_widget: Callable = None  # widget value -> project value (save)
+    widgets: tuple = ()   # other controls feeding a custom parameter
 ```
 
-The registry is value-oriented: it knows *what* is stored, not how to read or
-seed a widget. The app gathers the current settings into a `{id: value}`
-mapping (`_proj_values`) and calls `collect(values)`, which returns the
-JSON-safe `config` block and **raises `KeyError`** on an id that is not
-registered or a registered id that is missing. Restoring is the app's
-`_apply_project_config(cfg, file_hash, csv_columns)`, which seeds
-`st.session_state` for each id present in the file and leaves the widget
-default otherwise. (The design sketched per-parameter `get` / `apply` callables on `Param`;
-what was built keeps `Param` declarative and leaves the Streamlit-specific
-reading and seeding in the app, with §6's guards tying the two together, so
-the package stays free of Streamlit and the code exporter can read it.)
+Most settings are one widget, so their `Param` says which widget and how a
+restore reaches it (issue #174):
 
-`param_ids()` lists the ids and `defaults()` gives the `{id: default}`
-mapping.
+```python
+Param("family_bins", "family", 4, "cfg_family_bins", "sticky", _int, _int),
+```
+
+`bind` follows the widget kinds of §7: `"key"` writes the widget key (a
+sidebar widget that passes no `value=`); `"sticky"` writes the `_keep::`
+mirror and drops the live key (a main-area widget wrapped in `_sticky`);
+`"slot"` writes the one-shot restore slot read by `_rv`, and drops the key
+and the mirror (a widget that passes `value=`). `to_widget` may reject a
+value (return `None` or raise `ValueError` / `TypeError`), which leaves the
+widget at its default: the Simulation mode rejects anything but its two
+identifiers, and an empty A/B pick is ignored.
+
+Two Streamlit-free functions carry every bound parameter, on a plain state
+mapping: `gather_bound(state, slot)` reads the live key, else the mirror,
+else a restore slot not yet consumed, else the default; and
+`restore_bound(cfg, state, slot)` writes the way `bind` says. The app's
+gather (`_proj_values`) splices `gather_bound` in and adds the **custom**
+parameters by hand; `collect(values)` returns the JSON-safe `config` block
+and **raises `KeyError`** on an id that is not registered or a registered
+id that is missing. Restoring is the app's
+`_apply_project_config(cfg, file_hash, csv_columns)`, which calls
+`restore_bound` and then seeds the custom parameters.
+
+The custom parameters (`bind="custom"`) are those that need more than one
+key: `decomposition` (a dropdown plus Custom fields), the three
+`prune_*` (a toggle derived from two thresholds, a percentage on screen),
+`resource_attribute` (a choice plus a free-text field), `handover_mined`
+(a flag keyed by the log), `cost_columns` (clamped to the log), the five
+`overlay_*` (keyed by the log, staged and applied copies), `filter_spec`,
+`csv_columns`, and the three Family ones (`family_attrs`,
+`family_include_values`, `family_dedup`). They keep their `widget` so the
+widget guard (§17) can map their controls.
+
+`param_ids()` lists the ids, `defaults()` gives the `{id: default}`
+mapping, and `bound()` the bound parameters.
 
 Example entries — **not a catalogue**; the registry is the list:
 
@@ -135,13 +166,48 @@ Example entries — **not a catalogue**; the registry is the list:
   columns as chosen (`null` in a project saved before the user touched
   them, which lets the detection run; `[]` is none) and the currency
   label. The exported script carries them as `COST_COLUMNS` / `CURRENCY`.
+- `cost_model` — the **Cost model…** window (#175 stage 1): `null`, or
+  `CostModel.to_dict()`: `source` (`"log"`, `"model"` or `"both"`),
+  `currency`, `role_column`, `resource_column`, `working_hours` (`null` =
+  24/7, else `days` 0–6, `start`, `end`, `timezone`) and `rows`, each
+  `[kind, name, rate_per_hour, fixed_cost, working_hours, valid_from]`,
+  the rate CSV's columns. The filter spec never carries it (the app adds
+  it to the spec it computes with, not to the one it saves). A bundle
+  with pseudonymised performers carries the model with their pseudonyms.
+  The exported script carries it as `COST_MODEL`. Its `hours` is `"24/7"`
+  or `"calendar"` (priced on `business_calendar`; a stage-1 model with
+  its own `working_hours` and no `hours` reads as `"calendar"`).
+- `business_calendar` / `clock` — the **Business calendar…** window and
+  the rail's *Durations* switch (#175 stage 2): `null` or
+  `BusinessCalendar.to_dict()` (`week` {weekday: [[start, end], …]},
+  `holidays` [[first, last, name], …], `timezone`; with calendars per
+  role and resource also `shifts` {name: {week, holidays}}, `assign`
+  [[role|resource, name, calendar], …], `role_column`, `resource_column`;
+  `process_holidays` only when false), and `"wall"` or `"working"`. The exported script carries them as `BUSINESS_CALENDAR` /
+  `CLOCK`.
+- `permissions` — the **Authorisation…** window (#349): `null`, or
+  `Permissions.to_dict()`: `{"rows": [[activity, kind, name, permitted],
+  …], "checked": [activity, …]}` with `kind` `"role"` or `"resource"`
+  and `permitted` the row's box; `checked` lists every activity of the
+  table, and stays when its last row goes. A project written before
+  these (rows of three, no `checked`) loads with every row permitted and
+  its rows' activities checked. A bundle with pseudonymised performers
+  carries them with their pseudonyms, leaves out the rows that name
+  someone the protected log does not hold (counted with the rates in the
+  Save window), keeps their activities checked and records the count as
+  `left_out`. The exported script carries them as `PERMISSIONS`. See
+  [`metrics.md` §12](metrics.md).
+- `privacy_min_group` — the export check's smallest group (5): values and
+  variants shared by fewer cases are flagged in **Save…**
+  ([`privacy.md`](privacy.md)). Not a filter: it changes no result.
 - `handover_mined` / `handover_colour` / `handover_min_count` — the
-  **Hand-over of work** section of the Model view: whether the network was
+  **Organisation** view's hand-over network (the Model view's section before
+  V7): whether the network was
   mined in the session (a resumed project with `true` mines it again
   without a click), what its edges are coloured by (`"count"`, `"delay"`
   or `"cost"`; a project saved by the earlier boolean `handover_heatmap`
-  is still read, `true` meaning `"delay"`) and the "hide hand-offs
-  below" threshold. The two picture settings are sticky main-area widgets
+  is still read, `true` meaning `"delay"`) and the "show hand-offs
+  from" threshold. The two picture settings are sticky main-area widgets
   (§7), restored through their mirrors. The exported script carries them
   as `HANDOVER_MINED` / `HANDOVER_HEATMAP` / `HANDOVER_MIN_COUNT` and
   reproduces the picture in `run_handover`; a dashboard's pinned network
@@ -158,8 +224,14 @@ Example entries — **not a catalogue**; the registry is the list:
   pairs (`activity_ranks`, `exclude_activities`, `attr_expr`, `duration_pct`,
   `variant_ranks`, `variant_cap`, `activity_cap`, `time_from`, `time_to`,
   `time_mode`, `rename_map`). Storing the semantic spec (not raw widget
-  positions) is robust; `_apply_filter_spec_to_state` reverse-seeds the
-  filter widgets from it. Note `rename_map` lives here.
+  positions) is robust; `_apply_filter_spec_to_state` restores it — since
+  V7 (#190) into the *Filter the log…* window's committed filters
+  (`flt_committed`, a plain session dict, through `filterwin.coerce`), the
+  rename map and the two caps. Note `rename_map` lives here. `time_mode` is
+  one of `pm4py_ucm.util.timing.TIME_MODES`: `traces_contained`,
+  `traces_intersecting` (the default), and since #190 `case_started`,
+  `case_completed` and `events` (trim); an unknown value falls back to the
+  default.
 
   `variant_cap` and `activity_cap` are V6's two **one-click reductions** from
   the cost screen, and both follow one rule: *a one-click reduction records
@@ -200,8 +272,8 @@ Example entries — **not a catalogue**; the registry is the list:
   or drop one: the A/B selectboxes clamp an unknown name to their default and
   the Coverage picks are filtered, so a stale selection degrades instead of
   silently highlighting a different scenario. All four are main-area widgets
-  in a view that is usually *not* the active one on load, so they save through
-  `_sticky_get` and restore through `_sticky_seed` (§7).
+  in a view that is usually *not* the active one on load, so they are
+  `bind="sticky"`: saved from, and restored into, the `_keep::` mirror (§7).
 - `compare_a` / `compare_b` — the two selected family members (Process A /
   Process B), stored by cell label. These reference *family cells*, so they
   only mean anything once the family is re-mined; they are applied
@@ -224,18 +296,21 @@ against drift. `collect()` enforces it at run time (an unknown or missing id
 raises), and three static guards in `tests/test_sessions_registry.py` keep
 both *directions* honest by parsing the deployed app without running it:
 
-* the **save** side — the app's `_proj_values` gather dict must have exactly the
-  registered ids;
-* the **restore** side — every registered id must be referenced where a loaded
-  project is applied (`_apply_project_config`), so a Param can't be saved yet
-  silently never restored;
+* the **save** side — the app's `_proj_values` gather dict must splice in
+  `gather_bound` and hold exactly the custom ids by hand (a bound id gathered
+  twice fails too);
+* the **restore** side — `_apply_project_config` must call `restore_bound`,
+  and every custom id must be referenced there, so a Param can't be saved
+  yet silently never restored;
 * the **filter sub-keys** — the reverse-map `_apply_filter_spec_to_state` must
   restore every key the transform `_apply_log_filters` reads (these live *inside*
   `filter_spec`, so the registry guard alone would miss a new one — e.g. the
   cycle-time `duration_pct` band).
 
 The same file spells out one value per id (`FULL_VALUES`), so a change to the
-persisted set is a conscious edit there too, and
+persisted set is a conscious edit there too;
+`tests/test_registry_binding.py` restores and gathers that full project
+through the generic path and back through a file; and
 `tests/test_release_consistency.py` fails when this document or
 [`code_export.md`](code_export.md) names a parameter that has been removed.
 
@@ -255,13 +330,18 @@ Two Streamlit behaviours shape how values are read and seeded:
 
 - **Main-area widgets lose their state when their view is not rendered.**
   The Family, Compare and Simulation controls therefore keep a durable
-  `_keep::<key>` mirror (`_sticky`). The gather reads it with `_sticky_get`
-  — the Save UI is in the sidebar and runs on every view — and a restore
-  writes it with `_sticky_seed`, because the raw widget key would be
-  discarded before the view is ever opened.
+  `_keep::<key>` mirror (`_sticky`). The gather reads it when the live key
+  is gone — the Save UI is in the sidebar and runs on every view — and a
+  restore writes it (and drops any live key), because the raw widget key
+  would be discarded before the view is ever opened. For a bound parameter
+  that is `bind="sticky"` (§5); custom code uses `_sticky_get` and
+  `_sticky_seed`.
 - **A widget that passes `value=` / `index=` cannot also have its key
   pre-set.** Those restore through a one-shot slot (`_project_restore`, read
-  with `_rv`), consumed the first time the widget renders.
+  with `_rv`), consumed the first time the widget renders: `bind="slot"`.
+  The restore also drops the key and any mirror left by an earlier project,
+  which would otherwise win over the slot, and a save made before the
+  widget renders reads the slot.
 
 ## 8. Load / resume flow (rehydration)
 
@@ -287,6 +367,24 @@ Anything only partially applied is reported as a note under **Resume a saved
 project**. Loading a different log afterwards retires the resumed project
 (its notes and the uploader's selection).
 
+**Opening a project replaces the one before.** Every setting the new file
+leaves out, or sets to `null`, goes back to its default: the bound
+parameters (`sessions.restore_bound` clears their keys), the filters, the
+renames and the one-click reductions, the overlay picks, the family
+attributes and their value selection, and the hand-over flag. Before the
+PR #251 follow-up these were skipped, so a project without a cost model
+opened after one with a model kept that model, and the next Save wrote it
+back. `cost_columns` keeps its two meanings: `null` runs the detection
+again, `[]` is an explicit "none". The family value selection is also
+seeded where Save reads it (`cfg_family_include_values`, and the umbrella
+option `cfg_family_dedup`), so saving before the Family view is opened
+keeps them; a test lists every value Save reads straight from the session
+and checks the restore sets it. Each open action gets its own
+`project_loaded_id`, which the dashboards' restore token is built from
+(§11): two projects on the same log used to share one token, and the
+browser bridge skipped the second one's dashboards as already written. `tests/test_v7_projects.py` opens two
+projects in a row in the real app and reads what Save would write.
+
 ## 9. File formats & schema
 
 Two artifacts, one schema:
@@ -300,7 +398,10 @@ Two artifacts, one schema:
   unwrapped on upload, so the bundle holds the table itself); the zip's own
   DEFLATE does the compression, so there is no separate gzip step.
 
-`project.json`:
+`project.json` (the version 1 layout, as the V6 app wrote it; V7 writes
+`schema_version` 2 and refuses version 1, see §10; a V7 file may also hold
+a top-level `tutorial` string, the learner's progress, when the Save…
+window's box was ticked):
 
 ```jsonc
 {
@@ -321,16 +422,22 @@ Two artifacts, one schema:
 ```
 
 `log.source` says whether the log is one of the app's bundled samples (which
-a settings file can then re-attach by name) or an upload. `sha256` lets a
-settings file recognise the right log.
+a settings file can then re-attach by name) or an upload. A log is saved as
+a sample only when it has a sample's name **and** its bytes: an upload that
+happens to be called `RefundProcess.csv` stays an upload, or a settings-only
+resume would attach the bundled sample instead of asking for the user's
+file. `sha256` lets a settings file recognise the right log.
 
 ## 10. Versioning, migration & compatibility
 
 - **`schema_version`** is an integer bumped only on a breaking change to the
   on-disk shape. Loading runs an ordered chain of migration functions
   (`web/sessions/migrate.py`, `{from_version: fn}`) up to the current
-  version; each is a tiny pure function. **The schema is still at version 1
-  and the chain is empty** — every change so far has been additive. A file
+  version; each is a tiny pure function. **On the `next` branch (web app V7,
+  #196) the schema is at version 2 and version 1 — every V6 project — is
+  refused** with a message (`schema.UNSUPPORTED`) instead of migrated: V7
+  regroups settings while it is rebuilt, and the maintainer chose not to
+  carry V6 projects across. The 0.9 line on `main` stays at version 1. A file
   from a *newer* schema still loads (its unknown keys are preserved);
   `ProjectDoc.from_newer_app` is then true and the app says so in its load
   notes, since settings it does not know were not applied.
@@ -431,17 +538,44 @@ there has only been one.
 
 ## 15. UX surface
 
-Saving is the **Project** group in the rail:
+Saving is the **Save…** window (V7, #189), beside **Open…** in the rail.
+One name (the log's until changed) names every file:
 
-- **Save settings** → `<log>.ucmproj.json`.
-- **Save project bundle** → `<log>.ucmproj.zip` (its help notes that it ships
-  the data).
-- **Export as Python** — see [`code_export.md`](code_export.md).
+- **Settings only** → `<name>.ucmproj.json`.
+- **Bundle (log inside)** → `<name>.ucmproj.zip`, the one to share; it ships
+  the data. *Pseudonymise cases, people and chosen attributes first*
+  ships the pseudonymised log instead (#186, [`privacy.md`](privacy.md)).
+- **Python pipeline** — see [`code_export.md`](code_export.md).
+- **Data**: the filtered event log (the log the model was mined from) as XES
+  or CSV, built on request. Model files stay in the Model view's Export menu.
 
-Loading is **Resume a saved project**, above the log picker so a fresh
-session can use it: one uploader accepting either artifact; it applies the
-settings, restores or re-requests the log, and lists anything only partially
-applied.
+The bundle is built only while the window is open (it used to be rebuilt on
+every rerun). The project's settings are still gathered on every run, at the
+end of the rail, which is where the window is drawn.
+
+Loading is the **Open…** window (V7, #188), at the top of the rail and on
+the empty page: one drop zone takes a log or either project file and tells
+them apart (a zip is a project bundle when it holds `project.json`). A
+bundle opens with its log. A settings file names the log it was saved on, so
+the window then offers the bundled sample or the open log when either is
+that file (matched by fingerprint), or asks for the log; a different file is
+accepted with a warning. Anything only partially applied is listed at the
+top of the page.
+
+A table (CSV, Excel, Parquet) continues in the same window with a **column
+step**: one dropdown per role (case id, activity, timestamp, start, role,
+resource) and a list of cost columns (*summed per event*), so the step
+stays the same size however many attribute columns a file has; every other
+column stays an attribute. A preview names each column's role in its
+header. Then date order, currency, and a check before opening (cases,
+events, activities, late starts, missing performers). Its result is the same
+`csv_columns` mapping a project stores, plus the cost columns and currency.
+
+**Recent in this browser** lists the last eight projects saved or opened
+here (`web/recent_bridge`, `localStorage` key `pm4py-ucm:recent:v1`): their
+settings file only, never a log, and never sent to the server except when
+reopened. One whose log is a bundled sample with the saved fingerprint
+reopens in one click; otherwise the window asks for the log.
 
 ## 16. What is not built
 
@@ -466,16 +600,28 @@ must name its parameter, the parameter must be gathered, restored and
 exported. Use a `cfg_` key (or `_sticky`) for every settings control, or
 the first guard cannot see it.
 
+For a setting edited by one widget — the usual case:
+
 1. Give the widget a stable `key=` (and wrap it in `_sticky` if it is a
    main-area widget of a view that is not always rendered — §7).
-2. Add one `Param` to `web/sessions/registry.py` (id, category, default).
-3. Gather it in the app's `_proj_values` dict.
-4. Restore it in `_apply_project_config` (a new key *inside* `filter_spec`
-   goes in `_apply_filter_spec_to_state` instead, and needs no `Param`).
-5. Add a value for it to `FULL_VALUES` in `tests/test_sessions_registry.py`,
+2. Add one `Param` to `web/sessions/registry.py` naming that key and its
+   `bind` (`"key"`, `"sticky"` or `"slot"`, §5), with `to_widget` /
+   `from_widget` if the widget shows something other than the stored value,
+   and its `export`: `Export(...)` (section, literal, comment) writes its
+   constant into the exported script's CONFIG block, `NotExported("why")`
+   leaves it out (#204). The generic gather, restore and CONFIG block now
+   carry it; there is no app code to write. The only line left is the one
+   in the exported pipeline that *uses* the constant
+   (`web/sessions/codegen.py`, [`code_export.md`](code_export.md)): the
+   export guard fails until something does.
+3. Add a value for it to `FULL_VALUES` in `tests/test_sessions_registry.py`,
    and run the tests — the drift guards tell you if you missed a step.
-6. If an exported script should honour it, emit it in
-   `web/sessions/codegen.py` ([`code_export.md`](code_export.md)).
+
+A setting that needs more than one key is `bind="custom"` (keep its
+`widget` for the guard): gather it in the app's `_proj_values` dict and
+restore it in `_apply_project_config` by hand. A new key *inside*
+`filter_spec` goes in `filterwin.coerce` (which the restore calls) and in
+the window, and needs no `Param`.
 
 A setting that should *not* persist needs nothing: leave it out of the
 registry and the gather.
@@ -486,7 +632,8 @@ sharing, dashboards — keeps working unchanged.
 ## 18. Questions settled during the build
 
 - **Filter widgets on load:** only the semantic `filter_spec` is stored, and
-  the widgets are reverse-seeded from it — one source of truth.
+  the filters are restored from it — one source of truth (since #190 the
+  window's draft is seeded from the restored, committed filters).
 - **Bundle log format:** the original bytes are preserved and `log.kind`
   records the format; nothing is re-emitted as XES.
 - **Compare cells:** stored by label; a label that no longer exists falls

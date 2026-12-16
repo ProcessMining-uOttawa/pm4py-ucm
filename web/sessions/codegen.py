@@ -27,12 +27,12 @@ import json
 from typing import Any, Dict, List, Optional, Tuple
 
 from .dashboards import unwrap_registry
-from .registry import defaults
+from .registry import REGISTRY, Export, defaults
 from .schema import ProjectDoc
 
 # The generator's own version marker, surfaced in the script header. Kept in
 # lock-step with the package version by a test.
-GENERATOR_VERSION = "0.9.7"
+GENERATOR_VERSION = "0.10.0"
 
 
 # ---------------------------------------------------------------------------
@@ -61,8 +61,11 @@ _TABLE_SUFFIXES = {".csv": "csv", ".tsv": "csv", ".txt": "csv",
                    ".parquet": "parquet", ".pq": "parquet"}
 
 
-def _read_table(log_path, kind, sheet=""):
-    """The raw table of a CSV, Excel or Parquet log, as the web app reads it."""
+def _read_table(log_path, kind, sheet="", case_col="", label_cols=()):
+    """The raw table of a CSV, Excel or Parquet log, as the web app reads it.
+    A CSV's case column is read as text, so ids 001 and 1 stay two cases;
+    so are the activity, role and resource (performers 007 and 7 are two
+    people with two rates), which keep pandas' missing-value words."""
     if kind == "xlsx":
         # openpyxl (pm4py-ucm[excel]); a workbook with several sheets names
         # the one the app read as the eighth csv_columns element.
@@ -92,25 +95,60 @@ def _read_table(log_path, kind, sheet=""):
                 delimiters="," + ";" + chr(9) + "|").delimiter
         except _csv.Error:
             sep = ","
-        df = pd.read_csv(log_path, low_memory=False, encoding=encoding, sep=sep)
+        text = {c: str for c in (case_col, *label_cols) if c}
+        df = pd.read_csv(log_path, low_memory=False, encoding=encoding, sep=sep,
+                         dtype=text or None)
+        if case_col and case_col in df.columns:
+            # The case id as written, so 001 and 1 stay two cases and a
+            # case named NA or null is kept: only an empty cell is missing.
+            # Read again without pandas' NA tokens, which apply even to a
+            # str column (and, from pandas 3.1, before any converter).
+            ids = pd.read_csv(log_path, encoding=encoding, sep=sep,
+                              usecols=[case_col], dtype=str,
+                              keep_default_na=False)[case_col]
+            df[case_col] = ids.where(ids.str.strip() != "", None).to_numpy()
     df.columns = [str(c) for c in df.columns]
     return df
 
 
-def _numeric_stamps(raw):
-    """A numeric column as timestamps: Excel serial days below 300000
-    (the app's rule), else an epoch with the unit guessed from its size."""
-    peak = float(pd.to_numeric(raw, errors="coerce").abs().max())
-    if peak < 3e5:
-        return pd.to_datetime(raw, unit="D", origin="1899-12-30", utc=True,
-                              errors="coerce")
-    unit = ("s" if peak < 1e11 else "ms" if peak < 1e14
-            else "us" if peak < 1e17 else "ns")
-    return pd.to_datetime(raw, unit=unit, utc=True, errors="coerce")
+def _format_keeping_ids(df, case_col, activity_col, ts_col, ids=()):
+    """``pm4py.format_dataframe``, with the identifier columns kept as text.
+
+    pm4py parses every text column it can as timestamps, so case ids 001,
+    002 (or an activity named 2026) came back as dates in year 1. The case,
+    activity and ``ids`` columns are handed over as categories, which it
+    leaves alone, and turned back into text after."""
+    keep = [c for c in dict.fromkeys((case_col, activity_col, *ids))
+            if c and c in df.columns and c != ts_col
+            and not pd.api.types.is_datetime64_any_dtype(df[c])
+            and not pd.api.types.is_numeric_dtype(df[c])]
+    if keep:
+        df = df.copy()
+        for c in keep:
+            df[c] = df[c].astype("category")
+    df = pm4py.format_dataframe(
+        df, case_id=case_col, activity_key=activity_col, timestamp_key=ts_col)
+    for c in df.columns:
+        if isinstance(df[c].dtype, pd.CategoricalDtype):
+            df[c] = df[c].astype(object)
+    return df
 
 
-def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
-    """Read the event log as a pm4py DataFrame (mirrors the web app loader)."""
+def _reported(log, report, profile=None):
+    """``log``, with the data-quality notes of its reading added to
+    ``report`` (a list) when one is given: what the reader left out or
+    changed, and what the log holds (the web app's *Data quality*)."""
+    if report is not None:
+        df = (log if isinstance(log, pd.DataFrame)
+              else pm4py.convert_to_dataframe(log))
+        report.extend(pm4py_ucm.data_quality_report(
+            df, profile, RESOURCE_ATTRIBUTE or None))
+    return log
+
+
+def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS, report=None):
+    """Read the event log as a pm4py DataFrame (mirrors the web app loader).
+    ``report``, a list, receives the data-quality notes of the reading."""
     log_path = str(log_path)
     if kind in TABLE_KINDS:
         if not csv_columns:
@@ -132,42 +170,53 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
                 with tempfile.TemporaryDirectory() as td:
                     target = Path(td) / Path(names[0]).name
                     target.write_bytes(zf.read(names[0]))
-                    df = _read_table(str(target), kind, sheet)
+                    df = _read_table(str(target), kind, sheet, case_col,
+                             (activity_col, role_col, resource_col))
+        elif log_path.lower().endswith(".gz"):
+            # The app inflates a gzipped table before sniffing it; do the
+            # same, or the encoding and delimiter are guessed from the
+            # compressed bytes (a ';' file then reads as one column).
+            import gzip
+            with tempfile.TemporaryDirectory() as td:
+                target = Path(td) / Path(log_path[:-3]).name
+                with gzip.open(log_path, "rb") as src:
+                    target.write_bytes(src.read())
+                df = _read_table(str(target), kind, sheet, case_col,
+                             (activity_col, role_col, resource_col))
         else:
-            df = _read_table(log_path, kind, sheet)
-        def _stamps(raw):
-            if pd.api.types.is_datetime64_any_dtype(raw):
-                return pd.to_datetime(raw, utc=True, errors="coerce")
-            if pd.api.types.is_numeric_dtype(raw):
-                return _numeric_stamps(raw)
-            # ISO stamps first (dateutil would apply day-first to those
-            # too and return 6 March for 2024-06-03), then the rest.
-            text = raw.astype(str).str.strip()
-            stamps = pd.to_datetime(text, format="ISO8601", errors="coerce", utc=True)
-            rest = stamps.isna() & raw.notna()
-            if rest.any():
-                stamps[rest] = pd.to_datetime(text[rest], format="mixed",
-                                              errors="coerce", utc=True,
-                                              dayfirst=dayfirst)
-            return stamps
+            df = _read_table(log_path, kind, sheet, case_col,
+                             (activity_col, role_col, resource_col))
+        # The raw table's profile, before it is changed: the rows the
+        # reading leaves out and the values it changes are counted on it.
+        # Taken only when the caller asks for the report.
+        profile = (pm4py_ucm.profile_table(
+            df, case_col, activity_col, ts_col, role_col, resource_col,
+            start_col, dayfirst) if report is not None else None)
+        # Timestamps are read by the web app's policy, shared with it:
+        # numbers are Excel serials or epochs, text is ISO-8601 first and
+        # then day-first or month-first, and a column where fewer than half
+        # of the values read as dates is refused, not quietly cut down.
+        from pm4py_ucm.util.timestamps import read_timestamps
 
         # The start timestamp makes this an interval log: parsed like the
         # completion and written to the column the engines read. The mapping
         # is authoritative, so an unmapped start_timestamp column is dropped.
         starts = None
         if start_col:
-            starts = _stamps(df[start_col])
+            starts = read_timestamps(df[start_col], dayfirst, start_col,
+                                     "start timestamp")
             if start_col not in (case_col, activity_col, role_col, resource_col):
                 del df[start_col]
         if "start_timestamp" in df.columns and ts_col != "start_timestamp":
             del df["start_timestamp"]
         if starts is not None:
             df["start_timestamp"] = starts
-        if ts_col in df.columns and (
+        if ts_col in df.columns and \
+                not pd.api.types.is_datetime64_any_dtype(df[ts_col]) and (
                 dayfirst or pd.api.types.is_numeric_dtype(df[ts_col])):
             # Day-first text, or an Excel serial / epoch column, which
             # pm4py's format_dataframe would leave as numbers.
-            df[ts_col] = _stamps(df[ts_col])
+            df[ts_col] = read_timestamps(df[ts_col], dayfirst, ts_col)
         # Map role/resource to org:role / org:resource BEFORE format_dataframe:
         # format_dataframe writes the canonical concept:name / case:concept:name
         # / time:timestamp by dropping any same-named column, so a source column
@@ -188,9 +237,33 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
             case_col = renames.get(case_col, case_col)
             activity_col = renames.get(activity_col, activity_col)
             ts_col = renames.get(ts_col, ts_col)
-        df = pm4py.format_dataframe(
-            df, case_id=case_col, activity_key=activity_col,
-            timestamp_key=ts_col)
+        df = _format_keeping_ids(df, case_col, activity_col, ts_col,
+                                 ("org:role", "org:resource"))
+        if not pd.api.types.is_datetime64_any_dtype(df["time:timestamp"]):
+            # pm4py leaves a column it cannot parse as text (time zones
+            # mixed, say): parse it here, as the app does, and leave out
+            # the rows whose time cannot be read.
+            df["time:timestamp"] = read_timestamps(df["time:timestamp"],
+                                                   dayfirst, ts_col)
+            df = df[df["time:timestamp"].notna()]
+        # The mapped source columns were COPIED into the canonical ones
+        # (pm4py.format_dataframe keeps its inputs). A copy of the case id
+        # under its own name (Ticket) outlived the privacy step, which
+        # replaces the canonical column only: drop the copies, by the
+        # mapping, not by comparing values. A source column stays under
+        # its own name only when that name is a column this mapping
+        # writes (org:role / org:resource / start_timestamp only when a
+        # column was mapped to them).
+        written = {"case:concept:name", "concept:name", "time:timestamp"}
+        if role_col:
+            written.add("org:role")
+        if resource_col:
+            written.add("org:resource")
+        if start_col:
+            written.add("start_timestamp")
+        for c in dict.fromkeys((case_col, activity_col, ts_col)):
+            if c and c in df.columns and c not in written:
+                del df[c]
         if starts is None and "start_timestamp" in df.columns:
             del df["start_timestamp"]
         elif starts is not None:
@@ -200,19 +273,29 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
                 df["start_timestamp"] = df["start_timestamp"].dt.tz_localize(None)
             else:
                 df["start_timestamp"] = df["start_timestamp"].dt.tz_convert(done.dt.tz)
-        return _coerce_str_object(df)
+        return _reported(_coerce_str_object(df), report, profile)
     data = Path(log_path).read_bytes()
     if kind == "zip" or (len(data) >= 2 and data[:2] == b"PK"):
         import zipfile
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            names = [n for n in zf.namelist() if n.lower().endswith(".xes")]
+            # As the app picks it: the first .xes or .xes.gz member, past
+            # the resource-fork twins a Mac zip lists first.
+            names = [n for n in zf.namelist()
+                     if n.lower().endswith((".xes", ".xes.gz"))
+                     and "__MACOSX" not in n
+                     and not n.split("/")[-1].startswith("._")]
             if not names:
-                raise ValueError("No .xes member found inside the zip log.")
-            with tempfile.TemporaryDirectory() as td:
-                target = Path(td) / "log.xes"
-                target.write_bytes(zf.read(names[0]))
-                return pm4py.read_xes(str(target))
-    return pm4py.read_xes(log_path)
+                raise ValueError("No .xes or .xes.gz member found inside "
+                                 "the zip log.")
+            member = zf.read(names[0])
+        if member[:2] == b"\\x1f\\x8b":         # gzip, by its magic bytes
+            import gzip
+            member = gzip.decompress(member)
+        with tempfile.TemporaryDirectory() as td:
+            target = Path(td) / "log.xes"
+            target.write_bytes(member)
+            return _reported(pm4py.read_xes(str(target)), report)
+    return _reported(pm4py.read_xes(log_path), report)
 
 
 def apply_rename(df, rename_map):
@@ -236,29 +319,91 @@ def as_hashable(value):
 
 def apply_log_filters(log, filter_spec):
     """Apply the pre-mining rename + log filters (mirrors the web app)."""
-    if not filter_spec:
+    if not filter_spec and not cost_model_active():
         return log
-    spec = dict(filter_spec)
+    spec = dict(filter_spec or {})
     df = log if isinstance(log, pd.DataFrame) else pm4py.convert_to_dataframe(log)
+    # The cost model (#175 stage 1) prices every event first, with the real
+    # performers and the activities as renamed: COST_MODEL (the app passes
+    # it in the spec instead, as a JSON string).
+    model = spec.get("cost_model") or (COST_MODEL if cost_model_active()
+                                       else None)
+    if model:
+        import json
+        from pm4py_ucm.algo.cost_model import CostModel, apply_cost_model
+        if isinstance(model, str):
+            model = json.loads(model)          # the app's, already priced
+        else:
+            model = priced_cost_model(model)
+        df = apply_cost_model(df, CostModel.from_dict(model),
+                              rename_map=spec.get("rename_map"))
+    # Privacy (#186): pseudonymise FIRST, on the whole log, so the numbering
+    # (Case 1 = the first case, Resource 1 = the busiest) never depends on
+    # another filter, and every later filter, view and export sees only
+    # pseudonyms. Values the filters name are stated in pseudonyms too.
+    priv = spec.get("pseudonymise")
+    if priv:
+        from pm4py_ucm.util.privacy import pseudonymise
+        opts = dict(priv)
+        df = pseudonymise(
+            df, cases=bool(opts.get("cases", True)),
+            resources=bool(opts.get("resources", True)),
+            roles=bool(opts.get("roles", False)),
+            attributes=dict(opts.get("attributes") or ()),
+            time_shift=bool(opts.get("time_shift", False)),
+            case_jitter=int(opts.get("case_jitter") or 0),
+            seed=int(opts.get("seed") or 0))
+        # Kept for calendar(): calendars per role and resource name the
+        # real people, the log from here on their pseudonyms.
+        globals()["PRIVACY_MAPPING"] = df[1]
+        df = df[0]
     rename = spec.get("rename_map")
     if rename:
         df = apply_rename(df, dict(rename))
-    vcap = spec.get("variant_cap")
-    if vcap:
-        # A one-click variant reduction from the cost screen, bound to the
-        # CASES it selected on the log filtered by ``base`` (the spec in
-        # force when it was clicked). Not a rank range re-read here: ranks
-        # are relative to a population, and the activity filter below
-        # shrinks it, which would silently widen the log back out.
-        lo, hi, base = vcap
-        base_df = apply_log_filters(df, as_hashable(base))
-        ranked = sorted(pm4py.get_variants(base_df).items(),
-                        key=lambda kv: kv[1], reverse=True)
-        selected = [k for k, _ in ranked[lo - 1:hi]]
-        if selected:
-            kept = pm4py.filter_variants(base_df, selected, retain=True)
-            df = df[df["case:concept:name"].isin(
-                set(kept["case:concept:name"]))]
+    # The order is the filter window's tab order (V7, #190 follow-up):
+    # rename, cleaning and ƒ on the case as recorded, activities, time
+    # window, cycle time, then the variant reduction and ranks. The
+    # case-level filters come before the activity filters so they read the
+    # case as it happened, not what is left of it.
+    renamed = df
+    # Repeated events (#184): runs of one activity collapse to one event
+    # (first, last or merged) right after the rename, before every other
+    # filter — so "Save" and "Save draft" renamed alike count as a repeat,
+    # and excluding an activity later cannot join two runs into one.
+    rep = spec.get("collapse_repeats")
+    if rep:
+        from pm4py_ucm.util.repeats import collapse_repeats
+        sums = tuple(rep[3]) if len(rep) > 3 else ()
+        if model and rep[2] == "merge":
+            sums = tuple(dict.fromkeys(tuple(sums) + ("cost:model",)))
+        df = collapse_repeats(df, rep[0] or None, rep[1], rep[2],
+                              {c: "sum" for c in sums} or None)
+    # Cleaning (#185): whole cases by how they start and end, their length,
+    # and the activities they contain — on the case as recorded.
+    starts_, ends_ = spec.get("start_activities"), spec.get("end_activities")
+    if starts_ or ends_:
+        from pm4py_ucm.util.case_filters import filter_endpoints
+        df = filter_endpoints(df, starts_, ends_)
+    length = spec.get("length_range")
+    if length:
+        from pm4py_ucm.util.case_filters import filter_trace_length
+        df = filter_trace_length(df, length[0], length[1])
+    required = spec.get("require_activities")
+    if required:
+        from pm4py_ucm.util.case_filters import filter_cases_with
+        df = filter_cases_with(df, required, spec.get("require_mode") or "any")
+    forbidden = spec.get("forbid_activities")
+    if forbidden:
+        from pm4py_ucm.util.case_filters import filter_cases_without
+        df = filter_cases_without(df, forbidden)
+    attr_expr = spec.get("attr_expr")
+    if attr_expr and str(attr_expr).strip():
+        # Keep cases whose per-case ƒ predicate is true, via the same fact
+        # table + formula evaluator the dashboards use (attr("X") == "Web",
+        # attr("amount") > 500 and duration() < 30, ...).
+        from pm4py_ucm.algo.dashboards import predicate_case_ids
+        keep_ids = set(predicate_case_ids(df, str(attr_expr)))
+        df = df[df["case:concept:name"].isin(keep_ids)]
     ranks = spec.get("activity_ranks")
     exclude = spec.get("exclude_activities")
     acap = spec.get("activity_cap")
@@ -276,14 +421,16 @@ def apply_log_filters(log, filter_spec):
         keep -= set(exclude or ())
         df = pm4py.filter_event_attribute_values(
             df, "concept:name", keep, level="event", retain=True)
-    attr_expr = spec.get("attr_expr")
-    if attr_expr and str(attr_expr).strip():
-        # Keep cases whose per-case ƒ predicate is true, via the same fact
-        # table + formula evaluator the dashboards use (attr("X") == "Web",
-        # attr("amount") > 500 and duration() < 30, ...).
-        from pm4py_ucm.algo.dashboards import predicate_case_ids
-        keep_ids = set(predicate_case_ids(df, str(attr_expr)))
-        df = df[df["case:concept:name"].isin(keep_ids)]
+    # The time window: after the case attributes and before the cycle-time
+    # and variant filters, so their populations (the percentile band, the
+    # variant ranks) are the cases in the window, as the filter window shows
+    # them. Before #190 it came last, which ranked variants on one
+    # population and applied the ranks to another.
+    t_from, t_to = spec.get("time_from"), spec.get("time_to")
+    if t_from or t_to:
+        from pm4py_ucm.util.timing import filter_time_window
+        df = filter_time_window(df, t_from, t_to,
+                                spec.get("time_mode", "traces_intersecting"))
     dpct = spec.get("duration_pct")
     if dpct:
         lo_pct, hi_pct = dpct       # percentile band; 0 = fastest, 100 = slowest
@@ -298,6 +445,22 @@ def apply_log_filters(log, filter_spec):
                 hi_i += 1
             keep_cases = set(dur.index[lo_i:hi_i])
             df = df[df["case:concept:name"].isin(keep_cases)]
+    vcap = spec.get("variant_cap")
+    if vcap:
+        # A one-click variant reduction from the cost screen, bound to the
+        # CASES it selected on the log filtered by ``base`` (the spec in
+        # force when it was clicked). Not a rank range re-read here: ranks
+        # are relative to a population, and the activity filter below
+        # shrinks it, which would silently widen the log back out.
+        lo, hi, base = vcap
+        base_df = apply_log_filters(renamed, tuple(p for p in as_hashable(base) if p[0] != "pseudonymise"))
+        ranked = sorted(pm4py.get_variants(base_df).items(),
+                        key=lambda kv: kv[1], reverse=True)
+        selected = [k for k, _ in ranked[lo - 1:hi]]
+        if selected:
+            kept = pm4py.filter_variants(base_df, selected, retain=True)
+            df = df[df["case:concept:name"].isin(
+                set(kept["case:concept:name"]))]
     vranks = spec.get("variant_ranks")
     if vranks:
         lo, hi = vranks
@@ -306,27 +469,94 @@ def apply_log_filters(log, filter_spec):
         selected = [k for k, _ in ranked[lo - 1:hi]]
         if selected:
             df = pm4py.filter_variants(df, selected, retain=True)
-    t_from, t_to = spec.get("time_from"), spec.get("time_to")
-    if t_from or t_to:
-        mode = spec.get("time_mode", "traces_intersecting")
-        ts = pd.to_datetime(df["time:timestamp"], utc=True, errors="coerce")
-        lo = t_from or ts.min().strftime("%Y-%m-%d %H:%M:%S")
-        hi = t_to or ts.max().strftime("%Y-%m-%d %H:%M:%S")
-        df = pm4py.filter_time_range(df, lo, hi, mode=mode)
     return df
 
 
+def write_export_check(log):
+    """What this log would show whoever receives it, and what in it could
+    still point to a person (free text, small groups, rare paths, exact
+    dates): the column table to export_check.csv, the findings printed.
+    Values and variants shared by fewer than PRIVACY_MIN_GROUP cases are
+    flagged. It reports, and changes nothing. Skipped (None) unless
+    FILTER_SPEC has the privacy step: a log that is not being prepared for
+    sharing pays nothing for it."""
+    privacy = dict(FILTER_SPEC).get("pseudonymise")
+    if not privacy:
+        return None
+    report = pm4py_ucm.export_check(
+        log, privacy, min_group=PRIVACY_MIN_GROUP,
+        cost_columns=cost_columns())
+    report.columns.to_csv(OUT_DIR / "export_check.csv", index=False)
+    print("[privacy] " + report.to_text())
+    return report
+
+
+def cost_model_active():
+    """Whether COST_MODEL prices the events (its source is "model" or
+    "both"; "log" keeps it for later without using it)."""
+    model = globals().get("COST_MODEL")
+    return bool(model) and model.get("source") in ("model", "both")
+
+
+def cost_columns():
+    """The cost columns every consumer reads: the log's own (COST_COLUMNS),
+    the model's ``cost:model`` alone, or both added (COST_MODEL's source)."""
+    own = [c for c in (globals().get("COST_COLUMNS") or [])
+           if c != "cost:model"]
+    if not cost_model_active():
+        return own
+    if COST_MODEL.get("source") == "model":
+        return ["cost:model"]
+    return own + ["cost:model"]
+
+
+def calendar():
+    """The business calendar the durations are measured on: BUSINESS_CALENDAR
+    when CLOCK is "working", else None (around the clock)."""
+    cal = globals().get("BUSINESS_CALENDAR")
+    if not cal or globals().get("CLOCK") != "working":
+        return None
+    if globals().get("PRIVACY_MAPPING") is not None:
+        # The log is pseudonymised: the calendar names the pseudonyms, and
+        # its holidays move with the shifted dates (a close approximation
+        # under a per-case shift: see translate_calendar).
+        from pm4py_ucm.util.privacy import translate_calendar
+        cal = translate_calendar(cal, PRIVACY_MAPPING)
+    return cal
+
+
+def priced_cost_model(model):
+    """COST_MODEL as it prices events: on working time ("hours":
+    "calendar") with BUSINESS_CALENDAR (else the hours it carries), around
+    the clock with none."""
+    model = dict(model)
+    hours = model.get("hours") or ("calendar" if model.get("working_hours")
+                                   else "24/7")
+    model["working_hours"] = ((globals().get("BUSINESS_CALENDAR")
+                               or model.get("working_hours"))
+                              if hours == "calendar" else None)
+    return model
+
+
 def cost_params():
-    """The ``parameters`` entry that hands the cost columns to the overlay,
-    the family statistics and the split miner ({} without)."""
-    return {"cost_columns": list(COST_COLUMNS)} if COST_COLUMNS else {}
+    """The ``parameters`` entries that hand the cost columns, and on the
+    working clock the business calendar, to the overlay, the family
+    statistics and the split miner ({} without either)."""
+    out = {}
+    cols = cost_columns()
+    if cols:
+        out["cost_columns"] = cols
+    if calendar():
+        out["calendar"] = calendar()
+    return out
 
 
 def resource_params():
     """Build the ``parameters`` resource keys the way the app does."""
     params = {}
-    attrs = [a.strip() for a in RESOURCE_ATTRIBUTE.replace(",", " ").split()
-             if a.strip()]
+    # Commas separate names: a column named with a space is one.
+    from pm4py_ucm.util.names import attribute_names
+    attrs = attribute_names(RESOURCE_ATTRIBUTE)
     if not attrs:
         params["resource_attribute"] = False
     elif len(attrs) == 1:
@@ -350,13 +580,10 @@ def _effective_overlays():
     """
     if OVERLAY_REPLAY:
         return list(OVERLAY_NODES), list(OVERLAY_EDGES)
-    fallback = {"traversal_frequency": "frequency",
-                "traversal_percentage": "percentage"}
-
-    def swap(metrics):
-        return list(dict.fromkeys(fallback.get(m, m) for m in metrics))
-
-    return swap(OVERLAY_NODES), swap(OVERLAY_EDGES)
+    # Counts fall back to event counts; a replay metric without such a
+    # counterpart (the branch costs) is left out, so no replay runs.
+    from pm4py_ucm.algo.performance import without_replay
+    return without_replay(OVERLAY_NODES), without_replay(OVERLAY_EDGES)
 
 
 NODE_METRICS, EDGE_METRICS = _effective_overlays()
@@ -422,6 +649,11 @@ def _family_span(family):
     return _classic.heat_span([c.ucm for c in family.cells], nm, em)
 
 
+def _heat_flag(metric, palette):
+    from pm4py_ucm.visualization.ucm.variants.classic import heat_flag
+    return heat_flag(metric, palette)
+
+
 def model_heat_params(family=None):
     """classic.apply heat parameters (colour/thickness) for the rendered images,
     matching the web app's overlay + scale. Empty when the heat-map is off."""
@@ -430,8 +662,8 @@ def model_heat_params(family=None):
     nm, em = _heat_metrics()
     ns, es = _family_span(family) if family is not None else (None, None)
     return {
-        "heatmap_node": (nm, nm.endswith("_time")) if nm else None,
-        "heatmap_edge": (em, em.endswith("_time")) if em else None,
+        "heatmap_node": (nm, _heat_flag(nm, OVERLAY_HEAT_PALETTE)) if nm else None,
+        "heatmap_edge": (em, _heat_flag(em, OVERLAY_HEAT_PALETTE)) if em else None,
         "heatmap_global": OVERLAY_HEATMAP_SCOPE in ("global", "family"),
         "node_span": ns, "edge_span": es,
     }
@@ -455,7 +687,8 @@ def model_svg_heat():
         return {}
     nm, em = _heat_metrics()
     return {"heatmap": True, "node_metric": nm, "edge_metric": em,
-            "heatmap_global": OVERLAY_HEATMAP_SCOPE in ("global", "family")}
+            "heatmap_global": OVERLAY_HEATMAP_SCOPE in ("global", "family"),
+            "heat_palette": OVERLAY_HEAT_PALETTE}
 
 
 def model_to_svg(ucm, style):
@@ -490,16 +723,6 @@ def _save_image(fn, *args, **kwargs):
 # Value helpers.
 # ---------------------------------------------------------------------------
 
-def _as_dict(pairs: Any) -> Dict[str, Any]:
-    """Normalise a ``[[k, v], ...]`` (JSON round-tripped tuple list) or a dict
-    into a plain dict."""
-    if not pairs:
-        return {}
-    if isinstance(pairs, dict):
-        return dict(pairs)
-    return {k: v for k, v in pairs}
-
-
 def _resolved_config(doc: ProjectDoc) -> Dict[str, Any]:
     """Registry defaults overlaid with the project's stored config (known ids
     only; unknown/extra keys are ignored for codegen)."""
@@ -510,11 +733,20 @@ def _resolved_config(doc: ProjectDoc) -> Dict[str, Any]:
     return cfg
 
 
-def _decomposition_literal(value: Any) -> str:
-    """Emit ``"off"`` or a dict literal for the decomposition argument."""
-    if value in (None, "off", "", [], {}):
-        return '"off"'
-    return repr(_as_dict(value))
+def _section_lines(cfg: Dict[str, Any], section: str) -> List[str]:
+    """The CONFIG constants of one section, from the registry (#204): each
+    exported parameter in registry order, its comment above it and a blank
+    line before it when it starts a group."""
+    lines: List[str] = []
+    for p in REGISTRY:
+        ex = p.export
+        if not isinstance(ex, Export) or ex.section != section:
+            continue
+        if ex.gap:
+            lines.append("")
+        lines += [f"# {c}" for c in ex.comment]
+        lines.append(f"{p.export_name} = {ex.literal(cfg[p.id])}")
+    return lines
 
 
 # ---------------------------------------------------------------------------
@@ -581,74 +813,12 @@ def _config(
         if log.csv_columns else "CSV_COLUMNS = None",
         f"OUT_DIR = Path({out_dir!r})",
         "",
-        f"NOISE_THRESHOLD = {float(cfg['noise_threshold'])!r}",
-        f"MIN_SUPPORT = {float(cfg['min_support'])!r}",
-        f"NOTATION = {cfg['notation']!r}",
-        f"DECOMPOSITION = {_decomposition_literal(cfg['decomposition'])}",
-        "# Split the model along a case attribute (one stub per value), or "
-        "None.",
-        f"SPLIT_ATTRIBUTE = {cfg['split_attribute']!r}",
-        "# Infrequent paths removed from the mined tree: a branch walked by "
-        "fewer",
-        "# cases than the first, or below the second as a share of its "
-        "decision",
-        "# point (a fraction: 0.05 = 5 %). Both 0 = keep everything.",
-        f"PRUNE_MIN_CASES = {int(cfg['prune_min_cases'])!r}",
-        f"PRUNE_MIN_SHARE = {float(cfg['prune_min_share'])!r}",
-        "# True drops the cases that walked a removed path; False keeps "
-        "them.",
-        f"PRUNE_DROP_CASES = {bool(cfg['prune_drop_cases'])!r}",
-        f"RESOURCE_ATTRIBUTE = {cfg['resource_attribute']!r}",
-        "# The hand-over of work between performers (the Model view's "
-        "section):",
-        "# mined when True; edges coloured by 'count' (blue), 'delay' (red) "
-        "or",
-        "# 'cost' per hand-off (brown); pairs with fewer hand-offs than the",
-        "# threshold hidden.",
-        f"HANDOVER_MINED = {bool(cfg['handover_mined'])!r}",
-        f"HANDOVER_COLOUR = {str(cfg['handover_colour'] or 'count')!r}",
-        f"HANDOVER_MIN_COUNT = {int(cfg['handover_min_count'])!r}",
-        "# The log's cost columns (their sum per event is the event's cost) "
-        "and the",
-        "# currency label; None or [] = no cost metrics.",
-        f"COST_COLUMNS = {list(cfg['cost_columns']) if cfg['cost_columns'] else None!r}",
-        f"CURRENCY = {str(cfg['currency'] or '')!r}",
-        f"OVERLAY_NODES = {list(cfg['overlay_nodes'])!r}",
-        f"OVERLAY_EDGES = {list(cfg['overlay_edges'])!r}",
-        f"OVERLAY_REPLAY = {bool(cfg['overlay_replay'])!r}",
-        f"OVERLAY_HEATMAP = {bool(cfg['overlay_heatmap'])!r}",
-        f"OVERLAY_HEATMAP_SCOPE = {cfg['overlay_heatmap_scope']!r}",
-        f"FILTER_SPEC = {_as_dict(cfg['filter_spec'])!r}",
     ]
+    lines += _section_lines(cfg, "core")
     if include_scenarios:
-        lines += [
-            "",
-            f"SCENARIO_STRATEGY = {cfg['scenario_strategy']!r}",
-            f"SCENARIO_GROUP_NAME = {cfg['scenario_group_name']!r}",
-            "SCENARIO_MAX_LOOP_ITERATIONS = "
-            f"{int(cfg['scenario_max_loop_iterations'])!r}",
-            "SCENARIO_DECISION_TREE_MAX_DEPTH = "
-            f"{int(cfg['scenario_decision_tree_max_depth'])!r}",
-            "",
-            "# The Simulation highlight, as the app had it. The mode is "
-            "the stored identifier, never a UI label.",
-            f"SIMULATION_MODE = {cfg['simulation_mode']!r}",
-            f"SIMULATION_SCENARIOS = {list(cfg['simulation_scenarios'])!r}",
-            f"SIMULATION_A = {cfg['simulation_a']!r}",
-            f"SIMULATION_B = {cfg['simulation_b']!r}",
-        ]
+        lines += [""] + _section_lines(cfg, "scenarios")
     if include_family:
-        inc = cfg["family_include_values"]
-        inc_literal = repr(_as_dict(inc)) if inc else "None"
-        lines += [
-            "",
-            f"FAMILY_ATTRS = {list(cfg['family_attrs'])!r}",
-            f"FAMILY_MIN_CASES = {int(cfg['family_min_cases'])!r}",
-            f"FAMILY_MAX_VALUES = {int(cfg['family_max_values'])!r}",
-            f"FAMILY_BINS = {int(cfg['family_bins'])!r}",
-            f"FAMILY_INCLUDE_VALUES = {inc_literal}",
-            f"FAMILY_DEDUP = {bool(cfg['family_dedup'])!r}",
-        ]
+        lines += [""] + _section_lines(cfg, "family")
     if include_dashboards:
         # The saved dashboards (widget specs + dashboard-level filters), as
         # data. Each is rendered to a self-contained interactive HTML file.
@@ -656,6 +826,10 @@ def _config(
             "",
             "# Saved dashboards: [{id, name, specs, filters}, ...].",
             f"DASHBOARDS = {dashboards!r}",
+            "# The dashboard the page opens on, and the reader's colour",
+            "# palette (None = the page's default), as the project saved them.",
+            f"DASHBOARDS_ACTIVE = {_project_registry(doc).get('active')!r}",
+            f"DASHBOARDS_PALETTE = {_registry_palette(doc)!r}",
         ]
     return "\n".join(lines)
 
@@ -837,8 +1011,46 @@ _SIMULATION_FN = '''def run_simulation(ucm_s, clustering, log):
     except Exception as exc:  # noqa: BLE001 - graphviz may be absent
         print(f"[warn] simulation SVG skipped ({type(exc).__name__}: {exc})")
 
+    _write_scenario_costs(ucm_s, clustering, log, want)
     _write_variant_log(log, clustering, want)
     return report
+
+
+def _write_scenario_costs(ucm_s, clustering, log, names):
+    """What each scenario's cases cost, as the Simulation tab shows it:
+    ``scenario_costs.csv`` (every scenario), and with two scenarios
+    compared, ``simulation_compare_costs.csv`` (B − A per case and the
+    activities that make the difference). Nothing without costs."""
+    cols = cost_columns()
+    if not cols:
+        return
+    from pm4py_ucm.algo.cost import (compare_scenario_costs, scenario_cases,
+                                     scenario_costs)
+    costs = scenario_costs(scenario_cases(ucm_s, clustering), log, cols)
+    if not costs:
+        print("[costs] skipped: no scenario's cases carry costs")
+        return
+    pd.DataFrame([
+        {"scenario": n, "cases": c["cases"], "cost_per_case": c["per_case"],
+         "total": c["total"], "share": c["share"]}
+        for n, c in costs.items()
+    ]).to_csv(OUT_DIR / "scenario_costs.csv", index=False)
+    print(f"[costs] wrote {OUT_DIR / 'scenario_costs.csv'} "
+          f"({len(costs)} scenario(s))")
+    picked = [n for n in names if n in costs]
+    for n in picked:
+        print(f"[costs]   {n}: {costs[n]['per_case']:,.2f} {CURRENCY} per "
+              f"case over {costs[n]['cases']:,} case(s), "
+              f"{costs[n]['share'] * 100:.0f}% of all cost")
+    if SIMULATION_MODE == "compare" and len(picked) == 2             and picked[0] != picked[1]:
+        a, b = picked
+        cmp_ = compare_scenario_costs(costs[a], costs[b])
+        pd.DataFrame([{"activity": x, "where": w, "b_minus_a_per_case": d}
+                      for x, d, w in cmp_["rows"]]).to_csv(
+            OUT_DIR / "simulation_compare_costs.csv", index=False)
+        rel = cmp_["relative"]
+        print(f"[costs] {b} against {a}: {cmp_['delta']:+,.2f} {CURRENCY} "
+              f"per case" + (f" ({rel:+.0%})" if rel is not None else ""))
 
 
 def _write_variant_log(log, clustering, names):
@@ -930,6 +1142,36 @@ def _family_fn() -> str:
 
 def _dashboards_fn() -> str:
     return (
+        "def _reads_attribute(dashboards, name):\n"
+        '    """Whether a dashboard reads the case attribute ``name``: a\n'
+        "    widget segmented by it, a widget or dashboard filter ON it (the\n"
+        "    filter's field, not its values), or a formula's attr(name). Titles\n"
+        "    and filter values are data, whatever they spell.\"\"\"\n"
+        "    import re\n"
+        '    axis = "attr:" + name\n'
+        "    call = re.compile(r\"attr\\(\\s*([\\\"'])\" + re.escape(name)\n"
+        "                      + r\"\\1\\s*\\)\")\n"
+        "    for d in dashboards or ():\n"
+        '        if any(f.get("field") == axis for f in d.get("filters") or ()):\n'
+        "            return True\n"
+        '        for w in d.get("specs") or ():\n'
+        '            seg = w.get("segment") or {}\n'
+        '            if axis in (seg.get("rows"), seg.get("cols")):\n'
+        "                return True\n"
+        '            if any(f.get("field") == axis for f in w.get("filter") or ()):\n'
+        "                return True\n"
+        '            if call.search(str((w.get("params") or {}).get("formula")\n'
+        '                               or "")):\n'
+        "                return True\n"
+        "    return False\n"
+        "\n"
+        "\n"
+        "def _active_dashboard():\n"
+        '    """The saved active dashboard, else the first."""\n'
+        "    return next((d for d in DASHBOARDS\n"
+        '                 if d.get("id") == DASHBOARDS_ACTIVE), DASHBOARDS[0])\n'
+        "\n"
+        "\n"
         "def run_dashboards(log, ucm=None):\n"
         '    """Render ALL saved dashboards to ONE self-contained interactive '
         'HTML\n'
@@ -944,7 +1186,7 @@ def _dashboards_fn() -> str:
         "        return None\n"
         "    import base64\n"
         "    from pm4py_ucm.algo.dashboards import (\n"
-        "        build_fact_table, write_dashboard)\n"
+        "        BEHAVIOUR_ATTRIBUTE, build_fact_table, write_dashboard)\n"
         "    df = log\n"
         "    if not isinstance(df, pd.DataFrame):\n"
         "        df = pm4py.convert_to_dataframe(df)\n"
@@ -958,7 +1200,10 @@ def _dashboards_fn() -> str:
         "dashboards\n"
         "    # then measure the same remaining cases as the model.\n"
         "    behaviour = None\n"
-        '    wants_variants = "behavioural variant" in repr(DASHBOARDS)\n'
+        "    # Read from the fields that name an axis or a filter, never from\n"
+        "    # titles: a widget merely *called* '... behavioural variant' must\n"
+        "    # not make a scheduled check mine a tree.\n"
+        "    wants_variants = _reads_attribute(DASHBOARDS, BEHAVIOUR_ATTRIBUTE)\n"
         "    if wants_variants or (PRUNE_DROP_CASES and prune_arg()):\n"
         "        tree = pm4py.discover_process_tree_inductive(\n"
         "            df, noise_threshold=NOISE_THRESHOLD)\n"
@@ -985,13 +1230,15 @@ def _dashboards_fn() -> str:
         "        _tree, _hdf = prune_tree(_tree, df)\n"
         "        try:\n"
         "            handover = pm4py_ucm.discover_handover(\n"
-        "                _hdf, _res, tree=_tree, cost_columns=COST_COLUMNS)\n"
+        "                _hdf, _res, tree=_tree, cost_columns=cost_columns() or None,\n"
+        "                calendar=calendar())\n"
         "        except Exception as exc:\n"
         '            print(f"[warn] hand-over network skipped: {exc}")\n'
         "    table = build_fact_table(df, log_name=Path(DEFAULT_LOG).stem,\n"
         "                             behaviour=behaviour, handover=handover,\n"
-        "                             cost_columns=COST_COLUMNS, "
-        "currency=CURRENCY)\n"
+        "                             cost_columns=cost_columns() or None, "
+        "currency=CURRENCY,\n"
+        "                             calendar=calendar())\n"
         "    # Embed the model SVG only when a dashboard actually pins the "
         "model\n"
         "    # (one per notation, with the same heat-map as the Model view).\n"
@@ -1022,8 +1269,9 @@ def _dashboards_fn() -> str:
         '    out = OUT_DIR / "dashboards.html"\n'
         "    write_dashboard(\n"
         "        str(out), table, dashboards=DASHBOARDS,\n"
-        '        active=DASHBOARDS[0].get("id"),\n'
-        '        name=DASHBOARDS[0].get("name") or "Dashboards",\n'
+        '        active=_active_dashboard().get("id"),\n'
+        '        name=_active_dashboard().get("name") or "Dashboards",\n'
+        "        palette=DASHBOARDS_PALETTE,\n"
         "        read_only=True, renders=renders or None,\n"
         "        model_svg=model_svg or None, handover_svg=handover_svg)\n"
         '    print(f"[dashboards] wrote {out} ({len(DASHBOARDS)} dashboard(s), "\n'
@@ -1033,18 +1281,76 @@ def _dashboards_fn() -> str:
     )
 
 
+# Checking the dashboards' targets (#165). Emitted after ``run_dashboards``;
+# a plain string, like the simulation block (braces, no f-string).
+_CHECK_TARGETS_FN = '''def cases_since(log, since):
+    """``log`` restricted to the cases whose first event is on or after
+    ``since`` (a date or a timestamp; taken as UTC when it has no zone)."""
+    df = log if isinstance(log, pd.DataFrame) else pm4py.convert_to_dataframe(log)
+    stamps = pd.to_datetime(df["time:timestamp"], utc=True)
+    cutoff = pd.Timestamp(since)
+    cutoff = (cutoff.tz_localize("UTC") if cutoff.tzinfo is None
+              else cutoff.tz_convert("UTC"))
+    first = stamps.groupby(df["case:concept:name"]).transform("min")
+    return df[first >= cutoff]
+
+
+def run_check_targets(log_path=DEFAULT_LOG, fail_on="breach", json_path=None,
+                      since=None):
+    """Check every switched-on target of the saved dashboards against the
+    log and return an exit code: 0 when all are met, 1 when one is missed
+    (``fail_on="warn"``: or at risk). The model is not mined; the
+    dashboards are written to OUT_DIR as in a full run, so a failed check
+    leaves the page that shows why. Raises when there is nothing to check:
+    a monitor must not pass for having measured nothing."""
+    from pm4py_ucm.algo.dashboards import (
+        check_targets, targets_exit_code, targets_report)
+    targets_exit_code(None, fail_on)            # an unknown fail_on, early
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    log = read_log(log_path)
+    log = apply_log_filters(log, FILTER_SPEC)
+    if since:
+        log = cases_since(log, since)
+        if not len(log):
+            raise ValueError(f"no case starts on or after {since}")
+    table = run_dashboards(log)
+    rows, worst = check_targets(DASHBOARDS, table) if table is not None else ([], None)
+    if not rows:
+        raise ValueError("no target is switched on in the saved dashboards")
+    code = targets_exit_code(worst, fail_on)
+    print(targets_report(rows))
+    print(f"[targets] {len(rows)} target(s) over {table.n_cases:,} case(s): "
+          f"{'FAILED' if code else 'passed'} (fail on {fail_on})")
+    if json_path:
+        import json
+        Path(json_path).write_text(json.dumps({
+            "log": str(log_path), "since": since or None,
+            "cases": int(table.n_cases), "events": int(table.n_events),
+            "fail_on": fail_on, "worst_state": worst, "exit_code": code,
+            "targets": rows,
+        }, indent=2, ensure_ascii=False, default=float) + chr(10),
+            encoding="utf-8")
+        print(f"[targets] wrote {json_path}")
+    return code'''
+
+
 def _handover_fn() -> str:
     return (
         "def run_handover(log):\n"
-        '    """The hand-over of work between performers, as the Model view\n'
-        "    showed it: counted along the replayed model (every model edge a\n"
+        '    """The hand-over of work between performers, as the Organisation\n'
+        "    view shows it: counted along the replayed model (every model edge a\n"
         "    case walks; non-fitting cases along their closest path), with a\n"
         "    performer handing work to itself folded into its node. Writes\n"
         "    handover.svg (the picture, with the session's heat-map and\n"
         "    threshold) and handover.csv (every pair). Returns the network, or\n"
-        '    None when the session never mined it or has no performers."""\n'
-        "    if not HANDOVER_MINED or SPLIT_ATTRIBUTE:\n"
+        '    None when the session never mined it, the model is split or there\n'
+        '    are no performers."""\n'
+        "    if not HANDOVER_MINED:\n"
         '        print("[handover] skipped: not mined in the session")\n'
+        "        return None\n"
+        "    if SPLIT_ATTRIBUTE:\n"
+        '        print("[handover] skipped: not available on a split model '
+        '(it is mined on the single whole-log model, as in the app)")\n'
         "        return None\n"
         '    res = resource_params().get("resource_attribute")\n'
         "    if not res:\n"
@@ -1055,7 +1361,8 @@ def _handover_fn() -> str:
         "        log, noise_threshold=NOISE_THRESHOLD)\n"
         "    tree, log = prune_tree(tree, log)\n"
         "    net = pm4py_ucm.discover_handover(log, res, tree=tree,\n"
-        "                                     cost_columns=COST_COLUMNS)\n"
+        "                                     cost_columns=cost_columns() or None,\n"
+        "                                     calendar=calendar())\n"
         '    (OUT_DIR / "handover.svg").write_text(\n'
         "        handover_svg(net, colour_by=HANDOVER_COLOUR,\n"
         "                     min_count=HANDOVER_MIN_COUNT, currency=CURRENCY),\n"
@@ -1073,6 +1380,31 @@ def _handover_fn() -> str:
     )
 
 
+_AUTHORISATION_FN = '''def run_authorisation(log):
+    """The authorisation check (#349), as the Organisation view shows it:
+    each event against PERMISSIONS (its role, or its resource, may perform
+    its activity). Writes authorisation_violations.csv (the violating
+    events) and authorisation_by_activity.csv. Returns the result, or None
+    without permissions. Behind the privacy step the permissions are
+    translated to the pseudonyms, as the log is: a permission naming
+    someone a protected column does not hold matches no one (its activity
+    stays checked), and its name is not written."""
+    perms = globals().get("PERMISSIONS")
+    if not perms or not (perms.get("rows") or perms.get("checked")):
+        print("[authorisation] skipped: no permissions")
+        return None
+    if globals().get("PRIVACY_MAPPING") is not None:
+        from pm4py_ucm.util.privacy import translate_permissions
+        perms = translate_permissions(perms, PRIVACY_MAPPING)
+    result = pm4py_ucm.check_authorisation(log, perms)
+    result.violations.to_csv(OUT_DIR / "authorisation_violations.csv",
+                             index=False)
+    result.by_activity.to_csv(OUT_DIR / "authorisation_by_activity.csv",
+                              index=False)
+    print("[authorisation] " + result.to_text())
+    return result'''
+
+
 def _run_fn(include_scenarios: bool, include_family: bool,
             include_dashboards: bool = False) -> str:
     body = [
@@ -1080,10 +1412,14 @@ def _run_fn(include_scenarios: bool, include_family: bool,
         '    """Load the log, apply the pre-mining transform, and reproduce '
         'every configured artifact into OUT_DIR."""',
         "    OUT_DIR.mkdir(parents=True, exist_ok=True)",
-        "    log = read_log(log_path)",
+        "    quality = []",
+        "    log = read_log(log_path, report=quality)",
+        "    print(pm4py_ucm.format_data_quality(quality))",
         "    log = apply_log_filters(log, FILTER_SPEC)",
+        "    write_export_check(log)",
         "    ucm = run_model(log)",
         "    run_handover(log)",
+        "    run_authorisation(log)",
     ]
     if include_scenarios:
         # The simulation consumes the synthesized model AND the clustering
@@ -1104,7 +1440,53 @@ def _run_fn(include_scenarios: bool, include_family: bool,
     return "\n".join(body)
 
 
-def _main() -> str:
+#: The command line of a script that carries dashboards: the same two
+#: arguments, plus the target check (#165). Exit codes: 0 all targets met,
+#: 1 one missed (or at risk, with --fail-on warn), 2 an error (argparse's
+#: own code for a bad command line).
+_MAIN_WITH_TARGETS = '''if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(
+        description="Reproduce this pm4py-ucm analysis.")
+    ap.add_argument("log", nargs="?", default=DEFAULT_LOG,
+                    help="path to the event log (default: %(default)s)")
+    ap.add_argument("--out", default=str(OUT_DIR),
+                    help="output directory (default: %(default)s)")
+    ap.add_argument("--check-targets", action="store_true",
+                    help="check the dashboards' targets instead of the full "
+                         "run: exit 0 when all are met, 1 when one is "
+                         "missed, 2 on an error")
+    ap.add_argument("--fail-on", choices=("warn", "breach"), default="breach",
+                    help="with --check-targets: 'breach' fails on a missed "
+                         "target, 'warn' also on one at risk "
+                         "(default: %(default)s)")
+    ap.add_argument("--json", metavar="PATH",
+                    help="with --check-targets: also write the result as JSON")
+    ap.add_argument("--since", metavar="DATE",
+                    help="with --check-targets: only the cases that start on "
+                         "or after DATE (e.g. 2026-11-01)")
+    args = ap.parse_args()
+    OUT_DIR = Path(args.out)
+    if args.check_targets:
+        import sys
+        for _stream in (sys.stdout, sys.stderr):    # a console without the goal signs
+            if hasattr(_stream, "reconfigure"):
+                _stream.reconfigure(errors="replace")
+        try:
+            _code = run_check_targets(args.log, fail_on=args.fail_on,
+                                      json_path=args.json, since=args.since)
+        except Exception as exc:
+            print(f"[targets] error: {exc}", file=sys.stderr)
+            sys.exit(2)
+        sys.exit(_code)
+    if args.json or args.since or args.fail_on != "breach":
+        ap.error("--fail-on, --json and --since need --check-targets")
+    run(args.log)'''
+
+
+def _main(include_dashboards: bool = False) -> str:
+    if include_dashboards:
+        return _MAIN_WITH_TARGETS
     return (
         'if __name__ == "__main__":\n'
         "    import argparse\n"
@@ -1144,6 +1526,7 @@ def _blocks(
         ("helpers", _HELPERS.rstrip("\n")),
         ("model", _model_fn()),
         ("handover", _handover_fn()),
+        ("authorisation", _AUTHORISATION_FN),
     ]
     if include_scenarios:
         blocks.append(("scenarios", _scenarios_fn()))
@@ -1152,9 +1535,10 @@ def _blocks(
         blocks.append(("family", _family_fn()))
     if include_dashboards:
         blocks.append(("dashboards", _dashboards_fn()))
+        blocks.append(("targets", _CHECK_TARGETS_FN))
     blocks.append(("run", _run_fn(include_scenarios, include_family,
                                   include_dashboards)))
-    blocks.append(("main", _main()))
+    blocks.append(("main", _main(include_dashboards)))
     return blocks
 
 
@@ -1162,6 +1546,17 @@ def _wants_family(doc: ProjectDoc, include_family: Optional[bool]) -> bool:
     if include_family is not None:
         return include_family
     return bool(_resolved_config(doc).get("family_attrs"))
+
+
+def _project_registry(doc: ProjectDoc) -> Dict[str, Any]:
+    """The project's dashboard registry, unwrapped (``{}`` when none)."""
+    return dict(unwrap_registry(getattr(doc, "dashboards", None)) or {})
+
+
+def _registry_palette(doc: ProjectDoc) -> Optional[str]:
+    """The reader's palette the project saved, or ``None``."""
+    pal = _project_registry(doc).get("palette")
+    return pal if isinstance(pal, str) and pal else None
 
 
 def _project_dashboards(doc: ProjectDoc) -> List[Dict[str, Any]]:
@@ -1276,9 +1671,11 @@ def generate_notebook(
         _nb_md("## 1 · Load the event log"),
         _nb_code(
             "OUT_DIR.mkdir(parents=True, exist_ok=True)\n"
-            "log = read_log(DEFAULT_LOG)\n"
+            "quality = []\n"
+            "log = read_log(DEFAULT_LOG, report=quality)\n"
             "print(f\"Loaded {log['case:concept:name'].nunique():,} cases, \"\n"
             "      f\"{len(log):,} events.\")\n"
+            "print(pm4py_ucm.format_data_quality(quality))\n"
             "log.head()"),
         _nb_md("## 2 · Apply the pre-mining transform\n\nActivity renaming and "
                "the log filters, exactly as configured (a no-op when the "
@@ -1288,6 +1685,12 @@ def generate_notebook(
             "print(f\"After the transform: "
             "{log['case:concept:name'].nunique():,} cases, \"\n"
             "      f\"{len(log):,} events.\")"),
+        _nb_md("## 2b · What this log would show a recipient\n\nEvery "
+               "column with its treatment, and what could still point to a "
+               "person. Writes `export_check.csv`; changes nothing. Runs "
+               "only when the session pseudonymised the log."),
+        _nb_code("report = write_export_check(log)\n"
+                 "report.columns if report is not None else None"),
         _nb_md("## 3 · Mine and export the UCM\n\nInductive miner → process "
                "tree → UCM, with performers and the performance overlay. Writes "
                "`model.jucm` and `model.png`."),
@@ -1302,6 +1705,15 @@ def generate_notebook(
         _nb_code(_handover_fn() + "\n\nhandover = run_handover(log)"),
         _nb_md("The network — hover a performer or an edge for its numbers:"),
         _nb_code('preview("handover")'),
+        _nb_md("## 3c · Authorisation check\n\nEach event against the "
+               "permissions the session set (who may perform each "
+               "activity). Writes `authorisation_violations.csv` and "
+               "`authorisation_by_activity.csv`; skipped without "
+               "permissions."),
+        _nb_code(_AUTHORISATION_FN
+                 + "\n\nauthorisation = run_authorisation(log)\n"
+                   "authorisation.by_activity if authorisation is not None "
+                   "else None"),
     ]
     if include_scenarios:
         cells += [

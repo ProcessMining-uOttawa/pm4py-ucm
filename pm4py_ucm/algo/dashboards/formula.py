@@ -59,6 +59,11 @@ Functions (all per case):
 ``time_between(a, b)``  days, first ``a`` to the first ``b`` after it;
                         null when that never happens
 ``timestamp(act)``      epoch seconds of the first ``act``, else null
+``starts_with(a, …)``   1 if the case starts with any of the activities
+                        (the one(s) at its earliest start; all of them on
+                        a tie), else 0
+``ends_with(a, …)``     1 if the case ends with any of the activities
+                        (the one(s) at its latest completion), else 0
 ``attr(name)``          a **numeric** case attribute (null if absent or
                         non-numeric) for use in arithmetic / inequalities;
                         for a categorical attribute use the equality form
@@ -91,7 +96,49 @@ FUNCTIONS: Dict[str, int] = {
     "time_between": 2,
     "timestamp": 1,
     "attr": 1,
+    # -1 = one or more arguments (any of these activities).
+    "starts_with": -1,
+    "ends_with": -1,
 }
+
+#: The language at a glance, for an in-app reference: ``(section,
+#: ((syntax, what it gives), …))``. Every function of :data:`FUNCTIONS`
+#: appears (a test holds them together), in the words a user needs.
+REFERENCE = (
+    ("Case functions (one value per case)", (
+        ("duration()", "case length, in days (earliest start to latest "
+                       "completion)"),
+        ('contains("A")', "1 if the case has activity A, else 0"),
+        ('count("A")', "how many times A occurs in the case"),
+        ('starts_with("A", "B", …)', "1 if the case starts with any of the "
+                                    "activities, else 0"),
+        ('ends_with("Y", "Z", …)', "1 if the case ends with any of the "
+                                  "activities, else 0"),
+        ('time_between("A", "B")', "days from the first A to the first B "
+                                  "after it; empty if never"),
+        ('timestamp("A")', "when the first A happened (epoch seconds)"),
+        ('attr("Name")', "a numeric case attribute, e.g. "
+                         'attr("Claim_Value") > 500'),
+        ('attr("Name") == "value"', "a categorical case attribute (or !=)"),
+    )),
+    ("Operators", (
+        ("+  -  *  /", "arithmetic"),
+        ("==  !=  >  >=  <  <=", "comparisons: 1 (true) or 0 (false)"),
+        ("and  or  not", "combine conditions"),
+        ("( … )", "grouping"),
+        ("… where <condition>", "dashboards: measure only the cases where "
+                               "the condition holds"),
+    )),
+    ("Examples", (
+        ('attr("Channel") == "Online" and duration() > 10',
+         "online cases that took more than 10 days"),
+        ('starts_with("Register") and not ends_with("Close")',
+         "registered cases that never closed"),
+        ('count("Review") >= 2', "cases reviewed more than once"),
+        ('time_between("Submit", "Pay") > 30',
+         "paid more than 30 days after submission"),
+    )),
+)
 
 #: Functions that make the whole formula time-valued.
 _TIME_FUNCS = {"duration", "time_between", "timestamp"}
@@ -320,7 +367,11 @@ class _Parser:
                 args.append(self._arg())
         self._expect("rparen", f"a closing ) for {name}(")
         want = FUNCTIONS[name]
-        if len(args) != want:
+        if want < 0:
+            if not args:
+                raise FormulaError(
+                    f"{name}() takes at least one activity, got none.")
+        elif len(args) != want:
             raise FormulaError(
                 f"{name}() takes {want} argument"
                 f"{'' if want == 1 else 's'}, got {len(args)}.")
@@ -380,7 +431,8 @@ def result_type(ast: Dict[str, Any]) -> str:
     # logical, or a bare contains() (which is itself 0/1).
     if top["t"] in ("cmp", "logic", "not"):
         return "percent"
-    if top["t"] == "call" and top["fn"] == "contains":
+    if top["t"] == "call" and top["fn"] in ("contains", "starts_with",
+                                            "ends_with"):
         return "percent"
     if _references_time(ast):
         return "time"
@@ -409,7 +461,7 @@ def _string_args(node: Dict[str, Any], fn: str) -> List[str]:
 
 def referenced_activities(ast: Dict[str, Any]) -> List[str]:
     names: set = set()
-    for fn in ("contains", "count", "timestamp"):
+    for fn in ("contains", "count", "timestamp", "starts_with", "ends_with"):
         names.update(_string_args(ast, fn))
     for a, b in _pairs(ast):
         names.update((a, b))
@@ -427,6 +479,20 @@ def _pairs(node: Dict[str, Any]) -> List[Tuple[str, str]]:
             out += _pairs(v)
     for a in node.get("args", []):
         out += _pairs(a)
+    return out
+
+
+def _calls(node: Dict[str, Any], fn: str) -> List[Dict[str, Any]]:
+    """Every call of ``fn`` in the AST."""
+    out: List[Dict[str, Any]] = []
+    if node.get("t") == "call" and node.get("fn") == fn:
+        out.append(node)
+    for k, v in node.items():
+        if isinstance(v, dict):
+            out += _calls(v, fn)
+    for a in node.get("args", []):
+        if isinstance(a, dict):
+            out += _calls(a, fn)
     return out
 
 
@@ -552,6 +618,108 @@ def evaluate(ast: Dict[str, Any], base: Dict[str, Any], n_cases: int):
         raise FormulaError(f"Cannot evaluate node {t!r}.")
 
     return ev(ast)
+
+
+def predicate_problems(ast: Dict[str, Any], *, activities=(),
+                       attributes: Optional[Dict[str, Tuple[str, Any]]] = None,
+                       starts=None, ends=None) -> List[str]:
+    """Why a predicate cannot select what it says, on a given log.
+
+    :func:`unknown_names` is a soft warning for a dashboard widget, where an
+    unknown name only blanks one number. A **log filter** built from the
+    same predicate keeps no case at all when it names something the log
+    lacks, so this is the strict check the filter uses before applying it:
+
+    * an activity or a case attribute the log does not have;
+    * a categorical attribute compared with a number
+      (``attr("Channel") > 5``), which matches nothing;
+    * ``attr("X") == "v"`` / ``!=`` with a value ``X`` never takes, or a
+      non-numeric value against a numeric attribute.
+
+    ``attributes`` maps each case attribute (its name with or without the
+    ``case:`` prefix) to ``(type, values)``: ``type`` is ``"integer"`` for a
+    numeric attribute, anything else for a categorical one, and ``values``
+    the categorical values (ignored for a numeric one). ``starts`` /
+    ``ends``, when given, are the activities cases start / end with: a
+    ``starts_with`` / ``ends_with`` naming none of them selects nothing.
+    Returns one sentence per problem; empty when the predicate is sound.
+    """
+    attrs: Dict[str, Tuple[str, Any]] = {}
+    for name, info in (attributes or {}).items():
+        attrs[str(name)] = info
+        if str(name).startswith("case:"):
+            attrs.setdefault(str(name)[len("case:"):], info)
+    names = sorted(n for n in attrs if not n.startswith("case:"))
+    shown = ", ".join(f'"{n}"' for n in names[:12]) + (" …" if len(names) > 12 else "")
+    out: List[str] = []
+    acts = set(activities)
+    for a in referenced_activities(ast):
+        if a not in acts:
+            out.append(f'No activity "{a}" in this log.')
+    for a in referenced_attributes(ast):
+        if a not in attrs:
+            out.append(f'No case attribute "{a}" in this log'
+                       + (f" (it has {shown})." if names else
+                          " (it has no case attributes)."))
+
+    for fn, known, verb in (("starts_with", starts, "start"),
+                            ("ends_with", ends, "end")):
+        if known is None:
+            continue
+        known = list(known)
+        for node in _calls(ast, fn):
+            named = [a["v"] for a in node["args"] if a.get("t") == "str"]
+            if named and all(a in acts for a in named)                     and not set(named) & set(known):
+                some = ", ".join(f'"{x}"' for x in known[:8])
+                out.append(
+                    f'No case {verb}s with {", ".join(chr(34) + a + chr(34) for a in named)}. '
+                    f'Cases {verb} with {some}'
+                    + (" …" if len(known) > 8 else "") + ".")
+
+    def attr_of(node):
+        if (node.get("t") == "call" and node.get("fn") == "attr"
+                and node["args"] and node["args"][0].get("t") == "str"):
+            return node["args"][0]["v"]
+        return None
+
+    def walk(node):
+        if node.get("t") == "cmp":
+            for side, other in ((node["l"], node["r"]),
+                                (node["r"], node["l"])):
+                name = attr_of(side)
+                if name is None or name not in attrs:
+                    continue
+                kind, values = attrs[name]
+                numeric = kind == "integer"
+                if other.get("t") == "str":
+                    v = other["v"]
+                    if numeric:
+                        try:
+                            float(v)
+                        except ValueError:
+                            out.append(f'"{name}" is numeric: compare it '
+                                       f'with a number, not "{v}".')
+                    elif node["op"] in ("==", "!=") and values is not None                             and v not in {str(x) for x in values}:
+                        some = ", ".join(f'"{x}"' for x in list(values)[:8])
+                        out.append(f'No case has "{name}" = "{v}". Its '
+                                   f'values are {some}'
+                                   + (" …" if len(values) > 8 else "") + ".")
+                elif not numeric and node["op"] not in ("==", "!="):
+                    out.append(f'"{name}" is categorical: use '
+                               f'attr("{name}") == "value" (or !=), not '
+                               f'"{node["op"]}".')
+                elif not numeric and other.get("t") == "num":
+                    out.append(f'"{name}" is categorical: compare it with a '
+                               'quoted value, attr("' + name + '") == "value".')
+        for key in ("l", "r", "e"):
+            if isinstance(node.get(key), dict):
+                walk(node[key])
+        for a in node.get("args", []):
+            if isinstance(a, dict):
+                walk(a)
+
+    walk(ast)
+    return out
 
 
 # ---------------------------------------------------------------------------

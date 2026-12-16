@@ -265,3 +265,57 @@ def test_svg_render_has_nodes_edges_and_hover_text():
     assert "Ann → Bob: 1 hand-offs in 1 cases" in svg
     assert "Ann: 3 events in 2 cases" in svg
     assert "p0" not in svg.split("<title>")[1][:3] or True
+
+
+# ---- performer_profile (the Organisation view's table, #198) ----------------
+
+def test_performer_profile_counts_people_activities_service_and_top_target():
+    df = _df({
+        "c1": [("A", "Ann", 1, 0), ("B", "Bob", 3, 2), ("C", "Ann", 6, 4)],
+        "c2": [("A", "Ann", 1, 0.5), ("B", "Bob", 4, 2), ("C", "Cy", 5, 4.5)],
+    }, start=True)
+    df["org:role"] = df["org:resource"].map(
+        {"Ann": "Clerk", "Bob": "Boss", "Cy": "Clerk"})
+    net = ho.discover_handover(df, "org:role", mode="trace")
+    rows = {r["performer"]: r for r in ho.performer_profile(net, df)}
+    clerk, boss = rows["Clerk"], rows["Boss"]
+    assert [r["performer"] for r in ho.performer_profile(net, df)] == [
+        "Clerk", "Boss"]                                  # by events
+    assert clerk["events"] == 4 and clerk["people"] == 2  # Ann and Cy
+    assert clerk["activities"] == 2 and boss["activities"] == 1
+    assert clerk["cases"] == 2
+    # Service: Clerk 1, 0.5, 2, 0.5 h -> median 0.75 h; Boss 1 h and 2 h.
+    assert clerk["median_service_s"] == pytest.approx(0.75 * 3600)
+    assert boss["median_service_s"] == pytest.approx(1.5 * 3600)
+    assert (clerk["hands_to"], clerk["hands_to_count"]) == ("Boss", 2)
+    assert (boss["hands_to"], boss["hands_to_count"]) == ("Clerk", 2)
+    assert clerk["cost"] is None
+
+
+def test_performer_profile_without_starts_or_a_people_column():
+    df = _df({"c1": [("A", "Ann", 1), ("B", "Bob", 2)]})
+    net = ho.discover_handover(df, "org:resource", mode="trace")
+    rows = ho.performer_profile(net, df)
+    # The performer attribute itself is the people column: no count.
+    assert all(r["people"] is None for r in rows)
+    assert all(r["median_service_s"] is None for r in rows)
+    bob = [r for r in rows if r["performer"] == "Bob"][0]
+    assert bob["hands_to"] is None and bob["hands_to_count"] == 0
+
+
+def test_dashboard_per_case_figures_add_up_to_the_network():
+    """The dashboards' per-case hand-over columns and the Organisation
+    view's network come from one mined network, so they agree (#198)."""
+    tree = _seq(_leaf("A"), _xor(_leaf("B"), _leaf("C")), _leaf("D"))
+    df = _df({
+        "c1": [("A", "Ann", 1), ("B", "Bob", 2), ("D", "Ann", 3)],
+        "c2": [("A", "Ann", 1), ("C", "Ann", 2), ("D", "Cy", 4)],
+        "c3": [("A", "Bob", 1), ("B", "Bob", 2), ("D", "Cy", 5)],
+    })
+    net = ho.discover_handover(df, "org:resource", tree=tree)
+    assert sum(c.handovers for c in net.case_stats.values()) == net.handovers
+    assert sum(c.kept for c in net.case_stats.values()) == net.kept
+    assert sum(e.count for e in net.edges.values()) == net.handovers
+    rows = ho.performer_profile(net, df)
+    assert sum(r["handed_out"] for r in rows) == net.handovers
+    assert sum(r["received"] for r in rows) == net.handovers

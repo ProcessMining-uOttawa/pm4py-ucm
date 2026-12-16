@@ -11,6 +11,8 @@ and the page that carries them
 ([`algo/dashboards/view.py`](../pm4py_ucm/algo/dashboards/view.py)).
 [§10](#10-python-api) lists the Python entry points.
 
+![The Dashboards view: the Overview dashboard suggested from the claims log, with duration, rework and events-per-case tiles above a case-duration histogram](../web/PM4Py-UCM-Dashboard.png)
+
 Dashboards *proposed* from the log — which widgets, and why — are specified
 separately in [`dashboard_suggestions.md`](dashboard_suggestions.md); they are
 ordinary widget specs and add nothing to this contract.
@@ -107,6 +109,8 @@ without the decoder caring:
 | `dt` | event | completion time, seconds since the case's `start` |
 | `res` | event | index into `resources` (absent when the log has no resource column) |
 | `sdt` | event | start timestamp, seconds since the case's `start` (interval logs only) |
+| `wdt`, `wsdt` | event | the same two offsets in **working** seconds of a business calendar — present only on a table built with `calendar=` (`log.clock` is then `"working"`). Every duration metric reads them instead of `dt` / `sdt`; dates, axes over time and the order of events keep reading `start + dt`. Values stay in days of 86,400 working seconds (so targets and parity are unchanged) and are written in hours, `26.5 work-h`. See [`metrics.md` §11.5](metrics.md) |
+| `wsvc` | event | each event's service time in working seconds **on its performer's calendar** — present only when the calendar gives roles or resources calendars of their own ([`metrics.md` §11.6](metrics.md)); the service-time metric reads it instead of `wdt − wsdt`. Sentinel = no valid start |
 | `attr<i>`, `behaviour` | case | one column per case attribute: a dictionary index, or the raw number for a numeric attribute |
 | `cost` | event | the event's cost (the sum of the log's cost columns; `NaN` where none is set) — present only on a table built with `cost_columns`; see [`metrics.md` §11](metrics.md#11-cost-the-logs-own-cost-columns) |
 | `ho_n`, `ho_kept`, `ho_perf`, `ho_maxd`, `ho_sumd`, `ho_slow` | case | the hand-over figures of a counted case (hand-offs, kept, performers, longest and total delay in seconds, and the `slowest hand-over` attribute's dictionary index) — present only on a table built with a mined hand-over network; see [`handover_dashboard.md`](handover_dashboard.md) |
@@ -161,7 +165,9 @@ Events whose timestamp cannot be parsed are **dropped**, and the count is
 kept in `dropped_events`. They cannot be kept: an unparseable timestamp
 has no position in a case's event order, and its `NaT` sentinel would
 reach the delta arithmetic and silently corrupt that case's start rather
-than fail.
+than fail. Events with no case id are dropped and counted in the same
+field: they belong to no case. (The web app's table import has already
+left them out.)
 
 On an interval log, a *start* timestamp that does not parse, or that lies
 after its own event's completion, is marked missing rather than clamped
@@ -276,7 +282,7 @@ reconcile — and the composer surfaces it on the affected metrics.
 | `actRework` | activity | percent | 1 when the case runs the activity more than once, **among cases that run it at all**. |
 | `actSojourn` | activity | time | time since the case's previous event (waiting + service). |
 | `actService` | activity | time | start to completion, for every event with a valid start timestamp — a case's first event included. **Interval logs only.** |
-| `actWaiting` | activity | time | previous event's completion to this activity's start. **Interval logs only.** Negative values are kept — they mean real concurrency, not an error. |
+| `actWaiting` | activity | time | `max(0, start − previous event's completion)`: an activity that started before the previous event ended waited for nothing (0). **Interval logs only**; an event without a usable start gives no wait. The mean is over the transitions measured, overlaps included as 0. (Until 0.10 an overlap gave a negative value.) |
 | `edgeFreq` | edge | count | directly-follows traversals of `from → to` within the case. |
 | `edgeTime` | edge | time | elapsed time across the `from → to` step, completion to completion. |
 | `edgeShare` | edge | percent | share of cases taking `from → to` **among those reaching `from`**. |
@@ -334,7 +340,10 @@ module docstring of
 
 * functions: `duration()` (days), `contains(act)` (0/1), `count(act)`,
   `time_between(a, b)` (days; null when `b` never follows `a`),
-  `timestamp(act)` (epoch seconds of the first `act`), `attr(name)`;
+  `timestamp(act)` (epoch seconds of the first `act`), `attr(name)`,
+  `starts_with(a, …)` / `ends_with(a, …)` (0/1: the case starts / ends
+  with any of the activities — at its earliest start / latest
+  completion, ties included);
 * `+ - * /`, the comparisons `== != > >= < <=`, `and` / `or` / `not`,
   parentheses;
 * a trailing `where <predicate>` that drops non-matching cases to null.
@@ -613,7 +622,10 @@ and warn 18 reads "meet 14, tolerate 18, miss beyond". It defaults to
 `value`, which leaves no *at risk* band. `value` and `warn` are in the
 metric's unit — **days** for a time metric, percentage points for a
 `percent` one. A target with `on: false` scores nothing; a group with no
-value has no state.
+value has no state. In the computed widget, `state` is `"met"`,
+`"risk"` (at risk) or `"missed"`, or `None` for no target or no value.
+Scoring uses the unrounded value: 14.04 days against `<= 14` is at
+risk although it displays as `14.0 d`.
 
 Two modes:
 
@@ -639,6 +651,11 @@ The **scorecard** is one row per widget whose target is on — title, goal,
 actual, state and case count — computed under the same dashboard filters
 as the widgets. In `per_case` mode its goal is the share goal ("≥ 90% of
 cases"), not the per-case threshold.
+
+`check_targets(dashboards, table)` runs the scorecard of every saved
+dashboard and returns `(rows, worst_state)`; the exported script's
+`--check-targets` turns that into an exit code for a scheduler
+([`code_export.md`](code_export.md) §11).
 
 ---
 
@@ -803,6 +820,15 @@ it was built on.
 }
 ```
 
+**On protected data** (the privacy step on, in the web app) the file also
+carries `"dataScope"`, an opaque mark of that data, and ⬆ Load applies a
+file only on the data it was made on: a definition from the original log,
+an older unmarked file, or one made under another privacy or column
+mapping leaves the dashboard unchanged and says why, and so does a marked
+file on the original log. See [*A definition file belongs to its data
+too*](privacy.md) in the privacy page. Previously imported dashboards are
+not migrated.
+
 ⬆ Load reads such a file and *replaces* the current widgets (it does not
 merge). Widget ids are re-minted on load, so a file with blank or
 colliding ids — or the same file loaded twice — never breaks reorder or
@@ -839,7 +865,7 @@ Two things needed care:
   fill carries its own contrast regardless of the page. Hence
   `--garnet` and `--garnet-fill`.
 * **The heat ramp is a function, not a swatch**, so CSS tokens cannot
-  reach it and both themes are spelled out in `heat(u, dark)`. The dark
+  reach it and both themes are spelled out in `heat(u, dark, palette)`. The dark
   ramp starts just above the card rather than at near-white: a grid of
   pale cells on a dark page is a glare panel, and it would invert the
   meaning by making cold values shout.
@@ -864,6 +890,28 @@ and 2.63:1 on paper, below the 4.5:1 AA floor for the 9.5–10.5px mono it
 carries. It is the designer's specified token, so it has been left alone
 pending a decision. The dark palette's `--faint` was set to `#9a948c`
 (5.24:1) rather than inheriting that problem.
+
+### Colour palettes
+
+The header has a palette select beside the export buttons, in the
+editable dashboard and in every exported page:
+
+| Palette | What changes |
+|---|---|
+| **Default colours** | The garnet accent and ramp; met green, at risk amber, missed garnet. |
+| **Colour-deficiency safe** (`cvd`) | Nothing rests on telling green from red: met is blue, at risk amber, missed vermilion (the Okabe-Ito set), the accent and the ramp are blue. |
+| **High contrast** (`contrast`) | Black on white (white on black in the dark theme), strong borders, no tinted surface behind text; target pills get an outline. |
+
+A palette is one more set of token values (`data-palette` on the root and
+on `<html>`, declared for both themes next to the theme blocks), plus the
+ramp, which is a function: `heat(u, dark, palette)`. Every text pair of
+every palette and theme is at least 4.5 : 1
+(`tests/test_accessibility.py`).
+
+The choice is saved in the dashboards' registry (`palette`), so it travels
+with a project, and an export carries it (`cfg.palette`); a reader can
+still change it. From Python: `dashboard_html(table, palette="cvd")`. The
+session report and the scheduled `--check-targets` page use the default.
 
 ### Embedding JS in HTML
 
@@ -988,6 +1036,7 @@ write_dashboard("claims.html", table, specs=[spec], read_only=True)
 | `CATALOG`, `BY_ID`, `catalog_json(interval_log=…)` | the metric catalog of [§4](#4-metric-catalog). |
 | `per_case_values`, `series_values`, `aggregate`, `apply_filters`, `segment_axes`, `segment_keys`, `target_state`, `worst_state`, `fmt` | the engine's building blocks. |
 | `compute_widget(spec, table, *, dashboard_filters=None)`, `scorecard(specs, table, *, dashboard_filters=None)` | one widget, and the targets table. |
+| `check_targets(dashboards, table)`, `targets_exit_code(worst, fail_on="breach")`, `targets_report(rows)` | the targets of saved dashboards as `(rows, worst_state)`, the 0 / 1 exit code for a scheduler, and the rows as a text table ([`code_export.md`](code_export.md) §11). |
 | `compile_formula(text)`, `parse_formula`, `result_type`, `FUNCTIONS`, `FormulaError` | the ƒ grammar. |
 | `predicate_case_ids(log_df, formula)` | the case ids for which a ƒ predicate is true, over the whole (never sampled) log — a log filter. Raises `FormulaError` on a bad formula. |
 | `dashboard_html(table, *, specs, filters, name, read_only, renders, storage_key, title, theme, …)`, `write_dashboard(path, table, **kwargs)` | the self-contained page of [§9](#9-the-view). |

@@ -194,6 +194,7 @@ def dashboard_html(
     storage_key: Optional[str] = None,
     title: Optional[str] = None,
     theme: Optional[str] = None,
+    palette: Optional[str] = None,
     pending_pin: Optional[Dict[str, Any]] = None,
     model_svg: Optional[Dict[str, str]] = None,
     family_report: Optional[str] = None,
@@ -201,6 +202,7 @@ def dashboard_html(
     dashboards: Optional[Sequence[Dict[str, Any]]] = None,
     active: Optional[str] = None,
     suggestions: Optional[Sequence[Dict[str, Any]]] = None,
+    definition_scope: Optional[str] = None,
 ) -> str:
     """Build the self-contained dashboard document.
 
@@ -230,6 +232,12 @@ def dashboard_html(
     storage_key
         Namespaces the browser-side saved widgets. Defaults to the log
         name, so two logs do not share one dashboard.
+    palette
+        The colour palette the page opens with: ``"default"``, ``"cvd"``
+        (colour-deficiency safe: blue, amber and vermilion in place of green
+        and red) or ``"contrast"`` (black and white, strong borders). The
+        reader can change it in the header; an editable dashboard's saved
+        choice wins.
     theme
         ``"light"`` / ``"dark"`` to pin the palette, or ``None`` (the
         default) to follow the viewer's ``prefers-color-scheme``.
@@ -258,6 +266,18 @@ def dashboard_html(
         second implementation to keep in step. Ignored when ``read_only``:
         a reader cannot restructure the dashboard, so the list would be
         dead weight in an export.
+    definition_scope
+        An opaque mark of the data the dashboards are made on, when that
+        data is protected (the web app passes one under the privacy step,
+        ``filterwin.definition_scope``). *Save definition* writes it into
+        the file, and *Load definition* applies only a file carrying the
+        same mark: a definition made on the original log, an older file
+        without a mark, or one made under another privacy mapping leaves
+        the dashboard unchanged and says why. Its filters and titles hold
+        values typed against other data, where a pseudonym can be someone
+        else's real name. ``None`` (the default) keeps the plain
+        behaviour, and a marked file is then refused too. The mark
+        prevents an accidental mismatch; it authenticates nothing.
 
     Returns
     -------
@@ -285,7 +305,9 @@ def dashboard_html(
         "readOnly": bool(read_only),
         "renders": renders or {},
         "storageKey": storage_key or table.log_name,
+        "definitionScope": definition_scope or "",
         "theme": theme,
+        "palette": palette,
         "pendingPin": pending_pin,
         "suggestions": [] if read_only else list(suggestions or []),
         # Both notations as inline SVG for the session report's model

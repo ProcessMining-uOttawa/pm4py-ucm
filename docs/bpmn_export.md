@@ -7,6 +7,8 @@ downloads in the app's Model and Family views). It describes the exporter as
 it stands and the decisions behind it; `tests/test_bpmn_export.py` holds it
 to the OMG schema. §13 lists what a later iteration could add.
 
+![The Model view showing the claims model in BPMN notation, with lanes per role and the default heat-map](../web/PM4Py-UCM-Model.png)
+
 ## 1. The feature
 
 Export a mined (or imported) UCM as a standard **BPMN 2.0 XML** file carrying
@@ -219,7 +221,13 @@ each independently switchable:
 **Machine layer** (`metrics="extension"`, always safe). Every `perf_*`
 metadata entry that `pm4py_ucm/algo/performance.py` attached becomes a child
 of the node's or flow's `extensionElements`, with the value as the metadata
-holds it:
+holds it, which is the overlay's **display text**, not a raw
+number: counts as integers (`258`), shares as percentages (`66.7%`,
+branch `percentage` as `67%`), durations rounded to the unit shown
+(`4s`, `2.5h`, `3.1d`; under a minute, whole seconds, so a standard
+deviation of 1.63 s reads `2s`). For exact values, read
+`compute_performance_stats` in Python. The `.jucm` metadata is the same
+text:
 
 ```xml
 <bpmn:extensionElements>

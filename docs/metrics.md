@@ -65,7 +65,7 @@ Computed per distinct activity name.
 | `relative_frequency`  | `frequency / n_events` — share of all events (0..1). Sums to 1 across activities. |
 | `case_coverage`       | number of *distinct cases* containing at least one such event. |
 | `repeat_frequency`    | `frequency − case_coverage` = repeat executions (events beyond the first per case) — a **rework** indicator. |
-| `mean/median/min/max/total/std/p90/p95_time` | **service time** = `completion − start`, aggregated over the activity's events. **Interval logs only**; omitted entirely on single-timestamp logs. |
+| `mean/median/min/max/total/std/p90/p95_time` | **service time** = `completion − start`, aggregated over the activity's events that have a valid start (present and not after the event's own completion, as in [`util.timing`](../pm4py_ucm/util/timing.py)). **Interval logs only**; omitted entirely on single-timestamp logs, and for an activity none of whose events has a valid start. |
 | `sojourn_mean/median/min/max/total/std/p90/p95_time` | **sojourn time** = `completion − previous event's completion` in the same case, aggregated over the activity's events. Defined on **any** timestamped log. |
 | `traversal_frequency` | replay-based: how many times the *model* walks this activity — see [§9](#9-traversal-metrics-replay-on-the-model). Differs from `frequency` wherever the model over- or under-generalises. |
 
@@ -87,6 +87,13 @@ redone?" and is comparable between a common activity and a rare one, while
 cases performing it — a different quantity whenever a case repeats more
 than once. The process-level `rework` of [§4](#4-process-metrics-per-family-cell--sub-log)
 is the share of cases in which *any* activity repeats.
+
+All of these are measured on the log **as filtered**: when *Repeated
+events* is on in the filter window's Cleaning tab (`collapse_repeats`,
+#184), runs of one activity have already been collapsed to one event, so
+the collapsed activities show no back-to-back repeats and their rework
+counts only repeats separated by other activities (or, with a *within*
+threshold, repeats further apart than it).
 
 `std` is the **sample** standard deviation (`ddof = 1`) and is omitted
 when the metric has fewer than two samples; `p90` / `p95` are the 90th /
@@ -141,6 +148,10 @@ Computed per directly-follows pair `(a, b)` observed in the log.
 * Interval log: `waiting = start(b) − completion(a)` — the idle gap
   between finishing `a` and starting `b`. **Excludes** `b`'s service
   time.
+  When `b` has no valid start (missing, or after `b`'s own completion)
+  that occurrence has no waiting sample: it still counts in `frequency`,
+  and the time metrics are aggregated over the occurrences that have
+  one (all absent if none has).
 * Single-timestamp log: `waiting = completion(b) − completion(a)` —
   which necessarily **includes** `b`'s (unmeasurable) service time. This
   equals `b`'s sojourn value for that occurrence.
@@ -255,6 +266,41 @@ The single-timestamp case duration matches pm4py's
 `get_all_case_durations` exactly (validated on the claims log, all
 cases).
 
+### 4.1 Reading a comparison between groups
+
+Every figure that compares groups (two family members in Compare, the
+members of a family report, performers in the Organisation view, a
+segmented dashboard widget) is a summary of the cases in each group, and
+means no more than those cases allow. Read three things beside it.
+
+**How many cases.** Team A handled two cases that waited 9 h and 11 h;
+team B handled ten that waited 2 h each. The means are 10 h and 2 h, a
+ratio of five, and it rests on two cases: one more ordinary case in A
+would move its mean by hours. The number of cases is shown with each
+group (the *Cases* card in Compare, `n=` under each picture, the *Cases*
+column in the Organisation tables, `n_cases` in the family report, the
+tooltip of each bar or cell of a segmented dashboard widget); a family
+leaves out groups below its minimum number of cases. When a side of
+**Compare** has fewer cases than the project's *Smallest group* (*Filter
+the log… › Privacy*, 5 unless changed), the view says so under its
+figures, naming the side and its number of cases; it says nothing
+otherwise.
+
+**What kind of cases.** A's two cases may be the complex ones, sent to A
+because A handles complex cases. The log records that they waited, not
+why: a missing document, the client's own delay, a queue shared with
+another team and a late timestamp all look the same. A difference between
+groups is a place to look, not a finding about the people in them.
+
+**Which clock.** A wait from Friday 16:00 to Monday 10:00 is 66 hours on
+the wall clock and 2 working hours on a 09:00 to 17:00 weekday calendar
+(§11.5). Compare groups on one clock, and name it when reporting:
+**Compare** names the working clock under its figures when it is on.
+
+A small group is also a privacy matter: a role held by two people, cut by
+weekday and case type, can show one person's work
+([`privacy.md`](privacy.md)).
+
 ---
 
 ## 5. Replay metrics (variants, fitness, choices)
@@ -337,9 +383,10 @@ the metric to behave, change it here first and let the test follow.
 
 | Situation | Decision | Rationale |
 |-----------|----------|-----------|
-| **Working calendars are not applied** (weekends, public holidays, shift/business hours) | All service, sojourn, waiting and case-duration times are **raw wall-clock** elapsed seconds — no non-working periods are subtracted. A gap spanning a weekend counts the full 48h+. | Calendars are organisation- and locale-specific; applying one would bake an assumption into every number. Consumers needing business-time can post-process with their own calendar. Documented so the wall-clock nature is explicit, not implied precision. |
-| **Overlapping activities on an interval log** (successor starts before predecessor completes) | Waiting time is reported **negative**, not clamped to 0. | The negative value is real information (resources worked in parallel / out of order); clamping hides it. Consumers that want non-negative waiting can clamp downstream. |
-| **Simultaneous (tied) timestamps** | Zero-duration edge; the pair is still counted, in input row order. | A real adjacency with no measurable gap; the log's own order is the only evidence of which came first. |
+| **The clock is the wall clock unless a calendar is set** (weekends, public holidays, shift/business hours) | Without a business calendar, all service, sojourn, waiting and case-duration times are **raw wall-clock** elapsed seconds: a gap spanning a weekend counts the full 48 h and more. With a calendar on the working clock (§11.5), they count working time. | Calendars are organisation- and locale-specific, so none is assumed. The wall-clock nature of the default is stated rather than implied. |
+| **Overlapping activities on an interval log** (successor starts before predecessor completes) | The wait is `max(0, start(B) − completion(A))`, so **0**: the successor waited for nothing. A mean wait is over every transition measured, overlaps included as 0; it is not the mean among the transitions that did wait. How many of an edge's successions overlap is reported beside its statistics (`PerformanceStats.pair_overlaps`; `HandoverEdge.overlaps` and `HandoverNetwork.overlaps` for hand-offs), and the app says so where it shows a wait. | Until 0.10 the wait was reported negative, on the ground that the sign is information. It is, but averaged with real waits it made a delay look shorter than it is, with nothing to show why (reported by a user of a release candidate). The information is kept as a count instead of a sign. What overlaps is read from the two instants, whatever the clock the delay is counted on. Order is still by completion time, so of two overlapping activities the one that finishes first comes first. |
+| **Invalid start on an interval log** (missing, unparseable, or after the event's own completion) | The event gives no service sample, and no waiting sample on the edge into it; it still counts in every frequency. An activity or edge without any valid sample shows no time metric (not a total of 0). | The same rule as the case start of [`util.timing`](../pm4py_ucm/util/timing.py) and the dashboards' service and waiting times. Up to 0.10.0a3 the overlay reported a start after completion as a **negative** service time, and an edge whose successors all lacked a start as `total_time` 0. |
+| **Simultaneous (tied) timestamps** | The pair is still counted, in input row order (start timestamps do not break the tie). On a single-timestamp log the edge's wait is 0; on an interval log it is still `start(b) − completion(a)`, so it can be non-zero, and is 0 when B started before A completed (A completes at 10, B starts at 8 and completes at 10: A→B waits 0, and is counted as an overlap). | A real adjacency with no measurable gap; the log's own order is the only evidence of which came first. |
 | **Single-event case** | Contributes to activity `frequency` and `case_coverage` but to no directly-follows pair. | It has no adjacency. |
 | **Timezone-aware timestamps** | Supported; differences are computed in true elapsed seconds. | — |
 | **First event of a case** | Excluded from sojourn (no predecessor). | Sojourn is defined relative to the previous event. |
@@ -579,9 +626,10 @@ receiving event's **start** on an interval log (a `start_timestamp`
 column), to its **completion** otherwise — the same convention as the
 edge waiting times (§3). Per performer pair: mean, median, P90 (linear
 interpolation, as pandas computes it), min and max, over the hand-offs
-whose two timestamps are present. A hand-off on a parallel block can
-have a negative delay when the receiving branch started before the
-handing activity completed; it is kept as measured.
+whose two timestamps are present. On a parallel block the receiving
+branch can have started before the handing activity completed: that
+hand-off has **no delay (0)**, and is counted in the edge's `overlaps`
+(until 0.10 its delay was kept negative).
 
 ### 10.5 Coverage
 
@@ -594,7 +642,7 @@ Read the counts with the coverage, as for §9.3.
 
 `HandoverNetwork.case_stats` holds, for every counted case, its hand-offs,
 kept edges, distinct performers, and longest and total hand-over delay
-(negative delays counting as zero). These are the dashboards' hand-over
+(a receiver that started early counting as no delay, as on the edges). These are the dashboards' hand-over
 columns and the `handover*` metrics; see
 [`handover_dashboard.md`](handover_dashboard.md).
 
@@ -643,11 +691,12 @@ a downloaded SVG or a report shows the same text as the browser's plain
 tooltip. The graph's own name, which browsers used to show wherever an
 element had no text of its own, is no longer written into the SVG.
 
-## 11. Cost (the log's own cost columns)
+## 11. Cost (the log's own cost columns, or a cost model)
 
-Stage 0 of cost analysis (issue #175): no rates and no calendar, only the
-costs an event log already carries. Held to the code by
-[`test_cost.py`](../tests/test_cost.py).
+Stage 0 of cost analysis (issue #175) reads the costs an event log
+already carries; stage 1 computes them from a cost model (§11.4). Held
+to the code by [`test_cost.py`](../tests/test_cost.py) and
+[`test_cost_model.py`](../tests/test_cost_model.py).
 
 ### 11.1 The cost of an event
 
@@ -676,6 +725,305 @@ converts currencies).
 
 ### 11.3 What this is not yet
 
-Stage 1 will *compute* the per-event cost from hourly rates per role and
-resource plus a fixed cost per activity, and stage 2 will count the hours
-on a business calendar; both will feed the same aggregates.
+Every stage of issue #175 is done (§11.4–§11.7).
+
+### 11.4 The cost model (stage 1)
+
+`pm4py_ucm.algo.cost_model.CostModel` computes a cost per event:
+
+    cost(event) = fixed(activity) + rate(resource | role | default) × hours(event)
+
+* **rate**: the event's own resource's hourly rate if it has one, else
+  its role's, else the default rate, else 0 (IBM Process Mining's
+  precedence). The resource and role are the event's own attributes
+  (`org:resource` / `org:role` by default): each event is priced with the
+  performer the log records for it, not with the single performer the
+  model draws per activity, which is only the most frequent one.
+* **fixed**: the activity's fixed cost per execution, or 0. Activities
+  are named as the model shows them, after any rename.
+* **hours**: the activity's *working time* when one is entered (the time
+  someone actually spends on it, which replaces the measured time);
+  otherwise end − start on an interval log, either around the clock or
+  only the part inside the **working hours** (`WorkingHours`: one window
+  a day on chosen weekdays, Monday to Friday 09:00–17:00 by default, on
+  the log's clock or in a given time zone; no holidays); otherwise 0, so
+  an event without a start time and without a working time costs its
+  fixed part only. The model never guesses a duration from the time
+  between events.
+* **dates**: every row may carry a `valid_from` date. An event uses, for
+  each of its keys, the latest row that started on or before the event
+  (its start, else its completion); undated rows apply from the
+  beginning.
+
+`apply_cost_model` writes the result into the column `cost:model`, and the
+aggregates of §11.2 read it like any cost column. *Where costs come
+from* chooses the columns they read: the log's own (`log`), `cost:model`
+alone (`model`), or both, summed per event (`both`). The model prices
+the events before any filter and before the privacy step, so neither
+changes what an event cost; a merged repeat (`collapse_repeats` with
+`merge`) costs the sum of its parts.
+
+`suggest_rates` reads rates back from a cost column: per resource, the
+median of cost ÷ hours over its events that took at least a minute (60 s
+included; hours counted as the model will count them); per role, the rate
+most of the role's events carry, each event voting its resource's rate
+(the lower one on a tie); and a resource row wherever one role the
+resource works in, or a missing role, would price it differently. So
+someone who works in two roles keeps their own rate in both, and the
+suggested table prices the log it came from back. Names are matched in
+one spelling (`pm4py_ucm.util.names.name_key`), the same in the rate
+table, the suggested rates and the calendars per role and resource: a
+whole number is its digits (42, `42.0` and `"42"` are one person), text
+is kept as written (`"001"` and `"1"` are two), and a missing value
+(`None`, `NaN`, `pd.NA`) names nobody, so the event falls back to its
+role or the default. `check_cost_model`
+compares the model with the log's columns: the events that agree within
+0.01 or 1 % (whichever is larger), and the two totals. On the claims
+sample, rates read back at 24/7 overstate the logged total about four
+times (the simulator charged working hours only); with Monday to Friday
+09:00–17:00 the totals agree within 0.1 %.
+
+Every row may carry a start date, the default rate too. The **Cost
+model…** window edits one undated default; dated defaults (from a rates
+CSV) are shown under it and carried through Apply and *Save rates as CSV*
+unchanged. The CSV writes every number exactly (the shortest text that
+reads back as the same value; six significant digits had turned a fixed
+cost of 12345.67 into 12345.70).
+
+### 11.5 The business calendar and the working clock (stage 2)
+
+`pm4py_ucm.util.timing.BusinessCalendar` says when work happens: working
+ranges per weekday (`09:00-12:00, 13:00-17:00`; a weekday without one is
+not worked), holidays (`first`, `last`, `name`, whole days, inclusive),
+and a time zone (zoned timestamps are converted to it first; without one,
+UTC; naive timestamps are taken as they are). `WorkingHours` (§11.4) is
+its simplest case. Presets: Mon–Fri 09:00–17:00, the same with a lunch
+break, Mon–Fri 24 h, every day 24 h. Public holidays come from the
+`holidays` package (`public_holidays(country, region, years=…)`, observed
+days included; `log_years` gives the years a log spans) and are kept as
+ordinary dates, so a saved calendar does not change when the package is
+updated; `merge_holidays` adds them without duplicating a day already
+covered.
+
+One primitive does the arithmetic: `calendar.clock(t)`, the working
+seconds from a fixed Monday to `t`. Every duration the package measures
+is the difference of two instants, so on the **working clock** it is the
+difference of their `clock` values (an edge's wait where branches
+overlap is 0 on either clock: see §3's table of decisions). Checked against a
+minute-by-minute count in `tests/test_business_calendar.py`.
+
+The working clock counts **elapsed** seconds spent inside working time.
+Across a daylight-saving change of the calendar's time zone, the hour
+skipped in spring is not worked and the hour repeated in autumn is worked
+twice, so a calendar open every day 24 h measures exactly `end − start`
+in any zone, and a night shift that spans the change is charged the hours
+that really passed. (Before 0.10.0 the offset was dropped after the
+conversion: in Paris the spring hour measured two and the autumn hour
+none.) Naive timestamps carry no offset and are taken as wall-clock
+readings, as before; zoned ones are the way to get exact hours across a
+change. The minute-by-minute checks cover both changes. The correction is
+counted from a fixed instant, so an instant's clock is the same alone or
+in a batch (the start and the end of a duration are read separately).
+Fractions of a second are kept: an always-open calendar measures exactly
+`end − start`, 0.2 s included. Behind the privacy step's date shift the
+calendar's holidays move with the dates (`util.privacy.translate_calendar`):
+exact for the whole-log shift, a close approximation under a per-case
+shift (docs/privacy.md).
+
+Passing `calendar=` (or `parameters={"calendar": …}`) measures in working
+time: the overlay's service, waiting and sojourn times
+(`compute_performance_stats`, `annotate_performance`), case durations
+(`case_durations`), the family statistics (`compute_family_stats`), the
+hand-over delays (`discover_handover`), the performers' service time
+(`performer_profile`) and every duration metric of the dashboards
+(`build_fact_table(calendar=…)`: the `wdt` / `wsdt` buffers, computed in
+Python so the browser does no calendar arithmetic, with the JavaScript
+engine held to the Python one in `tests/test_dashboards_working_clock.py`). The results say which clock they used
+(`PerformanceStats.clock`, `FamilyStats.clock`, `HandoverNetwork.clock`),
+and working durations are written in hours with their unit, `work-h`
+(`26.5 work-h`), never in days: a working day is not 24 hours. The
+heat-map reads that unit back.
+
+A cost model with `"hours": "calendar"` charges only the calendar's
+working time; `"24/7"` charges every hour (§11.4). The time-window and
+cycle-time filters stay on calendar dates and wall-clock durations.
+
+### 11.6 Calendars per role and resource
+
+A business calendar may also name calendars of its own for roles and
+resources (`shifts`: a weekly pattern each, written on one line such as
+`Mon–Fri 07:00-15:00; Sat 08:00-12:00` or `Every day 19:00-24:00,
+00:00-07:00`, and whether its people are off on the holidays) and say who
+follows which (`assign`: `[role | resource, name, calendar]`, read from
+`org:role` / `org:resource`). An event follows its **resource's**
+calendar, else its **role's**, else the process calendar, as rates do
+(§11.4).
+
+Only an event's **own time** moves to its performer's calendar: its
+service time (start to completion) in the overlay, the family
+statistics, *Performers at a glance* and the dashboards (a third buffer,
+`wsvc`, present only then), and the hours a cost model charges.
+**Waiting, sojourn, hand-over and case durations stay on the process
+calendar**: they are the process's time, not one person's, and an
+interval between two people's events has no single person's calendar. So
+on the working clock, service plus waiting need not add up to the
+sojourn when performers follow other calendars.
+
+The holidays are one list. `process_holidays=False` keeps the process
+running through them (a hospital), while the calendars marked off on the
+holidays still lose those days; a calendar that works on them ignores the
+list. `shifts_to_csv` / `shifts_from_csv` save and load the calendars
+and the assignments as one CSV (`kind,name,calendar,working_time,
+holidays`). Behind the Privacy step the assignments are translated to the
+pseudonyms (`pm4py_ucm.util.privacy.translate_calendar`), in the app, in
+shared bundles and in the exported script. Checked by hand in
+`tests/test_role_calendars.py`.
+
+### 11.7 Cost along the model and per scenario
+
+**Branches.** On the arcs leaving a choice, a parallel fork or a loop,
+three edge metrics price the work on that branch:
+
+- `cost_branch_case`, the cost of the branch per case that took it
+  (per **round** on a loop's redo path, written with the rounds per
+  looping case: `100.00 per round · 1.5 rounds`);
+- `cost_branch_total`, the cost of the branch;
+- `cost_branch_share`, that cost as a share of the log's cost.
+
+A branch is the child subtree of the fork's node in the process tree the
+model was built from. Its cost is the cost of the log's events of the
+activities in it (the activities' `cost_total`); an activity that appears
+at several leaves is shared out by their traversal counts. The cases that
+took the branch and a loop's rounds come from the replay
+(`node_cases` / `node_counts`), so the metrics need the replay and costs,
+and are absent without either (`COST_EDGE_METRICS`, a subset of
+`TRAVERSAL_METRICS`). A cost of zero is a cost (§11.1): on a log whose
+costs are all 0, every branch has a total and a per-case cost of 0, and
+only the share, 0 of 0, is left out.
+
+Only the work **on** the branch counts, not what its cases did elsewhere:
+the branches of one choice can then be compared fairly, and they add up
+without counting anything twice. The events of a non-fitting case that
+the model has no place for are in no branch, so the shares of a fork's
+branches need not reach the share of everything after it. A parallel
+branch is marked `∥`: every case takes each one, so its figures are a
+share of the work, not an alternative. The metadata hold plain numbers,
+which the heat-map colours on the brown cost ramp.
+
+**Scenarios.** A synthesized scenario is one behavioural variant, a
+whole way through the process, so its cost is the **whole** cost of its
+cases (`pm4py_ucm.algo.cost.scenario_costs`): cases, total, cost per
+case, share of the log's cost, and the cost per case of each activity.
+`compare_scenario_costs(a, b)` gives B − A per case, relative to A, and
+the activities that make the difference (only in A, only in B, or in
+both and cheaper in one), largest first, the rest folded into one row so
+the rows add up to the difference. The Scenarios view's Simulation tab
+shows both: a line per scenario in *Coverage*, A against B in *Compare*;
+the exported script writes them as `scenario_costs.csv` and, comparing
+two scenarios, `simulation_compare_costs.csv`.
+Checked by hand in `tests/test_cost_along_model.py`.
+
+## 12. Authorisation (who may do what, against who did it)
+
+Issue #349. `pm4py_ucm.algo.authorisation` checks every event against a
+table of **permissions**: rows `(activity, kind, name, permitted)`, with
+`kind` `role` or `resource` and `permitted` the row's box, and the list of
+the activities the table **checks**. As plain data (the project's
+`permissions`): `{"rows": [[activity, kind, name, permitted], …],
+"checked": [activity, …]}`. `checked` holds every activity in the table,
+ticked or not, and stays when the last row of an activity goes; a dict
+written before it existed checks the activities of its rows, and a row of
+three elements is permitted. The table travels as a CSV with the columns
+`activity,kind,name,permitted` (a CSV without `permitted` permits every
+row; a line with an activity and neither kind nor name checks it with no
+one permitted). Held to the code by
+[`test_authorisation.py`](../tests/test_authorisation.py).
+
+### 12.1 The status of an event
+
+| Status | When |
+|---|---|
+| **permitted** | its role (`org:role`) has a ticked row for its activity, **or** its resource (`org:resource`) has one: a resource row *adds* a permission beside the roles |
+| **unchecked** | its activity is not in the table (or it has no activity): it is not checked, never a violation |
+| **undetermined** | its activity is checked, it has no role, and its resource has no ticked row for the activity: counted on its own, not a violation |
+| **violation** | otherwise: it has a role, and neither that role nor its resource is permitted |
+
+An **unticked** row grants nothing: it lists a role or a resource as not
+permitted and keeps its activity checked. Another ticked row can still
+permit one of its events (the event's resource beside its role); the
+violations among its events are counted again as `exceptions` (the
+exceptions the table names). An
+activity checked with no ticked row at all makes every event of it with a
+role a violation.
+
+A resource seen with several roles is judged **event by event**, by the
+role recorded on that event. On a log without a role column every event
+is judged by its resource alone (and is undetermined when its resource
+has no ticked row); the result's `notes` say so. Names are compared as
+the cost model's are (`util.names.name_key`: `42`, `42.0` and `"42"` are
+one person, `"001"` and `"1"` two); activities **exactly as written**,
+after any rename (`" Approve "` and `"Approve"` are two activities, in
+the table, the CSV and the log alike).
+
+### 12.2 What is reported
+
+`check_authorisation(log, permissions)` returns an `AuthorisationResult`:
+every event with its status (`events`), the violating ones
+(`violations`), and the summaries over the **checked** events (those not
+unchecked): `by_activity` (events, violations, undetermined, share =
+violations ÷ events, the permitted roles and resources), `by_role`,
+`by_resource` (a missing value is `(none)`), and `by_case` (the cases
+with at least one violation, with their events and the activities
+concerned). `counts` holds `events`, `checked`, `permitted`,
+`violations`, `exceptions`, `undetermined`, `unchecked`, `cases` and
+`cases_with_violation`; `violation_share` = violations ÷ checked events,
+`case_share` = cases with a violation ÷ cases. `determinate` is false
+when no event could be judged (nothing checked, or every checked event
+undetermined): no violation then says nothing, and the app shows a
+warning, not a success.
+
+### 12.3 Suggested permissions
+
+`suggest_permissions(log, threshold=0.05)` lists, for each activity,
+**every** role (or, with `kind="resource"`, every resource) that performs
+it, and ticks those that perform at least `threshold` of its events, the
+events without a value included in the denominator
+(`performer_shares` gives the shares). Below the threshold a pair is
+listed unticked: an exception, whose events the check reports as
+violations. 5 % ticks every role that does the work as a matter of course
+and leaves the odd exception unticked, which is what the check is there
+to show. A log therefore does **not** pass its own suggestion in general:
+20 Clerk events and one Manager event of an activity give the Manager
+1/21 < 5 %, an unticked row and one violation.
+
+### 12.4 Behind the privacy step
+
+The permissions are typed against the real names; the log behind the
+privacy step names pseudonyms. `util.privacy.translate_permissions`
+translates a name on a **protected** column (the columns
+`pseudonymise` protected, `mapping.attrs["protected"]`, an empty one
+included) **only** through the mapping: a name the mapping does not hold
+is someone the log does not have, and its row is left out, never kept
+under its own name (a real `Resource 1` would otherwise grant whoever got
+that pseudonym, and an original name would be written beside protected
+data). Its activity stays checked. The lookup uses each original's name
+as typed (`mapping.attrs["name_keys"]`: 42.0 in a numeric column is
+`"42"`); a name several originals share (42 and `"42"`) grants all their
+pseudonyms; without that note (a mapping read back from a file) the text
+`"42.0"` is also `"42"`. Names on a column the step left alone pass
+unchanged. The same rule makes the Organisation tab, the exported script
+and the protected bundle agree; the bundle also records how many rows it
+left out (`left_out`), which its recipient is told.
+
+### 12.5 Where it shows
+
+The Organisation view's *Authorisation* tab (on the log the views show:
+after the filters, and behind the privacy step with the permissions
+translated to the pseudonyms), the *Authorisation…* window (the table
+with its *Permitted* box and the read-only *Share* of each row, *Suggest*,
+a CSV, and a preview on the whole log counting the violations, the listed
+exceptions and the activities not checked), the project (`permissions`),
+and the exported script (`PERMISSIONS`, `run_authorisation`). Not built
+yet: a mark on the model's activities, a dashboard metric, and
+**separation of duties** (two activities of one case that one person must
+not both perform), the natural next rule.

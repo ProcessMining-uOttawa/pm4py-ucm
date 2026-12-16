@@ -92,7 +92,10 @@ function donutPath(cx, cy, rIn, rOut, a0, a1) {
  */
 export function axisTicks(max, unit) {
   let scale = 1, suffix = "";
-  if (unit === "d") {
+  if (unit === "d" && E.isWorking()) {
+    // Working time: always hours (fmtDays says why).
+    scale = 24; suffix = " work-h";
+  } else if (unit === "d") {
     if (max >= 1) suffix = " d";
     else if (max * 24 >= 1) { scale = 24; suffix = " h"; }
     else if (max * 1440 >= 1) { scale = 1440; suffix = " m"; }
@@ -188,6 +191,8 @@ const FORMULA_HELP = [
   ["case", [
     ["contains(\"act\")", "1 if the case has the activity"],
     ["count(\"act\")", "how many times the activity occurs"],
+    ["starts_with(\"a\", \"b\")", "1 if the case starts with any of them"],
+    ["ends_with(\"a\", \"b\")", "1 if the case ends with any of them"],
     ["duration()", "case length, in days"],
     ["attr(\"name\")", "a numeric case attribute"],
   ]],
@@ -229,7 +234,7 @@ export class Dashboard {
     // built with only `renders`) the widget falls back to the <img>.
     this.modelSvg = opts.modelSvg || {};
     // The hand-over network (one inline SVG), for a pinned "handover"
-    // widget; "" when the Model view has not mined it.
+    // widget; "" when it has not been mined (Organisation view).
     this.handoverSvg = opts.handoverSvg || "";
 
     // Multiple named dashboards persist in one registry entry per log; the
@@ -250,12 +255,47 @@ export class Dashboard {
     this.notation = Object.keys(this.renders)[0] || "ucm";
 
     root.classList.add("pm-dash");
+    // The colour palette: an accessibility choice of the reader. The
+    // registry's (saved with the dashboards, so with the project), else
+    // the one an export was taken under, else the default.
+    this.palette = this._knownPalette(
+      (this._multi && this._reg.palette) || opts.palette);
+    this._applyPalette();
     // A headless section inherits the report's theme rather than resolving
     // its own; the report owns the one <html> data-theme.
     if (this.headless) this.dark = !!opts.dark;
     else this._initTheme(opts.theme);
     this._applyPendingPin(opts.pendingPin);
+    this._initColumns();
     this.render();
+  }
+
+  /**
+   * The grid has four columns, two on a narrow page (the style sheet's
+   * `max-width: 900px` rule). A widget's own size is an inline span that
+   * would win over that rule: a heatmap saved four wide, on a page of two
+   * columns, made the grid add two columns sized to their content and
+   * squeezed the real two to slivers (the suggested Bottlenecks dashboard
+   * in an 820 px frame). So the span is capped at the grid's columns, and
+   * capped again when the page crosses the breakpoint.
+   */
+  _initColumns() {
+    this._narrow = window.matchMedia("(max-width: 900px)");
+    const refit = () => this.root.querySelectorAll(".pm-w[data-w]")
+      .forEach((card) => {
+        card.style.gridColumn = `span ${this._fitSpan(+card.dataset.w)}`;
+      });
+    if (this._narrow.addEventListener) {
+      this._narrow.addEventListener("change", refit);
+    } else if (this._narrow.addListener) {
+      this._narrow.addListener(refit);
+    }
+  }
+
+  /** A width in grid columns, at most the columns the grid has now. */
+  _fitSpan(w) {
+    const cols = this._narrow && this._narrow.matches ? 2 : 4;
+    return Math.max(1, Math.min(w, cols));
   }
 
   /** Re-filter and re-render — the report calls this when its shared
@@ -414,6 +454,26 @@ export class Dashboard {
 
   /** The resolved theme, for surfaces that render outside the root. */
   _theme() { return this.dark ? "dark" : "light"; }
+
+  _knownPalette(p) {
+    return E.PALETTES.some(([k]) => k === p) ? p : "default";
+  }
+
+  /** Mirror the palette onto the root (its token blocks key off the
+   *  attribute) and onto <html> (the page background follows it). */
+  _applyPalette() {
+    this.root.setAttribute("data-palette", this.palette);
+    if (!this.headless) {
+      document.documentElement.setAttribute("data-palette", this.palette);
+    }
+  }
+
+  setPalette(p) {
+    this.palette = this._knownPalette(p);
+    if (this._multi) { this._reg.palette = this.palette; this._save(); }
+    this._applyPalette();
+    this.render();
+  }
 
   // -- persistence ---------------------------------------------------
   // localStorage, not the server: the embedding iframe cannot send state
@@ -598,6 +658,7 @@ export class Dashboard {
   _dashSwitcher() {
     const sel = h("select", {
       class: "pm-select pm-dashsel", title: "Switch dashboard",
+      "aria-label": "Dashboard",
       onchange: (e) => this._switchTo(e.target.value),
     }, ...this._reg.dashboards.map((d) =>
       h("option", { value: d.id, selected: d.id === this.activeId }, d.name)));
@@ -641,6 +702,7 @@ export class Dashboard {
     const cfg = JSON.parse(
       document.getElementById("pm-data").textContent);
     cfg.specs = this.specs;
+    cfg.palette = this.palette;
     cfg.readOnly = true;
     cfg.suggestions = [];   // a reader cannot add a dashboard
     // Ship the reader the view as filtered, so an export sent to answer
@@ -680,6 +742,7 @@ export class Dashboard {
     const cfg = JSON.parse(document.getElementById("pm-data").textContent);
     cfg.dashboards = JSON.parse(JSON.stringify(this._reg.dashboards));
     cfg.active = this.activeId;
+    cfg.palette = this.palette;
     cfg.readOnly = true;
     cfg.suggestions = [];
     delete cfg.specs;    // dashboards[] supersedes the single-dashboard config
@@ -728,6 +791,10 @@ export class Dashboard {
   downloadDefinition() {
     const def = {
       pm4pyUcmDashboard: 1,
+      // Protected data only (#353): the host's opaque mark of the data
+      // this was made on. A plain definition stays portable, unmarked.
+      ...(this.opts.definitionScope
+        ? { dataScope: this.opts.definitionScope } : {}),
       name: this.name,
       log: this.table.logName,
       specs: this.exportSpecs(),
@@ -792,6 +859,18 @@ export class Dashboard {
       return;
     }
 
+    // A definition belongs to the data it was made on (#353). On protected
+    // data its filters and titles may name real people, or a pseudonym
+    // that is someone else's real name, so only a definition made on the
+    // same protected data is applied; anything else leaves the dashboard
+    // as it is. The host passes the mark; the page never derives it.
+    const scope = this.opts.definitionScope || "";
+    const fromScope = typeof def.dataScope === "string" ? def.dataScope : "";
+    if (scope !== fromScope) {
+      this._refuseDefinition(scope, fromScope);
+      return;
+    }
+
     const stamp = Date.now().toString(36);
     const specs = def.specs.map((s, i) => {
       const c = JSON.parse(JSON.stringify(s));
@@ -803,7 +882,8 @@ export class Dashboard {
       .map((s) => ({ spec: s, refs: E.unboundRefs(s, this.table) }))
       .filter((u) => u.refs.activities.length || u.refs.attributes.length);
 
-    const sameLog = def.log && def.log === this.table.logName;
+    // Same protected data → its filters apply; otherwise by the log's name.
+    const sameLog = !!scope || (def.log && def.log === this.table.logName);
     const filters = sameLog ? (def.filters || []).slice() : [];
     const droppedFilters = sameLog ? 0 : (def.filters || []).length;
 
@@ -817,6 +897,33 @@ export class Dashboard {
     this.render();
 
     this._reportLoad(specs.length, unbound, droppedFilters, def.log);
+  }
+
+  /** Say why a definition was not applied, and leave everything as is. */
+  _refuseDefinition(scope, fromScope) {
+    let why;
+    if (scope && !fromScope) {
+      why = "It was made on data without the privacy step (or saved " +
+        "before 0.10), and its filters and titles may name real people " +
+        "or select the wrong cases on pseudonyms. Build the dashboard " +
+        "again here, on the protected data.";
+    } else if (!scope) {
+      why = "It was made on protected data. Open the log with the same " +
+        "privacy step and column mapping to load it.";
+    } else {
+      why = "It was made on this data under another privacy mapping or " +
+        "column mapping, where the pseudonyms name other people.";
+    }
+    modal({
+      theme: this._theme(),
+      title: "Dashboard unchanged",
+      sub: `→ ${this.name}`,
+      body: h("div", { class: "pm-load-report" },
+        h("p", {}, "This definition belongs to other data, so nothing " +
+          "was loaded."),
+        h("p", { class: "pm-load-report__note" }, why)),
+      cancel: "Close",
+    });
   }
 
   /** Tell the user what loaded, and what could not bind. */
@@ -1146,12 +1253,22 @@ export class Dashboard {
 
     if (Object.keys(this.renders).length > 1) {
       kids.push(h("select", {
-        class: "pm-select",
+        class: "pm-select", "aria-label": "Model notation",
         onchange: (e) => { this.notation = e.target.value; this.render(); },
       }, ...Object.keys(this.renders).map((k) =>
         h("option", { value: k, selected: k === this.notation },
           k.toUpperCase()))));
     }
+    // The palette is the reader's to choose, in an export too.
+    kids.push(h("select", {
+      class: "pm-select", "aria-label": "Colour palette",
+      title: "Colours of the charts, targets and accents. "
+           + "Colour-deficiency safe uses blue, amber and vermilion in place of green and "
+           + "red; High contrast uses black and white with strong borders. "
+           + "Saved with the dashboards.",
+      onchange: (e) => this.setPalette(e.target.value),
+    }, ...E.PALETTES.map(([k, label]) =>
+      h("option", { value: k, selected: k === this.palette }, label))));
     if (!this.readOnly) {
       kids.push(h("button", {
         class: "pm-btn pm-btn--ghost",
@@ -1252,7 +1369,8 @@ export class Dashboard {
     // default (a KPI is 1×1, a chart 2×2, …). It rides on the spec, so it
     // persists to storage and travels with a saved/exported dashboard.
     if (spec.size && spec.size.w && spec.size.h) {
-      card.style.gridColumn = `span ${spec.size.w}`;
+      card.dataset.w = spec.size.w;
+      card.style.gridColumn = `span ${this._fitSpan(spec.size.w)}`;
       card.style.gridRow = `span ${spec.size.h}`;
     }
 
@@ -1655,7 +1773,7 @@ export class Dashboard {
     // Largest slice hottest, down the ramp — the one palette the design
     // system has, and it moves with the theme.
     const steps = Math.max(1, slices.length - 1);
-    const hue = (i) => E.heat(1 - i / steps, this.dark).bg;
+    const hue = (i) => E.heat(1 - i / steps, this.dark, this.palette).bg;
     const label = (p) => (p.label.length > 16 ? p.label.slice(0, 15) + "…" : p.label);
     const els = [];
 
@@ -1732,7 +1850,7 @@ export class Dashboard {
       ...pts.map((p) => {
       const v = p.value == null ? 0 : Math.max(0, p.value);
       const u = dataMax > 0 ? v / dataMax : 0;
-      const bg = p.state ? `var(--${p.state}-fg)` : E.heat(u, this.dark).bg;
+      const bg = p.state ? `var(--${p.state}-fg)` : E.heat(u, this.dark, this.palette).bg;
       return h("i", {
         style: `height:${((v / ax.top) * 100).toFixed(2)}%;background:${bg}`
           + (p.value == null ? ";min-height:0" : ""),
@@ -1800,7 +1918,7 @@ export class Dashboard {
           style = `background:var(--${cell.state}-bg);color:var(--${cell.state}-fg)`;
         } else {
           const u = hi > lo ? (cell.value - lo) / (hi - lo) : 0;
-          const c = E.heat(u * 0.85, this.dark);
+          const c = E.heat(u * 0.85, this.dark, this.palette);
           style = `background:${c.bg};color:${c.fg}`;
         }
         grid.append(h("div", {
@@ -1843,7 +1961,7 @@ export class Dashboard {
   }
 
   _handoverBody(w) {
-    // The hand-over network pinned from the Model view: the same live
+    // The hand-over network pinned from the Organisation view: the same live
     // zoom/pan stage as a model widget, over the SVG the backend embedded.
     const svg = this.handoverSvg;
     if (svg) {
@@ -1856,8 +1974,8 @@ export class Dashboard {
     }
     const box = h("div", { class: "pm-model" });
     box.append(h("span", { class: "pm-model__cap" },
-      "Hand-over network not mined — mine it under Hand-over of work in "
-      + "the Model view"));
+      "Hand-over network not mined — open the Organisation view, or mine "
+      + "it above the dashboards"));
     return box;
   }
 

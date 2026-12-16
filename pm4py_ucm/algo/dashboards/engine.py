@@ -160,12 +160,26 @@ def _per_case_mean(table: FactTable, event_mask, values):
     return out
 
 
-def _prev_dt(table: FactTable):
+def _working(table: FactTable) -> bool:
+    """Whether the table measures durations in working time (#175)."""
+    return (getattr(table, "clock", "wall") == "working"
+            and "wdt" in table.buffers)
+
+
+def _dur_dt(table: FactTable):
+    """``[n_events]`` completion offsets for **durations**: the working
+    seconds from the case start on the working clock (``wdt``), else
+    ``dt``. Dates and event order always read ``dt``."""
+    return table.buffers["wdt"] if _working(table) else table.dt
+
+
+def _prev_dt(table: FactTable, dt=None):
     """``[n_events]`` completion time of the previous event in the same
-    case, ``NaN`` at each case's first event."""
+    case, ``NaN`` at each case's first event (``dt``: the offsets to
+    read, by default the wall-clock ones)."""
     import numpy as np
 
-    dt = table.dt.astype(np.float64)
+    dt = (table.dt if dt is None else dt).astype(np.float64)
     prev = np.full(dt.shape, np.nan)
     prev[1:] = dt[:-1]
     first = table.offsets[:-1].astype(np.int64)
@@ -173,13 +187,16 @@ def _prev_dt(table: FactTable):
     return prev
 
 
-def _sdt(table: FactTable):
-    """``[n_events]`` start-time delta, ``NaN`` where absent/invalid."""
+def _sdt(table: FactTable, durations: bool = False):
+    """``[n_events]`` start-time delta, ``NaN`` where absent/invalid
+    (``durations``: on the table's clock, ``wsdt`` when working)."""
     import numpy as np
 
     if "sdt" not in table.buffers:
         return None
     raw = table.buffers["sdt"]
+    if durations and _working(table) and "wsdt" in table.buffers:
+        raw = table.buffers["wsdt"]
     out = raw.astype(np.float64)
     out[raw == np.iinfo(raw.dtype).max] = np.nan
     return out
@@ -230,7 +247,9 @@ def per_case_values(table: FactTable, metric: str,
     p = params or {}
     n = table.n_cases
     off = table.offsets.astype(np.int64)
-    dt = table.dt.astype(np.float64)
+    # Every duration below reads the table's clock (working time with a
+    # business calendar); dates never come through here.
+    dt = _dur_dt(table).astype(np.float64)
 
     if metric == "custom":
         return custom_values(table, p.get("formula", ""))
@@ -332,27 +351,36 @@ def per_case_values(table: FactTable, metric: str,
 
     if metric == "actSojourn":
         code = _act_code(table, p.get("activity", ""))
-        mask = (table.act_codes == code) & np.isfinite(_prev_dt(table))
-        return _per_case_mean(table, mask, (dt - _prev_dt(table)) / DAY)
+        prev = _prev_dt(table, dt)
+        mask = (table.act_codes == code) & np.isfinite(prev)
+        return _per_case_mean(table, mask, (dt - prev) / DAY)
 
     if metric == "actService":
-        sdt = _sdt(table)
+        sdt = _sdt(table, durations=True)
         if sdt is None:
             return np.full(n, np.nan)
         code = _act_code(table, p.get("activity", ""))
+        if _working(table) and "wsvc" in table.buffers:
+            # Each event's own time on its performer's calendar.
+            raw = table.buffers["wsvc"]
+            svc = raw.astype(np.float64)
+            svc[raw == np.iinfo(raw.dtype).max] = np.nan
+            mask = (table.act_codes == code) & np.isfinite(svc)
+            return _per_case_mean(table, mask, svc / DAY)
         mask = (table.act_codes == code) & np.isfinite(sdt)
         return _per_case_mean(table, mask, (dt - sdt) / DAY)
 
     if metric == "actWaiting":
-        sdt = _sdt(table)
+        sdt = _sdt(table, durations=True)
         if sdt is None:
             return np.full(n, np.nan)
         code = _act_code(table, p.get("activity", ""))
-        prev = _prev_dt(table)
+        prev = _prev_dt(table, dt)
         mask = (table.act_codes == code) & np.isfinite(sdt) & np.isfinite(prev)
-        # Negative waiting means the activity started before the previous
-        # event finished — real concurrency, kept rather than clamped.
-        return _per_case_mean(table, mask, (sdt - prev) / DAY)
+        # An activity that started before the previous event finished
+        # (two overlapping in a case) waited for nothing: 0, as in the
+        # model's edge waits and the hand-over delays.
+        return _per_case_mean(table, mask, np.maximum(sdt - prev, 0.0) / DAY)
 
     if metric in ("edgeFreq", "edgeTime", "edgeShare"):
         src = _act_code(table, p.get("from", ""))
@@ -382,6 +410,45 @@ def per_case_values(table: FactTable, metric: str,
         )
 
     raise ValueError(f"Unknown metric {metric!r}")
+
+
+def _endpoint_events(table: FactTable, last: bool):
+    """Boolean ``[n_events]``: the events a case starts with (``last`` False:
+    at its earliest start — the start timestamp on an interval log, else the
+    completion) or ends with (``last`` True: at its latest completion).
+    Every event tied at that instant counts, so two activities starting a
+    case together both start it."""
+    import numpy as np
+
+    off = table.offsets.astype(np.int64)
+    if table.n_events == 0:
+        return np.zeros(0, dtype=bool)
+    when = table.dt.astype(np.float64)
+    if not last:
+        sdt = _sdt(table)
+        if sdt is not None:
+            # A missing or broken start counts from the completion, as
+            # pm4py_ucm.util.timing defines a case's start.
+            when = np.where(np.isfinite(sdt) & (sdt <= when), sdt, when)
+    starts = off[:-1]
+    ufunc = np.maximum if last else np.minimum
+    edge = ufunc.reduceat(when, starts)
+    return when == edge[_case_of_event(table)]
+
+
+def _endpoint_any(table: FactTable, acts, last: bool):
+    """``[n_cases]`` 1.0 where the case starts (ends) with any of ``acts``,
+    else 0.0 — ``starts_with`` / ``ends_with``."""
+    import numpy as np
+
+    codes = [c for c in (_act_code(table, a) for a in acts) if c >= 0]
+    out = np.zeros(table.n_cases, dtype=np.float64)
+    if not codes or table.n_events == 0:
+        return out
+    hit = _endpoint_events(table, last) & np.isin(table.act_codes, codes)
+    out[np.bincount(_case_of_event(table)[hit],
+                    minlength=table.n_cases) > 0] = 1.0
+    return out
 
 
 def _formula_base(table: FactTable) -> Dict[str, Any]:
@@ -452,6 +519,8 @@ def _formula_base(table: FactTable) -> Dict[str, Any]:
         "timestamp": timestamp,
         "attr": attr,
         "attr_eq": attr_eq,
+        "starts_with": lambda *acts: _endpoint_any(table, acts, last=False),
+        "ends_with": lambda *acts: _endpoint_any(table, acts, last=True),
     }
 
 
@@ -704,7 +773,7 @@ def target_state(value: Optional[float],
 #: garnet in one place and red in another.
 STATE_UI: Dict[str, Dict[str, str]] = {
     "met": {"label": "MET", "bg": "#e6f4ec", "fg": "#166b42"},
-    "risk": {"label": "AT RISK", "bg": "#fdf3d7", "fg": "#8a6d00"},
+    "risk": {"label": "AT RISK", "bg": "#fdf3d7", "fg": "#7a6000"},
     "missed": {"label": "MISSED", "bg": "#fbeaec", "fg": "#8f001a"},
 }
 
@@ -1098,6 +1167,21 @@ def round_half_away(value: float, digits: int = 0) -> float:
     return math.copysign(math.floor(abs(value) * m + 0.5) / m, value)
 
 
+#: The unit a working-time duration is written in (always hours: a
+#: working "day" is not 24 hours). Same as the overlay's.
+WORKING_UNIT = "work-h"
+
+
+def fmt_work(value: float) -> str:
+    """A working-time duration given in days (of 86,400 working seconds),
+    in hours: ``"26.5 work-h"``. Mirrors fmtDays in dash-engine.js on the
+    working clock."""
+    h = value * 24
+    if abs(h) >= 100:
+        return f"{int(round_half_away(h)):,} {WORKING_UNIT}"
+    return f"{round_half_away(h, 1):.1f} {WORKING_UNIT}"
+
+
 def fmt_days(value: float) -> str:
     """A duration given in DAYS, shown in the largest unit that keeps it
     legible: days when ≥ 1 d, else hours, else minutes, else seconds — so
@@ -1117,10 +1201,12 @@ def fmt_days(value: float) -> str:
     return f"{int(round_half_away(value * 86400.0)):,} s"
 
 
-def fmt(value: Optional[float], unit: str) -> str:
+def fmt(value: Optional[float], unit: str, working: bool = False) -> str:
     """Format a value the way the design's KPI and table cells read.
 
-    Durations adapt their unit (see :func:`fmt_days`), percentages keep
+    Durations adapt their unit (see :func:`fmt_days`), or on the working
+    clock (``working``) are hours of working time (:func:`fmt_work`),
+    percentages keep
     one decimal, counts get thousands separators. Mirrored by ``fmt`` in
     ``dash-engine.js`` — see :func:`round_half_away`.
     """
@@ -1129,7 +1215,7 @@ def fmt(value: Optional[float], unit: str) -> str:
     if unit == "%":
         return f"{round_half_away(value, 1):.1f}%"
     if unit == "d":
-        return fmt_days(value)
+        return fmt_work(value) if working else fmt_days(value)
     if unit == "cost":
         # Money keeps its cents, with thousands separators; the currency
         # is the table's label, shown by the UI beside the value.
@@ -1219,7 +1305,7 @@ def compute_widget(spec: Dict[str, Any], table: FactTable, *,
         out["series"] = pts
         value = aggregate([p["value"] for p in pts], agg_kind)
         out["value"] = value
-        out["text"] = fmt(value, unit)
+        out["text"] = fmt(value, unit, _working(table))
         out["state"] = target_state(value, spec.get("target"))
         return out
 
@@ -1239,7 +1325,8 @@ def compute_widget(spec: Dict[str, Any], table: FactTable, *,
     values = np.where(mask, values, np.nan)
 
     if rows_ax == "none" and cols_ax == "none":
-        res = {**out, **_kpi(values, agg_kind, unit, target, n_cases)}
+        res = {**out, **_kpi(values, agg_kind, unit, target, n_cases,
+                                  _working(table))}
         # hist/box keep the KPI headline and add the distribution's shape;
         # both are only meaningful for an unsegmented per-case metric.
         # The shape is of the metric's own values, so it carries their
@@ -1314,11 +1401,12 @@ def _score(values, agg_kind: str, target) -> Tuple[Optional[float],
     return share, state, dist
 
 
-def _kpi(values, agg_kind, unit, target, n_cases) -> Dict[str, Any]:
+def _kpi(values, agg_kind, unit, target, n_cases,
+         working: bool = False) -> Dict[str, Any]:
     per_case = _share_mode(target)  # compute_widget already set the unit
     value, state, dist = _score(values, agg_kind, target)
     out: Dict[str, Any] = {
-        "value": value, "text": fmt(value, unit), "state": state,
+        "value": value, "text": fmt(value, unit, working), "state": state,
         "unit": unit,
     }
     if dist:
@@ -1330,8 +1418,8 @@ def _kpi(values, agg_kind, unit, target, n_cases) -> Dict[str, Any]:
             out["sub"] = (f"goal ≥ {goal:g}%" if goal is not None
                           else f"per case {arrow} {target['value']:g}")
         else:
-            out["sub"] = f"target {arrow} {target['value']:g}" + (
-                " d" if unit == "d" else unit if unit == "%" else "")
+            out["sub"] = (f"target {arrow} "
+                          f"{goal_amount(target['value'], unit, working)}")
     else:
         out["sub"] = f"{agg_kind} over {n_cases:,} cases"
     return out
@@ -1348,7 +1436,7 @@ def _series_by(table, values, axis, agg_kind, unit, target) -> Dict[str, Any]:
             continue  # a segment with no surviving case is not a zero bar
         value, state, _ = _score(sel, agg_kind, target)
         series.append({"label": label, "value": value,
-                       "text": fmt(value, unit), "state": state,
+                       "text": fmt(value, unit, _working(table)), "state": state,
                        "nCases": int(np.count_nonzero(np.isfinite(sel)))})
         states.append(state)
     # The widget's own value, over all its cases: the aggregate, or in
@@ -1356,7 +1444,7 @@ def _series_by(table, values, axis, agg_kind, unit, target) -> Dict[str, Any]:
     overall = _score(values, agg_kind, target)[0]
     return {"axis": axis, "series": series,
             "state": worst_state(states),
-            "value": overall, "text": fmt(overall, unit)}
+            "value": overall, "text": fmt(overall, unit, _working(table))}
 
 
 def _grid(table, values, rows_ax, cols_ax, agg_kind, unit,
@@ -1385,7 +1473,7 @@ def _grid(table, values, rows_ax, cols_ax, agg_kind, unit,
                             "nCases": 0})
                 continue
             value, state, _ = _score(sel, agg_kind, target)
-            row.append({"value": value, "text": fmt(value, unit),
+            row.append({"value": value, "text": fmt(value, unit, _working(table)),
                         "state": state, "nCases": n})
             states.append(state)
         cells.append(row)
@@ -1397,7 +1485,7 @@ def _grid(table, values, rows_ax, cols_ax, agg_kind, unit,
         "cols": [c_labels[i] for i in c_used],
         "cells": cells,
         "state": worst_state(states),
-        "value": overall, "text": fmt(overall, unit),
+        "value": overall, "text": fmt(overall, unit, _working(table)),
     }
 
 
@@ -1445,12 +1533,12 @@ def _by_activity(table, spec, mask, rows_ax, cols_ax, agg_kind, unit,
         for name, v in per_activity:
             value, state, _ = _score(v, agg_kind, target)
             series.append({"label": name, "value": value,
-                           "text": fmt(value, unit), "state": state,
+                           "text": fmt(value, unit, _working(table)), "state": state,
                            "nCases": int(np.count_nonzero(np.isfinite(v)))})
             states.append(state)
         return {"axis": ACTIVITY_AXIS, "series": series,
                 "state": worst_state(states), "value": None,
-                "text": fmt(None, unit)}
+                "text": fmt(None, unit, _working(table))}
 
     codes, labels = segment_keys(table, other)
     used = [k for k in range(len(labels))
@@ -1468,7 +1556,7 @@ def _by_activity(table, spec, mask, rows_ax, cols_ax, agg_kind, unit,
                             "nCases": 0})
                 continue
             value, state, _ = _score(sel, agg_kind, target)
-            row.append({"value": value, "text": fmt(value, unit),
+            row.append({"value": value, "text": fmt(value, unit, _working(table)),
                         "state": state, "nCases": n})
             states.append(state)
         cells.append(row)
@@ -1482,7 +1570,7 @@ def _by_activity(table, spec, mask, rows_ax, cols_ax, agg_kind, unit,
         "rowsAxis": rows_ax, "colsAxis": cols_ax,
         "rows": acts, "cols": segs, "cells": cells,
         "state": worst_state(states), "value": None,
-        "text": fmt(None, unit),
+        "text": fmt(None, unit, _working(table)),
     }
 
 
@@ -1503,7 +1591,7 @@ def scorecard(specs: Sequence[Dict[str, Any]], table: FactTable, *,
         rows.append({
             "id": spec.get("id"),
             "title": w["title"],
-            "goal": target_goal_text(spec),
+            "goal": target_goal_text(spec, working=_working(table)),
             "actual": w.get("text", "—"),
             "value": w.get("value"),
             "state": w.get("state"),
@@ -1512,8 +1600,22 @@ def scorecard(specs: Sequence[Dict[str, Any]], table: FactTable, *,
     return rows
 
 
-def target_goal_text(spec: Dict[str, Any]) -> str:
-    """The goal a widget is scored against, in words.
+def goal_amount(value: float, unit: str, working: bool = False) -> str:
+    """A target's threshold with its unit. A duration target is stored in
+    days; on the working clock it reads in working hours, the unit the
+    widget's own value is written in (``1/24`` → ``"1 work-h"``, not
+    ``"0.0416667 d"`` beside an actual of ``"2.0 work-h"``). Exact, not
+    rounded like a measured value: it is what the user typed."""
+    if unit == "d":
+        if working:
+            return f"{value * 24:g} {WORKING_UNIT}"
+        return f"{value:g} d"
+    return f"{value:g}" + ("%" if unit == "%" else "")
+
+
+def target_goal_text(spec: Dict[str, Any], working: bool = False) -> str:
+    """The goal a widget is scored against, in words, on the table's
+    clock (``working``: durations in working hours, see :func:`goal_amount`).
 
     In ``per_case`` mode the widget's value is a *share*, so its goal is
     the share goal — not the per-case threshold. Reading the threshold
@@ -1527,15 +1629,14 @@ def target_goal_text(spec: Dict[str, Any]) -> str:
     except ValueError:
         metric = None
     unit = UNIT_BY_TYPE[metric.result_type] if metric else ""
-    suffix = " d" if unit == "d" else ("%" if unit == "%" else "")
     arrow = "≥" if target.get("dir") == ">=" else "≤"
 
     if target.get("mode") == "per_case":
         share = target.get("shareGoal")
         if share is not None:
             return f"≥ {share:g}% of cases"
-        return f"per case {arrow} {target['value']:g}{suffix}"
-    return f"{arrow} {target['value']:g}{suffix}"
+        return f"per case {arrow} {goal_amount(target['value'], unit, working)}"
+    return f"{arrow} {goal_amount(target['value'], unit, working)}"
 
 
 def target_goal_value(spec: Dict[str, Any]) -> Optional[float]:
@@ -1545,3 +1646,76 @@ def target_goal_value(spec: Dict[str, Any]) -> Optional[float]:
     if target.get("mode") == "per_case":
         return target.get("shareGoal")
     return target.get("value")
+
+
+# ---------------------------------------------------------------------------
+# Checking targets (monitoring)
+# ---------------------------------------------------------------------------
+
+#: ``fail_on`` values of :func:`targets_exit_code`, with the states that
+#: fail a check. "breach" is a missed target; "warn" also fails a target
+#: that is at risk.
+FAIL_ON: Dict[str, Tuple[str, ...]] = {
+    "breach": ("missed",),
+    "warn": ("missed", "risk"),
+}
+
+
+def check_targets(dashboards, table: FactTable
+                  ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """The targets of saved dashboards against ``table``:
+    ``(rows, worst_state)``.
+
+    ``dashboards`` is a list of dashboards as a project saves them, each a
+    dict with ``specs`` (the widgets) and optionally ``id``, ``name`` and
+    ``filters`` (the dashboard's own filters, applied to every widget of
+    it). A plain list of widget specs is taken as one unnamed dashboard.
+
+    ``rows`` is :func:`scorecard` for each dashboard, one row per widget
+    whose target is switched on, with ``dashboard`` (its name, or its id)
+    and ``dashboard_id`` added. A segmented widget counts as its worst
+    segment. ``worst_state`` is the worst state among the rows
+    (:func:`worst_state`: ``"missed"``, ``"risk"`` or ``"met"``), or
+    ``None`` when no row has one: there is no target, or no case left to
+    measure.
+    """
+    dashboards = list(dashboards or [])
+    if dashboards and all(isinstance(d, dict) and "specs" not in d
+                          and "metric" in d for d in dashboards):
+        dashboards = [{"specs": dashboards}]
+    rows: List[Dict[str, Any]] = []
+    for d in dashboards:
+        name = str(d.get("name") or d.get("id") or "")
+        for row in scorecard(d.get("specs") or [], table,
+                             dashboard_filters=d.get("filters")):
+            rows.append({"dashboard": name, "dashboard_id": d.get("id"),
+                         **row})
+    return rows, worst_state([r["state"] for r in rows])
+
+
+def targets_exit_code(worst: Optional[str], fail_on: str = "breach") -> int:
+    """``0`` or ``1`` for a scheduler, from :func:`check_targets`' worst
+    state. ``fail_on="breach"`` fails on a missed target; ``"warn"`` also
+    on one at risk. No target, or no value, does not fail."""
+    if fail_on not in FAIL_ON:
+        raise ValueError(f"fail_on must be one of {sorted(FAIL_ON)}, "
+                         f"not {fail_on!r}")
+    return 1 if worst in FAIL_ON[fail_on] else 0
+
+
+def targets_report(rows: Sequence[Dict[str, Any]]) -> str:
+    """:func:`check_targets`' rows as a plain-text table: dashboard,
+    widget, goal, actual, state (``MET`` / ``AT RISK`` / ``MISSED``, or
+    ``NO VALUE``)."""
+    head = ("Dashboard", "Widget", "Goal", "Actual", "State")
+    body = [(str(r.get("dashboard") or ""), str(r.get("title") or ""),
+             str(r.get("goal") or ""), str(r.get("actual") or ""),
+             STATE_UI[r["state"]]["label"] if r.get("state") else "NO VALUE")
+            for r in rows]
+    if not body:
+        return "No target is switched on."
+    widths = [max(len(line[i]) for line in [head] + body)
+              for i in range(len(head))]
+    return "\n".join(
+        "  ".join(cell.ljust(w) for cell, w in zip(line, widths)).rstrip()
+        for line in [head, tuple("-" * w for w in widths)] + body)

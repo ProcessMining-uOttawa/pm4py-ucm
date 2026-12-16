@@ -44,29 +44,29 @@ from pathlib import Path
 import pytest
 
 _ROOT = Path(__file__).resolve().parent.parent
-_APP = _ROOT / "web" / "streamlit_app_v6.py"
+#: The viewer's function is in ``ucm_app/ui.py`` since #313 (it left the
+#: app script with the first view): read there, no rebuilt source.
+_UI = _ROOT / "web" / "ucm_app" / "ui.py"
 
 
 def _viewer_parts(src: str):
-    """``(template, viewer_function_source)`` from the app's source text."""
+    """``(template, viewer_function_source)``: the template from its file
+    (``ucm_app/assets/svg_viewer.html`` since #311), the function from the
+    app's source text."""
+    template = (_ROOT / "web" / "ucm_app" / "assets"
+                / "svg_viewer.html").read_text(encoding="utf-8")
     tree = ast.parse(src)
-    template = viewer = None
+    viewer = None
     for node in tree.body:
-        if (isinstance(node, ast.Assign)
-                and any(isinstance(t, ast.Name)
-                        and t.id == "_SVG_VIEWER_TEMPLATE"
-                        for t in node.targets)):
-            template = ast.literal_eval(node.value)
-        elif isinstance(node, ast.FunctionDef) and node.name == "_svg_viewer":
+        if isinstance(node, ast.FunctionDef) and node.name == "_svg_viewer":
             viewer = ast.get_source_segment(src, node)
-    assert template is not None, "_SVG_VIEWER_TEMPLATE not found"
     assert viewer is not None, "_svg_viewer not found"
     return template, viewer
 
 
 @pytest.fixture(scope="module")
 def parts():
-    return _viewer_parts(_APP.read_text(encoding="utf-8"))
+    return _viewer_parts(_UI.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")
@@ -175,3 +175,19 @@ def test_guard_fails_on_the_0_9_5_listener():
            '  }, { passive: false });')
     with pytest.raises(AssertionError):
         test_remainder_is_forwarded_to_the_page(old)
+
+
+def test_a_click_without_a_pointer_reads_the_link_that_has_the_focus(template):
+    """Enter on a focused performer is a click with no coordinates
+    (``detail`` 0): the handler looked the element up at (0, 0), found no
+    link and cleared the highlight (the review of #327). The browser
+    tests press the key; this holds the two lines."""
+    handler = template[template.index('stage.addEventListener("click"'):]
+    click = handler[:handler.index("highlight(null)")]
+    assert "e.detail === 0 ? e.target" in click
+    assert "e.detail !== 0 && moved > 6" in click
+    # ... and the key itself is handled: Firefox sends no click for Enter
+    # on an SVG link.
+    keys = handler[handler.index('stage.addEventListener("keydown"'):]
+    assert 'e.key !== "Enter"' in keys and "activate(a, e," in keys
+

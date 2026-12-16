@@ -429,6 +429,32 @@ _HEAT_BROWN_FILL = ((250, 243, 232), (225, 200, 165))  # near-white → pastel t
 _HEAT_RAMPS = {"time": (_HEAT_RED, _HEAT_RED_FILL),
                "cost": (_HEAT_BROWN, _HEAT_BROWN_FILL),
                "count": (_HEAT_BLUE, _HEAT_BLUE_FILL)}
+#: Alternative heat-map palettes (accessibility). ``"standard"`` is the
+#: three ramps above, one hue per kind of metric. The other two use ONE
+#: ramp for every kind, so nothing depends on telling red from blue from
+#: brown: ``"cvd"`` runs from olive yellow to navy (the blue-yellow axis
+#: survives the common colour-vision deficiencies, and lightness falls
+#: steadily, so it also prints in greyscale); ``"grey"`` runs from mid
+#: grey to black. Line thickness and marker size carry the value in all
+#: three. Each entry: ``(contour ramp, fill ramp)``.
+HEAT_PALETTES = ("standard", "cvd", "grey")
+_HEAT_PALETTE_RAMPS = {
+    "cvd": (((201, 186, 105), (0, 32, 77)),
+            ((251, 248, 232), (222, 211, 150))),
+    "grey": (((165, 165, 165), (0, 0, 0)),
+             ((248, 248, 248), (200, 200, 200))),
+}
+
+
+def heat_flag(metric: "Optional[str]", palette: str = "standard"):
+    """The second element of a ``(metric, flag)`` heat-map tuple
+    (``heatmap_node`` / ``heatmap_edge``): the legacy time boolean for
+    the standard palette, else ``"@<palette>"``."""
+    if palette in _HEAT_PALETTE_RAMPS:
+        return "@" + palette
+    return _metric_is_time(metric)
+
+
 #: UCM responsibility marker: square side (inches) at the lowest and highest
 #: value. The marker grows with the value so a hot responsibility is easy to
 #: spot; the small fixed 0.10 marker was hard to see.
@@ -449,13 +475,20 @@ def heat_kind(metric: "Optional[str]", time_flag=None) -> str:
     aggregates (red), ``"cost"`` for the ``cost_*`` ones (brown), else
     ``"count"`` (blue). ``time_flag`` is the legacy ``(metric, time_based)``
     boolean callers still pass; a string is taken as the kind itself."""
+    palette = ""
+    if isinstance(time_flag, str) and "@" in time_flag:
+        # "@cvd" or "time@cvd": an alternative palette (HEAT_PALETTES),
+        # carried with the kind to the ramp lookup.
+        time_flag, _, pal = time_flag.partition("@")
+        palette = "@" + pal if pal in _HEAT_PALETTE_RAMPS else ""
+        time_flag = time_flag or None
     if isinstance(time_flag, str) and time_flag in _HEAT_RAMPS:
-        return time_flag
+        return time_flag + palette
     if metric and metric.startswith("cost_"):
-        return "cost"
+        return "cost" + palette
     if time_flag is True or _metric_is_time(metric):
-        return "time"
-    return "count"
+        return "time" + palette
+    return "count" + palette
 
 
 def _parse_perf_value(text: "Optional[str]") -> "Optional[float]":
@@ -481,6 +514,12 @@ def _parse_perf_value(text: "Optional[str]") -> "Optional[float]":
         # that is what a gradient should follow.
         try:
             return float(s.split("%", 1)[0])
+        except ValueError:
+            return None
+    if s.endswith("work-h"):
+        # Working time (a business calendar, #175 stage 2): always hours.
+        try:
+            return float(s[:-len("work-h")]) * 3600
         except ValueError:
             return None
     unit = _DURATION_UNITS.get(s[-1:])
@@ -605,6 +644,10 @@ def _ramp_of(kind):
         kind = "time"
     elif kind is False or kind is None:
         kind = "count"
+    if isinstance(kind, str) and "@" in kind:
+        kind, _, palette = kind.partition("@")
+        if palette in _HEAT_PALETTE_RAMPS:
+            return _HEAT_PALETTE_RAMPS[palette]
     return _HEAT_RAMPS.get(kind, _HEAT_RAMPS["count"])
 
 
@@ -723,6 +766,11 @@ def apply(ucm: UCM, parameters: Optional[Dict[str, Any]] = None) -> Digraph:
     # a red-for-A highlight on it would leave neither readable.
     coverage_colors = parameters.get("coverage_colors") or {}
     coverage_tooltips = parameters.get("coverage_tooltips") or {}
+    # Extra SVG classes per element and an external label per arc, keyed
+    # by ``id(element)`` (#350: a hand-over shown on the model; the SVG
+    # module dims what has no class). Absent by default: no change.
+    element_classes = parameters.get("element_classes") or {}
+    edge_xlabels = parameters.get("edge_xlabels") or {}
     if coverage_colors:
         heatmap_node = None
         heatmap_edge = None
@@ -858,6 +906,8 @@ def apply(ucm: UCM, parameters: Optional[Dict[str, Any]] = None) -> Digraph:
                           heatmap_edge=heatmap_edge,
                           coverage_colors=coverage_colors,
                           coverage_tooltips=coverage_tooltips,
+                          element_classes=element_classes,
+                          edge_xlabels=edge_xlabels,
                           node_span=node_span, edge_span=edge_span)
     else:
         if not ucm.maps:
@@ -868,6 +918,8 @@ def apply(ucm: UCM, parameters: Optional[Dict[str, Any]] = None) -> Digraph:
                   heatmap_node=heatmap_node, heatmap_edge=heatmap_edge,
                   coverage_colors=coverage_colors,
                   coverage_tooltips=coverage_tooltips,
+                  element_classes=element_classes,
+                  edge_xlabels=edge_xlabels,
                   node_span=node_span, edge_span=edge_span)
 
     return g
@@ -886,6 +938,8 @@ def _emit_map(
     edge_span: "Optional[Tuple[float, float]]" = None,
     coverage_colors: Optional[Dict[int, str]] = None,
     coverage_tooltips: Optional[Dict[int, str]] = None,
+    element_classes: Optional[Dict[int, str]] = None,
+    edge_xlabels: Optional[Dict[int, str]] = None,
 ) -> None:
     """Render a single :class:`UCM.UCMmap` into the given graphviz graph.
 
@@ -1009,6 +1063,9 @@ def _emit_map(
         cov_tip = (coverage_tooltips or {}).get(id(node))
         if cov_tip and "tooltip" not in attrs:
             attrs["tooltip"] = cov_tip
+        css = (element_classes or {}).get(id(node))
+        if css:
+            attrs["class"] = css
         g_target.node(node_id(node), **attrs)
 
     # Find root ComponentRefs (no parent), and emit clusters top-down.
@@ -1127,4 +1184,14 @@ def _emit_map(
             # An arc's hover text needs both ends set: graphviz puts the
             # edge tooltip on the line, and labeltooltip on its label.
             edge_attrs["edgetooltip"] = cov_tip
+        css = (element_classes or {}).get(id(c))
+        if css:
+            edge_attrs["class"] = css
+        xlabel = (edge_xlabels or {}).get(id(c))
+        if xlabel:
+            # Placed after the layout, so the picture keeps its shape;
+            # bold, in the arc's colour (the overlay's grey label stays).
+            edge_attrs["xlabel"] = (
+                f'<<FONT COLOR="{cov_color or "#202020"}" POINT-SIZE="12">'
+                f'<B>{_html_escape(xlabel)}</B></FONT>>')
         g.edge(node_id(c.source), node_id(c.target), **edge_attrs)

@@ -259,3 +259,165 @@ def estimate_replay(
             len(clus.noise_case_ids) / total, clus)
 
     return ReplayEstimate(total, first, elapsed, projected, False, noise_rate)
+
+
+# ---------------------------------------------------------------------------
+# A split model: one model per value of a case attribute (#167)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class SplitScreen:
+    """:func:`screen_split`: the screen of each value of a split, and of
+    the split as a whole."""
+
+    attribute: str
+    #: ``{value label: LogProfile}`` of each value's cases, in the order
+    #: the split shows them.
+    profiles: Dict[str, LogProfile]
+    #: ``{value label: MiningRisk}``, same keys.
+    risks: Dict[str, MiningRisk]
+    #: The split's risk: high when any value's is. Its reason names the
+    #: values that are, largest first.
+    risk: MiningRisk
+    #: Cases that belong to no value (the partition's dropped cases).
+    dropped_cases: int = 0
+
+    @property
+    def high_values(self) -> List[str]:
+        """The values whose own log trips the screen."""
+        return [v for v, r in self.risks.items() if r.high]
+
+    @property
+    def largest(self) -> Optional[LogProfile]:
+        """The profile with the most activities (ties: most sequences)."""
+        if not self.profiles:
+            return None
+        return max(self.profiles.values(),
+                   key=lambda p: (p.activities, p.seq_variants))
+
+
+def _split_cells(df, attribute: str, case_id_key: str):
+    """The cells :func:`pm4py_ucm.discover_ucm_by_attribute` mines, one
+    per value: the same partition call, so the screen measures the logs
+    that are mined."""
+    from .discovery.families.partition import partition_log
+    from ..api import SPLIT_MAX_VALUES
+
+    return partition_log(
+        df, [attribute], case_id_col=case_id_key,
+        max_values_per_attribute=0, max_enum_cardinality=SPLIT_MAX_VALUES)
+
+
+def screen_split(
+    df,
+    attribute: str,
+    *,
+    variant_limit: int = DEFAULT_VARIANT_LIMIT,
+    activity_limit: int = DEFAULT_ACTIVITY_LIMIT,
+    case_id_key: str = CASE_KEY,
+    activity_key: str = ACTIVITY_KEY,
+    timestamp_key: Optional[str] = TIMESTAMP_KEY,
+) -> SplitScreen:
+    """Screen a log that will be mined split by ``attribute``: one model
+    per value, each from its own cases.
+
+    :func:`screen_mining` on the whole log is the wrong question then. A
+    log of 55 unrelated services has hundreds of activities and trips the
+    screen, although no service has more than a few dozen and each mines
+    in a moment. Here every value's cases are profiled and screened on
+    their own (:func:`profile_log`, :func:`screen_mining`, same limits),
+    and the split is at risk exactly when one of its values is.
+    """
+    part = _split_cells(df, attribute, case_id_key)
+    profiles: Dict[str, LogProfile] = {}
+    risks: Dict[str, MiningRisk] = {}
+    for cell in part.cells:
+        profile = profile_log(cell.df, case_id_key=case_id_key,
+                              activity_key=activity_key,
+                              timestamp_key=timestamp_key)
+        profiles[cell.label] = profile
+        risks[cell.label] = screen_mining(
+            profile, variant_limit=variant_limit,
+            activity_limit=activity_limit)
+
+    n = len(profiles)
+    high = sorted((v for v, r in risks.items() if r.high),
+                  key=lambda v: (-profiles[v].activities,
+                                 -profiles[v].seq_variants, v))
+    if not high:
+        top = max(profiles.values(),
+                  key=lambda p: (p.activities, p.seq_variants), default=None)
+        reason = (f"Split by {attribute}: no case to mine." if top is None
+                  else f"Split by {attribute}: {n:,} values, none with more "
+                       f"than {top.activities:,} activities or "
+                       f"{max(p.seq_variants for p in profiles.values()):,} "
+                       f"distinct sequences -- mining should be quick.")
+        risk = MiningRisk(high=False, reason=reason)
+    else:
+        triggers = [f"{v}: " + " and ".join(risks[v].triggers) for v in high]
+        shown = "; ".join(triggers[:3])
+        more = (f"; and {len(high) - 3:,} more" if len(high) > 3 else "")
+        risk = MiningRisk(
+            high=True,
+            reason=(
+                f"Split by {attribute}, {len(high):,} of {n:,} values are "
+                f"still large ({shown}{more}). Mining "
+                f"{'that value' if len(high) == 1 else 'those values'} may "
+                f"take a long time, and on the most extreme logs it may "
+                f"not finish at all."),
+            triggers=triggers)
+    return SplitScreen(attribute=attribute, profiles=profiles, risks=risks,
+                       risk=risk, dropped_cases=int(part.dropped_cases))
+
+
+def estimate_replay_split(
+    df,
+    attribute: str,
+    *,
+    noise_threshold: float = 0.0,
+    time_budget: float = 5.0,
+    probe_cases: int = 50,
+    case_id_key: str = CASE_KEY,
+    coarsen_loops: bool = True,
+    random_state: int = 0,
+    trees: Optional[Dict[str, Any]] = None,
+) -> ReplayEstimate:
+    """:func:`estimate_replay` for a log mined split by ``attribute``.
+
+    Under a split each case is replayed on its own value's model, never on
+    a model of the whole log, so timing the whole-log tree says nothing.
+    Each value's tree is mined from its cases (inductive miner at
+    ``noise_threshold``; or taken from ``trees``, ``{value label: tree}``)
+    and probed with :func:`estimate_replay`. ``time_budget`` is shared
+    between the values in proportion to their cases.
+
+    The result adds the values up: cases, sampled cases, elapsed and
+    estimated seconds; ``complete`` when every value's probe replayed all
+    its cases; ``noise_rate`` over the sampled cases. It carries no
+    clustering: there is one per value, not one for the log.
+    """
+    part = _split_cells(df, attribute, case_id_key)
+    total = sum(c.n_cases for c in part.cells)
+    if total == 0:
+        return ReplayEstimate(0, 0, 0.0, 0.0, True, 0.0)
+    sampled = 0
+    elapsed = estimated = noisy = 0.0
+    complete = True
+    for cell in part.cells:
+        tree = (trees or {}).get(cell.label)
+        if tree is None:
+            import pm4py
+            tree = pm4py.discover_process_tree_inductive(
+                cell.df, noise_threshold=float(noise_threshold),
+                case_id_key=case_id_key)
+        est = estimate_replay(
+            cell.df, tree, time_budget=time_budget * cell.n_cases / total,
+            probe_cases=probe_cases, case_id_key=case_id_key,
+            coarsen_loops=coarsen_loops, random_state=random_state)
+        sampled += est.sampled_cases
+        elapsed += est.elapsed_s
+        estimated += est.estimated_total_s
+        noisy += est.noise_rate * est.sampled_cases
+        complete = complete and est.complete
+    return ReplayEstimate(total, sampled, elapsed, estimated, complete,
+                          noisy / sampled if sampled else 0.0)

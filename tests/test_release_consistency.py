@@ -79,9 +79,22 @@ def test_every_older_app_is_deprecated_and_points_at_the_current_one():
     failure this whole module exists to prevent.
     """
     current = _shimmed_app()
+    cur_v = int(re.search(r"v(\d+)", current).group(1))
+
+    def version(f):
+        return int(re.search(r"_v(\d+)\.py$", f.name).group(1))
+
     older = sorted(f for f in _WEB.glob("streamlit_app_v*.py")
-                   if f.name != current)
+                   if version(f) < cur_v)
     assert older, "expected at least one superseded app"
+    # A version newer than the shimmed one is the next app being built (V7 on
+    # the ``next`` branch, #196): it must say so, not claim to be deployed.
+    for f in _WEB.glob("streamlit_app_v*.py"):
+        if version(f) > cur_v:
+            head = f.read_text(encoding="utf-8")[:2500]
+            assert "in development" in head, (
+                f"{f.name} is newer than the shimmed {current} but does not "
+                "say it is in development")
     for f in older:
         head = f.read_text(encoding="utf-8")[:2500]
         assert "eprecated" in head, f"{f.name} is not marked deprecated"
@@ -298,7 +311,8 @@ def test_the_app_does_not_claim_the_scenarios_view_runs_flat():
     """The Scenarios view attaches scenarios to a model built with the
     sidebar's decomposition; the help text and comments said it "always
     runs flat (decomposition=None)". Guard the fact, then the wording."""
-    src = (_WEB / _shimmed_app()).read_text(encoding="utf8")
+    # V7's entry point is a launcher; the view is ucm_app/scenarios_ui.py.
+    src = (_WEB / "ucm_app" / "scenarios_ui.py").read_text(encoding="utf8")
     synth = src[src.index("def _synthesize("):]
     synth = synth[:synth.index("\ndef ", 1)]
     assert "decomposition=decomp_arg" in synth, (

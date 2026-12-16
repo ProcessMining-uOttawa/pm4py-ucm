@@ -11,6 +11,7 @@ Two layers, matching ``docs/code_export.md`` §8:
   when either is unavailable.
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -36,6 +37,12 @@ def _doc(config=None, **log_over):
     log_kw = dict(source="sample", name="Sample.zip", kind="zip", sha256="")
     log_kw.update(log_over)
     return ProjectDoc(log=LogRef(**log_kw), config=config or {})
+
+
+#: The environment of a generated script run as a subprocess: it imports
+#: the package of THIS checkout, not whichever copy is installed.
+_THIS_CHECKOUT = dict(os.environ, PYTHONPATH=str(_ROOT),
+                      PYTHONIOENCODING="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -324,9 +331,14 @@ def test_dashboards_script_supplies_behavioural_variants():
         dashboards=wrap_registry(reg)))
     compile(src, "gen.py", "exec")
     body = src.split("def run_dashboards", 1)[1]
-    assert '"behavioural variant" in repr(DASHBOARDS)' in body
     assert "noise_threshold=NOISE_THRESHOLD" in body
     assert "behaviour=behaviour" in body
+    # Whether the clustering runs is decided from the fields, not the text
+    # (this test used to assert the text search itself was emitted; the
+    # behaviour is held by test_only_a_variant_axis_makes_the_monitor_mine).
+    ns = {"__name__": "gen"}
+    exec(compile(src, "gen.py", "exec"), ns)  # noqa: S102
+    assert ns["_reads_attribute"](ns["DASHBOARDS"], "behavioural variant")
 
 
 def test_dashboards_emitted_when_the_project_carries_them():
@@ -372,26 +384,58 @@ def test_generator_version_matches_package():
         "codegen.GENERATOR_VERSION is out of sync with the package version")
 
 
-def test_every_registry_id_is_handled_or_intentionally_ignored():
-    """Drift guard: a new registry param must be wired into codegen (or added
-    to the ignore set with a reason), so the exporter can't silently omit it."""
-    # UI-state params that do not shape the emitted pipeline. (The heat-map
-    # settings — overlay_heatmap / overlay_heatmap_scope — ARE emitted now, so
-    # the exported render calls reproduce the heat-map; they are not ignored.)
-    ignored = {
-        "compare_a", "compare_b",  # Compare-view selection, no pipeline effect
-        "active_view",             # which tab was open
-        "csv_columns",             # carried on the LogRef, emitted from there
-    }
+def test_every_registry_param_decides_its_export():
+    """Drift guard (#204): a new registry param says how the exported script
+    carries it — an ``Export`` (its CONFIG constant) or ``NotExported`` with
+    the reason — so the exporter can't silently omit it."""
+    from sessions.registry import REGISTRY, Export, NotExported
+    for p in REGISTRY:
+        assert isinstance(p.export, (Export, NotExported)), (
+            f"registry param {p.id!r} has no export: give it an Export "
+            f"(its CONFIG constant) or NotExported('why')")
+        if isinstance(p.export, NotExported):
+            assert p.export.reason.strip(), f"{p.id}: say why it is not exported"
+
+
+def test_every_exported_constant_is_written_and_used():
+    """Each exported parameter's constant is in the CONFIG block, and the
+    pipeline code below it uses it (a constant nobody reads is a bug)."""
+    from sessions.registry import REGISTRY, Export
     src = generate_script(
         _doc({"family_attrs": ["country"]}), include_scenarios=True)
-    for pid in param_ids():
-        if pid in ignored:
+    # The CONFIG block runs from its banner to the first blank-line pair;
+    # the pipeline code is everything after it.
+    rest = src[src.index("# --- CONFIG"):]
+    block, code = rest[:rest.index("\n\n\n")], rest[rest.index("\n\n\n"):]
+    for p in REGISTRY:
+        if not isinstance(p.export, Export):
             continue
-        token = pid.upper()
-        assert token in src, (
-            f"registry param {pid!r} is not handled by codegen; wire it in "
-            f"or add it to the ignore set with a reason")
+        name = p.export_name
+        assert re.search(rf"^{name} = ", block, re.M), (
+            f"{name} ({p.id}) is not in the CONFIG block")
+        assert re.search(rf"\b{name}\b", code), (
+            f"{name} ({p.id}) is written in CONFIG but no pipeline code "
+            f"uses it")
+
+
+def test_config_sections_follow_the_include_flags():
+    """Scenario and family constants are written only when the script
+    includes that step; the core ones always."""
+    from sessions.registry import REGISTRY, Export
+    by_section = {}
+    for p in REGISTRY:
+        if isinstance(p.export, Export):
+            by_section.setdefault(p.export.section, []).append(p.export_name)
+    bare = generate_script(_doc({}), include_scenarios=False,
+                           include_family=False)
+    full = generate_script(_doc({}), include_scenarios=True,
+                           include_family=True)
+    for name in by_section["core"]:
+        assert re.search(rf"^{name} = ", bare, re.M)
+    for sec in ("scenarios", "family"):
+        for name in by_section[sec]:
+            assert not re.search(rf"^{name} = ", bare, re.M), name
+            assert re.search(rf"^{name} = ", full, re.M), name
 
 
 def test_defaults_covers_all_ids():
@@ -431,7 +475,7 @@ def test_generated_script_reproduces_reference_jucm(tmp_path):
 
     proc = subprocess.run(
         [sys.executable, str(script), str(_SAMPLE)],
-        capture_output=True, text=True,
+        capture_output=True, text=True, env=_THIS_CHECKOUT,
     )
     assert proc.returncode == 0, f"generated script failed:\n{proc.stderr}"
     gen_jucm = (out / "model.jucm").read_bytes()
@@ -473,7 +517,7 @@ def test_generated_simulation_matches_a_direct_api_run(tmp_path):
         generate_script(doc, out_dir=str(out), include_scenarios=True),
         encoding="utf-8")
     proc = subprocess.run([sys.executable, str(script), str(_SAMPLE)],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, env=_THIS_CHECKOUT)
     assert proc.returncode == 0, f"generated script failed:{chr(10)}{proc.stderr}"
 
     # The artifacts exist and carry the A/B partition.
@@ -501,7 +545,7 @@ def test_emitted_transform_covers_all_app_filter_keys():
     to track the app by test rather than by import."""
     # The deployed app (the one ``streamlit_app.py`` shims), not the
     # superseded V5.
-    app = (_ROOT / "web" / "streamlit_app_v6.py").read_text(encoding="utf-8")
+    app = __import__("tests.app_source", fromlist=["app_source"]).app_source()
     m = re.search(r"\ndef _apply_log_filters\(.*?(?=\ndef )", app, re.S)
     assert m, "could not locate _apply_log_filters in the app"
     app_keys = set(re.findall(r'spec\.get\(\s*["\']([a-z_]+)["\']', m.group(0)))
@@ -690,10 +734,11 @@ def _app_apply_log_filters():
     import pm4py
     from pathlib import Path
 
-    app = (Path(__file__).resolve().parent.parent / "web"
-           / "streamlit_app_v6.py").read_text(encoding="utf-8")
+    from tests.app_source import app_source
+    app = app_source()
     m = re.search(r"\ndef _apply_log_filters\(.*?(?=\ndef )", app, re.S)
     ns = {"pd": pd, "pm4py": pm4py}
+    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
     exec(compile(m.group(0), "<streamlit_app_v6 slice>", "exec"), ns)
     return ns["_apply_log_filters"]
 
@@ -985,10 +1030,13 @@ def test_cost_columns_and_currency_are_emitted():
     assert "parameters={**cost_params(), **resource_params()})" in src   # the overlay
     assert ('family, parameters={**cost_params(), "currency": CURRENCY})'
             in src)                                      # the statistics
-    assert "cost_columns=COST_COLUMNS, currency=CURRENCY" in src  # the table
-    assert "cost_columns=COST_COLUMNS)" in src           # the hand-over
+    # The table and the hand-over read cost_columns(): COST_COLUMNS, or the
+    # cost model's column when COST_MODEL prices the events (#175 stage 1).
+    assert "cost_columns=cost_columns() or None, currency=CURRENCY," in src
+    assert "cost_columns=cost_columns() or None," in src
+    assert "calendar=calendar())" in src
     none = generate_script(_doc({}))
-    assert "COST_COLUMNS = None" in none
+    assert "COST_COLUMNS = None" in none and "COST_MODEL = None" in none
 
 
 def test_handover_settings_are_emitted_and_gate_the_step():
@@ -1045,3 +1093,500 @@ def test_generated_run_handover_writes_the_picture_and_the_pairs(tmp_path):
     ns2["OUT_DIR"].mkdir(parents=True, exist_ok=True)
     assert ns2["run_handover"](log) is None
     assert not (ns2["OUT_DIR"] / "handover.svg").exists()
+
+
+def test_handover_skip_names_the_split_not_the_session():
+    """A hand-over mined in the session is skipped on a split model, as in
+    the app, and the script says why (it used to blame the session)."""
+    src = generate_script(_doc({"handover_mined": True,
+                                "split_attribute": "Channel"}))
+    body = src[src.index("def run_handover"):]
+    body = body[:body.index("\ndef ", 1)]
+    assert "if not HANDOVER_MINED:" in body
+    assert "if SPLIT_ATTRIBUTE:" in body
+    assert "not available on a split model" in body
+    assert body.index("not mined in the session") < body.index("split model")
+    compile(src, "ho.py", "exec")
+
+
+# ---------------------------------------------------------------------------
+# --check-targets: the exported script as a monitor (#165)
+# ---------------------------------------------------------------------------
+
+def _target_widget(wid, value, warn=None):
+    target = {"on": True, "dir": "<=", "value": value}
+    if warn is not None:
+        target["warn"] = warn
+    return {"id": wid, "title": wid, "metric": "duration", "agg": "avg",
+            "viz": "kpi", "target": target}
+
+
+def _monitor(tmp_path, specs, reg=None, **doc_kw):
+    """A generated script with one dashboard of ``specs`` and its log: four
+    cases lasting 3 and 4 days (January) and 6 and 8 days (February), mean
+    5.25. Returns ``run(*args) -> CompletedProcess``."""
+    import os
+
+    import pandas as pd
+    from sessions.dashboards import wrap_registry
+    rows = ["case,act,ts"]
+    for cid, start, days in (("c0", "2026-01-05", 3), ("c1", "2026-02-02", 6),
+                             ("c2", "2026-01-05", 4), ("c3", "2026-02-02", 8)):
+        t0 = pd.Timestamp(start)
+        rows += [f"{cid},A,{t0}", f"{cid},B,{t0 + pd.Timedelta(days=days)}"]
+    log = tmp_path / "log.csv"
+    log.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    reg = reg or {"active": "d1", "dashboards": [
+        {"id": "d1", "name": "Service", "filters": [], "specs": specs}]}
+    doc = ProjectDoc(
+        log=LogRef("upload", "log.csv", "csv", "",
+                   csv_columns=["case", "act", "ts", "", ""]),
+        config={}, dashboards=wrap_registry(reg), **doc_kw)
+    out = tmp_path / "out"
+    script = tmp_path / "monitor.py"
+    script.write_text(generate_script(doc, out_dir=str(out)), encoding="utf-8")
+    env = dict(os.environ, PYTHONPATH=str(_ROOT), PYTHONIOENCODING="utf-8")
+
+    def run(*args):
+        return subprocess.run(
+            [sys.executable, str(script), str(log), *args],
+            capture_output=True, text=True, encoding="utf-8", env=env,
+            cwd=str(tmp_path))
+    run.out = out
+    run.script = script
+    run.log = log
+    return run
+
+
+def test_check_targets_exits_1_on_a_missed_target_and_writes_the_json(tmp_path):
+    pytest.importorskip("pm4py")
+    run = _monitor(tmp_path, [_target_widget("easy", 6, warn=8),
+                              _target_widget("strict", 2)])
+    result = tmp_path / "targets.json"
+    proc = run("--check-targets", "--json", str(result))
+    assert proc.returncode == 1, proc.stderr
+    lines = proc.stdout.splitlines()
+    assert "Service    easy    ≤ 6 d  5.3 d   MET" in lines
+    assert "Service    strict  ≤ 2 d  5.3 d   MISSED" in lines
+    assert ("[targets] 2 target(s) over 4 case(s): FAILED (fail on breach)"
+            in lines)
+    data = json.loads(result.read_text(encoding="utf-8"))
+    assert (data["exit_code"], data["worst_state"], data["fail_on"]) \
+        == (1, "missed", "breach")
+    assert (data["cases"], data["events"], data["since"]) == (4, 8, None)
+    assert [(t["dashboard"], t["id"], t["goal"], t["actual"], t["state"])
+            for t in data["targets"]] == [
+        ("Service", "easy", "≤ 6 d", "5.3 d", "met"),
+        ("Service", "strict", "≤ 2 d", "5.3 d", "missed")]
+    assert data["targets"][0]["value"] == pytest.approx(5.25)
+    # The page that shows why is left beside it; the model is not mined.
+    assert (run.out / "dashboards.html").is_file()
+    assert not (run.out / "model.jucm").exists()
+
+
+def test_check_targets_since_and_fail_on(tmp_path):
+    """All four cases: mean 5.25, met. February's two: mean 7, at risk,
+    which fails only with --fail-on warn."""
+    pytest.importorskip("pm4py")
+    run = _monitor(tmp_path, [_target_widget("easy", 6, warn=8)])
+    assert run("--check-targets").returncode == 0
+    assert run("--check-targets", "--fail-on", "warn").returncode == 0
+    feb = run("--check-targets", "--since", "2026-02-01")
+    assert feb.returncode == 0, feb.stderr
+    assert "Service    easy    ≤ 6 d  7.0 d   AT RISK" in feb.stdout
+    assert "over 2 case(s): passed" in feb.stdout
+    warn = run("--check-targets", "--since", "2026-02-01", "--fail-on", "warn")
+    assert warn.returncode == 1
+    assert "FAILED (fail on warn)" in warn.stdout
+
+
+def test_check_targets_exits_2_when_it_cannot_check(tmp_path):
+    pytest.importorskip("pm4py")
+    run = _monitor(tmp_path, [_target_widget("easy", 6)])
+    late = run("--check-targets", "--since", "2027-01-01")
+    assert late.returncode == 2
+    assert "[targets] error: no case starts on or after 2027-01-01" \
+        in late.stderr
+    # The other options belong to the check: alone they are a usage error,
+    # not a full run that silently ignores them.
+    alone = run("--since", "2026-02-01")
+    assert alone.returncode == 2 and "need --check-targets" in alone.stderr
+    assert not (run.out / "dashboards.html").exists()   # nothing ran
+
+
+def test_check_targets_refuses_to_pass_with_no_target_switched_on(tmp_path):
+    """A monitor that measured nothing must not report success."""
+    pytest.importorskip("pm4py")
+    off = _target_widget("easy", 6)
+    off["target"]["on"] = False
+    proc = _monitor(tmp_path, [off])("--check-targets")
+    assert proc.returncode == 2
+    assert "no target is switched on" in proc.stderr
+
+
+def test_the_target_check_is_emitted_only_with_dashboards():
+    plain = generate_script(_doc({}))
+    assert "--check-targets" not in plain
+    assert "def run_check_targets" not in plain
+    assert plain.rstrip().endswith("run(args.log)")
+
+
+# ---------------------------------------------------------------------------
+# rc3 review (Codex): what the exported pipeline carries over
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("where,mines", [
+    ("title", False),        # a widget merely called "... variant"
+    ("value", False),        # a filter VALUE that spells the field
+    ("segment", True),       # a widget segmented by behavioural variant
+    ("filter", True),        # a dashboard filtered on one
+    ("formula", True),       # a formula reading attr("behavioural variant")
+])
+def test_only_a_variant_axis_makes_the_monitor_mine(tmp_path, monkeypatch,
+                                                    where, mines):
+    """A scheduled check needs a process tree only when a dashboard reads
+    behavioural variants. The script searched the text of every dashboard,
+    titles included, so renaming a widget made each run mine a tree. The
+    old CLI test saw no model file, which cannot see mining in memory: count
+    the miner's calls instead."""
+    pm4py = pytest.importorskip("pm4py")
+    spec = _target_widget("w", 6)
+    filters = []
+    if where == "title":
+        spec["title"] = "Duration, independent of behavioural variant"
+    elif where == "segment":
+        spec["segment"] = {"rows": "attr:behavioural variant"}
+    elif where == "value":
+        filters = [{"field": "attr:case:region", "op": "in",
+                    "value": ["attr:behavioural variant"]}]
+    elif where == "formula":
+        spec.update(metric="custom", params={
+            "formula": 'attr("behavioural variant") == "v1"'})
+    else:
+        filters = [{"field": "attr:behavioural variant", "op": "in",
+                    "value": ["v1"]}]
+    reg = {"active": "d1", "dashboards": [
+        {"id": "d1", "name": "Service", "filters": filters, "specs": [spec]}]}
+    run = _monitor(tmp_path, [spec], reg=reg)
+    ns = {"__name__": "monitor"}
+    exec(compile(run.script.read_text(encoding="utf-8"),  # noqa: S102
+                 str(run.script), "exec"), ns)
+    calls = []
+    real = pm4py.discover_process_tree_inductive
+
+    def counting(*a, **k):
+        calls.append(1)
+        return real(*a, **k)
+
+    monkeypatch.setattr(pm4py, "discover_process_tree_inductive", counting)
+    ns["run_check_targets"](str(run.log))
+    assert bool(calls) is mines
+
+
+def test_the_exported_page_opens_where_the_project_was_left(tmp_path):
+    """The saved registry's active dashboard and reader palette reach the
+    standalone page, as the app's own export does (dash-ui.js). The script
+    kept only the list: it opened the first dashboard and dropped the
+    palette (#241)."""
+    pytest.importorskip("pm4py")
+    w = _target_widget("w", 6)
+    reg = {"active": "d2", "palette": "contrast", "dashboards": [
+        {"id": "d1", "name": "Overview", "filters": [], "specs": [w]},
+        {"id": "d2", "name": "Detail", "filters": [], "specs": [w]}]}
+    run = _monitor(tmp_path, [w], reg=reg)
+    assert run("--check-targets").returncode == 0
+    page = (run.out / "dashboards.html").read_text(encoding="utf-8")
+    m = re.search(r'<script type="application/json" id="pm-data">(.*?)'
+                  r'</script>', page, re.S)
+    cfg = json.loads(m.group(1))
+    assert (cfg["active"], cfg["palette"], cfg["name"]) == (
+        "d2", "contrast", "Detail")
+    assert [d["id"] for d in cfg["dashboards"]] == ["d1", "d2"]
+
+
+def test_a_project_without_a_palette_exports_the_default(tmp_path):
+    pytest.importorskip("pm4py")
+    w = _target_widget("w", 6)
+    run = _monitor(tmp_path, [w])
+    assert run("--check-targets").returncode == 0
+    page = (run.out / "dashboards.html").read_text(encoding="utf-8")
+    m = re.search(r'id="pm-data">(.*?)</script>', page, re.S)
+    cfg = json.loads(m.group(1))
+    assert (cfg["active"], cfg["palette"]) == ("d1", None)
+
+
+_NAMED_CASES = ("case,act,ts\nNA,A,2026-03-02 09:00:00\n"
+                "null,A,2026-03-02 09:00:00\n001,A,2026-03-02 09:00:00\n"
+                "1,A,2026-03-02 09:00:00\n,A,2026-03-02 09:00:00\n")
+
+
+def test_the_exported_reader_keeps_case_ids_that_look_missing(tmp_path):
+    """#234 promises textual case ids. pandas reads NA, null, N/A as
+    missing even in a str column, so a case named NA was dropped. Only an
+    empty cell is a missing id now."""
+    pytest.importorskip("pm4py")
+    run = _monitor(tmp_path, [_target_widget("w", 6)])
+    run.log.write_text(_NAMED_CASES, encoding="utf-8")
+    ns = {"__name__": "monitor"}
+    exec(compile(run.script.read_text(encoding="utf-8"),  # noqa: S102
+                 str(run.script), "exec"), ns)
+    ids = ns["read_log"](str(run.log))["case:concept:name"]
+    assert sorted(ids) == ["001", "1", "NA", "null"]
+
+
+def test_the_app_reader_keeps_case_ids_that_look_missing():
+    """The app's table reader follows the same rule as the export. (Needs
+    streamlit: CI's v7-app job runs it.)"""
+    pytest.importorskip("streamlit")
+    from ucm_app import logio
+    df = logio._read_table_bytes(_NAMED_CASES.encode(), "csv",
+                                 text_cols=["case"])
+    assert list(df["case"][:4]) == ["NA", "null", "001", "1"]
+    assert df["case"].isna().tolist() == [False] * 4 + [True]
+
+
+
+# ---------------------------------------------------------------------------
+# Second review (PR #251 follow-up)
+# ---------------------------------------------------------------------------
+
+_COSTED = (b"case,step,end,worker,start\n"
+           b"001,A,2026-03-02 12:00,River,2026-03-02 10:00\n"
+           b"001,B,2026-03-02 14:00,River,2026-03-02 13:00\n"
+           b"002,A,2026-03-03 12:00,Sky,2026-03-03 10:00\n"
+           b"002,C,2026-03-03 14:00,Sky,2026-03-03 13:00\n")
+
+
+def _costed_doc(**cfg):
+    from pm4py_ucm.algo.cost_model import CostModel
+    model = CostModel(rows=[["default", "", 10]], source="model").to_dict()
+    model["hours"] = "24/7"
+    return ProjectDoc(
+        log=LogRef("upload", "cases.csv", "csv", "",
+                   csv_columns=["case", "step", "end", "", "worker", False,
+                                "start"]),
+        config={"cost_model": model, "currency": "CAD", **cfg})
+
+
+def _stub_ipython(monkeypatch):
+    """The notebook's cells import IPython.display for inline previews;
+    CI's test job does not install IPython. A stand-in whose previews do
+    nothing lets the cells run there too (the real one is used if found)."""
+    import importlib.util
+    import types
+    if importlib.util.find_spec("IPython") is not None:
+        return
+    display = types.ModuleType("IPython.display")
+    for name in ("Image", "SVG", "IFrame", "HTML", "Markdown"):
+        setattr(display, name, lambda *a, **k: None)
+    display.display = lambda *a, **k: None
+    ipython = types.ModuleType("IPython")
+    ipython.display = display
+    monkeypatch.setitem(sys.modules, "IPython", ipython)
+    monkeypatch.setitem(sys.modules, "IPython.display", display)
+
+
+@pytest.mark.parametrize("kind", ["script", "notebook"])
+def test_a_replay_opt_out_runs_no_replay(tmp_path, monkeypatch, kind):
+    """The opt-out with a branch-cost metric picked still replayed the log:
+    the fallback swapped the two counts and kept the branch costs, which
+    need the replay. Count the replays of the real pipeline."""
+    import pm4py_ucm
+    from sessions import generate_notebook
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "cases.csv").write_bytes(_COSTED)
+    doc = _costed_doc(overlay_nodes=["frequency"],
+                      overlay_edges=["traversal_frequency",
+                                     "cost_branch_total"],
+                      overlay_replay=False)
+    calls = []
+    real = pm4py_ucm.compute_traversal_stats
+    monkeypatch.setattr(pm4py_ucm, "compute_traversal_stats",
+                        lambda *a, **k: calls.append(1) or real(*a, **k))
+    if kind == "notebook":
+        _stub_ipython(monkeypatch)
+    ns = {"__name__": "pipeline"}
+    if kind == "script":
+        exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
+        ns["run"]("cases.csv")
+    else:
+        for cell in json.loads(generate_notebook(doc))["cells"]:
+            if cell["cell_type"] == "code":
+                exec(compile("".join(cell["source"]), "cell",  # noqa: S102
+                             "exec"), ns)
+    assert (ns["OUT_DIR"] / "model.jucm").is_file()
+    assert ns["EDGE_METRICS"] == ["frequency"]
+    assert calls == []
+    # Back on, the same project replays.
+    doc.config["overlay_replay"] = True
+    on = {"__name__": "pipeline"}
+    exec(compile(generate_script(doc), "g.py", "exec"), on)  # noqa: S102
+    assert on["wants_traversal"]()
+
+
+def test_the_exported_reader_inflates_a_gzipped_table(tmp_path):
+    """The app inflates a .csv.gz before sniffing it; the exported reader
+    sniffed the compressed bytes and read a ';' file as one column."""
+    import gzip
+    data = _COSTED.replace(b",", b";").replace(b"River",
+                                               "Rivière".encode())
+    path = tmp_path / "cases.csv.gz"
+    path.write_bytes(gzip.compress(data))
+    ns = {"__name__": "pipeline"}
+    exec(compile(generate_script(_costed_doc()), "g.py", "exec"),  # noqa: S102
+         ns)
+    df = ns["read_log"](path)
+    assert sorted(df["case:concept:name"].unique()) == ["001", "002"]
+    assert "Rivière" in set(df["org:resource"])
+
+
+@pytest.mark.parametrize("ids", [["001", "002"], ["1999", "2026"]])
+def test_case_ids_that_look_like_years_stay_case_ids(tmp_path, ids):
+    """pm4py.format_dataframe parses every text column it can as dates:
+    a log whose case ids are all 001, 002 … (or 1999, 2026) came back with
+    dates in year 1 for ids, in the exported reader and in the app."""
+    rows = ["case,step,end"] + [f"{c},A,2026-03-0{i + 1} 12:00"
+                                for i, c in enumerate(ids)]
+    path = tmp_path / "cases.csv"
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    doc = ProjectDoc(log=LogRef("upload", "cases.csv", "csv", "",
+                                csv_columns=["case", "step", "end", "", ""]),
+                     config={})
+    ns = {"__name__": "pipeline"}
+    exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
+    assert sorted(ns["read_log"](path)["case:concept:name"]) == ids
+
+
+
+# ---------------------------------------------------------------------------
+# Third review (after PR #252)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("member", ["tiny.xes", "tiny.xes.gz"])
+def test_the_exported_reader_opens_a_zipped_xes_as_the_app_does(tmp_path,
+                                                                member):
+    import gzip
+    import zipfile
+    import pandas as pd
+    import pm4py
+    xes = tmp_path / "tiny.xes"
+    pm4py.write_xes(pd.DataFrame({
+        "case:concept:name": ["1"], "concept:name": ["A"],
+        "time:timestamp": pd.to_datetime(["2026-03-02 12:00"], utc=True)}),
+        str(xes))
+    raw = xes.read_bytes()
+    path = tmp_path / "events.zip"
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("__MACOSX/._" + member, b"not xml")
+        zf.writestr(member, gzip.compress(raw) if member.endswith(".gz")
+                    else raw)
+    ns = {"__name__": "pipeline"}
+    exec(compile(generate_script(ProjectDoc(  # noqa: S102
+        LogRef("upload", "events.zip", "zip", ""), {})), "g.py", "exec"), ns)
+    assert list(ns["read_log"](path)["concept:name"]) == ["A"]
+
+
+def test_performer_codes_007_and_7_keep_their_own_rates(tmp_path):
+    """Read as numbers, both became 7 and shared one rate (20 instead of
+    45). The case, activity, role and resource columns are read as text."""
+    from pm4py_ucm.algo.cost_model import CostModel
+    path = tmp_path / "events.csv"
+    path.write_text("case,step,end,team,worker,start\n"
+                    "a,010,2026-03-02 12:00,01,007,2026-03-02 11:00\n"
+                    "b,10,2026-03-02 12:00,1,7,2026-03-02 11:00\n",
+                    encoding="utf-8")
+    doc = ProjectDoc(LogRef("upload", "events.csv", "csv", "",
+                            ["case", "step", "end", "team", "worker", False,
+                             "start"]), {})
+    ns = {"__name__": "pipeline"}
+    exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
+    df = ns["read_log"](path)
+    assert sorted(df["org:resource"]) == ["007", "7"]
+    assert sorted(df["org:role"]) == ["01", "1"]
+    assert sorted(df["concept:name"]) == ["010", "10"]
+    model = CostModel(rows=[["resource", "007", 35], ["resource", "7", 10]])
+    assert sorted(model.event_costs(df)) == [10, 35]
+
+
+
+@pytest.mark.parametrize("clock,expected", [("wall", (1, 3600)),
+                                            ("working", (0, 0))])
+def test_a_date_shift_keeps_the_working_time_verdict(tmp_path, clock,
+                                                     expected):
+    """One hour on a holiday: 0 working seconds, target met. With the
+    privacy step shifting the dates, the holiday stayed on its original
+    date and the shifted hour counted (3600, missed). The calendar now
+    moves with the dates."""
+    from pm4py_ucm.util.timing import BusinessCalendar
+    from sessions.dashboards import wrap_registry
+    path = tmp_path / "events.csv"
+    path.write_text("ticket,step,end,start\n"
+                    "T1,A,2026-03-02 12:00,2026-03-02 11:00\n",
+                    encoding="utf-8")
+    doc = ProjectDoc(
+        LogRef("upload", "events.csv", "csv", "",
+               ["ticket", "step", "end", "", "", False, "start"]),
+        {"business_calendar": BusinessCalendar(
+            holidays=[("2026-03-02",)]).to_dict(), "clock": clock},
+        dashboards=wrap_registry({"active": "d", "dashboards": [
+            {"id": "d", "name": "Board", "filters": [], "specs": [
+                {"id": "t", "title": "Time", "viz": "kpi", "agg": "avg",
+                 "metric": "duration",
+                 "target": {"on": True, "dir": "<=",
+                            "value": 0.5 / 24}}]}]}))
+    seen = []
+    for shift in (False, True):
+        doc.config["filter_spec"] = [["pseudonymise",
+                                      [["time_shift", shift]]]]
+        ns = {"__name__": "pipeline"}
+        exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
+        ns["OUT_DIR"] = tmp_path
+        report = tmp_path / "targets.json"
+        status = ns["run_check_targets"](str(path), json_path=str(report))
+        row = json.loads(report.read_text(encoding="utf-8"))["targets"][0]
+        seen.append((status, round(row["value"] * 86400)))
+    assert seen == [expected, expected]
+
+
+
+def test_the_exported_reader_keeps_no_copy_of_the_mapped_columns(tmp_path):
+    """Like the app's loader: Ticket, Action and Done were copied into the
+    canonical columns and kept, so a pseudonymised run still carried the
+    original ticket numbers."""
+    path = tmp_path / "events.csv"
+    path.write_text("Ticket,Action,Done,Amount\n804201,A,2026-03-02,12.5\n"
+                    "804202,B,2026-03-03,40\n", encoding="utf-8")
+    doc = ProjectDoc(LogRef("upload", "events.csv", "csv", "",
+                            ["Ticket", "Action", "Done", "", ""]), {})
+    ns = {"__name__": "pipeline"}
+    exec(compile(generate_script(doc), "g.py", "exec"), ns)  # noqa: S102
+    df = ns["read_log"](path)
+    assert not {"Ticket", "Action", "Done"} & set(df.columns)
+    assert sorted(df["case:concept:name"]) == ["804201", "804202"]
+    assert sorted(df["Amount"]) == [12.5, 40.0]
+
+
+def test_the_script_checks_the_export_only_behind_the_privacy_step(tmp_path):
+    """#264. ``write_export_check`` costs nothing on a log that is not being
+    prepared for sharing: without the privacy step it returns None and
+    writes no file; with it, the table is written."""
+    import pandas as pd
+    import pm4py_ucm
+    from sessions import codegen
+    src = codegen._HELPERS
+    start = src.index("def write_export_check(log):")
+    fn = src[start:src.index("\ndef ", start + 1)]
+    log = pd.DataFrame({
+        "case:concept:name": ["a", "a", "b", "b"],
+        "concept:name": ["A", "B", "A", "B"],
+        "time:timestamp": pd.date_range("2026-03-02", periods=4, freq="h")})
+    for spec, written in (((), False),
+                          ((("pseudonymise", (("cases", True),)),), True)):
+        out = tmp_path / str(written)
+        out.mkdir()
+        ns = {"pm4py_ucm": pm4py_ucm, "FILTER_SPEC": spec, "OUT_DIR": out,
+              "PRIVACY_MIN_GROUP": 5, "cost_columns": lambda: []}
+        exec(fn, ns)
+        report = ns["write_export_check"](log)
+        assert (report is not None) is written
+        assert (out / "export_check.csv").exists() is written

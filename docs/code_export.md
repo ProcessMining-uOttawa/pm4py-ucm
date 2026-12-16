@@ -1,10 +1,12 @@
 # Python code export from a session
 
 **Status:** design note, built (0.7.3, dashboards in 0.7.4, simulation in
-0.8.0; `web/sessions/codegen.py`, exposed in the app's **Project** group as
-*Export as Python*). The emitter, the scenario, simulation, family and
+0.8.0; `web/sessions/codegen.py`, exposed in the app's **Save…** window as
+*Python pipeline*; before V7, the **Project** group's *Export as Python*). The emitter, the scenario, simulation, family and
 dashboards pipelines, the `.py` and `.ipynb` flavours and the reproduction
 tests all ship. Not built: the optional LLM comment pass (§7).
+
+![A Jupyter notebook exported from a session and run: the mining cell's code, its output line, and the mined BPMN model with its heat-map drawn inline](../web/PM4Py-UCM-Notebook.png)
 
 ## 1. Thesis
 
@@ -51,18 +53,26 @@ the GUI produced — not an approximation (§8 says exactly what is tested).
 
 Nearly 1:1 with the public API (`pm4py_ucm.__all__`). Every value becomes an
 upper-case constant in the script's `CONFIG` block (`NOISE_THRESHOLD`,
-`FILTER_SPEC`, …), which is the part a user edits:
+`FILTER_SPEC`, …), which is the part a user edits. The block is written
+from the registry (#204): each `Param`'s `export` gives its section
+(`core`, or `scenarios` / `family`, written only with that step), the
+Python literal of its value and the comment above it, in registry order;
+`NotExported("why")` leaves a parameter out. The pipeline code that *uses*
+the constants is hand-written, below:
 
 | Session config | Emitted code |
 |---|---|
-| `LogRef` (name, kind, CSV columns) | `DEFAULT_LOG`, `LOG_KIND`, `CSV_COLUMNS` and an inlined `read_log(...)` — XES, zipped XES or CSV, sniffing encoding and delimiter as the app does |
+| `LogRef` (name, kind, CSV columns) | `DEFAULT_LOG`, `LOG_KIND`, `CSV_COLUMNS` and an inlined `read_log(...)` — XES, zipped XES or CSV, sniffing encoding and delimiter as the app does. `read_log(..., report=notes)` fills `notes` with the data-quality report of the reading (`pm4py_ucm.profile_table` on the raw table, then `pm4py_ucm.data_quality_report`, #348), and `run()` prints it with `format_data_quality`: the notes of the app's *Data quality* expander |
 | `filter_spec` (incl. `rename_map`, `attr_expr`) | inlined `apply_log_filters(log, FILTER_SPEC)` (see §6a) |
 | `split_attribute` | when set, `run_model` calls `discover_ucm_by_attribute(log, SPLIT_ATTRIBUTE, …)` instead of mining one tree |
 | `noise_threshold`, `notation`, `decomposition` | `pm4py.discover_process_tree_inductive(log, noise_threshold=…)`, then `discover_ucm_inductive(log, parameters={"process_tree": tree, …}, decomposition=…)`; `notation` is the `style=` of every render |
 | `resource_attribute`, `min_support` | an inlined `resource_params()` that builds the `resource_attribute` / `resource_parameters` keys passed in `parameters` |
 | `overlay_nodes`, `overlay_edges`, `overlay_replay`, `overlay_heatmap*` | `annotate_performance(...)` (+ heat-map render args). When a `traversal_*` metric is selected the script first calls `compute_traversal_stats(tree, log)` and passes it — the emitted `wants_traversal()` helper gates that, so a session without those metrics pays nothing. |
 | `cost_columns`, `currency` | `COST_COLUMNS` / `CURRENCY` and an inlined `cost_params()`, passed as `parameters` to `annotate_performance`, `compute_family_stats` and the split miner, as `cost_columns=` to `discover_handover`, and as `cost_columns=` / `currency=` to `build_fact_table` |
-| `handover_*` | `run_handover(log)`: `discover_handover(log, RESOURCE_ATTRIBUTE, tree=…)` on the same noise-thresholded, pruned tree, then `handover_svg(net, heatmap=HANDOVER_HEATMAP, min_count=HANDOVER_MIN_COUNT)` into `handover.svg` and the pairs into `handover.csv`; skipped unless `HANDOVER_MINED` (the session mined it). A dashboard that pins the network or reads a `handover*` metric mines it again for the page inside `run_dashboards`, whole. |
+| `business_calendar`, `clock` | `BUSINESS_CALENDAR` / `CLOCK` and an inlined `calendar()` (the calendar when `CLOCK` is `"working"`): `cost_params()` hands it to the overlay, the family statistics and the split miner, `run_handover` to `discover_handover`, and `priced_cost_model()` gives it to a `COST_MODEL` on working time |
+| `cost_model` | `COST_MODEL` (a dict, or `None`): `apply_log_filters` prices the events with it first (`apply_cost_model`, column `cost:model`), and `cost_columns()` / `cost_params()` hand the consumers that column, alone or after `COST_COLUMNS`, as its `source` says |
+| `privacy_min_group` | `PRIVACY_MIN_GROUP` and `write_export_check(log)`: `pm4py_ucm.export_check` on the filtered log, the findings printed and the column table in `export_check.csv`; skipped unless `FILTER_SPEC` has the privacy step |
+| `handover_*` | `run_handover(log)`: `discover_handover(log, RESOURCE_ATTRIBUTE, tree=…)` on the same noise-thresholded, pruned tree, then `handover_svg(net, colour_by=HANDOVER_COLOUR, min_count=HANDOVER_MIN_COUNT)` into `handover.svg` and the pairs into `handover.csv`; skipped unless `HANDOVER_MINED` (the session mined it), and on a split model (as in the app). A dashboard that pins the network or reads a `handover*` metric mines it again for the page inside `run_dashboards`, whole. |
 | `family_*` | `discover_ucm_family(...)`, `write_ucm_family`, `save_vis_ucm_family`, `assemble_ucm_family`, `compute_family_stats`, `write_family_report` |
 | `scenario_*` | `discover_scenarios(...)` on the same noise-thresholded tree + `write_variants_report` / `write_case_variant_map` / `write_condition_mining_report` |
 | `simulation_*` | `traverse_all(ucm_s)` + `coverage(...)` / `compare(...)`, rendered through `coverage_render` / `comparison_render` into `simulation.svg` plus a summary CSV — **and** `filter_log_by_variants(...)` into `simulation_log.csv` / `.xes`, the log cut down to the selected variants, because in the app the same picker chooses what to highlight and what to keep. Emitted only with the scenarios section, since it replays the scenarios that section synthesizes. |
@@ -146,9 +156,17 @@ emits `run_dashboards(log, ucm)` that builds the fact table over the same
 filtered log and calls `write_dashboard(...)` **once** with the whole registry
 (`dashboards=` / `active=`) → **one** self-contained interactive
 `dashboards.html` whose read-only header switcher moves between the
-dashboards. When a dashboard segments or filters by behavioural variant, the
-script first clusters the log on the same noise-thresholded tree, so its
-`v1`, `v2`, … are the app's. The mined UCM is rendered to SVG for both
+dashboards. The page opens on the dashboard the project left active, in the
+reader's colour palette it saved (`DASHBOARDS_ACTIVE`, `DASHBOARDS_PALETTE`),
+as the app's own *Export* does. When a dashboard segments or filters by
+behavioural variant (a segment axis, the *field* of a widget or dashboard
+filter equal to `attr:behavioural variant`, or a formula's
+`attr("behavioural variant")`; titles and filter values do not count), the
+script first clusters
+the log on the same noise-thresholded tree, so its `v1`, `v2`, … are the
+app's. That and a pruning that drops cases are the only reasons the
+dashboards, and so `--check-targets`, mine a tree; a pinned hand-over network
+mines its own. The mined UCM is rendered to SVG for both
 notations (with the heat-map) and passed as `renders` / `model_svg` **only
 when a dashboard actually pins the model**, so a pinned-model widget shows the
 model instead of a grey box and nothing is embedded for dashboards that don't
@@ -192,10 +210,14 @@ Two layers (`tests/test_sessions_codegen.py`):
    exporter's wall-clock `created` / `modified` stamps are neutralised. A
    second golden test does the same for the simulation partition.
 
-Drift guards: every registry id must appear in the emitted script or be on
-the test's explicit ignore set (`active_view`, `compare_a`, `compare_b`,
-`csv_columns`), so the emitter can't silently fall behind a new setting; and
-the emitted transform must cover every filter key the app reads (§6a).
+Drift guards, derived from the registry (#204): every `Param` has an
+`export` — an `Export`, or `NotExported` with a reason (today `csv_columns`,
+emitted from the `LogRef`; `compare_a`, `compare_b`; `active_view`) — so
+the emitter can't silently fall behind a new setting; every exported
+constant is in the CONFIG block *and* used by the pipeline code below it (a
+constant nobody reads is a bug); scenario and family constants appear only
+with their step. And the emitted transform must cover every filter key the
+app reads (§6a).
 
 What the golden test does **not** do is drive the Streamlit app: it compares
 against the public-API calls the app makes, and the inlined-transform guard
@@ -203,12 +225,13 @@ covers the part of the app's pipeline that is not public API.
 
 ## 9. UI
 
-**Export as Python** sits in the sidebar's **Project** group, under *Save
-settings* / *Save project bundle* — the same `_proj_values` gather feeds the
+**Python pipeline** is the third card of the **Save…** window (V7, #189),
+beside *Settings only* and *Bundle* — the same `_proj_values` gather feeds the
 emitter. Three check-boxes (scenario synthesis, model family, dashboards; all
 on by default) choose the sections, and one button downloads
-`<log>_pipeline.zip` holding both `<log>_pipeline.py` and
-`<log>_pipeline.ipynb`.
+`<name>_pipeline.zip` holding both `<name>_pipeline.py` and
+`<name>_pipeline.ipynb`, where `<name>` is the window's name field (the log's
+name until changed).
 
 ## 10. Questions settled during the build
 
@@ -218,3 +241,107 @@ on by default) choose the sections, and one button downloads
 - **`.py` vs `.ipynb`:** both, in one zip — the script for automation, the
   notebook as the tutorial.
 - **Shared transform helper:** not adopted; the transform is inlined (§6a).
+
+## 11. Monitoring: the script as a target check (#165)
+
+A script exported from a project that carries dashboards can check their
+**targets** instead of doing the full run, and say the result in its exit
+code. Any scheduler can then run it on the latest log and raise the alarm
+itself: no server and no alerting service in the tool.
+
+```
+python pipeline.py latest.xes --check-targets
+python pipeline.py latest.csv --check-targets --fail-on warn --json targets.json
+python pipeline.py latest.csv --check-targets --since 2026-11-01
+```
+
+| Option | Meaning |
+|---|---|
+| `--check-targets` | Check every target that is switched on in the saved dashboards; print one row per target (dashboard, widget, goal, actual, state). |
+| `--fail-on warn\|breach` | `breach` (the default) fails on a **missed** target; `warn` also on one **at risk**. |
+| `--json PATH` | Also write the result as JSON. |
+| `--since DATE` | Only the cases whose first event is on or after `DATE` (UTC when it names no zone): a rolling window over a growing log. |
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Every target is met (or, without `--fail-on warn`, at worst at risk). |
+| `1` | A target is missed (with `--fail-on warn`: missed or at risk). |
+| `2` | The check could not be done: a bad command line, an unreadable log, no case left after `--since`, or **no target switched on**. A monitor that measured nothing does not report success. |
+
+What it does and does not do:
+
+- The log goes through the project's own filters and renames, then the
+  dashboards' fact table is built as in a full run, so the numbers are the
+  dashboards' numbers.
+- **The model is not mined.** `dashboards.html` is still written to the
+  output folder (`--out`), so a failed check leaves the page that shows
+  why; a widget that pins the model shows its placeholder there.
+- A segmented widget counts as its **worst segment**: one country over
+  its limit fails the check even when the overall figure is fine.
+- A target with nothing to measure (no case passes the widget's filter)
+  reads `NO VALUE` and does not fail the check.
+- `--fail-on`, `--json` and `--since` without `--check-targets` are a
+  usage error, not a full run that ignores them.
+- The notebook flavour has no such cell; call the library function below.
+
+The JSON:
+
+```json
+{
+  "log": "latest.csv", "since": null, "cases": 4, "events": 8,
+  "fail_on": "breach", "worst_state": "missed", "exit_code": 1,
+  "targets": [
+    {"dashboard": "Service", "dashboard_id": "d1", "id": "w1",
+     "title": "Case duration", "goal": "≤ 6 d", "actual": "5.3 d",
+     "value": 5.25, "state": "met", "nCases": 4}
+  ]
+}
+```
+
+`state` is `met`, `risk` or `missed`, or `null` for a target with no value.
+
+**In a notebook or another script**, the same check is three functions of
+`pm4py_ucm.algo.dashboards`:
+
+```python
+from pm4py_ucm.algo.dashboards import (
+    build_fact_table, check_targets, targets_exit_code, targets_report)
+
+table = build_fact_table(log_df)
+rows, worst = check_targets(dashboards, table)   # dashboards: [{id, name, specs, filters}]
+print(targets_report(rows))
+code = targets_exit_code(worst, fail_on="breach")   # 0 or 1
+```
+
+**cron**, every morning at six, with a mail on failure:
+
+```
+0 6 * * *  cd /srv/claims && python pipeline.py export/latest.csv --check-targets --json targets.json || mail -s "Claims targets" ops@example.org < targets.json
+```
+
+**GitHub Actions**, on a schedule; the job fails when a target is missed:
+
+```yaml
+on:
+  schedule:
+    - cron: "0 6 * * 1-5"
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: {python-version: "3.12"}
+      - run: pip install "pm4py-ucm[pm4py]"
+      - run: python pipeline.py data/latest.csv --check-targets --json targets.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: targets
+          path: |
+            targets.json
+            pm4py_ucm_output/dashboards.html
+```
+
+Both examples are illustrations: they were written from the options above
+and have not been run on a scheduler.

@@ -6,6 +6,8 @@ the **Simulation** section of the app's Scenarios view). It describes the
 feature as it stands, the decisions behind it, and the measurements taken
 while it was built in five stages.
 
+![The Scenarios view's Simulation tab: the elements and paths the selected scenario walked, painted in green on the Use Case Map](../web/PM4Py-UCM-Simulation.png)
+
 ## The feature
 
 Run a UCM's scenarios the way jUCMNav runs them, then use the result
@@ -64,6 +66,14 @@ as jUCMNav does; `.visited` is the subset that actually executed, and
 `problems`, `responsibilities`, `reached_end_points`, `steps`,
 `peak_hit_count` / `peak_hit_element`, and `.ok`.
 
+`responsibilities` is every responsibility the run executed, in order, and
+that includes the synthesizer's loop bookkeeping: each loop has a
+`decrement_<counter>` responsibility on the arc into its `LoopFork`, run
+once per iteration. A scenario of the trace A, B, B, C therefore reports
+`['A', 'B', 'decrement_Loop_B', 'B', 'decrement_Loop_B', 'C']`, and the
+same element is in `visits`. Leave out the names starting with
+`decrement_` to compare a run with a trace of the log.
+
 **Stubs are traversed**, so a decomposed model — root map plus plug-ins — can
 be simulated, as jUCMNav does:
 
@@ -74,9 +84,26 @@ be simulated, as jUCMNav does:
   (`multiple_plugins_enabled`) rather than silently picked.
 * **Dynamic** stub: every binding whose precondition holds is entered, a
   binding without a precondition counting as true; none holding is reported
-  (`no_plugin_selected`). This is an assumption, not a validated match —
-  the generators emit only static stubs, so there was nothing to check it
-  against.
+  (`no_plugin_selected`). Plug-ins entered together **rejoin**: each
+  returns on the exit its own path reaches, and the path resumes **once on
+  each exit some plug-in took**, as soon as no plug-in still running could
+  also return there (Z.151; the inclusive join of the BPMN export,
+  [`bpmn_export.md`](bpmn_export.md) §3.3). Two plug-ins that both leave on
+  exit 0 continue once on exit 0; one on exit 0 and one on exit 1 continue
+  once on each. (rc3 counted, at entry, every plug-in *bound* to an exit,
+  so with different exits it waited for returns that never came.) Before 0.10.0 each returning
+  plug-in resumed the parent path on its own, so the rest of the run
+  executed once per plug-in. Family assembly emits dynamic stubs whose
+  preconditions are exclusive, so exactly one plug-in runs there; several
+  at once arise only in hand-built or imported models. **jUCMNav does not
+  run them together:** checked headlessly on jUCMNav 10.0.8 (2026-12-08),
+  its traversal enters only the first plug-in whose precondition holds and
+  warns "Traversal has multiple alternatives at Stub … Taking first option
+  to remain deterministic" (a random one when not deterministic). So with
+  two true preconditions the two simulators disagree: here both plug-ins
+  run, there only the first. This simulator's reading is the intended one;
+  jUCMNav is to follow it
+  ([JUCMNAV/jUCMNavPlus#32](https://github.com/JUCMNAV/jUCMNavPlus/issues/32)).
 * Two ambiguities are reported rather than guessed, both impossible in a
   generated model: `ambiguous_plugin_return` (one end point bound by several
   stubs — the scheduler carries nodes rather than tokens, so which caller to
@@ -144,7 +171,7 @@ nothing. No custom JavaScript is involved.
 
 | question | decision |
 |---|---|
-| Where does it live? | The **bottom of the Scenarios view**, not a new view |
+| Where does it live? | The Scenarios view's **Simulation tab** (V7, #200; was the bottom of the view), not a new view |
 | Relationship to the performance overlay | Both stay; **only one renders at a time** |
 | Stub traversal | In scope |
 | `Timer` / `WaitingPlace` / `Connect` / `FailurePoint` | Out of scope — never generated |
@@ -234,7 +261,11 @@ The **Simulation** section appears once scenarios have been synthesised:
   plus a summary CSV (`simulation_coverage.csv` by kind, or
   `simulation_compare.csv` with the A-only / B-only / both / neither
   partition), and the selected variants' sub-log as `simulation_log.csv` /
-  `.xes`. The notebook gets the same as a cell, previewed inline
+  `.xes`. With costs it also writes `scenario_costs.csv` (every
+  scenario's cases, total, cost per case and share) and, in compare mode,
+  `simulation_compare_costs.csv` (B − A per case by activity), and prints
+  the selected scenarios' cost per case ([`metrics.md`](metrics.md)
+  §11.7). The notebook gets the same as a cell, previewed inline
   ([`code_export.md`](code_export.md) §4).
 
 ## Measurements

@@ -394,12 +394,18 @@ def _stub_hover(stub, currency: str = "") -> Optional[str]:
         return sum(vals) if vals else None
 
     time_total, label = total_of("total_time"), "service time inside"
+    key = "total_time"
     if time_total is None:
         time_total, label = total_of("sojourn_total_time"), "sojourn time inside"
+        key = "sojourn_total_time"
+    # Times measured on a business calendar say so ("work-h", #175).
+    working = any(str(_perf_metadata(r).get(key) or "").endswith("work-h")
+                  for r in refs)
     if time_total is not None:
-        text = f"{label}: total {_format_duration(time_total)}"
+        text = f"{label}: total {_format_duration(time_total, working)}"
         if entering:
-            text += f" · per case {_format_duration(time_total / entering)}"
+            text += (f" · per case "
+                     f"{_format_duration(time_total / entering, working)}")
         lines.append(text)
     cost_total = total_of("cost_total")
     if cost_total is not None:
@@ -634,6 +640,60 @@ def _inject_stub_menus(svg: str, menus: List[Any]) -> str:
     return svg[:idx] + markup + svg[idx:]
 
 
+#: The colour of a highlighted hand-over (#350): a dark orange, 5:1 on
+#: white, apart from the components' pastels and the heat-map's ramps.
+HIGHLIGHT_COLOR = "#b34700"
+#: The class the classic renderer puts on a highlighted element, and the
+#: one on the SVG that turns the dimming on.
+HIGHLIGHT_ON = "pm-ho-on"
+HIGHLIGHT_SVG = "pm-ho"
+#: What the SVG carries when a highlight is on: the rest is dimmed, the
+#: components' boxes a little less. A style sheet in the file, so a
+#: downloaded SVG shows what the viewer showed.
+_HIGHLIGHT_CSS = (
+    f"<style>svg.{HIGHLIGHT_SVG} g.node:not(.{HIGHLIGHT_ON}),"
+    f"svg.{HIGHLIGHT_SVG} g.edge:not(.{HIGHLIGHT_ON}){{opacity:.22}}"
+    f"svg.{HIGHLIGHT_SVG} g.cluster{{opacity:.6}}</style>")
+
+
+def highlight_render(ucm: "UCM", pairs, title: str = "",
+                     color: str = HIGHLIGHT_COLOR) -> Dict[str, Any]:
+    """What the renderer needs to show where ``pairs`` run on ``ucm``:
+    ``colors`` and ``tooltips`` (as for a scenario coverage), ``classes``
+    (the elements kept in view) and ``xlabels`` (the counts on the arcs),
+    each keyed by ``id(element)``, and ``where``, the
+    :class:`~pm4py_ucm.algo.performance.PairsOnModel` they come from."""
+    from ...algo.performance import pairs_on_model
+
+    where = pairs_on_model(ucm, pairs)
+    colors: Dict[int, str] = {}
+    tips: Dict[int, str] = {}
+    classes: Dict[int, str] = {}
+    head = f"{title}\n" if title else ""
+    for eid in where.nodes:
+        classes[eid] = HIGHLIGHT_ON
+    for eid in where.activities:
+        colors[eid] = color
+    for eid, n in where.arcs.items():
+        classes[eid] = HIGHLIGHT_ON
+        colors[eid] = color
+        tips[eid] = f"{head}{n:,} hand-off{'s' if n != 1 else ''} on this arc"
+    xlabels = {eid: f"{where.arcs[eid]:,}" for eid in where.labelled}
+    return {"colors": colors, "tooltips": tips, "classes": classes,
+            "xlabels": xlabels, "where": where}
+
+
+def _dim_the_rest(svg: str, hl) -> str:
+    """Turn the dimming on: the class on the outer ``<svg>`` and the style
+    sheet just inside it. Unchanged without a highlight."""
+    if not hl:
+        return svg
+    i = svg.index("<svg") + len("<svg")
+    j = svg.index(">", i) + 1
+    return (svg[:i] + f' class="{HIGHLIGHT_SVG}"' + svg[i:j] + _HIGHLIGHT_CSS
+            + svg[j:])
+
+
 def model_to_svg(ucm: "UCM", style: str = "ucm", *,
                  id_prefix: str = "", navigable: bool = True,
                  heatmap: bool = False,
@@ -643,7 +703,10 @@ def model_to_svg(ucm: "UCM", style: str = "ucm", *,
                  node_span: Optional[Tuple[float, float]] = None,
                  edge_span: Optional[Tuple[float, float]] = None,
                  coverage: Optional[dict] = None,
-                 currency: str = "") -> str:
+                 currency: str = "",
+                 heat_palette: str = "standard",
+                 highlight_pairs=None,
+                 highlight_title: str = "") -> str:
     """One model as a single inline SVG string.
 
     A single-map model renders directly. A decomposed (multi-map) model
@@ -657,14 +720,34 @@ def model_to_svg(ucm: "UCM", style: str = "ucm", *,
     ``id_prefix`` namespaces every panel / menu id, so a member rendered
     inside a family grid only ever links within itself. ``style`` is the
     classic renderer's ``"ucm"`` / ``"bpmn"`` notation.
+
+    ``heat_palette`` picks the heat-map's colours: ``"standard"`` (red for
+    times, blue for counts, brown for costs), ``"cvd"`` (one olive-to-navy
+    ramp, safe for colour-vision deficiencies and greyscale printing) or
+    ``"grey"`` (grey to black). See ``classic.HEAT_PALETTES``.
+
+    ``highlight_pairs`` (``{(activity, activity): count}``, a hand-over's
+    :attr:`~pm4py_ucm.HandoverEdge.activity_pairs`, #350) highlights where
+    those pairs run: their activities and arcs in one colour, each arc
+    that starts a segment labelled with its count, everything else dimmed
+    by a style sheet carried in the SVG (see :func:`highlight_render`).
+    ``highlight_title`` heads the arcs' hover text. Like the scenario
+    coverage, it turns the heat-map off.
     """
     style = (style or "ucm").lower()
+    _hl = None
+    if highlight_pairs:
+        _hl = highlight_render(ucm, highlight_pairs, highlight_title)
+        coverage = {
+            "colors": {**(coverage or {}).get("colors", {}), **_hl["colors"]},
+            "tooltips": {**(coverage or {}).get("tooltips", {}),
+                         **_hl["tooltips"]}}
     # Performance heat-map (optional): pass the driving metric + its time-ness
     # to the classic renderer, which colours/thickens per diagram. ``None``
     # when off or no metric, so every existing caller renders unchanged.
-    heat_node = ((node_metric, node_metric.endswith("_time"))
+    heat_node = ((node_metric, _classic.heat_flag(node_metric, heat_palette))
                  if heatmap and node_metric else None)
-    heat_edge = ((edge_metric, edge_metric.endswith("_time"))
+    heat_edge = ((edge_metric, _classic.heat_flag(edge_metric, heat_palette))
                  if heatmap and edge_metric else None)
     # ``node_span`` / ``edge_span`` are an optional explicit scale (a
     # family-wide range); ``None`` lets ``heatmap_global`` (or the per-map
@@ -685,6 +768,9 @@ def model_to_svg(ucm: "UCM", style: str = "ucm", *,
              "node_span": node_span if heatmap else None,
              "edge_span": edge_span if heatmap else None,
              **_cov}
+    if _hl is not None:
+        _heat["element_classes"] = _hl["classes"]
+        _heat["edge_xlabels"] = _hl["xlabels"]
     # Hover text: the overlay's numbers on every annotated element, under
     # the scenario-coverage line when a highlight is on.
     _by_id = perf_tooltips(ucm, currency)
@@ -694,8 +780,8 @@ def model_to_svg(ucm: "UCM", style: str = "ucm", *,
     if len(ucm.maps) <= 1:
         _tips = _tooltip_names(ucm, _by_id)
         gviz = _visualizer.apply(ucm, parameters={"style": style, **_heat})
-        return _inject_tooltips(
-            svg_body(_dot.pipe(gviz, "svg").decode("utf-8")), _tips)
+        return _dim_the_rest(_inject_tooltips(
+            svg_body(_dot.pipe(gviz, "svg").decode("utf-8")), _tips), _hl)
 
     stub_links: Dict[int, Any] = {}
     menus: List[Any] = []
@@ -766,6 +852,6 @@ def model_to_svg(ucm: "UCM", style: str = "ucm", *,
                              **_heat})
         name = ucm_map.name or f"Map{idx}"
         panels.append((name, svg_body(_dot.pipe(gviz, "svg").decode("utf-8"))))
-    return _inject_tooltips(
+    return _dim_the_rest(_inject_tooltips(
         _inject_stub_menus(stack_svgs(panels, id_prefix=id_prefix), menus),
-        _tips)
+        _tips), _hl)

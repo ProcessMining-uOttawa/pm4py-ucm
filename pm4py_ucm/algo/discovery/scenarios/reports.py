@@ -130,14 +130,21 @@ OrForkMiningResult` records off the ``_mining_results`` slot the
            (``inside_loop``, ``no_labelled_cases``, …);
         7. ``per_branch_expression`` — the actual jUCMNav condition
            expression emitted on each outgoing branch (one row per
-           branch via the ``branch_index`` column).
+           branch via the ``branch_index`` column);
+        8. ``in_words`` — the same condition as a sentence
+           (:func:`~.plain_language.describe_condition`): the log's
+           attribute names, numbers at their own scale, values as
+           written. Empty when the expression cannot be read so.
     """
+    from .plain_language import describe_condition
     fields = [
         "or_fork_xor_tree_id", "n_branches", "branch_index",
         "accuracy", "n_samples", "features_used",
-        "skipped_reason", "expression",
+        "skipped_reason", "expression", "in_words",
     ]
     results = getattr(ucm_scenario_group, "_mining_results", None) or []
+    specs = getattr(ucm_scenario_group, "_attribute_specs", None) or {}
+    counters = getattr(ucm_scenario_group, "_loop_counters", None)
 
     def _emit(writer):
         writer.writerow(fields)
@@ -152,6 +159,9 @@ OrForkMiningResult` records off the ``_mining_results`` slot the
                     ", ".join(r.features_used),
                     r.skipped_reason or "",
                     r.per_branch_expression.get(k, ""),
+                    ("" if r.skipped_reason else describe_condition(
+                        r.per_branch_expression.get(k, ""), specs,
+                        counters) or ""),
                 ])
 
     _with_writer(file_path, _emit)

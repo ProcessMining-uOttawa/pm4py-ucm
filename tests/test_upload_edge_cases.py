@@ -31,7 +31,7 @@ import pytest
 pm4py = pytest.importorskip("pm4py")
 
 _ROOT = Path(__file__).resolve().parents[1]
-_APP = _ROOT / "web" / "streamlit_app_v6.py"
+from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package, #196)
 
 _BASE = ("case,activity,timestamp\n"
          "1,A,2024-06-03 10:00:00\n"
@@ -70,6 +70,7 @@ def _ns():
           "Path": Path, "hashlib": hashlib, "warnings": warnings,
           "Dict": Dict, "List": List, "Optional": Optional,
           "_NONE_OPT": "(none)"}
+    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
     exec(compile(code, "<streamlit_app_v6 slice>", "exec"), ns)
     return ns
 
@@ -218,6 +219,7 @@ def test_six_element_mapping_flows_through_the_loader():
     ns2 = dict(ns)
     import tempfile
     ns2["tempfile"] = tempfile
+    ns2.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
     exec(compile(code, "<slice>", "exec"), ns2)
     out = ns2["_read_log_for_scenarios"](
         _AMBIG, "csv", ("case", "activity", "timestamp", "", "", True))
@@ -370,6 +372,7 @@ def test_csv_is_an_interval_log_exactly_when_a_start_is_mapped():
     src = _APP.read_text(encoding="utf-8")
     code = src[src.index("def _log_is_interval("):]
     code = code[:code.index("\n# -----")]
+    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
     exec(compile(code, "<slice>", "exec"), ns)
     is_interval = ns["_log_is_interval"]
     assert is_interval(_INTERVAL, "csv", ("case", "activity", "end", "", "",
@@ -391,6 +394,7 @@ def test_seven_element_mapping_flows_through_the_loader():
     code = code[:code.rindex("@st.cache_data")]
     import tempfile
     ns["tempfile"] = tempfile
+    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
     exec(compile(code, "<slice>", "exec"), ns)
     out = ns["_read_log_for_scenarios"](
         _INTERVAL, "csv", ("case", "activity", "end", "", "", False, "start"))
@@ -409,3 +413,44 @@ def test_interval_csv_reaches_the_engines():
     # c1 runs 09:00 -> 11:00 from its earliest START, 09:30 -> 11:00 without.
     assert case_durations(out).loc["c1"] == 7200.0
     assert case_durations(single).loc["c1"] == 5400.0
+
+
+# ---- the Open window's fingerprint (V7, #188) -------------------------------
+
+def _fingerprint_cases():
+    samples = sorted((Path(__file__).resolve().parent.parent / "web"
+                      / "samples").iterdir())
+    cases = [(p.name, p.read_bytes()) for p in samples if p.is_file()]
+    cases += [
+        ("events.csv.gz", gzip.compress(_BASE.encode())),
+        ("log.xes.gz", gzip.compress(_XES)),
+        ("table.zip", _zip_with(("events.csv", _BASE.encode()))),
+        ("log.zip", _zip_with(("log.xes", _XES))),
+        ("events.csv", _BASE.encode()),
+    ]
+    return cases
+
+
+@pytest.mark.parametrize("name, payload", _fingerprint_cases(),
+                         ids=lambda v: v if isinstance(v, str) else "")
+def test_the_open_windows_fingerprint_is_the_hash_a_log_opens_with(name, payload):
+    """A settings-only project stores the opened log's hash; the Open window
+    matches a bundled sample against it without opening the sample."""
+    ns = _ns()
+    ns["st"].session_state.clear()
+    ns["_accept_log_bytes"](name, payload)
+    assert ns["_log_fingerprint"](name, payload) == \
+        ns["st"].session_state["log_hash"]
+
+
+@pytest.mark.parametrize("name, payload", _fingerprint_cases(),
+                         ids=lambda v: v if isinstance(v, str) else "")
+def test_the_open_window_reads_a_file_as_opening_it_would(name, payload):
+    """The column step reads a table before opening it: the name, bytes and
+    kind it reads must be the ones the opened log gets."""
+    ns = _ns()
+    ns["st"].session_state.clear()
+    ns["_accept_log_bytes"](name, payload)
+    ss = ns["st"].session_state
+    assert ns["_normalise_log"](name, payload) == (
+        ss["log_name"], ss["log_bytes"], ss["log_kind"], ss["log_hash"])

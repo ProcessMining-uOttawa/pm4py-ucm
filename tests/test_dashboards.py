@@ -26,6 +26,7 @@ from pm4py_ucm.algo.dashboards import (
     build_fact_table,
     bundle_script,
     catalog_json,
+    check_targets,
     compute_widget,
     dashboard_html,
     fmt,
@@ -37,6 +38,8 @@ from pm4py_ucm.algo.dashboards import (
     segment_keys,
     series_values,
     target_state,
+    targets_exit_code,
+    targets_report,
     worst_state,
 )
 from pm4py_ucm.algo.dashboards.engine import (
@@ -98,7 +101,7 @@ def _interval_log():
 
     The first completion of both cases is day 0, but c0 starts on day -1
     and c1 on day -3: a case starts when its earliest event starts. c1's B
-    overlaps A, so its wait is negative.
+    overlaps A, so its wait is 0 (it waited for nothing).
     """
     base = pd.Timestamp("2026-01-05", tz="UTC")
     rows = []
@@ -347,12 +350,13 @@ class TestServiceTimes:
 
     def test_a_start_before_the_first_completion_is_kept_on_any_event(self):
         """c1's B starts half a day before A completes (real concurrency):
-        1.5 d of service and a negative wait, neither thrown away."""
+        1.5 d of service, kept; and no wait, since it waited for nothing
+        (0, where it was -0.5 until 0.10)."""
         t = build_fact_table(_interval_log())
         assert per_case_values(t, "actService", {"activity": "B"})[1] \
             == pytest.approx(1.5)
         assert per_case_values(t, "actWaiting", {"activity": "B"})[1] \
-            == pytest.approx(-0.5)
+            == pytest.approx(0.0)
 
     def test_case_duration_is_earliest_start_to_latest_completion(self):
         """On an interval log the case starts when its earliest event
@@ -1674,13 +1678,15 @@ class TestTheme:
         """The ramp is a function of the value, so CSS tokens cannot
         reach it — the two themes are spelled out in JS."""
         js = (ASSETS / "dash-engine.js").read_text(encoding="utf8")
-        assert "export function heat(u, dark)" in js
+        assert "export function heat(u, dark, palette)" in js
         ui = (ASSETS / "dash-ui.js").read_text(encoding="utf8")
         # Every call site must pass the resolved theme, or a chart keeps
-        # the light ramp on a dark page.
+        # the light ramp on a dark page; and the palette, or it keeps the
+        # default colours under another one.
         assert "E.heat(" in ui
-        assert not re.search(r"E\.heat\([^)]*\)(?<!this\.dark\))", ui), \
-            "an E.heat() call is not passing this.dark"
+        assert not re.search(
+            r"E\.heat\([^)]*\)(?<!this\.dark, this\.palette\))", ui), \
+            "an E.heat() call is not passing this.dark, this.palette"
 
     def test_surfaces_outside_the_root_are_told_the_theme(self):
         """The toast and the modal scrim mount on <body>, outside the
@@ -1838,6 +1844,16 @@ _PARITY_SPECS = [
      "params": {"formula": 'contains("B") and duration() > 5'}},
     {"id": "cust-not", "metric": "custom", "viz": "kpi",
      "params": {"formula": 'not contains("B")'}},
+    # starts_with / ends_with: variadic, ties at the edge, and mixed with
+    # the other functions.
+    {"id": "cust-starts", "metric": "custom", "viz": "kpi",
+     "params": {"formula": 'starts_with("A")'}},
+    {"id": "cust-ends-any", "metric": "custom", "viz": "kpi",
+     "params": {"formula": 'ends_with("C", "B")'}},
+    {"id": "cust-endpoints", "metric": "custom", "viz": "kpi", "agg": "avg",
+     "params": {"formula": 'duration() where starts_with("A") and not ends_with("C")'}},
+    {"id": "cust-starts-missing", "metric": "custom", "viz": "kpi",
+     "params": {"formula": 'starts_with("nope")'}},
     {"id": "cust-tb", "metric": "custom", "viz": "kpi", "agg": "median",
      "params": {"formula": 'time_between("A", "C")'}},
     {"id": "cust-seg", "metric": "custom", "viz": "table", "agg": "avg",
@@ -2074,7 +2090,7 @@ class TestJsParityOnAnIntervalLog:
     def test_first_event_service_time_in_js(self, js_results):
         assert js_results[0]["value"] == pytest.approx(2.0)   # (1 + 3) / 2
         assert js_results[1]["value"] == pytest.approx(1.75)  # (2 + 1.5) / 2
-        assert js_results[2]["value"] == pytest.approx(0.75)  # (2 - 0.5) / 2
+        assert js_results[2]["value"] == pytest.approx(1.0)   # (2 + 0) / 2
 
     def test_case_duration_in_js(self, js_results):
         assert js_results[5]["id"] == "duration"
@@ -2198,6 +2214,30 @@ class TestSaveLoadDefinition:
         body = ui.split("_applyDefinition(def)", 1)[1]
         assert "pm4pyUcmDashboard == null" in body
         assert "Not a PM4Py-UCM dashboard file" in body
+
+    def test_a_definition_belongs_to_the_data_it_was_made_on(self):
+        """#353: the host's mark of protected data goes into the saved
+        file only when there is one, and Load compares it before it
+        changes anything (a refusal leaves the dashboard as it was)."""
+        ui = (ASSETS / "dash-ui.js").read_text(encoding="utf8")
+        save = ui.split("downloadDefinition()", 1)[1].split(
+            "_pickDefinition", 1)[0]
+        assert "this.opts.definitionScope" in save and "dataScope" in save
+        body = ui.split("_applyDefinition(def)", 1)[1].split(
+            "_reportLoad(total", 1)[0]
+        check = body.index("scope !== fromScope")
+        assert check < body.index("this.specs = specs")
+        assert check < body.index("this._save()")
+        assert "_refuseDefinition(scope, fromScope)" in body
+        t = build_fact_table(_log(), log_name="t")
+        cfg = json.loads(re.search(
+            r'id="pm-data"[^>]*>(.*?)</script>',
+            dashboard_html(t, definition_scope="v1:abc"), re.S).group(1))
+        assert cfg["definitionScope"] == "v1:abc"
+        cfg = json.loads(re.search(
+            r'id="pm-data"[^>]*>(.*?)</script>', dashboard_html(t),
+            re.S).group(1))
+        assert cfg["definitionScope"] == ""
 
     def test_load_report_uses_unbound_refs(self):
         ui = (ASSETS / "dash-ui.js").read_text(encoding="utf8")
@@ -2806,3 +2846,127 @@ class TestHandoverColumns:
         assert "const target = pin.dashboard || {};" in ui
         assert "x.id === target.id" in ui and "x.name === target.name" in ui
         assert "this._reg.dashboards.push(d);" in ui
+
+
+# ---------------------------------------------------------------------------
+# Checking targets (#165)
+# ---------------------------------------------------------------------------
+
+class TestCheckTargets:
+    """``_log()``: durations 3, 6, 4 and 8 days; AUS has 3 and 4, NZL 6
+    and 8; the mean is 5.25."""
+
+    _AVG = {"on": True, "dir": "<=", "value": 4, "warn": 6}
+
+    def _kpi(self, wid, target, **more):
+        return {"id": wid, "title": wid, "metric": "duration", "viz": "kpi",
+                "agg": "avg", "target": target, **more}
+
+    def test_rows_name_their_dashboard_and_the_worst_state_wins(self, table):
+        dashboards = [
+            {"id": "d1", "name": "Service", "specs": [
+                self._kpi("slow", self._AVG),                      # 5.25: risk
+                self._kpi("easy", {"on": True, "dir": "<=", "value": 9}),
+                {"id": "plain", "metric": "duration", "viz": "kpi"},
+            ]},
+            {"id": "d2", "specs": [
+                self._kpi("strict", {"on": True, "dir": "<=", "value": 2}),
+            ]},
+        ]
+        rows, worst = check_targets(dashboards, table)
+        assert [(r["dashboard"], r["dashboard_id"], r["id"], r["state"])
+                for r in rows] == [
+            ("Service", "d1", "slow", "risk"), ("Service", "d1", "easy", "met"),
+            ("d2", "d2", "strict", "missed")]
+        assert worst == "missed"
+        assert rows[0]["goal"] == "≤ 4 d" and rows[0]["actual"] == "5.3 d"
+        assert rows[0]["value"] == pytest.approx(5.25)
+
+    def test_a_segmented_widget_counts_as_its_worst_segment(self, table):
+        """Over all cases the mean (5.25) is only at risk; NZL alone (7) is
+        missed, and that is what the check reports."""
+        spec = {"id": "w", "title": "by country", "metric": "duration",
+                "viz": "bar", "agg": "avg",
+                "segment": {"rows": "attr:case:country"}, "target": self._AVG}
+        rows, worst = check_targets([{"id": "d", "specs": [spec]}], table)
+        assert [r["state"] for r in rows] == ["missed"] and worst == "missed"
+
+    def test_a_per_case_target_is_scored_on_the_share_of_cases(self, table):
+        """Two of four cases are within 4 days: 50%."""
+        def target(share):
+            return {"on": True, "dir": "<=", "value": 4, "mode": "per_case",
+                    "shareGoal": share, "warn": 6}
+        rows, worst = check_targets(
+            [{"id": "d", "specs": [self._kpi("a", target(90))]}], table)
+        assert rows[0]["goal"] == "≥ 90% of cases"
+        assert rows[0]["actual"] == "50.0%" and worst == "missed"
+        _, worst = check_targets(
+            [{"id": "d", "specs": [self._kpi("a", target(50))]}], table)
+        assert worst == "met"
+
+    def test_a_dashboards_own_filters_apply_to_its_widgets(self, table):
+        aus = [{"field": "attr:case:country", "op": "is", "value": "AUS"}]
+        rows, worst = check_targets(
+            [{"id": "d", "filters": aus,
+              "specs": [self._kpi("slow", self._AVG)]}], table)
+        assert rows[0]["nCases"] == 2 and rows[0]["actual"] == "3.5 d"
+        assert worst == "met"
+
+    def test_a_plain_list_of_widgets_is_one_dashboard(self, table):
+        rows, worst = check_targets([self._kpi("slow", self._AVG)], table)
+        assert [(r["dashboard"], r["id"]) for r in rows] == [("", "slow")]
+        assert worst == "risk"
+
+    def test_nothing_to_check(self, table):
+        off = dict(self._AVG, on=False)
+        assert check_targets([], table) == ([], None)
+        assert check_targets([{"id": "d", "specs": [self._kpi("a", off)]}],
+                             table) == ([], None)
+        assert targets_report([]) == "No target is switched on."
+
+    @pytest.mark.parametrize("worst, breach, warn", [
+        ("missed", 1, 1), ("risk", 0, 1), ("met", 0, 0), (None, 0, 0)])
+    def test_exit_codes(self, worst, breach, warn):
+        assert targets_exit_code(worst) == breach
+        assert targets_exit_code(worst, "breach") == breach
+        assert targets_exit_code(worst, "warn") == warn
+
+    def test_an_unknown_fail_on_is_refused(self):
+        with pytest.raises(ValueError, match="fail_on"):
+            targets_exit_code("met", "always")
+
+    def test_the_report_is_an_aligned_table(self, table):
+        rows, _ = check_targets([{"id": "d1", "name": "Service", "specs": [
+            self._kpi("slow", self._AVG),
+            self._kpi("strict", {"on": True, "dir": "<=", "value": 2})]}],
+            table)
+        assert targets_report(rows).splitlines() == [
+            "Dashboard  Widget  Goal   Actual  State",
+            "---------  ------  -----  ------  -------",
+            "Service    slow    ≤ 4 d  5.3 d   AT RISK",
+            "Service    strict  ≤ 2 d  5.3 d   MISSED",
+        ]
+
+
+# ---- a case that starts before 1970 or after 2106 (the recheck of 15 Dec. 2026) --
+
+@pytest.mark.parametrize("year", [1899, 1969, 1970, 2100, 2110])
+@pytest.mark.parametrize("engine", ["python", "js"])
+def test_a_date_filter_finds_a_case_of_any_century(year, engine, tmp_path):
+    """A case's start was kept as unsigned 32-bit seconds since 1970: one
+    of 1969 was read as 2105, and a filter on its own day left it out, in
+    both engines. Such starts are kept as exact numbers instead."""
+    day = f"{year}-01-01"
+    table = build_fact_table(pd.DataFrame({
+        "case:concept:name": ["1"], "concept:name": ["A"],
+        "time:timestamp": pd.to_datetime([day], utc=True)}))
+    filters = [dict(field="date", op="is", value=[day, day])]
+    if engine == "python":
+        from pm4py_ucm.algo.dashboards import apply_filters
+        assert apply_filters(table, filters).tolist() == [True]
+    else:
+        spec = dict(id="n", metric="eventCount", agg="avg", viz="kpi")
+        result = _run_js(table.to_payload(), [spec], [filters],
+                         catalog_json(interval_log=False), tmp_path)[0]
+        assert result["value"] == 1, result
+

@@ -65,7 +65,13 @@ Edges (:data:`EDGE_METRICS`):
   for single-timestamp logs; completion to start for interval logs).
   ``min``/``max`` combine across a multi-pair segment; the
   distribution-shape aggregates (median, std, percentiles) are kept
-  only for single-pair segments.
+  only for single-pair segments;
+* ``cost_branch_case`` / ``cost_branch_total`` / ``cost_branch_share`` —
+  on the arcs leaving a choice, a parallel fork or a loop: the cost of
+  the work on that branch per case that took it (per round for a loop's
+  redo path, with the rounds per looping case), in total, and as a share
+  of the log's cost. Need the log's costs and ``traversal`` + ``tree``
+  (:data:`COST_EDGE_METRICS`; see ``docs/metrics.md`` §11.7).
 
 Edge statistics are attributed via *segments*: every arc is walked
 backwards and forwards through routing bends, empty points and joins to
@@ -79,7 +85,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import (
-    TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple,
+    TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple,
 )
 
 from ..objects.ucm.obj import UCM
@@ -112,19 +118,44 @@ EDGE_METRICS = (
     "frequency", "case_frequency", "relative_frequency", "percentage",
     "mean_time", "median_time", "min_time", "max_time",
     "std_time", "p90_time", "p95_time", "total_time",
+    "cost_branch_case", "cost_branch_total", "cost_branch_share",
 )
+#: The edge metrics that price a branch of the model (issue #175): on the
+#: arcs leaving a choice, a parallel fork or a loop, the cost of the work
+#: on that branch. They need the log's costs AND the replay.
+COST_EDGE_METRICS = frozenset(
+    {"cost_branch_case", "cost_branch_total", "cost_branch_share"})
 
 #: Metrics computed by replaying the log on the process tree rather than
 #: by counting events / directly-follows pairs. They require
 #: ``traversal`` + ``tree`` to be passed to :func:`annotate_performance`;
 #: without them these metrics are simply absent.
 TRAVERSAL_METRICS = frozenset(
-    {"traversal_frequency", "traversal_percentage"})
+    {"traversal_frequency", "traversal_percentage"}) | COST_EDGE_METRICS
+
+#: The event-based counterpart of a replay metric, where one exists.
+REPLAY_FALLBACK = {"traversal_frequency": "frequency",
+                   "traversal_percentage": "percentage"}
+
+
+def without_replay(metrics):
+    """``metrics`` as they can be shown with the replay switched off: each
+    replay count becomes its event-based counterpart
+    (:data:`REPLAY_FALLBACK`), and a replay metric without one (the branch
+    costs) is left out, order kept, duplicates dropped. The web app and the
+    exported pipeline both use it, so an opt-out means no replay at all."""
+    out = (REPLAY_FALLBACK.get(m, m) for m in metrics or ())
+    return list(dict.fromkeys(m for m in out if m not in TRAVERSAL_METRICS))
 
 
 @dataclass
 class PerformanceStats:
     """Log statistics keyed by activity name and activity pair."""
+
+    #: The clock every ``*_time`` value is measured on: ``"wall"`` (around
+    #: the clock) or ``"working"`` (a business calendar's working time,
+    #: issue #175 stage 2). Labels say which.
+    clock: str = "wall"
 
     #: ``{activity: {"frequency", "case_coverage", "mean_time",
     #: "median_time", "min_time", "max_time", "total_time",
@@ -165,6 +196,16 @@ class PerformanceStats:
     #: activity names it performed; ``cost`` the cost of its events, or
     #: ``None`` without cost columns). Feeds a component's hover text.
     performers: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    #: ``{(a, b): n}`` — how many of a pair's occurrences have a waiting
+    #: time (on an interval log, those whose successor has a valid start;
+    #: ≤ the pair's ``frequency``). Weights the mean of a segment that
+    #: spans several pairs. A pair missing here counts all its occurrences.
+    pair_time_samples: Dict[Tuple[str, str], int] = field(
+        default_factory=dict)
+    #: ``{(a, b): n}`` — how many of a pair's successions overlap: ``b``
+    #: started before ``a`` completed (an interval log). Their wait counts
+    #: as 0 in the pair's statistics; pairs without any are absent.
+    pair_overlaps: Dict[Tuple[str, str], int] = field(default_factory=dict)
 
 
 def compute_performance_stats(
@@ -176,8 +217,19 @@ def compute_performance_stats(
     start_timestamp_col: str = "start_timestamp",
     cost_columns=None,
     resource_attribute=None,
+    calendar=None,
 ) -> PerformanceStats:
     """Compute :class:`PerformanceStats` from an event-log DataFrame.
+
+    ``calendar`` (a :class:`~pm4py_ucm.util.timing.BusinessCalendar`, its
+    dict, or ``None``) counts every time metric in working time only: the
+    service, waiting and sojourn times are then differences of the two
+    instants' working clocks (:func:`~pm4py_ucm.util.timing.clock_seconds`),
+    and :attr:`PerformanceStats.clock` is ``"working"``. When the calendar
+    gives roles or resources calendars of their own, the service time (an
+    event's own time) is counted on its performer's calendar
+    (:func:`~pm4py_ucm.util.timing.event_seconds`); waiting and sojourn
+    times stay on the process calendar.
 
     ``cost_columns`` (a sequence of column names, or a string) adds the
     ``cost_*`` activity metrics from the sum of those columns per event
@@ -192,10 +244,24 @@ def compute_performance_stats(
     """
     import pandas as pd
 
+    # Events are matched by index label below (performers to their cases
+    # and costs). Labels that repeat, as after ``pd.concat`` of two logs,
+    # would match each event with every other event of the same label.
+    if not log_df.index.is_unique:
+        log_df = log_df.reset_index(drop=True)
+
+    from ..util.timing import calendar_from, clock_seconds
+    calendar = calendar_from(calendar)
+
+    def _clk(ts):
+        """Seconds on the chosen clock, aligned with ``ts``."""
+        return pd.Series(clock_seconds(ts, calendar), index=ts.index)
+
     n_events = int(len(log_df))
     stats = PerformanceStats(
         total_cases=int(log_df[case_id_col].nunique()),
         n_events=n_events,
+        clock="working" if calendar is not None else "wall",
     )
 
     activities = log_df[activity_col].astype(str)
@@ -232,11 +298,22 @@ def compute_performance_stats(
         and timestamp_col in log_df.columns
     )
     if has_intervals:
-        duration = (
-            pd.to_datetime(log_df[timestamp_col])
-            - pd.to_datetime(log_df[start_timestamp_col])
-        ).dt.total_seconds()
+        _end = pd.to_datetime(log_df[timestamp_col])
+        _start = pd.to_datetime(log_df[start_timestamp_col], errors="coerce")
+        if _start.isna().all():
+            _start = _end.where(_end.isna())
+        # A start that is missing or after its own completion is not a
+        # start (pm4py_ucm.util.timing; the dashboards' service time):
+        # that event gives no service sample rather than a negative one.
+        # An event's own time: on its performer's calendar when the
+        # business calendar gives roles or resources one of their own.
+        from ..util.timing import event_seconds
+        duration = pd.Series(event_seconds(_start, _end, calendar,
+                                           frame=log_df),
+                             index=log_df.index).where(_start <= _end)
         grouped = duration.groupby(activities)
+        timed = grouped.count()
+        timed = set(str(a) for a, n in timed.items() if n > 0)
         for name, entry in (
                 ("mean", grouped.mean()),
                 ("median", grouped.median()),
@@ -247,7 +324,9 @@ def compute_performance_stats(
                 ("p90", grouped.quantile(0.9)),  # linear interpolation
                 ("p95", grouped.quantile(0.95))):
             for act, value in entry.items():
-                if str(act) in stats.activity and value == value:
+                # ``timed``: the sum of no samples is 0, not a total.
+                if (str(act) in stats.activity and str(act) in timed
+                        and value == value):
                     stats.activity[str(act)][f"{name}_time"] = float(value)
 
     # Cost of an execution, from the log's own cost columns.
@@ -310,37 +389,58 @@ def compute_performance_stats(
     case = ordered[case_id_col]
     act = ordered[activity_col].astype(str)
     end_ts = pd.to_datetime(ordered[timestamp_col])
-    next_start = pd.to_datetime(
-        ordered[start_timestamp_col] if has_intervals
-        else ordered[timestamp_col]
-    ).shift(-1)
+    if has_intervals:
+        # The successor's start, when it is one (see the service time
+        # above); otherwise the pair has no waiting sample.
+        _st = pd.to_datetime(ordered[start_timestamp_col], errors="coerce")
+        if _st.isna().all():
+            _st = end_ts.where(end_ts.isna())
+        next_start = _st.where(_st <= end_ts).shift(-1)
+    else:
+        next_start = end_ts.shift(-1)
     same_case = case.eq(case.shift(-1))
+    # A successor that started before its predecessor completed (two
+    # activities overlapping in a case) has waited for nothing: its wait
+    # is 0, never a negative number that would shorten the mean of the
+    # real waits. How many successions of an edge overlap is kept beside
+    # the statistics (``pair_overlaps``), so the fact is not lost.
+    _gap = pd.Series((_clk(next_start) - _clk(end_ts)).to_numpy(),
+                     index=ordered.index, dtype="float64")
     pdf = pd.DataFrame({
         "a": act,
         "b": act.shift(-1),
         "case": case.values,
-        "delta": (next_start - end_ts).dt.total_seconds(),
+        "delta": _gap.clip(lower=0).to_numpy(),
+        # A closed shift can map distinct instants to one clock tick.
+        "overlap": (next_start < end_ts).to_numpy(),
     })[same_case.values]
     total_pairs = int(len(pdf))
     for (a, b), g in pdf.groupby(["a", "b"], sort=True):
-        d = g["delta"]
+        d = g["delta"].dropna()
         entry = {
             "frequency": int(len(g)),
             # Distinct cases traversing this handover (≤ frequency); the
             # gap between the two quantifies rework on the edge.
             "case_frequency": int(g["case"].nunique()),
             "relative_frequency": len(g) / total_pairs if total_pairs else 0.0,
-            "mean_time": float(d.mean()),
-            "median_time": float(d.median()),
-            "min_time": float(d.min()),
-            "max_time": float(d.max()),
-            "total_time": float(d.sum()),
-            "p90_time": float(d.quantile(0.9)),
-            "p95_time": float(d.quantile(0.95)),
         }
-        if len(g) > 1:
+        if len(d):
+            entry.update({
+                "mean_time": float(d.mean()),
+                "median_time": float(d.median()),
+                "min_time": float(d.min()),
+                "max_time": float(d.max()),
+                "total_time": float(d.sum()),
+                "p90_time": float(d.quantile(0.9)),
+                "p95_time": float(d.quantile(0.95)),
+            })
+        if len(d) > 1:
             entry["std_time"] = float(d.std())  # sample std (ddof=1)
         stats.pairs[(str(a), str(b))] = entry
+        stats.pair_time_samples[(str(a), str(b))] = int(len(d))
+        _over = int(g["overlap"].sum())
+        if _over:
+            stats.pair_overlaps[(str(a), str(b))] = _over
 
     # Per-activity SOJOURN time: completion minus the case's previous
     # completion (≈ waiting + service attributed to the activity).
@@ -349,7 +449,7 @@ def compute_performance_stats(
     # A case's first event has no predecessor and is excluded.
     sojourn = pd.DataFrame({
         "act": act,
-        "delta": (end_ts - end_ts.shift(1)).dt.total_seconds(),
+        "delta": (_clk(end_ts) - _clk(end_ts).shift(1)).to_numpy(),
     })[case.eq(case.shift(1)).values]
     for name, g in sojourn.groupby("act", sort=True):
         entry = stats.activity.get(str(name))
@@ -390,19 +490,32 @@ def _resource_priority(resource_attribute) -> List[str]:
 # Display formatting
 # ---------------------------------------------------------------------------
 
-def _format_duration(seconds: Optional[float]) -> Optional[str]:
+#: The unit a working-time duration is written in (always hours: a
+#: working "day" is not 24 hours, so days would mislead).
+WORKING_UNIT = "work-h"
+
+
+def _format_duration(seconds: Optional[float],
+                     working: bool = False) -> Optional[str]:
     if seconds is None or seconds != seconds:
         return None
     s = abs(float(seconds))
     sign = "-" if seconds < 0 else ""
-    if s < 60:
+    if working:
+        h = s / 3600
+        return (f"{sign}{h:.1f} {WORKING_UNIT}" if round(h, 1) >= 1
+                else f"{sign}{h:.2f} {WORKING_UNIT}")
+    # Each unit is chosen on the value as it will print, so a value just
+    # under a boundary does not read as the boundary in the smaller unit
+    # (59.6 s is "1.0m", not "60s"; 3599 s is "1.0h", not "60.0m").
+    if round(s) < 60:
         return f"{sign}{s:.0f}s"
-    if s < 3600:
+    if round(s / 60, 1) < 60:
         return f"{sign}{s / 60:.1f}m"
-    if s < 86400:
+    if round(s / 3600, 1) < 24:
         return f"{sign}{s / 3600:.1f}h"
     days = s / 86400
-    if days >= 500:
+    if round(days, 1) >= 500:
         return f"{sign}{days / 365.25:.1f}y"
     return f"{sign}{days:.1f}d"
 
@@ -432,6 +545,24 @@ def _format_cost(value: Optional[float]) -> Optional[str]:
     return f"{value:,.2f}"
 
 
+def _branch_cost_text(metric: str, entry: Dict[str, Any]) -> str:
+    """``310.00 per case`` / ``120.00 per round · 1.4 rounds`` /
+    ``48,000.00 on the branch`` / ``9% of cost`` (:func:`_edge_text`
+    marks a parallel branch ``∥`` once, so it is not read as an
+    alternative)."""
+    kind = entry.get("_cost_branch_kind")
+    mark = ""
+    if metric == "cost_branch_share":
+        return f"{mark}{entry[metric] * 100:.0f}% of cost"
+    if metric == "cost_branch_total":
+        return f"{mark}{_format_cost(entry[metric])} on the branch"
+    if kind == "loop":
+        rounds = entry.get("_cost_branch_rounds")
+        tail = f" · {rounds:.1f} rounds" if rounds else ""
+        return f"{_format_cost(entry[metric])} per round{tail}"
+    return f"{mark}{_format_cost(entry[metric])} per case"
+
+
 def _traversal_percentage_text(entry: Dict[str, float]) -> Optional[str]:
     """``25% of 258`` — a share always carries the base it divides.
 
@@ -448,7 +579,7 @@ def _traversal_percentage_text(entry: Dict[str, float]) -> Optional[str]:
 
 
 def _node_text(entry: Dict[str, float],
-               metrics: Sequence[str]) -> Optional[str]:
+               metrics: Sequence[str], working: bool = False) -> Optional[str]:
     parts: List[str] = []
     for m in metrics:
         if m == "traversal_frequency" and "traversal_frequency" in entry:
@@ -462,7 +593,7 @@ def _node_text(entry: Dict[str, float],
         elif m == "repeat_frequency" and "repeat_frequency" in entry:
             parts.append(f"rpt {int(entry['repeat_frequency'])}")
         elif m in _TIME_PREFIX and m in entry:
-            text = _format_duration(entry.get(m))
+            text = _format_duration(entry.get(m), working)
             if text:
                 parts.append(f"{_TIME_PREFIX[m]} {text}")
         elif m in _COST_PREFIX and m in entry:
@@ -473,7 +604,8 @@ def _node_text(entry: Dict[str, float],
 
 
 def _edge_text(entry: Dict[str, float], metrics: Sequence[str],
-               percentage: Optional[float]) -> Optional[str]:
+               percentage: Optional[float],
+               working: bool = False) -> Optional[str]:
     parts: List[str] = []
     for m in metrics:
         if m == "traversal_frequency" and "traversal_frequency" in entry:
@@ -490,11 +622,17 @@ def _edge_text(entry: Dict[str, float], metrics: Sequence[str],
             parts.append(f"{entry['relative_frequency'] * 100:.0f}%")
         elif m == "percentage" and percentage is not None:
             parts.append(f"{percentage * 100:.0f}%")
+        elif m in COST_EDGE_METRICS and m in entry:
+            parts.append(_branch_cost_text(m, entry))
         elif m in _TIME_PREFIX and m in entry:
-            text = _format_duration(entry.get(m))
+            text = _format_duration(entry.get(m), working)
             if text:
                 parts.append(f"{_TIME_PREFIX[m]} {text}")
-    return " · ".join(parts) or None
+    text = " · ".join(parts)
+    if text and entry.get("_cost_branch_kind") == "parallel" and any(
+            m in COST_EDGE_METRICS and m in entry for m in metrics):
+        text = "∥ " + text
+    return text or None
 
 
 # ---------------------------------------------------------------------------
@@ -612,25 +750,29 @@ def _aggregate_pair_stats(
     ``(prev, next)`` pair. Frequencies and totals add; the mean is
     frequency-weighted; the median is only kept when the segment is a
     single unambiguous pair (medians do not combine)."""
-    entries = [
-        stats.pairs[(a, b)]
-        for a in sorted(prevs) for b in sorted(nexts)
-        if (a, b) in stats.pairs
-    ]
+    keys = [(a, b) for a in sorted(prevs) for b in sorted(nexts)
+            if (a, b) in stats.pairs]
+    entries = [stats.pairs[k] for k in keys]
     if not entries:
         return None
     frequency = sum(e["frequency"] for e in entries)
-    out: Dict[str, float] = {
-        "frequency": frequency,
-        "mean_time": sum(
-            e["mean_time"] * e["frequency"] for e in entries
-        ) / frequency,
-        "total_time": sum(e["total_time"] for e in entries),
-        # min and max combine across pairs; the distribution-shape
-        # metrics (median, std, percentiles) do not.
-        "min_time": min(e["min_time"] for e in entries),
-        "max_time": max(e["max_time"] for e in entries),
-    }
+    out: Dict[str, float] = {"frequency": frequency}
+    # Times come from the occurrences that have one: a pair whose
+    # successor had no valid start carries none (and its frequency
+    # must not dilute the mean).
+    timed = [(e, stats.pair_time_samples.get(k, e["frequency"]))
+             for k, e in zip(keys, entries) if "mean_time" in e]
+    timed = [(e, n) for e, n in timed if n > 0]
+    if timed:
+        samples = sum(n for _, n in timed)
+        out.update({
+            "mean_time": sum(e["mean_time"] * n for e, n in timed) / samples,
+            "total_time": sum(e["total_time"] for e, _ in timed),
+            # min and max combine across pairs; the distribution-shape
+            # metrics (median, std, percentiles) do not.
+            "min_time": min(e["min_time"] for e, _ in timed),
+            "max_time": max(e["max_time"] for e, _ in timed),
+        })
     if len(entries) == 1:
         # A single unambiguous pair — carry its exact statistics.
         e = entries[0]
@@ -638,6 +780,106 @@ def _aggregate_pair_stats(
                   "case_frequency", "relative_frequency"):
             if k in e:
                 out[k] = e[k]
+    return out
+
+
+@dataclass
+class PairsOnModel:
+    """Where some activity pairs run on a drawn model (#350: one
+    hand-over between two performers, shown on the Model view).
+
+    Every element is keyed by ``id(element)`` of the :class:`UCM` it was
+    computed on, ready for the classic renderer."""
+
+    #: Arc → how many of the pairs' occurrences walk it: the sum, over the
+    #: pairs ``(a, b)`` whose ``a`` reaches the arc and whose ``b`` it
+    #: reaches through routing nodes only (the arc is on the segment from
+    #: ``a`` to ``b``).
+    arcs: Dict[int, int] = field(default_factory=dict)
+    #: The arcs that carry the count on the picture: every highlighted arc
+    #: but one that only continues the arc before it through a plain bend
+    #: (an empty point or a direction arrow with one arc in and one out),
+    #: whose count is that arc's.
+    labelled: Set[int] = field(default_factory=set)
+    #: The activities handing over and receiving (on a highlighted arc).
+    activities: Set[int] = field(default_factory=set)
+    #: Every node kept in view: the activities, the routing nodes and stubs
+    #: on the highlighted arcs, and the stubs that lead to a map holding
+    #: one (no count on those).
+    nodes: Set[int] = field(default_factory=set)
+    #: Indexes of the maps with a highlighted arc, in the model's order.
+    maps: List[int] = field(default_factory=list)
+    #: The pairs found on some arc, and those found on none (behind a
+    #: dynamic stub, or no longer in the model), with their counts.
+    placed: Dict[Tuple[str, str], int] = field(default_factory=dict)
+    unplaced: Dict[Tuple[str, str], int] = field(default_factory=dict)
+
+    @property
+    def count(self) -> int:
+        """The occurrences of the pairs placed on the model."""
+        return sum(self.placed.values())
+
+
+def _is_bend(node) -> bool:
+    return (isinstance(node, _ROUTING_TYPES)
+            and len(node.pred_connections) == 1
+            and len(node.succ_connections) == 1)
+
+
+def pairs_on_model(ucm: UCM, pairs) -> PairsOnModel:
+    """The arcs, activities and maps of ``ucm`` that the activity pairs
+    ``pairs`` (``{(activity, activity): count}``, as
+    :attr:`pm4py_ucm.HandoverEdge.activity_pairs`) run on.
+
+    An arc carries the pair ``(a, b)`` when ``a`` is among the activities
+    just before it and ``b`` among those just after it, walking through
+    routing nodes, forks, joins and static stubs as the edge statistics do
+    (:class:`_SegmentResolver`): it is then on a segment of the model from
+    ``a`` to ``b``. Each arc counts the occurrences of every pair it
+    carries, so an arc shared by two pairs (the arc after a join both
+    reach) shows their sum."""
+    want = {(str(a), str(b)): int(n) for (a, b), n in dict(pairs).items()
+            if n}
+    out = PairsOnModel()
+    if not want:
+        return out
+    resolver = _SegmentResolver(ucm)
+    seen_pairs: Set[Tuple[str, str]] = set()
+    for i, m in enumerate(ucm.maps):
+        for c in m.connections:
+            prevs = resolver.prev_activities(c)
+            if not prevs:
+                continue
+            nexts = resolver.next_activities(c)
+            on = [p for p in want if p[0] in prevs and p[1] in nexts]
+            if not on:
+                continue
+            seen_pairs.update(on)
+            out.arcs[id(c)] = sum(want[p] for p in on)
+            if not _is_bend(c.source):
+                out.labelled.add(id(c))
+            for node in (c.source, c.target):
+                out.nodes.add(id(node))
+                if isinstance(node, UCM.RespRef):
+                    out.activities.add(id(node))
+            if i not in out.maps:
+                out.maps.append(i)
+    out.placed = {p: n for p, n in want.items() if p in seen_pairs}
+    out.unplaced = {p: n for p, n in want.items() if p not in seen_pairs}
+    # The stubs that lead to a map with a highlighted arc, up to the root,
+    # so the way down to it stays in view.
+    lit = {id(ucm.maps[i]) for i in out.maps}
+    grew = True
+    while grew:
+        grew = False
+        for m in ucm.maps:
+            for n in m.nodes:
+                if (isinstance(n, UCM.Stub) and id(n) not in out.nodes
+                        and any(id(b.plugin) in lit for b in n.bindings)):
+                    out.nodes.add(id(n))
+                    if id(m) not in lit:
+                        lit.add(id(m))
+                        grew = True
     return out
 
 
@@ -663,6 +905,18 @@ def _strip_perf(maps) -> None:
                             if not _is_perf_metadata(md.name)]
 
 
+def _share_text(part: float, whole: float, decimals: int = 0) -> str:
+    """``part / whole`` as a percentage with ``decimals`` places, where a
+    non-zero share that would print as zero reads ``<1%`` / ``<0.1%``:
+    something that happened never reads as 0%. (Python rounds half to
+    even, so exactly 0.5% would print as "0%" without this.)"""
+    share = part / whole * 100 if whole else 0.0
+    text = f"{share:.{decimals}f}%"
+    if share > 0 and float(text[:-1]) == 0:
+        return f"<{10 ** -decimals:g}%"
+    return text
+
+
 def _performer_lines(dist: Dict[str, int]) -> Tuple[Optional[str], Optional[str]]:
     """``("Claims Manager 51% (1,975 of 3,867)", "3 others: Funding Officer
     30%, System 12%, Ann 7%")`` from an activity's performer distribution
@@ -674,8 +928,7 @@ def _performer_lines(dist: Dict[str, int]) -> Tuple[Optional[str], Optional[str]
     items = list(dist.items())
 
     def pct(c: int) -> str:
-        share = c / total * 100 if total else 0.0
-        return "<1%" if 0 < share < 0.5 else f"{share:.0f}%"
+        return _share_text(c, total)
 
     top, n = items[0]
     first = f"{top} {pct(n)} ({n:,} of {total:,})" if total else top
@@ -717,10 +970,10 @@ def _annotate_performers(target_maps, stats: "PerformanceStats") -> None:
             p = stats.performers.get(name)
             if not p:
                 continue
-            share = (f" ({p['events'] / total_events * 100:.1f}% of the "
+            share = (f" ({_share_text(p['events'], total_events, 1)} of the "
                      f"log's events)" if total_events else "")
             cr.add_metadata("perf_events", f"{p['events']:,}{share}")
-            cases_share = (f" ({p['cases'] / stats.total_cases * 100:.0f}%)"
+            cases_share = (f" ({_share_text(p['cases'], stats.total_cases)})"
                            if stats.total_cases else "")
             cr.add_metadata("perf_cases", f"{p['cases']:,} cases{cases_share}")
             own = owned.get(name, set())
@@ -733,13 +986,14 @@ def _annotate_performers(target_maps, stats: "PerformanceStats") -> None:
                          f"{', …' if len(elsewhere) > 3 else ''})")
             cr.add_metadata("perf_activities", text)
             if p["cost"] is not None:
-                cost_share = (f" ({p['cost'] / total_cost * 100:.1f}% of the "
+                cost_share = (f" ({_share_text(p['cost'], total_cost, 1)} of the "
                               f"log's cost)" if total_cost else "")
                 cr.add_metadata("perf_cost", f"{_format_cost(p['cost'])}{cost_share}")
 
 
 def _metric_value(metric: str, entry: Dict[str, float],
-                  percentage: Optional[float] = None) -> Optional[str]:
+                  percentage: Optional[float] = None,
+                  working: bool = False) -> Optional[str]:
     """One metric as a human-readable metadata value."""
     if metric in ("frequency", "case_coverage", "repeat_frequency",
                   "case_frequency", "traversal_frequency") and metric in entry:
@@ -751,8 +1005,12 @@ def _metric_value(metric: str, entry: Dict[str, float],
     if metric == "percentage":
         return f"{percentage * 100:.0f}%" if percentage is not None else None
     if metric in _TIME_PREFIX and metric in entry:
-        return _format_duration(entry.get(metric))
+        return _format_duration(entry.get(metric), working)
     if metric in _COST_PREFIX and metric in entry:
+        return _format_cost(entry.get(metric))
+    if metric == "cost_branch_share" and metric in entry:
+        return f"{entry[metric] * 100:.1f}%"
+    if metric in ("cost_branch_case", "cost_branch_total") and metric in entry:
         return _format_cost(entry.get(metric))
     return None
 
@@ -805,13 +1063,120 @@ class _TraversalIndex:
         return out
 
 
+class _BranchCostIndex:
+    """Prices the branches of the model (issue #175): the cost of the work
+    on each branch of a choice, a parallel fork or a loop's redo path.
+
+    A branch is a child subtree of the fork's tree node; its cost is the
+    cost of the log's events of the activities in it (an activity that
+    appears at several leaves is shared out by their traversal counts).
+    The cases that took it, and a loop's rounds, come from the replay.
+    Inert without traversal, tree or costs."""
+
+    def __init__(self, stats: "PerformanceStats",
+                 traversal: Optional["TraversalStats"], tree) -> None:
+        self._ok = False
+        if traversal is None or tree is None:
+            return
+        costs = {a: e.get("cost_total") for a, e in stats.activity.items()
+                 if e.get("cost_total") is not None}
+        if not costs:
+            return
+        from .discovery.variants.choice_signature import assign_node_ids
+        self._ids = assign_node_ids(tree)
+        self._t = traversal
+        self._by_py: Dict[int, Any] = {}
+        self._parent: Dict[int, Any] = {}
+        leaves: Dict[str, List[Any]] = {}
+        stack = [tree]
+        while stack:
+            node = stack.pop()
+            self._by_py[id(node)] = node
+            kids = list(getattr(node, "children", None) or [])
+            for k in kids:
+                self._parent[id(k)] = node
+                stack.append(k)
+            label = getattr(node, "label", None)
+            if not kids and label is not None:
+                leaves.setdefault(str(label), []).append(node)
+        # Each leaf's share of its activity's cost.
+        self._leaf_cost: Dict[int, float] = {}
+        for label, nodes in leaves.items():
+            total = costs.get(label)
+            if total is None:
+                continue
+            counts = [traversal.node_counts.get(self._ids.get(id(n)), 0)
+                      for n in nodes]
+            denom = sum(counts)
+            for n, c in zip(nodes, counts):
+                self._leaf_cost[id(n)] = (
+                    total * c / denom if denom else total / len(nodes))
+        self._total = float(sum(costs.values()))
+        # Zero is an observed cost (metrics §11.1): a free branch still has
+        # a total and a per-case cost of 0. Only the share needs a positive
+        # whole, so only it is left out of a log that cost nothing.
+        self._ok = True
+        self._cache: Dict[int, float] = {}
+
+    def _cost(self, node) -> float:
+        key = id(node)
+        if key not in self._cache:
+            kids = list(getattr(node, "children", None) or [])
+            self._cache[key] = (sum(self._cost(k) for k in kids) if kids
+                                else self._leaf_cost.get(key, 0.0))
+        return self._cache[key]
+
+    def entry(self, connection) -> Optional[Dict[str, Any]]:
+        """The branch-cost fields of an arc leaving a fork, or None."""
+        if not self._ok:
+            return None
+        fork = self._by_py.get(getattr(connection.source, "_tree_python_id",
+                                       None))
+        node = self._by_py.get(getattr(connection, "_tree_python_id", None))
+        if fork is None or node is None or node is fork:
+            return None
+        # Climb from the arc's own subtree to the fork's child.
+        while id(node) in self._parent and self._parent[id(node)] is not fork:
+            node = self._parent[id(node)]
+        if self._parent.get(id(node)) is not fork:
+            return None
+        op = _tree_op(fork)
+        kids = list(fork.children)
+        nid = self._ids.get(id(node))
+        cases = self._t.node_cases.get(nid) or 0
+        walks = self._t.node_counts.get(nid) or 0
+        cost = self._cost(node)
+        out: Dict[str, Any] = {"cost_branch_total": cost}
+        if self._total > 0:
+            out["cost_branch_share"] = cost / self._total
+        if op == "*":
+            if kids.index(node) != 1 or not walks:
+                return None
+            out["_cost_branch_kind"] = "loop"
+            out["cost_branch_case"] = cost / walks
+            out["_cost_branch_rounds"] = walks / cases if cases else None
+        else:
+            if not cases:
+                return None
+            out["_cost_branch_kind"] = ("parallel" if op in ("+", "o")
+                                        else "choice")
+            out["cost_branch_case"] = cost / cases
+        return out
+
+
+def _tree_op(node) -> Optional[str]:
+    op = getattr(node, "operator", None)
+    return getattr(op, "value", op) if op is not None else None
+
+
 def _add_metric_metadata(element, metrics: Sequence[str],
                          entry: Dict[str, float],
-                         percentage: Optional[float] = None) -> None:
+                         percentage: Optional[float] = None,
+                         working: bool = False) -> None:
     """Every available metric as its own ``perf_<metric>`` metadata
     entry — one per line in jUCMNav's properties view."""
     for metric in metrics:
-        value = _metric_value(metric, entry, percentage)
+        value = _metric_value(metric, entry, percentage, working)
         if value is not None:
             element.add_metadata(f"perf_{metric}", value)
 
@@ -878,12 +1243,15 @@ def annotate_performance(
                 "start_timestamp_col", "start_timestamp"),
             cost_columns=params.get("cost_columns"),
             resource_attribute=params.get("resource_attribute"),
+            calendar=params.get("calendar"),
         )
+    working = stats.clock == "working"
 
     target_maps = list(maps) if maps is not None else list(ucm.maps)
     _strip_perf(target_maps)
     resolver = _SegmentResolver(ucm)
     traversals = _TraversalIndex(traversal, tree)
+    branch_costs = _BranchCostIndex(stats, traversal, tree)
     _annotate_performers(target_maps, stats)
 
     for m in target_maps:
@@ -896,9 +1264,9 @@ def annotate_performance(
             entry = traversals.augment(entry, n)
             # Every available metric as its own metadata line; the
             # display overlay carries only the selected ones.
-            _add_metric_metadata(n, NODE_METRICS, entry)
+            _add_metric_metadata(n, NODE_METRICS, entry, working=working)
             if node_metrics:
-                text = _node_text(entry, node_metrics)
+                text = _node_text(entry, node_metrics, working)
                 if text:
                     n.add_metadata(PERF_KEY, text)
 
@@ -915,6 +1283,11 @@ def annotate_performance(
             entry = _aggregate_pair_stats(
                 stats, prevs, resolver.next_activities(c),
             ) if prevs else None
+            bc = (branch_costs.entry(c)
+                  if isinstance(c.source, (UCM.OrFork, UCM.AndFork))
+                  else None)
+            if entry is None and bc is not None:
+                entry = {}
             if entry is None:
                 # No directly-follows evidence for this arc. Replay still
                 # has something to say — indeed this is exactly the case
@@ -948,18 +1321,27 @@ def annotate_performance(
                 # — whichever it ran first). Overriding only the counts leaves
                 # the branch's own waiting-time stats intact.
                 inflow_f = inflow_c = 0
+                cases_known = True
                 for sibling in c.source.succ_connections:
                     s_entry = _aggregate_pair_stats(
                         stats, prevs, resolver.next_activities(sibling),
                     )
                     if s_entry:
                         inflow_f += s_entry["frequency"]
-                        inflow_c += s_entry.get("case_frequency", 0)
+                        if "case_frequency" in s_entry:
+                            inflow_c += s_entry["case_frequency"]
+                        else:
+                            # A multi-pair sibling has no case count
+                            # (§3.2), so the inflow's cannot be summed.
+                            cases_known = False
                 if inflow_f:
                     entry = dict(entry)
                     entry["frequency"] = inflow_f
                     if "case_frequency" in entry:
-                        entry["case_frequency"] = inflow_c
+                        if cases_known:
+                            entry["case_frequency"] = inflow_c
+                        else:
+                            del entry["case_frequency"]
             # A branch's share is taken of its fork's own traversals, so
             # the branches of one choice always sum to 100 %.
             entry = traversals.augment(
@@ -967,18 +1349,20 @@ def annotate_performance(
                 total=(traversals.count(c.source)
                        if isinstance(c.source, UCM.OrFork) else None),
             )
+            if bc:
+                entry = {**entry, **bc}
             try:
                 branch = c.source.succ_connections.index(c)
             except ValueError:
                 continue
             for metric in EDGE_METRICS:
-                value = _metric_value(metric, entry, percentage)
+                value = _metric_value(metric, entry, percentage, working)
                 if value is not None:
                     c.source.add_metadata(
                         f"perf_branch{branch}_{metric}", value,
                     )
             if edge_metrics:
-                text = _edge_text(entry, edge_metrics, percentage)
+                text = _edge_text(entry, edge_metrics, percentage, working)
                 if text:
                     c.source.add_metadata(
                         f"{PERF_KEY}_branch{branch}", text,

@@ -74,7 +74,8 @@ Events whose timestamp cannot be parsed are **dropped**, and the count is
 kept in :attr:`FactTable.dropped_events` for the UI to surface. They
 cannot be kept: an unparseable timestamp has no position in a case's
 event order, and letting its sentinel value reach the delta arithmetic
-would silently corrupt that case's start rather than fail.
+would silently corrupt that case's start rather than fail. Events with
+no case id are dropped and counted the same way: they belong to no case.
 """
 
 from __future__ import annotations
@@ -218,7 +219,8 @@ class FactTable:
     #: only by the byte-budget fallback; the UI must surface it, since
     #: every number computed from a sampled table is an estimate.
     sampled_from: Optional[int] = None
-    #: Events discarded for an unparseable timestamp. Normally 0; when
+    #: Events discarded for an unparseable timestamp or a missing case
+    #: id. Normally 0; when
     #: not, the UI should say so rather than let the reader assume the
     #: dashboard covers the whole log.
     dropped_events: int = 0
@@ -227,6 +229,12 @@ class FactTable:
     cost: bool = False
     #: The label shown after a cost ("CAD"); display only.
     currency: str = ""
+    #: The clock durations are measured on: ``"wall"``, or ``"working"``
+    #: when built with ``calendar=`` (a business calendar, issue #175):
+    #: the ``wdt`` / ``wsdt`` buffers then hold the working seconds from
+    #: the case start, which every duration metric reads instead of
+    #: ``dt`` / ``sdt``. Dates and event order stay on ``start + dt``.
+    clock: str = "wall"
     #: True when the table carries the per-case hand-over columns
     #: (``ho_n``, ``ho_kept``, ``ho_perf``, ``ho_maxd``, ``ho_sumd``): built
     #: with ``handover=`` a mined :class:`~pm4py_ucm.algo.handover.HandoverNetwork`.
@@ -256,6 +264,7 @@ class FactTable:
                 "handover": bool(self.handover),
                 "cost": bool(self.cost),
                 "currency": self.currency or "",
+                "clock": self.clock or "wall",
             },
             "activities": self.activities,
             "resources": self.resources,
@@ -639,6 +648,7 @@ def build_fact_table(
     handover=None,
     cost_columns=None,
     currency: str = "",
+    calendar=None,
 ) -> FactTable:
     """Build the client-side fact table for ``log_df``.
 
@@ -678,6 +688,13 @@ def build_fact_table(
         set), read by the ``caseCost`` / ``actCost`` metrics;
         :attr:`FactTable.cost` is then true. ``currency`` is the label
         shown after a cost.
+    calendar
+        A :class:`~pm4py_ucm.util.timing.BusinessCalendar` (or its dict):
+        every duration metric is then measured in its working time, from
+        the ``wdt`` / ``wsdt`` buffers, and :attr:`FactTable.clock` is
+        ``"working"``. When it gives roles or resources calendars of their
+        own, the ``wsvc`` buffer holds each event's service time on its
+        performer's calendar, which the service-time metric reads.
 
     Returns
     -------
@@ -693,6 +710,13 @@ def build_fact_table(
                 f"Log is missing the required column {col!r}. "
                 f"Available columns: {sorted(log_df.columns)}"
             )
+
+    # An event without a case id belongs to no case: it is dropped and
+    # counted, like one without a timestamp (see the module docstring).
+    has_case = log_df[case_id_col].notna()
+    no_case_events = int((~has_case).sum())
+    if no_case_events:
+        log_df = log_df[has_case]
 
     full_cases = int(log_df[case_id_col].nunique())
     sampled_from: Optional[int] = None
@@ -712,12 +736,14 @@ def build_fact_table(
     # Drop unparseable timestamps before anything positional depends on
     # them; see the module docstring.
     _, ts_valid = _epoch_seconds(log_df[timestamp_col])
-    dropped_events = int((~ts_valid).sum())
-    if dropped_events:
+    bad_ts_events = int((~ts_valid).sum())
+    if bad_ts_events:
         log_df = log_df[ts_valid]
+    dropped_events = bad_ts_events + no_case_events
 
     df = log_df.sort_values([case_id_col, timestamp_col], kind="stable")
-    ts, _ = _epoch_seconds(df[timestamp_col])
+    completed = pd.to_datetime(df[timestamp_col], utc=True, errors="coerce")
+    ts, _ = _epoch_seconds(completed)
 
     case_codes, case_ids = pd.factorize(df[case_id_col], sort=False)
     n_cases = len(case_ids)
@@ -735,12 +761,15 @@ def build_fact_table(
     interval = start_timestamp_col in df.columns
     begins = ts
     if interval:
-        sts, sts_valid = _epoch_seconds(df[start_timestamp_col])
+        started = pd.to_datetime(df[start_timestamp_col], utc=True, errors="coerce")
+        sts, sts_valid = _epoch_seconds(started)
         # A start after its own completion is meaningless — mark it
         # missing rather than clamp it to a fake zero-length service time
         # that would quietly drag every mean down. Same for a start that
         # did not parse.
-        bad = ~sts_valid | (sts > ts)
+        # Validate before rounding. A 100 ms inversion must not create a
+        # valid service sample or a wait of potentially many hours.
+        bad = ~sts_valid | (started > completed).to_numpy()
         begins = np.where(bad, ts, sts)
     starts = np.minimum.reduceat(begins, offsets[:-1].astype(np.int64))
     deltas = (ts - np.repeat(starts, counts))
@@ -752,7 +781,10 @@ def build_fact_table(
 
     buffers: Dict[str, Any] = {
         "off": offsets,
-        "start": starts.astype(np.uint32),
+        # Older and far-future epochs would wrap modulo 2**32.
+        # Both decoders already support exact integer seconds in float64.
+        "start": starts.astype(np.uint32 if starts.min(initial=0) >= 0 and
+                               starts.max(initial=0) <= np.iinfo(np.uint32).max else np.float64),
         "act": _code_column(df[activity_col].astype(str), activities),
         "dt": deltas,
     }
@@ -788,6 +820,49 @@ def build_fact_table(
             attrs.append(b_attr)
             buffers[b_attr.buffer] = b_buffer
 
+    # The working clock (#175 stage 2): working seconds from the case start
+    # to each completion (``wdt``) and start (``wsdt``), computed here once
+    # so the browser never does calendar arithmetic. A difference of two
+    # of them is the working time between the two instants.
+    clock = "wall"
+    if calendar is not None:
+        from ...util.timing import calendar_from
+        cal = calendar_from(calendar)
+        if cal is not None:
+            clock = "working"
+            aware = getattr(getattr(pd.to_datetime(
+                df[timestamp_col], errors="coerce"), "dt", None), "tz",
+                None) is not None
+
+            def _clk(sec):
+                t = pd.to_datetime(pd.Series(np.asarray(sec, dtype=np.int64)),
+                                   unit="s", utc=aware)
+                return np.rint(cal.clock(t))
+
+            case_clk = np.repeat(_clk(starts), counts)
+            buffers["wdt"] = np.clip(_clk(ts) - case_clk, 0, None).astype(
+                np.uint32)
+            if interval:
+                wsdt = np.clip(_clk(np.where(bad, ts, sts)) - case_clk, 0,
+                               None).astype(np.uint32)
+                wsdt[bad] = np.iinfo(np.uint32).max
+                buffers["wsdt"] = wsdt
+                # Calendars per role and resource: an event's own time
+                # (its service time) on its performer's calendar, which a
+                # difference of two process clocks cannot give.
+                if getattr(cal, "assign", ()):
+                    def _ts(sec):
+                        return pd.to_datetime(
+                            pd.Series(np.asarray(sec, dtype=np.int64)),
+                            unit="s", utc=aware)
+                    own = np.rint(cal.event_seconds(
+                        _ts(np.where(bad, ts, sts)), _ts(ts),
+                        frame=df.reset_index(drop=True)))
+                    wsvc = np.clip(np.nan_to_num(own), 0, None).astype(
+                        np.uint32)
+                    wsvc[bad] = np.iinfo(np.uint32).max
+                    buffers["wsvc"] = wsvc
+
     has_cost = False
     if cost_columns:
         from ..cost import event_costs, resolve_cost_columns
@@ -821,5 +896,6 @@ def build_fact_table(
         handover=has_handover,
         cost=has_cost,
         currency=str(currency or ""),
+        clock=clock,
         case_ids=list(case_ids),
     )

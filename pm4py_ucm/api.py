@@ -631,7 +631,8 @@ def prune_infrequent_paths(
     ``result.log`` is the log **without** them — mine overlays, scenarios
     and statistics from that one, so they describe the cases the pruned
     model is about. ``result.affected_cases`` says how many cases that
-    is either way. See :mod:`pm4py_ucm.algo.pruning`.
+    is either way, as ``(at_least, at_most)`` (equal, the exact count,
+    with the statistics :func:`compute_traversal_stats` returns). See :mod:`pm4py_ucm.algo.pruning`.
     """
     from .algo.pruning import prune_infrequent_paths as _prune
     if drop_cases and log is None:
@@ -1114,6 +1115,7 @@ def compute_family_stats(family, parameters: Optional[Dict[str, Any]] = None,
         progress_callback=progress_callback,
         cost_columns=params.get("cost_columns"),
         currency=str(params.get("currency") or ""),
+        calendar=params.get("calendar"),
     )
 
 

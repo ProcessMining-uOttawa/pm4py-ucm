@@ -352,7 +352,21 @@ Recommendations 1–4 are built (0.7.11); 5 is not, for a reason given below.
   a duration; `estimate_replay(df, tree, time_budget=5.0, probe_cases=50)` →
   `ReplayEstimate`, which replays a small batch, finishes the whole log if
   it fits the time box (`complete`, with the real clustering attached) and
-  otherwise extrapolates linearly.
+  otherwise extrapolates linearly. **For a split model** (one model per
+  value of a case attribute, `discover_ucm_by_attribute`):
+  `screen_split(df, attribute)` → `SplitScreen`, which profiles and
+  screens each value's cases on their own (`profiles`, `risks`,
+  `high_values`) and is at risk exactly when a value is, and
+  `estimate_replay_split(df, attribute, noise_threshold=…, time_budget=5.0)`
+  → `ReplayEstimate` summed over the values, each probed on its own
+  value's tree with its share of the time box.
+- **App (V7), under a split** (#167) — the gate before mining and the
+  replay prompt use those two. A log of many unrelated processes trips
+  the whole-log screen on its alphabet although no value does; split, it
+  is mined without the gate, and when a value is large on its own the
+  gate names the values. The replay prompt measures the replay that will
+  run (each case on its value's model); before, a split skipped the
+  prompt and always replayed.
 - **App (V6)** — the log is profiled and screened before mining and again
   after every filter change. A risky log gets the cost screen with two
   one-click reductions — keep the most frequent variants, keep the most
@@ -366,6 +380,79 @@ Recommendations 1–4 are built (0.7.11); 5 is not, for a reason given below.
   event-based metrics as the fallback.
 - **Neither `disable_fallthroughs` nor IMd nor `multi_processing`** is
   offered anywhere.
+
+## 7. A whole task, by log shape (`tools/benchmark.py`)
+
+Sections 1 to 4 time the miner and the replay on real logs. This one times
+what a user waits for from opening a log to saving a bundle, on synthetic
+logs whose **shape** is chosen: cost follows the number of distinct
+variants in the miner, and the number of columns in the readers, the
+privacy step and the export check.
+
+```bash
+python tools/benchmark.py                                  # the three shapes below
+python tools/benchmark.py --baseline docs/benchmark-reference.csv
+python tools/benchmark.py --list
+python tools/benchmark.py --shapes long-stamps --quality   # with the data-quality report
+```
+
+`--quality` reads the log with its data-quality report, as the app does
+(the raw table's profile and the notes, timed in `open`); without it the
+exported reader skips both. The `long-stamps` shape, not run by default,
+writes long and mostly unique timestamps, where that profile costs most
+([`data_quality.md`](data_quality.md) has the figure). The result's
+`quality` column says which was run, and `--baseline` does not compare the
+two.
+
+It is opt-in: nothing in the suite or in CI runs the measurement. Each
+shape runs in a fresh Python process; `cold` is its first pass, imports
+included, `warm` the median of the next passes. The stages are the
+functions of the Python pipeline the app exports (the parity corpus holds
+them to the app): the privacy step with a date shift and a variant filter
+(`filter`), the export check (`check`), the miner with the UCM, the
+replay-based counts, the `.jucm`, PNG and SVG (`model`), and the
+pseudonymised bundle (`save`). Streamlit's own overhead, its caches and
+the browser are not in it.
+
+Wall seconds, 2026-12-09, pm4py-ucm 0.10.0rc4, PM4Py 2.7.22.2, pandas 3.0.2,
+Python 3.13.2, Windows AMD64, 16 logical CPUs, Graphviz 8.0.3
+([`benchmark-reference.csv`](benchmark-reference.csv) has CPU time too):
+
+| shape | events | cases | variants | attributes | state | import | open | filter | check | model | save | total | peak MiB |
+|---|---:|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| few-variants | 35,099 | 5,000 | 4 | 5 | cold | 6.59 | 0.37 | 0.62 | 0.53 | 1.67 | 1.49 | 11.28 | 239 |
+| few-variants | 35,099 | 5,000 | 4 | 5 | warm |  | 0.34 | 0.60 | 0.54 | 1.64 | 1.39 | 4.58 | 259 |
+| many-variants | 51,843 | 5,000 | 358 | 5 | cold | 7.51 | 0.59 | 0.94 | 0.93 | 2.45 | 2.17 | 14.60 | 267 |
+| many-variants | 51,843 | 5,000 | 358 | 5 | warm |  | 0.56 | 0.80 | 0.86 | 2.41 | 2.27 | 6.87 | 295 |
+| wide | 35,102 | 5,000 | 4 | 43 | cold | 7.17 | 1.00 | 0.84 | 1.47 | 1.94 | 2.40 | 14.83 | 324 |
+| wide | 35,102 | 5,000 | 4 | 43 | warm |  | 0.97 | 0.82 | 1.37 | 1.92 | 2.46 | 7.63 | 381 |
+
+What these say, and no more:
+
+- **Importing** pandas and PM4Py costs about as much as the whole task on
+  these sizes: the first open of a session is mostly that.
+- **Forty more columns** cost the reader and the export check two to
+  three times the time and add about 120 MiB; the other stages move
+  little.
+- **Hundreds of variants**: the many-variants log also holds half as many
+  events again, and every stage costs about half as much again. On these
+  paths, which fit their model, the number of variants adds nothing that
+  shows. Real logs that do not fit are where replay grows (section 4), and
+  this benchmark does not show it.
+- **The model and the bundle** are the two slowest stages on every shape.
+  The bundle pseudonymises the whole log again and writes it as CSV.
+
+**Comparing.** Use `--baseline` with a file made on the **same machine**;
+the tool says when the versions or the machine differ. Two consecutive
+runs of the same code on the machine above differed by up to 30 % on a
+single stage and 20 % on a total, so a ratio under 1.3 on a stage is not a
+finding; raise `--repeat`, close other programs, and look at the
+totals first. `--max-ratio 1.5` exits 1 when a stage is slower than that.
+The reference file is a record of one machine on one day, not a target.
+
+No energy or carbon figure is given: process CPU seconds are the nearest
+proxy here, and turning them into energy needs a power model of the
+machine that this tool does not have.
 
 ## Reproducing
 

@@ -53,7 +53,18 @@ from .api import (
     view_handover,
     save_vis_handover,
 )
-from .algo.handover import HandoverNetwork, HandoverEdge, PerformerStats  # noqa: E402
+from .algo.handover import (  # noqa: E402
+    HandoverNetwork, HandoverEdge, PerformerStats, performer_profile,
+)
+# The cost model (issue #175, stage 1): rates, fixed costs, working hours.
+from .algo.cost_model import (  # noqa: E402
+    CostModel, apply_cost_model, suggest_rates, check_cost_model,
+)
+from .util.timing import BusinessCalendar, WorkingHours  # noqa: E402
+# The authorisation check (issue #349): who may do what, against who did it.
+from .algo.authorisation import (  # noqa: E402
+    Permissions, AuthorisationResult, check_authorisation, suggest_permissions,
+)
 
 # Scenario simulation. Note the neighbouring ``compute_traversal_stats``
 # above: despite the shared word, the two are unrelated. That one replays
@@ -77,6 +88,24 @@ from .objects.ucm.validate import (  # noqa: E402
 from .algo.discovery.variants.clustering import (  # noqa: E402
     filter_log_by_variants,
     resolve_variant_names,
+)
+from .util.case_filters import (  # noqa: E402
+    filter_cases_with,
+    filter_cases_without,
+    filter_endpoints,
+    filter_trace_length,
+)
+from .util.repeats import collapse_repeats, repeat_summary  # noqa: E402
+from .util.data_quality import (  # noqa: E402
+    data_quality_report,
+    format_data_quality,
+    profile_table,
+)
+from .util.privacy import pseudonymise, export_check  # noqa: E402
+from .util.wide import (  # noqa: E402
+    wide_layout,
+    wide_layout_from_dict,
+    wide_to_long,
 )
 from .algo.scenario_coverage import (  # noqa: E402
     Coverage,
@@ -103,6 +132,20 @@ __all__ = [
     "write_variants_report",
     "write_case_variant_map",
     "filter_log_by_variants",
+    "filter_endpoints",
+    "filter_trace_length",
+    "filter_cases_with",
+    "filter_cases_without",
+    "collapse_repeats",
+    "repeat_summary",
+    "profile_table",
+    "data_quality_report",
+    "format_data_quality",
+    "pseudonymise",
+    "export_check",
+    "wide_to_long",
+    "wide_layout",
+    "wide_layout_from_dict",
     "resolve_variant_names",
     "write_condition_mining_report",
     "discover_ucm_family",
@@ -120,6 +163,17 @@ __all__ = [
     "discover_handover",
     "view_handover",
     "save_vis_handover",
+    "performer_profile",
+    "CostModel",
+    "apply_cost_model",
+    "suggest_rates",
+    "check_cost_model",
+    "Permissions",
+    "AuthorisationResult",
+    "check_authorisation",
+    "suggest_permissions",
+    "WorkingHours",
+    "BusinessCalendar",
     "HandoverNetwork",
     "HandoverEdge",
     "PerformerStats",
@@ -145,4 +199,4 @@ __all__ = [
     "suggest_splits",
 ]
 
-__version__ = "0.9.7"
+__version__ = "0.10.0"

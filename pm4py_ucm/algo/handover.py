@@ -78,6 +78,9 @@ class HandoverEdge:
     #: The cost of the work received: the sum of the receiving events'
     #: costs (``None`` without cost columns or costed events).
     cost: Optional[float] = None
+    #: Hand-offs whose receiving event started before the handing one
+    #: completed. Their delay counts as 0 in the statistics above.
+    overlaps: int = 0
 
     @property
     def cost_per_handover(self) -> Optional[float]:
@@ -151,6 +154,9 @@ class HandoverNetwork:
     #: True when the network was mined with cost columns: the edges carry
     #: the cost of the work received and the performers their own cost.
     costed: bool = False
+    #: The clock the delays are measured on: ``"wall"`` or ``"working"``
+    #: (a business calendar's working time).
+    clock: str = "wall"
 
     #: Cases in the log, and how they were counted (``mode="model"``;
     #: in trace mode every case fits).
@@ -164,6 +170,9 @@ class HandoverNetwork:
     handovers: int = 0
     kept: int = 0
     unattributed: int = 0
+    #: Hand-offs whose receiver started before the hand-over (their delay
+    #: counts as 0): the sum of the edges' ``overlaps``.
+    overlaps: int = 0
 
     @property
     def counted_cases(self) -> int:
@@ -180,8 +189,11 @@ class HandoverNetwork:
                      key=lambda e: (-e.count, e.source, e.target))
         return out if n is None else out[:n]
 
-    def to_rows(self) -> List[Dict[str, Any]]:
-        """One plain dict per edge, for a table or a CSV."""
+    def to_rows(self, overlaps: bool = False) -> List[Dict[str, Any]]:
+        """One plain dict per edge, for a table or a CSV. With
+        ``overlaps``, also how many of an edge's hand-offs had a receiver
+        that started before the hand-over (their delay counts as 0); off
+        by default, so that an existing table keeps its columns."""
         rows = []
         for e in self.top_edges():
             pairs = "; ".join(f"{a} → {b} ({n})"
@@ -193,6 +205,8 @@ class HandoverNetwork:
                 "mean_delay_s": e.mean_delay,
                 "activity_pairs": pairs,
             }
+            if overlaps:
+                row["overlaps"] = e.overlaps
             if self.costed:
                 row["received_cost"] = e.cost
                 row["cost_per_handover"] = e.cost_per_handover
@@ -361,18 +375,39 @@ def _as_dataframe(log):
     return pm4py.convert_to_dataframe(log)
 
 
-def _resolve_attributes(resource_attribute) -> Tuple[str, ...]:
+def _resolve_attributes(resource_attribute, columns=None) -> Tuple[str, ...]:
+    """The performer attributes, in order. A string is split on commas, as
+    the app's performer setting, so ``Assigned To`` is one column; a part
+    with spaces that is no column of the log is a whitespace-separated
+    list (:func:`pm4py_ucm.util.names.attribute_names`)."""
     if resource_attribute is None or resource_attribute is True:
         return tuple(DEFAULT_RESOURCE_PRIORITY)
-    if isinstance(resource_attribute, str):
-        parts = [a.strip() for a in resource_attribute.replace(",", " ").split()]
-        return tuple(parts) if parts else tuple(DEFAULT_RESOURCE_PRIORITY)
-    return tuple(str(a) for a in resource_attribute)
+    from ..util.names import attribute_names
+    parts = attribute_names(resource_attribute, columns)
+    return tuple(parts) if parts else tuple(DEFAULT_RESOURCE_PRIORITY)
+
+
+def _resolve_performers(frame, attributes: Sequence[str]):
+    """Each event's performer: the first of ``attributes`` (present in
+    ``frame``) that is set and non-empty, as a string; else ``None``."""
+    from pm4py_ucm.util.names import performer_present
+    import pandas as pd
+
+    resolved = pd.Series(None, index=frame.index, dtype=object)
+    unset = pd.Series(True, index=frame.index)
+    for col in attributes:
+        if col not in frame.columns:
+            continue
+        s = frame[col]
+        is_set = unset & performer_present(s)
+        resolved[is_set] = s[is_set].astype(str)
+        unset &= ~is_set
+    return resolved
 
 
 def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
-                 timestamp_col, start_col, cost_columns=None):
-    """``[(case_id, activities, performers, ends, starts, costs)]`` in log
+                 timestamp_col, start_col, cost_columns=None, calendar=None):
+    """``[(case_id, activities, performers, ends, starts, costs, positions, instants)]`` in log
     order, performers ``None`` where no priority attribute is set, and
     ``costs`` ``None`` without cost columns (else one float or ``None``
     per event)."""
@@ -383,7 +418,7 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
             f"The log needs `{case_col}` and `{activity_col}` columns.")
     cols = [case_col, activity_col]
     has_ts = timestamp_col in df.columns
-    has_start = start_col in df.columns and bool(df[start_col].notna().any())
+    has_start = start_col in df.columns
     if has_ts:
         cols.append(timestamp_col)
     if has_start:
@@ -397,37 +432,48 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
     frame = df[cols + present + cost_cols].copy()
     if has_ts:
         frame = frame.sort_values([case_col, timestamp_col], kind="stable")
-    resolved = pd.Series(None, index=frame.index, dtype=object)
-    unset = pd.Series(True, index=frame.index)
-    for col in present:
-        s = frame[col]
-        is_set = unset & s.notna() & (s.astype(str) != "")
-        resolved[is_set] = s[is_set].astype(str)
-        unset &= ~is_set
-    frame["_perf"] = resolved
+    frame["_perf"] = _resolve_performers(frame, present)
     ends = (pd.to_datetime(frame[timestamp_col], utc=True, errors="coerce")
             if has_ts else None)
     starts = (pd.to_datetime(frame[start_col], utc=True, errors="coerce")
               if has_start else None)
+    if starts is not None and ends is not None:
+        starts = starts.where(starts <= ends)
     costs_all = None
     if cost_columns:
         from .cost import event_costs, resolve_cost_columns
         _cc = resolve_cost_columns(frame, cost_columns)
         if _cc:
             costs_all = event_costs(frame, _cc)
+    # Every instant as seconds on the chosen clock (epoch seconds, or a
+    # business calendar's working seconds, #175 stage 2): a delay is the
+    # difference of two of them.
+    from ..util.timing import clock_seconds
+    end_s = clock_seconds(ends, calendar) if has_ts else None
+    start_s = clock_seconds(starts, calendar) if has_start else None
+    # Exact UTC order, including closed shifts. Only compare integer
+    # ticks directly when both pandas arrays use the same resolution.
+    instants = None
+    if has_ts and has_start:
+        instants = ((ends.array.asi8, starts.array.asi8)
+                    if ends.dtype == starts.dtype else (ends.array, starts.array))
     out = []
-    activities = frame[activity_col].astype(str)
+    activities = frame[activity_col].astype(str).to_numpy()
+    performers = frame["_perf"].to_numpy()
+    if costs_all is not None:
+        costs_all = costs_all.to_numpy()
     for cid, idx in frame.groupby(case_col, sort=False).indices.items():
-        acts = activities.iloc[idx].tolist()
-        perfs = frame["_perf"].iloc[idx].tolist()
+        acts = activities[idx].tolist()
+        perfs = performers[idx].tolist()
         perfs = [p if isinstance(p, str) else None for p in perfs]
-        e = ([t.timestamp() if t == t else None
-              for t in ends.iloc[idx]] if ends is not None else [None] * len(idx))
-        s = ([t.timestamp() if t == t else None
-              for t in starts.iloc[idx]] if starts is not None else None)
-        c = ([float(v) if v == v else None for v in costs_all.iloc[idx]]
+        e = ([float(t) if t == t else None
+              for t in end_s[idx]] if end_s is not None
+             else [None] * len(idx))
+        s = ([float(t) if t == t else None
+              for t in start_s[idx]] if start_s is not None else None)
+        c = ([float(v) if v == v else None for v in costs_all[idx]]
              if costs_all is not None else None)
-        out.append((str(cid), acts, perfs, e, s, c))
+        out.append((str(cid), acts, perfs, e, s, c, idx, instants))
     return out, has_start
 
 
@@ -449,6 +495,7 @@ def discover_handover(
     activity_col: str = "concept:name",
     timestamp_col: str = "time:timestamp",
     start_timestamp_col: str = "start_timestamp",
+    calendar=None,
     **traversal_kwargs,
 ) -> HandoverNetwork:
     """Mine the hand-over network of ``log``.
@@ -459,10 +506,11 @@ def discover_handover(
         A pandas DataFrame in PM4Py's column convention, or a pm4py
         ``EventLog``.
     resource_attribute
-        The event attribute naming the performer: a name, a
-        comma-separated or whitespace-separated list of names tried in
-        order, or a list. ``None`` tries ``org:resource``, ``org:role``,
-        ``org:group`` — the UCM's own order, so the network's performers
+        The event attribute naming the performer: a name (spaces
+        allowed: ``"Assigned To"``), a comma-separated list of names tried
+        in order (a whitespace-separated one still reads when its names
+        are columns of the log), or a list. ``None`` tries
+        ``org:resource``, ``org:role``, ``org:group`` — the UCM's own order, so the network's performers
         are the model's components.
     tree
         The process tree the model was mined from. Required for
@@ -491,14 +539,18 @@ def discover_handover(
     import statistics
 
     df = _as_dataframe(log)
-    attributes = _resolve_attributes(resource_attribute)
+    attributes = _resolve_attributes(resource_attribute, df.columns)
+    from ..util.timing import calendar_from
+    calendar = calendar_from(calendar)
     cases, interval = _case_events(
         df, attributes, case_col=case_id_col, activity_col=activity_col,
         timestamp_col=timestamp_col, start_col=start_timestamp_col,
-        cost_columns=cost_columns)
+        cost_columns=cost_columns, calendar=calendar)
     net = HandoverNetwork(attributes=attributes, mode=mode, interval=interval,
                           total_cases=len(cases),
-                          costed=any(c[5] is not None for c in cases))
+                          costed=any(c[5] is not None for c in cases),
+                          clock="working" if calendar is not None
+                          else "wall")
 
     paths: Dict[Tuple[str, ...], Tuple[str, ...]] = {}
     node_ids = None
@@ -552,7 +604,7 @@ def discover_handover(
             p = net.performers[name] = PerformerStats(name=name)
         return p
 
-    for cid, acts, perfs, ends, starts, costs in cases:
+    for cid, acts, perfs, ends, starts, costs, idx, instants in cases:
         for k, p in enumerate(perfs):
             if p is not None:
                 ps = performer(p)
@@ -599,11 +651,16 @@ def discover_handover(
             ap = (acts[ei], acts[ej])
             edge.activity_pairs[ap] = edge.activity_pairs.get(ap, 0) + 1
             t0 = ends[ei]
-            t1 = (starts[ej] if starts is not None and starts[ej] is not None
-                  else ends[ej])
+            t1 = starts[ej] if starts is not None else ends[ej]
             if t0 is not None and t1 is not None:
-                edge_delays.setdefault(key, []).append(t1 - t0)
+                # A receiver that started before the hand-over (branches
+                # that overlap) waited for nothing: 0, and counted.
                 d = max(0.0, t1 - t0)
+                if (instants is not None and
+                        instants[1][idx[ej]] < instants[0][idx[ei]]):
+                    edge.overlaps += 1
+                    net.overlaps += 1
+                edge_delays.setdefault(key, []).append(d)
                 if cs.max_delay is None or d > cs.max_delay:
                     cs.max_delay = d
                     cs.slowest_pair = key
@@ -622,6 +679,100 @@ def discover_handover(
     for name, p in net.performers.items():
         p.cases = len(perf_cases.get(name, ()))
     return net
+
+
+def performer_profile(
+    net: HandoverNetwork,
+    log,
+    *,
+    people_attribute: str = "org:resource",
+    activity_col: str = "concept:name",
+    timestamp_col: str = "time:timestamp",
+    start_timestamp_col: str = "start_timestamp",
+    calendar=None,
+) -> List[Dict[str, Any]]:
+    """One row per performer of ``net``: who they are, how much they do,
+    what it costs and to whom they pass work — the *Performers at a
+    glance* table of the app's Organisation view.
+
+    ``log`` is the log ``net`` was mined from; performers are read from it
+    with ``net.attributes``, as :func:`discover_handover` read them. Each
+    row has
+
+    * ``performer``; ``people`` — distinct values of ``people_attribute``
+      among the performer's events (``None`` when the log has no such
+      column or it is the performer attribute itself);
+    * ``events``, ``cases`` (from ``net``), ``activities`` — distinct
+      activities the performer executed;
+    * ``cost`` — the cost of its events (``None`` on a network mined
+      without cost columns);
+    * ``median_service_s`` — median start-to-completion time of its events,
+      seconds (``None`` on a log without start timestamps);
+    * ``hands_to`` / ``hands_to_count`` — the performer it hands work to
+      most, and how often (``None`` / 0 when it hands nothing on);
+    * ``handed_out``, ``received``, ``kept`` — from ``net``.
+
+    Rows are sorted by events, most first.
+    """
+    import pandas as pd
+
+    df = _as_dataframe(log)
+    attrs = [a for a in net.attributes if a in df.columns]
+    perf = (_resolve_performers(df, attrs) if attrs
+            else pd.Series(None, index=df.index, dtype=object))
+    frame = pd.DataFrame({"_perf": perf})
+    if activity_col in df.columns:
+        frame["_act"] = df[activity_col].astype(str)
+    people_col = (people_attribute if people_attribute
+                  and people_attribute in df.columns
+                  and people_attribute not in attrs[:1] else None)
+    if people_col:
+        frame["_who"] = df[people_col]
+    if (start_timestamp_col in df.columns and timestamp_col in df.columns
+            and bool(df[start_timestamp_col].notna().any())):
+        end = pd.to_datetime(df[timestamp_col], utc=True, errors="coerce")
+        start = pd.to_datetime(df[start_timestamp_col], utc=True,
+                               errors="coerce")
+        # Service time on the network's clock (``calendar`` gives the
+        # working clock; pass the one the network was mined with): an
+        # event's own time, so on its performer's calendar when the
+        # calendar has one for them.
+        from ..util.timing import calendar_from, event_seconds
+        frame["_svc"] = event_seconds(start, end, calendar_from(calendar),
+                                      frame=df)
+    frame = frame[frame["_perf"].notna()]
+    groups = frame.groupby("_perf", sort=False)
+    acts = groups["_act"].nunique() if "_act" in frame else {}
+    people = groups["_who"].nunique() if "_who" in frame else {}
+    svc = (groups["_svc"].median() if "_svc" in frame else {})
+
+    top: Dict[str, Tuple[str, int]] = {}
+    for (a, b), e in net.edges.items():
+        if e.count > top.get(a, ("", 0))[1] or (
+                e.count == top.get(a, ("", 0))[1] and b < top[a][0]):
+            top[a] = (b, e.count)
+    rows = []
+    for name, p in net.performers.items():
+        s = svc.get(name) if hasattr(svc, "get") else None
+        to = top.get(name)
+        rows.append({
+            "performer": name,
+            "people": (int(people[name]) if people_col and name in people
+                       else None),
+            "events": p.events,
+            "cases": p.cases,
+            "activities": int(acts[name]) if name in acts else 0,
+            "cost": p.cost if net.costed else None,
+            "median_service_s": (float(s) if s is not None and s == s
+                                 else None),
+            "hands_to": to[0] if to else None,
+            "hands_to_count": to[1] if to else 0,
+            "handed_out": p.handed_out,
+            "received": p.received,
+            "kept": p.kept,
+        })
+    rows.sort(key=lambda r: (-r["events"], r["performer"]))
+    return rows
 
 
 def _quantile(sorted_values: Sequence[float], q: float) -> float:

@@ -60,13 +60,16 @@ from .formula import (  # noqa: F401
     FormulaError,
     compile_formula,
     parse as parse_formula,
+    predicate_problems,
     result_type,
 )
 from .engine import (  # noqa: F401
     AGGS,
+    FAIL_ON,
     STATE_UI,
     aggregate,
     apply_filters,
+    check_targets,
     compute_widget,
     fmt,
     per_case_values,
@@ -76,5 +79,7 @@ from .engine import (  # noqa: F401
     segment_keys,
     series_values,
     target_state,
+    targets_exit_code,
+    targets_report,
     worst_state,
 )

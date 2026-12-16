@@ -504,10 +504,12 @@ class TestSimulationGroundTruth:
 # ===========================================================================
 class TestSemanticsDecisions:
 
-    def test_overlapping_intervals_give_negative_waiting(self):
-        # DECISION: when the successor starts before the predecessor
-        # completes (overlapping activities on an interval log), the
-        # waiting time is reported as negative, not clamped to zero.
+    def test_overlapping_intervals_wait_zero_and_are_counted(self):
+        # DECISION (2026-12-15, replacing "reported as negative"): when
+        # the successor starts before the predecessor completes
+        # (overlapping activities on an interval log), it has waited for
+        # nothing. The wait is 0, so that it cannot shorten the mean of
+        # the real waits, and the overlap is counted beside the statistic.
         base = pd.Timestamp("2026-01-01")
         df = pd.DataFrame([
             {"case:concept:name": "c0", "concept:name": "A",
@@ -518,7 +520,30 @@ class TestSemanticsDecisions:
              "time:timestamp": base + pd.Timedelta(minutes=40)},
         ])
         stats = compute_performance_stats(df)
-        assert stats.pairs[("A", "B")]["mean_time"] == -600.0
+        assert stats.pairs[("A", "B")]["mean_time"] == 0.0
+        assert stats.pairs[("A", "B")]["min_time"] == 0.0
+        assert stats.pair_overlaps == {("A", "B"): 1}
+
+    def test_an_overlap_does_not_shorten_the_mean_of_the_real_waits(self):
+        # Three cases: B waits 10 and 20 minutes after A, and in the third
+        # it starts 30 minutes before A ends. The mean wait is 10 minutes
+        # (0 was -30, which made it 0), and one of three overlaps.
+        base = pd.Timestamp("2026-01-01")
+        rows = []
+        for case, gap in (("c1", 10), ("c2", 20), ("c3", -30)):
+            end_a = base + pd.Timedelta(hours=1)
+            start_b = end_a + pd.Timedelta(minutes=gap)
+            rows += [
+                {"case:concept:name": case, "concept:name": "A",
+                 "start_timestamp": base, "time:timestamp": end_a},
+                {"case:concept:name": case, "concept:name": "B",
+                 "start_timestamp": start_b,
+                 "time:timestamp": end_a + pd.Timedelta(hours=2)}]
+        stats = compute_performance_stats(pd.DataFrame(rows))
+        pair = stats.pairs[("A", "B")]
+        assert pair["mean_time"] == 600.0 and pair["max_time"] == 1200.0
+        assert pair["frequency"] == 3
+        assert stats.pair_overlaps[("A", "B")] == 1
 
     def test_simultaneous_timestamps_give_zero_waiting(self):
         # DECISION: tied completion timestamps yield zero-duration
@@ -552,6 +577,66 @@ class TestSemanticsDecisions:
         assert stats.pairs[("A", "B")]["frequency"] == 1
         # c0's lone A has no successor -> no (A, ?) pair from it.
         assert stats.total_cases == 2
+
+    @staticmethod
+    def _interval(rows):
+        """``(case, activity, start_s, end_s)`` rows; a ``None`` start is
+        missing. Seconds from 2026-01-01."""
+        base = pd.Timestamp("2026-01-01")
+        return pd.DataFrame([
+            {"case:concept:name": c, "concept:name": a,
+             "start_timestamp": (pd.NaT if s is None
+                                 else base + pd.Timedelta(seconds=s)),
+             "time:timestamp": base + pd.Timedelta(seconds=e)}
+            for c, a, s, e in rows
+        ])
+
+    def test_start_after_completion_gives_no_service_sample(self):
+        # DECISION (as util.timing and the dashboards): a start after its
+        # own completion is invalid, so the event has no service time —
+        # it is not reported as a negative duration.
+        stats = compute_performance_stats(self._interval([
+            ("c0", "A", 0, 10),
+            ("c1", "A", 12, 8),
+        ]))
+        a = stats.activity["A"]
+        assert a["frequency"] == 2
+        assert a["mean_time"] == 10.0 and a["min_time"] == 10.0
+        assert a["total_time"] == 10.0
+        assert "std_time" not in a  # one valid sample
+
+    def test_activity_without_a_valid_start_has_no_service_times(self):
+        # No valid sample: no service metric at all, not a total of 0.
+        stats = compute_performance_stats(self._interval([
+            ("c0", "A", None, 10),
+            ("c0", "B", 12, 20),
+        ]))
+        assert not any(k.endswith("_time") and not k.startswith("sojourn")
+                       for k in stats.activity["A"])
+        assert stats.activity["B"]["mean_time"] == 8.0
+
+    def test_successor_without_a_valid_start_gives_no_waiting_sample(self):
+        # DECISION: waiting is completion(a) -> start(b) on an interval
+        # log; when b's start is missing or after b's completion there is
+        # no waiting sample. The pair still counts in frequency.
+        stats = compute_performance_stats(self._interval([
+            ("c0", "A", 0, 8), ("c0", "B", 25, 20),   # start after end
+            ("c1", "A", 0, 8), ("c1", "B", 10, 20),   # wait 2
+            ("c2", "A", 0, 8), ("c2", "B", None, 20),  # start missing
+        ]))
+        ab = stats.pairs[("A", "B")]
+        assert ab["frequency"] == 3 and ab["case_frequency"] == 3
+        assert ab["mean_time"] == 2.0 and ab["total_time"] == 2.0
+        assert ab["min_time"] == ab["max_time"] == 2.0
+        assert "std_time" not in ab  # one valid sample
+
+    def test_pair_without_any_waiting_sample_has_no_time_metrics(self):
+        stats = compute_performance_stats(self._interval([
+            ("c0", "A", 0, 8), ("c0", "B", None, 20),
+        ]))
+        ab = stats.pairs[("A", "B")]
+        assert ab["frequency"] == 1
+        assert not any(k.endswith("_time") for k in ab), ab
 
     def test_timezone_aware_timestamps_supported(self):
         base = pd.Timestamp("2026-01-01 00:00:00", tz="UTC")
@@ -601,6 +686,22 @@ class TestEdgeAttribution:
         assert agg["max_time"] == 200.0
         # Two pairs contribute -> median is not defined and is dropped.
         assert "median_time" not in agg
+
+    def test_multi_pair_segment_weights_the_mean_by_waiting_samples(self):
+        # A pair whose successor never had a valid start carries no time
+        # metrics; the segment's times come from the other pair only, and
+        # the frequency still adds both.
+        from pm4py_ucm.algo.performance import _aggregate_pair_stats
+        stats = compute_performance_stats(TestSemanticsDecisions._interval([
+            ("c0", "B", 0, 8), ("c0", "E", None, 20),
+            ("c1", "C", 0, 8), ("c1", "E", 10, 20),
+            ("c2", "C", 0, 8), ("c2", "E", None, 20),
+        ]))
+        agg = _aggregate_pair_stats(stats, {"B", "C"}, {"E"})
+        assert agg["frequency"] == 3
+        assert agg["mean_time"] == 2.0  # one valid sample, not 2/3
+        assert agg["total_time"] == 2.0
+        assert agg["min_time"] == agg["max_time"] == 2.0
 
     def test_single_pair_segment_keeps_median(self):
         from pm4py_ucm.algo.performance import _aggregate_pair_stats
@@ -898,16 +999,10 @@ class TestOneCaseDuration:
                     == pytest.approx(shared.to_numpy(), abs=1.0))
             assert family["mean"] == pytest.approx(shared.mean())
 
-    def test_claims_sample_agrees(self):
+    def test_claims_sample_agrees(self, claims_xes):
         """The bundled interval log the difference was measured on."""
         pm4py = pytest.importorskip("pm4py")
-        from pathlib import Path
-
-        path = (Path(__file__).resolve().parent.parent
-                / "demo" / "ClaimsPaymentLog.xes")
-        if not path.is_file():
-            pytest.skip("demo/ClaimsPaymentLog.xes is not present")
-        df = pm4py.read_xes(str(path))
+        df = pm4py.read_xes(str(claims_xes))
         shared, advisor, dash, family = self._three(df)
         day = 86400.0
         assert family["mean"] / day == pytest.approx(15.07, abs=0.005)

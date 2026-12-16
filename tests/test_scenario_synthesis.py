@@ -1534,6 +1534,132 @@ def test_synthesis_decomposed_pairs_each_loop_with_its_own_responsibility():
         "fixture must place the two loops in different maps")
 
 
+_ROOT_SEQUENCE_ONLY = {
+    "on_root_sequence": True, "on_parallel": False,
+    "on_alternative": False, "on_loop": False,
+    "max_leaves_per_map": 1000, "min_leaves_to_decompose": 3,
+    "balance_ratio": 0.0,
+}
+
+
+def _map_of_responsibility(ucm):
+    """Responsibility name -> name of the map its reference sits in."""
+    from pm4py_ucm.objects.ucm.obj import UCM
+
+    out = {}
+    for m in ucm.maps:
+        for n in m.nodes:
+            if isinstance(n, UCM.RespRef) and n.resp_def is not None:
+                out[n.resp_def.name] = m.name
+    return out
+
+
+def test_synthesis_pairs_loops_by_identity_when_a_plugin_loop_comes_first():
+    """Regression for 1d553b0, on the ordering that actually broke.
+
+    The test above puts the root-map loop first in the tree, which is
+    also the order a map-by-map walk (root first) finds the LoopForks in,
+    so the old positional pairing passed it. Here the plug-in's loop
+    (Beta) comes first in tree pre-order and the root's loop (Alpha)
+    second: positional pairing swaps them and puts each decrement in the
+    other loop's map. Checked to fail on 1d553b0^ and pass on 1d553b0.
+    """
+    tree = _seq(
+        _seq(_leaf("Pad1"), _loop(_leaf("Beta"), _tau()),
+             _leaf("Pad2"), _leaf("Pad3")),
+        _loop(_leaf("Alpha"), _tau()),
+    )
+    log = ([(f"a{i}", ["Pad1", "Beta", "Pad2", "Pad3", "Alpha"])
+            for i in range(20)]
+           + [(f"b{i}", ["Pad1", "Beta", "Beta", "Pad2", "Pad3",
+                         "Alpha", "Alpha"]) for i in range(10)])
+    ucm = pm4py_ucm.convert_to_ucm(tree, decomposition=_ROOT_SEQUENCE_ONLY)
+    assert len(ucm.maps) == 2
+    before = _map_of_responsibility(ucm)
+    assert before["Alpha"] == ucm.maps[0].name, (
+        "fixture: Alpha's loop must stay in the root map")
+    assert before["Beta"] != before["Alpha"], (
+        "fixture: Beta's loop must be in the plug-in")
+
+    _scenarios.synthesize_scenarios(ucm, tree, _clustering.cluster(log, tree))
+
+    map_of = _map_of_responsibility(ucm)
+    decrements = {}
+    for resp in ucm.responsibilities:
+        found = re.search(r"(Loop_\w+) = \1 - 1", resp.expression or "")
+        if found:
+            decrements[found.group(1)] = resp.name
+    assert set(decrements) == {"Loop_Alpha", "Loop_Beta"}, decrements
+    assert map_of[decrements["Loop_Alpha"]] == map_of["Alpha"]
+    assert map_of[decrements["Loop_Beta"]] == map_of["Beta"]
+
+
+def _tree_with_xor_only_in_a_plugin():
+    # Root-sequence decomposition extracts the 4-leaf sub-sequence, so
+    # the XOR's OR-fork lives in the plug-in and the root map has none.
+    return _seq(
+        _leaf("Start"),
+        _seq(_leaf("Pad1"), _xor(_leaf("A"), _leaf("B")),
+             _leaf("Pad2"), _leaf("Pad3")),
+    )
+
+
+def _root_map_has_no_orfork(ucm):
+    from pm4py_ucm.objects.ucm.obj import UCM
+
+    return not any(isinstance(n, UCM.OrFork) for n in ucm.maps[0].nodes)
+
+
+def test_synthesis_conditions_an_orfork_that_exists_only_in_a_plugin():
+    """Regression for 5c51bc8, on the shape that actually broke.
+
+    The two tests above decompose on alternatives, which leaves the XOR's
+    OR-fork in the root map (its branches become stubs), so a root-only
+    walk still found it. Here the root map has no OR-fork at all: the
+    old walk found 0 forks for 1 tree XOR, bailed, and emitted nothing.
+    Checked to fail on 5c51bc8^ and pass on 5c51bc8.
+    """
+    tree = _tree_with_xor_only_in_a_plugin()
+    log = ([(f"a{i}", ["Start", "Pad1", "A", "Pad2", "Pad3"]) for i in range(20)]
+           + [(f"b{i}", ["Start", "Pad1", "B", "Pad2", "Pad3"]) for i in range(15)])
+    ucm = pm4py_ucm.convert_to_ucm(tree, decomposition=_ROOT_SEQUENCE_ONLY)
+    assert len(ucm.maps) == 2
+    assert _root_map_has_no_orfork(ucm), "fixture: the XOR must be in the plug-in"
+
+    _scenarios.synthesize_scenarios(ucm, tree, _clustering.cluster(log, tree))
+    text = _jucm_exporter.serialize_to_string(ucm)
+    assert "variant_id == v1" in text
+    assert "variant_id == v2" in text
+
+
+def test_synthesis_mines_conditions_for_an_orfork_that_exists_only_in_a_plugin():
+    """Data-driven companion of the test above (5c51bc8): the mining
+    results came back empty when the only OR-fork was in a plug-in."""
+    pytest = __import__("pytest")
+    pytest.importorskip("sklearn")
+    import pandas as pd
+
+    tree = _tree_with_xor_only_in_a_plugin()
+    cases = ([(f"a{i}", "low", ["Start", "Pad1", "A", "Pad2", "Pad3"]) for i in range(20)]
+             + [(f"b{i}", "high", ["Start", "Pad1", "B", "Pad2", "Pad3"]) for i in range(15)])
+    log_df = pd.DataFrame([
+        {"case:concept:name": case_id, "concept:name": act,
+         "time:timestamp": pd.Timestamp("2026-01-01") + pd.Timedelta(j, "s"),
+         "Category": category}
+        for case_id, category, trace in cases for j, act in enumerate(trace)
+    ])
+    ucm = pm4py_ucm.convert_to_ucm(tree, decomposition=_ROOT_SEQUENCE_ONLY)
+    assert _root_map_has_no_orfork(ucm), "fixture: the XOR must be in the plug-in"
+
+    group = _scenarios.synthesize_scenarios(
+        ucm, tree, _clustering.cluster(log_df, tree),
+        condition_strategy="data-driven", log=log_df,
+    )
+    assert getattr(group, "_mining_results", None), (
+        "condition mining came back empty for a plug-in-only OR-fork")
+    assert "Category ==" in _jucm_exporter.serialize_to_string(ucm)
+
+
 def test_synthesis_decomposed_loop_into_stub_keeps_single_bound_entry():
     """When the LoopEntryGuard's bypass arc would target a Stub, the
     synthesizer must splice an OrJoin in front so the stub keeps a

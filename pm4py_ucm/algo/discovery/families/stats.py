@@ -179,6 +179,9 @@ class FamilyStats:
     has_cost: bool = False
     #: The currency label the costs are displayed with (may be empty).
     currency: str = ""
+    #: The clock every duration is measured on: ``"wall"`` or
+    #: ``"working"`` (a business calendar, issue #175 stage 2).
+    clock: str = "wall"
 
     @property
     def cell_labels(self) -> List[str]:
@@ -189,6 +192,58 @@ class FamilyStats:
             if c.label == label:
                 return c
         return None
+
+    def pair_verdict(self, a: int, b: int, *, share_tol: float = 0.05,
+                     duration_tol: float = 0.10) -> Dict[str, Any]:
+        """How alike cells ``a`` and ``b`` are, in one line.
+
+        Three plain checks: the activities each cell executes (those only
+        in one of them), the largest gap between their branch shares at any
+        OR-fork both reach (as a fraction, 0.04 = 4 points), and the ratio
+        of their median case durations (B over A; ``None`` without
+        timestamps). They are *alike* when no activity is exclusive, every
+        share is within ``share_tol`` and the medians within
+        ``duration_tol`` of each other. Returns ``{"alike", "only_a",
+        "only_b", "max_share_gap", "duration_ratio", "text"}``.
+        """
+        A, B = self.cells[a], self.cells[b]
+
+        def acts(c):
+            return {k for k, v in c.activity.items()
+                    if (v.get("frequency") or 0) > 0}
+
+        only_a = sorted(acts(A) - acts(B))
+        only_b = sorted(acts(B) - acts(A))
+        gap = 0.0
+        for ch in self.choices:
+            ca, cb = ch.counts[a], ch.counts[b]
+            if not ca or not cb or not sum(ca) or not sum(cb):
+                continue
+            ta, tb = sum(ca), sum(cb)
+            gap = max(gap, max(abs(x / ta - y / tb) for x, y in zip(ca, cb)))
+        ma, mb = A.duration.get("median"), B.duration.get("median")
+        ratio = (mb / ma) if ma and mb is not None else None
+        alike = (not only_a and not only_b and gap <= share_tol
+                 and (ratio is None or abs(ratio - 1) <= duration_tol))
+        if alike:
+            text = (f"alike: same activities, shares within ±{gap:.2f}"
+                    + (f", median duration ×{ratio:.2f}"
+                       if ratio is not None else ""))
+        else:
+            parts = []
+            if only_a:
+                parts.append(f"{len(only_a)} activit"
+                             f"{'y' if len(only_a) == 1 else 'ies'} only in A")
+            if only_b:
+                parts.append(f"{len(only_b)} activit"
+                             f"{'y' if len(only_b) == 1 else 'ies'} only in B")
+            if gap > share_tol:
+                parts.append(f"choice shares differ by up to {gap:.2f}")
+            if ratio is not None and abs(ratio - 1) > duration_tol:
+                parts.append(f"median duration ×{ratio:.2f}")
+            text = "differ: " + "; ".join(parts)
+        return {"alike": alike, "only_a": only_a, "only_b": only_b,
+                "max_share_gap": gap, "duration_ratio": ratio, "text": text}
 
     # ------------------------------------------------------------------
     # pandas views (for the Streamlit Compare tab and notebooks)
@@ -292,6 +347,7 @@ class FamilyStats:
             "hasTimestamps": self.has_timestamps,
             "hasCost": self.has_cost,
             "currency": self.currency,
+            "clock": self.clock,
             "totalCases": self.total_cases,
             "coveredCases": self.covered_cases,
             "droppedCases": self.dropped_cases,
@@ -393,6 +449,7 @@ def _process_level(
     activity_col: str,
     timestamp_col: str,
     start_timestamp_col: str,
+    calendar=None,
 ) -> Tuple[Dict[str, float], Dict[str, float], int, int]:
     """``(events_per_case, duration, n_events, n_activities)`` for one
     cell's sub-log. ``duration`` includes the **total** (summed) case
@@ -410,7 +467,7 @@ def _process_level(
         from ....util.timing import case_durations
         duration = _duration_stats(case_durations(
             cell_df, case_id_col, timestamp_col, start_timestamp_col,
-            case=cell_df[case_id_col].astype(str)))
+            case=cell_df[case_id_col].astype(str), calendar=calendar))
     return events_per_case, duration, n_events, n_activities
 
 
@@ -590,8 +647,13 @@ def compute_family_stats(
     progress_callback=None,
     cost_columns=None,
     currency: str = "",
+    calendar=None,
 ) -> FamilyStats:
     """Compute :class:`FamilyStats` for a mined family.
+
+    ``calendar`` (a :class:`~pm4py_ucm.util.timing.BusinessCalendar` or
+    its dict) measures every duration in working time
+    (:attr:`FamilyStats.clock` ``"working"``).
 
     ``cost_columns`` (the log's cost columns, see
     :mod:`pm4py_ucm.algo.cost`) adds each cell's cost per case
@@ -621,6 +683,8 @@ def compute_family_stats(
     from .assembly import _VariationPoint, _merge_variants
     from .scenarios import _configured_tree
 
+    from ....util.timing import calendar_from
+    calendar = calendar_from(calendar)
     df = family.log_df
     has_timestamps = timestamp_col in df.columns
     has_intervals = has_timestamps and start_timestamp_col in df.columns
@@ -647,7 +711,7 @@ def compute_family_stats(
 
         events_per_case, duration, n_events, n_activities = _process_level(
             cell_df, case_id_col, activity_col,
-            timestamp_col, start_timestamp_col,
+            timestamp_col, start_timestamp_col, calendar=calendar,
         )
         cell_cost: Dict[str, float] = {}
         if cost_columns:
@@ -669,6 +733,7 @@ def compute_family_stats(
                 timestamp_col=timestamp_col,
                 start_timestamp_col=start_timestamp_col,
                 cost_columns=cost_columns or None,
+                calendar=calendar,
             )
             activity_stats = {
                 act: dict(entry) for act, entry in perf.activity.items()
@@ -811,4 +876,5 @@ def compute_family_stats(
             (tuple(v.label for v in values), n)
             for values, n in family.skipped_cells
         ],
+        clock="working" if calendar is not None else "wall",
     )

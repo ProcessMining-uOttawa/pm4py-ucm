@@ -7,6 +7,1768 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-16
+
+**The release of web app V7.** 0.10.0 is everything since 0.9.7: this
+section and the seven release candidates below it (rc1 to rc7, each a
+GitHub pre-release, none on PyPI). The main app at
+`pm4py-ucm.streamlit.app` now serves V7.
+
+**Before upgrading from 0.9.7**, what a user will notice:
+
+- **A new web app.** A view bar (Model, Scenarios, Family, Organisation,
+  Dashboards; Next steps and the Tutorial) and a rail of windows that
+  apply when asked (*Open…*, *Save…*, *Log columns & costs…*, *Cost
+  model…*, *Business calendar…*, *Filter the log…*, *Performance
+  overlay…*) replace V6's sidebar. BPMN is the default notation. V6 and
+  the older apps stay in `web/` but are deprecated.
+- **Projects saved by the 0.9 app are not opened**: open the log again
+  and set it up (the app says so). Projects saved by a 0.10 release
+  candidate open.
+- **Some numbers change**, each written up in its section: a wait is
+  never negative (an overlap counts as 0), the working clock counts
+  elapsed time across daylight-saving changes, table logs keep case ids
+  as written, and opening a project resets what it leaves out. The
+  *Before upgrading* notes of rc3 to rc7 list the rest.
+- **New since 0.9.7**, in short: costs from a cost model and a business
+  calendar with a working clock, an authorisation check, a data-quality
+  report, the hand-over of work drawn on the model, mined conditions in
+  plain language, Next steps, an in-app tutorial with a share card,
+  wide tables (one row per case), and a privacy step that pseudonymises
+  a log before it is shared.
+
+What follows was added since rc7.
+
+### Added — a data-quality report when a log is opened (#348)
+
+- **Data quality, under the log's card.** What reading the log did to it,
+  one line per note with its count: rows left out for want of a case id,
+  an activity or a readable timestamp; case ids kept as text; timestamps
+  in several time zones; dates such as 03/06/2024 read month-first or
+  day-first; starts after their completion or missing; fractions of a
+  second; columns read under the standard names, and file columns of a
+  standard name that the mapping drops or replaces. Then what the log
+  holds: rows that repeat an earlier row exactly, an activity's start
+  recorded as a row of its own beside a completion of the same activity
+  in the same case (a start with no such completion is said apart, with
+  nothing offered to merge it), back-to-back repeats, overlapping
+  activities, and events without a performer when a performer attribute
+  is chosen (several attributes separated by commas, as in the
+  performer setting, so a column named `Assigned To` is one). The expander opens the first time a log is opened in the
+  session and stays available afterwards; with nothing to report it says
+  the log was read as is (requested by a user of a release candidate).
+  Where a filter is the remedy, the note has the button of the Next steps
+  card that applies it; *Keep complete cases* and *Merge near-duplicate
+  activities* follow the notes when they apply. The counts are taken
+  while the log is read, on the whole log, and cached with it.
+- **`pm4py_ucm.profile_table`, `pm4py_ucm.data_quality_report` and
+  `pm4py_ucm.format_data_quality`**: the same report in Python. The
+  exported pipeline prints it after reading the log (`read_log(...,
+  report=[...])`), and its notebook shows it under *Load the event log*.
+  Without `report` it skips the raw profile: the report costs about a
+  third more time to read a log with long, mostly unique timestamps
+  (`tools/benchmark.py --quality`, and its new `long-stamps` shape). The
+  tutorial notebook has an exercise on it.
+
+### Fixed — the exported pipeline reads timestamps as the app does
+
+- **A table whose timestamps pm4py cannot parse in one go** (time zones
+  mixed, or day-first stamps with fractions of a second) made the
+  exported pipeline stop with "the dataframe should (at least) contain a
+  column of type date", where the app read it. The pipeline now parses
+  such a column as the app does, and leaves out the rows whose time
+  cannot be read.
+- **One policy for both readers** (`pm4py_ucm.util.timestamps`), from a
+  review of the above: the pipeline dropped every stamp it could not
+  read, where the app refuses a column in which fewer than half of the
+  values read as dates, so a rerun on a changed file could quietly
+  analyse a third of its events; it now refuses the mapping, naming the
+  column, as the app does, for the start column too. The app, with
+  *Day-first dates* ticked, read **numeric** stamps (epochs, Excel serial
+  days) as text and lost them all; day-first now changes ambiguous text
+  dates only. With day-first ticked the app also kept a column where
+  most stamps did not read; it is refused like any other. Both readers
+  give the same events and notes on every pair of eight kinds of stamp
+  (`tests/test_csv_timestamp_mapping.py`).
+- **The hand-over network read a performer attribute with a space in its
+  name** (`Assigned To`) as two missing attributes and found no
+  performers. Attributes are separated by commas, as in the app's
+  performer setting; a whitespace-separated list still reads when its
+  names are columns of the log.
+
+### Changed — a wait is never negative
+
+- **When two activities overlap in a case, the wait between them is 0.**
+  On a log with start timestamps, an activity that started before the one
+  before it had ended used to have a *negative* waiting time, kept on
+  purpose as information. Averaged with real waits it made a delay look
+  shorter than it is, and nothing said why (reported by a user of a
+  release candidate). Such a wait now counts as 0, everywhere a wait is
+  measured: the model's edge waits, the hand-over network's delays, and
+  the dashboards' waiting time, in the app and in the exported script.
+  The information is kept as a count: `PerformanceStats.pair_overlaps`,
+  `HandoverEdge.overlaps` and `HandoverNetwork.overlaps`; the
+  Organisation view says how many hand-offs overlap, and Next steps has
+  a card, *Activities overlap in a case*, under the Model view. Order is
+  unchanged: of two overlapping activities the one that ends first comes
+  first. **Figures change** for logs with overlaps: means and totals of
+  waits go up, minima are 0 at least. `docs/metrics.md` is updated.
+  What overlaps is read from the two instants, whatever clock the delay
+  is counted on (a calendar closed that day gave both the same working
+  second, and the overlap was not counted). An event **without a usable
+  start** gives no wait: the hand-over network measured to its completion
+  instead, or took a start later than its own end, and reported a delay
+  that was never observed; the hand-off is still counted. A mean wait is
+  over every transition measured, overlaps included as 0. A saved
+  dashboard or a target on waiting time is computed with the new rule
+  from this version on; a page exported earlier keeps the old one.
+- **Next steps says when a repeat is probably a duplicate row.** The
+  card *Collapse repeated events* now also shows under the Model view,
+  where the self-loop is seen, and says how many of the repeats carry
+  the same time as the event before them (a row written twice, or a
+  start row and an end row), which is not rework.
+
+### Added — the mined conditions in plain language (#351)
+
+- The **Conditions** tab of the Scenarios view says each guard mined per
+  OR-fork as a sentence: `Amount > 500000 && Channel == Web` reads *when
+  the Amount is above 5,000.00 and the channel is Web*. Names are the
+  log's (without `case:`), numbers are at their own scale (an amount
+  with cents is mined as a whole number a hundred times larger), values
+  are as written before they were made model identifiers; ranges, lists
+  of values and negations have phrasings of their own. A switch goes
+  back to the formula, and `condition_mining.csv` carries both (new
+  column `in_words`). A deterministic rendering, no language model.
+  A condition on the variant (`variant_id == v3`) is said not to be a
+  rule about the case's data. The sentence is not written into the
+  `.jucm`.
+
+### Fixed
+
+- **A dashboard widget saved wider than the grid squeezed the others to
+  slivers.** On a page narrow enough for the two-column grid (the
+  dashboards frame is narrower than 900 px in a 1280 px window), a widget
+  saved four columns wide, as the suggested heatmaps are, made the grid
+  add columns and left the real ones a few pixels wide: the suggested
+  *Bottlenecks* dashboard showed three of its numbers as slivers. A
+  widget's width is now capped at the grid's columns, and follows the
+  page across the breakpoint.
+- **A saved project's cost overlay came back without its cost
+  metrics.** Opening a project draws the page once before the log is
+  read, and in that run the rail saw no cost columns and dropped the
+  cost metrics from the overlay for good. They are now judged once the
+  log is read. Found while making the 0.10.0 screenshots.
+- **A blank performer was a name in discovery and hand-over.** A role
+  or resource that is empty or only spaces is now missing everywhere, as
+  the authorisation check, the costs and the privacy step already read
+  it: the mined model no longer has a component named with spaces, the
+  hand-over network falls back to the next performer attribute, the
+  data-quality report counts the event as having no performer, and a
+  missing value in a list of traces no longer raises.
+- **A log opened after a protected one took its rates and calendar
+  along.** The cost model and the business calendar belong to the
+  session and name people. Opening the exported filtered log in the same
+  session, as the Save window advises, gave the next project the first
+  one's rates and shifts, with every original name. After a protected
+  log they are no longer carried over, and the page says so. Without the
+  privacy step, settings follow from one log to the next as before.
+  Found by a recheck of the release fixes.
+- **A dashboard made on the original log could report on the wrong
+  person once the privacy step was on.** Dashboards were kept per file,
+  whatever the filter: a saved filter for a performer really named
+  *Resource 1* selected, on the protected data, the cases of whoever had
+  been given that pseudonym, with a plausible figure and no sign of it;
+  and exported pages carried the names typed on the original log.
+  **The protected data now has its own set of dashboards.** With the
+  step on, the view opens on a new set and says so; yours are kept and
+  come back when the step is off. A project opened with the step on
+  restores only dashboards that were saved from that same protected
+  data. **A definition file loaded in the page (*Load definition*) is
+  checked the same way**: on protected data it loads only if it was
+  saved on that same protected data, and a definition from the original
+  log, an older file, or another mapping leaves the dashboard as it was
+  and says why (it reported a successful load, then selected River's
+  cases for a filter on *Resource 1*). Without the privacy step,
+  definitions load on any log as before. Found by three rechecks of the
+  release fixes (#353).
+- **A dashboard date filter missed cases before 1970 or after 2106**: a
+  case's start was kept in a form that wraps around outside those years.
+- **A start a fraction of a second after its own end** (a rounding in
+  the source system) was taken as valid by the dashboards, which count
+  in whole seconds: the event then showed a service time of 0 and a wait
+  as long as the gap before it. It is checked before rounding, as the
+  model and the hand-over network already did.
+- The hand-over network is computed about as fast as before the change
+  of the waits (the comparison of instants was made per event through
+  pandas; it is on plain arrays).
+- **A protected bundle could still name people** (a release review of
+  15 December 2026; reproduced with made-up data, in one session):
+  - a dashboard's filter kept a performer's real name in the bundle's
+    project file, beside a log that no longer had it. **A protected
+    bundle now carries no dashboard**; the Save window says so before
+    the download, and yours stay in your browser;
+  - a rate or a shift assignment for someone who is not in the log was
+    written as it was. Such entries are left out, and counted in the
+    Save window.
+  The Save window and `docs/privacy.md` now also say what the step is
+  for: it protects the log a bundle carries and the settings that name
+  its people; to work on protected data, export the filtered log and
+  open that file.
+- **The filtered log prepared in Save… could be another mapping's.**
+  With the same file opened twice under two column mappings in one
+  session, the second opening was offered the XES and CSV prepared for
+  the first, in which a column since chosen as the case id was an
+  ordinary attribute, unprotected. The files are prepared again for each
+  mapping.
+- **A project opened after another on the same log could keep the first
+  one's family.** A project that restricts a family to some values
+  followed by one that names none mined the first one's values; another
+  attribute was saved as the first one's. Taking another log left the
+  previous family's attribute and values to be saved with it.
+- **The same content under another file name** kept the first name, in
+  the project and as the default name of what Save writes.
+- `pm4py_ucm.pseudonymise` no longer fails on a categorical column cut
+  down to some of its rows, nor on binning a nullable number column that
+  holds one value.
+- **Tutorial:** a mission played again keeps the day it was first
+  completed; loading an older progress file no longer changes the
+  summary's dates.
+- **A log opened again in the same session lost its costs, and could
+  be given a performer it does not have.** After a second log, going
+  back to the first left its cost columns out (the Model view showed no
+  cost) and kept the second log's performer attribute, even when the
+  first log has no such attribute. A log taken again is now given its
+  first choices again; what a project sets still comes after. Found by
+  a review of #339–#341; older than those changes.
+- **A rename mapping file's header.** The Rename window says a header
+  line is skipped. `original,new` was read as a mapping, so an activity
+  named *original* was renamed; and every line whose first name was
+  *Old* was dropped, a real one included. The first line is skipped when
+  it is `original,new` or `old,new` (in any case), and nothing else is.
+- **The Business calendar window did not open on a log dated before
+  1900 or after 2100**: the holidays' year boxes stopped the whole
+  window, the working week with it. The boxes offer the years the log
+  shares with 1900–2100, and the window says so.
+- The Business calendar and Cost model windows no longer keep the
+  tables of their earlier openings in the session.
+- **A family mined again could be drawn as the one before.** With
+  traversal figures on the model, a family mined with the replay and
+  then again with the replay dropped showed the first family's grid: the
+  two had the same identity for the kept drawings. The replay is part of
+  it now. Found by a review of #334–#336; older than those changes.
+- **The session report could show a family's old costs and times.** A
+  family mined with a cost column, or on the clock's time, stayed in the
+  Dashboards' session report after the column was removed or the working
+  clock switched on. Such a family is now set aside until it is mined
+  again, as after any other change to what it is mined from.
+- **A family from the project opened before.** Opening another project
+  on the same log, one that defines no family, left the first project's
+  family in the Dashboards' session report. A project now starts without
+  one, and mines its own.
+- **The family's report inside the session report had no currency.**
+- The Model view, the Scenarios view after a synthesis and the Family
+  view's Compare tab now draw a log that has no name.
+
+- **The Dashboards page could show the figures of a table it was not
+  built from.** The page is kept between runs, and what identified it
+  left out part of what its figures depend on. The same file opened
+  under another name showed the first name, in another person's session
+  too on a shared server; a change of currency, or of the column a time
+  is read from, left the earlier figures on the page while everything
+  else in the app had moved on. Found by a review of #333; present since
+  the dashboards.
+- **A widget pinned to a dashboard could be created in the next
+  project.** A pin made in the Model or the Organisation view waited for
+  the Dashboards page, and went on waiting when another log or project
+  was opened, whose dashboards then gained the widget. It is dropped
+  when another log is accepted and when a project is opened. Found by
+  the same review.
+- **A time window could be applied with the mode chosen before.** In
+  **Filter the log…**, *Time*: after a range was set and then removed
+  (*Whole log*, or the two dates put back by hand), a mode picked next
+  was shown as chosen, but the next range took the earlier mode. A
+  window meant as *First event in the window* could be applied as
+  *Touching the window*, and keep cases that started before it. The
+  mode shown is now the mode applied. Found by a review of #327–#331;
+  present since the window (0.10.0a2).
+- **Next steps under the Model view: *Decomposition…* stopped on an
+  error.** The card's button raised a Streamlit exception and no window
+  opened. The cards under a view's title now act before the page is
+  drawn again. Found by the same review; present since those panels
+  (0.10.0a2).
+- **Dates entered in the wrong order** (a *To* before the *From*) were
+  read as the range between them, while the two boxes and the chart went
+  on showing them crossed. The boxes now show the range used.
+- **The day a case starts on could be missing from the Time tab.** With
+  start timestamps, an activity begun late one day and completed the
+  next made the case start a day before the earliest date offered; on a
+  log of one such day the tab said there was no window to choose.
+- **Enter on a performer of the hand-over network did nothing.** A
+  click highlighted the performer's hand-offs, the keyboard did not: the
+  viewer read the pointer's position, which a key press has not.
+- **A Filters draft could outlive its window.** A Next steps card that
+  opened another window from inside **Filter the log…** left the
+  unapplied changes in the session, where they stayed when another log
+  was opened (they were never applied to it). They are dropped, as the
+  window says, and so is any draft when another log opens.
+- The Organisation view's *Rates & calendar* tab said holidays and
+  calendars per role were to come; it now points to **Business
+  calendar…**. The hand-over network is announced under its own name
+  rather than as "Process model diagram".
+
+- **Opening another log could stop the app on an error.** With a
+  business calendar on *Working time* and the Privacy step on, choosing
+  another log or project in **Open…** left the page on
+  `KeyError: log_bytes`. Found by the browser journeys once a mission set
+  a calendar; present since calendars met the Privacy step (0.10.0rc3).
+- **The case file *Who waits for whom?* could not ask its first
+  question.** Started before the Organisation view had been opened, it
+  detected the view and then said *The app cannot ask this on the log as
+  it is now*, leaving only Skip, until something else ran the app again.
+  The question is now asked as soon as the view opens. Reported by the
+  maintainer; present since the tutorial (0.10.0rc7).
+- **A reset of the tutorial's progress could come back.** With the app
+  open in two tabs of one browser, progress reset in one tab could be
+  written back by that same tab after the other tab had drawn its page.
+  The browser's copy is no longer overwritten by a page drawn before the
+  reset. Found by a review of #322; present since the tutorial
+  (0.10.0rc7).
+- **Continue in the Tutorial window started the mission again.** The
+  answers already given to a case file were forgotten and the activity
+  log gained a second opening; for the dashboard mission the count of
+  dashboards was taken again. Continue now carries on. A mission's own
+  tile in the list still starts it again. Found by the same review;
+  present since 0.10.0rc7.
+- **The split advisor's suggestion was reported for the wrong log.** After
+  the advisor had run on one log, opening another log in the same session
+  left Next steps saying *The advisor ran: …* with the first log's
+  attribute, and the tutorial's case file *One process or several?*
+  accepted that attribute as the answer, even on a log that has no such
+  attribute. The suggestion is now kept with what it ran on (the filter,
+  the log and its column mapping) and is said only for that; a window
+  opened in the run that opens another log no longer shows the last log's
+  panel. The Split window's own panel says what the advisor has just
+  found: it used to show the result of the run before, so the first
+  opening still said *Ask the split advisor*, and an opening after a
+  filter changed named the earlier attribute. Found by reviews of #318
+  and #320; present since Next steps (0.10.0a2).
+
+### Added
+
+- **One hand-over shown on the model** (#350, from a user's feedback on a
+  release candidate). The Organisation view's *Hand-over network* tab
+  has a picker of the pairs of performers, most hand-offs first, and a
+  button *Show on the model*: the Model view then draws the activities
+  handing over and receiving, and the arcs between them, in dark orange,
+  with the number of hand-offs on each arc, and dims the rest. A chip
+  above the diagram says what is shown, with *Clear*. On a model cut into
+  several maps each map shows its part and the stubs leading to one stay
+  in view; there is no count on the stubs. The heat-map is off while a
+  hand-over is shown. The highlight is in the on-screen SVG and its SVG
+  download; the PNG and BPMN downloads and the dashboards draw the plain
+  model. Each arc's number is the hand-offs that walk it; one walking
+  several arcs is counted on each, so the chip's total is not their sum.
+  It is dropped when another log is opened, and with a note when the pair
+  is no longer in the network after a filter change. A name is not an
+  identity (with the privacy step on, *Resource 1* is a pseudonym, and
+  the original log may hold someone so named): the selection and the
+  picker are bound to the data's identities (the log, its sheet and
+  column mapping, the privacy step's settings, the performer attribute),
+  and a change of any of them, the privacy step turned on or off
+  included, clears the hand-over with a note inviting a fresh choice;
+  ordinary filters keep it. The picker's choices are the pairs
+  themselves, so a name holding the arrow cannot merge two (Codex's
+  review). It is not saved in a project. In the library:
+  `pm4py_ucm.algo.performance.pairs_on_model` (which arcs and activities
+  some activity pairs run on) and `model_to_svg(highlight_pairs=…)`.
+
+- **Share a completed tutorial on LinkedIn or Bluesky** (#346). Once
+  every mission of the catalogue is done, *My journey* offers an image to
+  download (a PNG of 1200 × 630 pixels: the journey with every mission
+  ticked, the seven badges, the version, the day of completion in the
+  browser's time zone, the number of missions, and the addresses of the
+  hosted app and of the repository), two buttons that open Bluesky's and
+  LinkedIn's own compose pages in a new tab, and a longer text to copy
+  for LinkedIn and any other network. The image (with the app's logo)
+  says the tutorial was *completed* and carries no name. Bluesky gets a
+  short text within its 300 characters (a free, open-source process
+  mining tool; Use Case Maps or BPMN models; scenarios, costs and
+  hand-overs) and both addresses; LinkedIn takes only an address, the
+  repository's (a better preview than the hosted app's), and the longer
+  text, which lists what sets the tool apart, is pasted. Neither site
+  attaches an image from a link: the text beside the buttons says to
+  attach the downloaded one. The image is made in the browser; the app
+  posts nothing and sends nothing. A mission added in a later version
+  hides the section until it is done too.
+- **A seventh case file in the tutorial, *Working days or calendar
+  days?***: put the durations on a business calendar, work out the
+  working hours of a step that spans a weekend, and read what the slowest
+  activity takes on the working clock. The *Detective* badge now asks for
+  seven case files. A trial for the first checkpoint of #305: what adding
+  a mission costs.
+- **An authorisation check: who may do what, against who did it** (#349,
+  from a user's feedback). Say which roles, or which named people, may
+  perform each activity, and every event performed by someone else is
+  flagged. The Organisation view has a new tab, *Authorisation*: how many
+  events and cases break a permission, tables per activity, role,
+  resource and case, and the violating events (with a CSV). The
+  *Authorisation…* window edits the table, a row per role or person with
+  a **Permitted** box and the read-only **share** of the activity's
+  events it performs; *Suggest* lists every pair the log holds, ticked
+  when the share reaches 5 % (or another threshold) and unticked below,
+  so the rare ones show as violations, the exceptions the table lists
+  (the preview counts them, and the activities not checked). The table
+  saves or loads as a CSV (`activity,kind,name,permitted`; a CSV without
+  `permitted` permits every row). The rules: an event is permitted when
+  its role, or its resource, has a ticked row for its activity; every
+  activity in the table is checked, ticked or not, and one with no ticked
+  row flags every event with a role; an activity not in the table is not
+  checked; an event with no role (and no ticked row for its resource) is
+  *undetermined*, not a violation, and a result with nothing judged says
+  so rather than show a success; a person with several roles is judged by
+  the role on each event; activities are compared exactly as written. The
+  permissions are saved in the project with the list of checked
+  activities. Behind the privacy step a name on a protected column is
+  translated only through the mapping, by its typed value: a permission
+  for someone the log does not hold matches no one (it cannot grant
+  whoever got that pseudonym) and is never written out; in a protected
+  bundle it is left out, its activity stays checked, and both the Save
+  window and the recipient are told. A role or resource column the step
+  is asked to hide counts as protected even when the log lacks it, and a
+  blank or space-only role or resource is missing (undetermined, no
+  pseudonym). The `permitted` column takes true/false words, 1 or 0;
+  any other number is refused with its line. The Organisation view keeps
+  its open tab, so Apply in the window comes back to *Authorisation*. The exported script carries them as
+  `PERMISSIONS` and prints the check. In the library: `Permissions`,
+  `suggest_permissions`, `performer_shares` and `check_authorisation`
+  (`docs/metrics.md` §12). Not yet: a mark on the model's activities, a
+  dashboard metric, and separation of duties.
+
+### Added — for maintainers
+
+- **The screenshots are made by a script** (`tools/screenshots.py`,
+  `docs/screenshots.md`): twelve shots of the app at 2560 × 1600, each
+  from a bundled sample or a project the script builds, for the READMEs,
+  the start page's gallery and the docs pages. They are new for 0.10.0,
+  BPMN first, with new ones for the time-window filter, costs, Next
+  steps, the exported notebook and the tutorial. The start page's
+  gallery moved to `ucm_app/constants.py`.
+- **The documentation describes 0.10.0**: both READMEs (the view bar,
+  the rail, the windows, the directory trees), the tests' guide
+  (generated by `tests/gen_readme.py`), the session keys, a new
+  `docs/maintaining.md` (how to add a mission, an exercise, a capability,
+  a Next steps rule or tip, and how to remake the screenshots), the
+  architecture page and the GRL goal model.
+- **`web/streamlit_app.py` runs V7**, the cut-over's switch of the main
+  deployment; V6 is deprecated like the older apps.
+
+- **The curriculum covers everything** (#310): every mission and every
+  notebook exercise is in a topic (17 topics), and a register,
+  `curriculum/capabilities.toml`, gives each of 59 capabilities a
+  teaching disposition: in the app, in a notebook, in both, in a
+  document, deferred or of no educational impact. A Next steps card or a
+  view feature that no capability names fails the suite. The index is
+  `docs/curriculum_topics.md`; a pull-request template asks what a change
+  does for a learner.
+
+- **A curriculum catalogue**, `curriculum/topics.toml`: topics that link
+  the in-app missions and the notebook exercises teaching the same
+  subject, so that a change to one is a reason to look at the other. A
+  pilot with one topic, *Hand-over of work*; `tools/curriculum.py --check`
+  and the suite report a link that no longer points at anything, and say
+  what to fix. Nothing in the app or the library reads it
+  (`docs/curriculum.md`, #307).
+
+### Changed — inside the web app, nothing visible (#305)
+
+- The facts the tutorial's missions read are a function of their own,
+  `ucm_app.tutorial.facts`, with named inputs; the app script keeps what a
+  run records (the view shown, the dashboard mission's baseline) as
+  separate steps. `docs/tutorial.md` gains the order of a run and the
+  start of a table of session keys and their owners (#306).
+- The facts the Next steps rules read are `ucm_app.guide.facts`, with
+  named inputs. The app script says what it holds once per run, in a
+  record (`guide.Run`), and neither Next steps nor the tutorial reads
+  the script's global variables any more (#317).
+- The tutorial's module is five: the catalogue, the facts, the engine,
+  the progress file and what is shown of a learner's progress.
+  `from ucm_app import tutorial` reaches everything as before. A mission's
+  "why it matters" text and the tips that lead to it are part of its
+  entry (#308).
+- The SVG viewer's page and the app's style sheet are files
+  (`web/ucm_app/assets/`), read when they change, and `app.py` is 590
+  lines shorter (11,338). `tests/test_app_size.py` holds what the plan
+  has gained: a ceiling on the script's length, no new `globals()`, a
+  list of the functions over 150 lines, no module importing the script,
+  no session state in a module variable, and no new test reading the
+  rebuilt source (#311).
+- The interface of Next steps (its window, the panel under each view and
+  in each window, a card's button) is `ucm_app/guide_ui.py`, the first
+  step of #312: every window ends with that panel, so it had to leave
+  the script before the windows can. `app.py` is 11,158 lines.
+- The Filter the log… window is `ucm_app/filterwin_ui.py`, beside its
+  logic (#312); `app.py` is 9,945 lines. The session's keys and their
+  owners are one page, `docs/session_keys.md`, which says of each value
+  what it is about.
+- The Organisation view is `ucm_app/organisation_ui.py`, the first view
+  to leave the script (#313): it is handed what it needs in a record and
+  imports without the app. The model viewer's function moved to `ui.py`.
+  `app.py` is 9,538 lines. The open log and the filter in force, which
+  every view needs, are one small record (`inputs.OpenLog`) that the
+  facts' record and the view's record both hold.
+- The Dashboards view is `ucm_app/dashboards_ui.py`, with its four
+  cached functions: the first view that was part of the script's body
+  rather than a function. It returns the fact table its page was built
+  from, which the script keeps under the name it had. `app.py` is 9,201
+  lines (#313).
+- The Scenarios view is `ucm_app/scenarios_ui.py`, with the synthesis,
+  the simulation and their cached helpers, which nothing else used.
+  `app.py` is 8,304 lines (#313).
+- The Model view is `ucm_app/model_ui.py`: the counts, the notes on the
+  replay, the toolbar, the diagram and its downloads. The mining stays
+  in the script, since every view reads its result. The heat-map
+  palettes' names are in `ui.py`. `app.py` is 7,910 lines (#313).
+- The Family view is `ucm_app/family_ui.py`, with the family's mining,
+  its renderings, its report and their cached helpers. With it every
+  view is a module that is handed what it needs: `app.py` is 6,108
+  lines, less than half of what it was at 0.10.0rc7 (#313).
+- Four windows left the script, each to a module of its own beside its
+  logic: Performance overlay… (`overlay_ui.py`), Custom decomposition
+  (`decomp_ui.py`), Rename activities… (`rename_ui.py`) and Split by
+  attribute… (`split_ui.py`). None read anything of the script: they
+  already took what they needed as arguments. `app.py` is 5,503 lines
+  (#312).
+- So did the three larger ones: Log columns & costs… with the column
+  and wide-table mappers (`columns_ui.py`), Cost model…
+  (`costmodel_ui.py`) and Business calendar… (`calendar_ui.py`).
+  `app.py` is 4,063 lines. The Open… and Save… windows wait for #314.
+- The rail (the sidebar) is `ucm_app/rail_ui.py`: it reads a run's
+  settings from their widgets and returns them, with the three places
+  the script fills later, in one record. `app.py` is 3,564 lines (#313).
+- Small things from the reviews of those changes (#338): the attributes
+  a log can be split on are found by a function of `logdata.py`, which
+  Next steps, the log's card and the Family view share; Pillow's pixel
+  limit is raised in one module; tests hold that the synthesis is handed
+  the decomposition in force and that a pin does not follow to another
+  log.
+- What a mined family is mined from is said once
+  (`ucm_app/family_id.py`): the guard that sets a stale family aside on
+  every view and the Family view's own fingerprint are derived from the
+  same record, where each had its own list and each lacked an input the
+  other had. A parameter added to the mining fails a test until it is in
+  that record (#337).
+- The Family view is cut into one function per tab: Cells, Compare and
+  Report are each handed a record of what they read (the open log and
+  the view's settings), their code unchanged. The view itself draws the
+  title, the attribute row and the tabs. A test goes from one tab to the
+  next and back on one mined family (#337).
+- Opening and saving left the script (#314): the Open… and Save…
+  windows with their steps and the export check (`projects_ui.py`),
+  taking a log into the session (`projects_log.py`), and applying a
+  project (`projects_restore.py`). The guarded imports of `sessions` and
+  of the two browser bridges are `bridges.py`. `web/sessions` is as it
+  was, without Streamlit. `app.py` is 2,218 lines.
+- Leftovers and suggestions from the reviews (#315, in part): the
+  dashboards' page is keyed on one record of every input of its table
+  (`dashboards_ui.TableKey`), held to that function's parameters by a
+  test; the rail's returned record is typed and the rail opens the Open
+  window itself; a tutorial helper that nothing called is gone; and
+  `docs/session_keys.md` gains the rail, the calendar and cost model
+  windows, and opening, saving and restoring.
+- The tutorial's interface (the button, the strip, the window, the
+  invitation and the tick) left the app script for
+  `ucm_app/tutorial_ui.py`; the script hands it what it needs in a small
+  record. `app.py` is about 700 lines shorter (#309).
+
+## [0.10.0rc7] — 2026-12-13 (release candidate)
+
+The seventh release candidate of 0.10, a pre-release on `next`: rc6 plus
+the launcher fix for the deployed app (#292) and the in-app tutorial
+(#293, PR #303).
+
+### Added — a tutorial inside the web app (#293)
+
+- **Tutorial**, a purple button beside Next steps and a card on the start
+  page: 18 short missions over the six stages of the journey and six
+  case files, all on the insurance claims sample. A running mission shows
+  in a strip above the view, with what the app has detected and a
+  question with predefined answers; the right answer is computed from the
+  log, by the function the Performance overlay uses. Nothing forces the
+  tutorial, and it is separate from Next steps (#294 to #298).
+- **My journey**: the tutorial drawn as a Use Case Map, and seven badges
+  (#299).
+- **Progress file**, to carry progress to another browser or a later
+  visit; a readable **summary**; and an **activity log** (CSV) of
+  timestamped events that opens as an event log (#300, #301).
+- **Progress is kept** in the browser (it survives a page reload), and in
+  a saved project when *Include my tutorial progress* is ticked in Save…
+  (off by default: it names a learner). *Reset my progress…* forgets it
+  in both the session and the browser. A project's progress is taken only
+  by a session that has none, or by the learner who saved it (#299).
+- **Kind feedback**: a wrong answer gets a clue and another go; a
+  completed mission is congratulated, with what the app saw, what was
+  answered, why the feature matters and the badge earned.
+- Review of the tutorial before the release (2026-12-12), all fixed:
+  the count of fitting cases was wrong once infrequent paths had dropped
+  cases (it mixed the log's count with the replay's); a mission never
+  replaces an open log by itself any more, and counts only on the sample
+  itself; a load or a reset in the window is written to the browser at
+  once (and a bridge left behind cannot write old progress back), and
+  a file left in the uploader is not loaded again after a
+  reset; *Pseudonymise the performers* wants the performers hidden, not
+  only the case IDs; an answer is asked again when the log changed under
+  it; two identical attempts in one second stay two through a merge. The
+  mission on start and end activities, which changed nothing on this
+  log, gives way to **Keep the main variants**.
+- Recheck (same day), all fixed: a Save window opened again after a save
+  with *Include my tutorial progress* ticked showed the box clear and
+  still put the progress in its first download; *Save the project*
+  counted a project that was opened; a wrong answer could become right
+  when the log changed; *Keep the main variants* took any variant filter;
+  *Start a dashboard* completed on a dashboard made earlier (it wants
+  one more); a loaded name was lost; a badge was announced again on a
+  replay; the Compare stage had no badge (**Comparer**). The family
+  question names the attribute ("Which product group's cases…"). The
+  case file *The claims that do not fit* sends to the Model view, where
+  its answer is, and the Scenarios mission no longer promises the cases
+  that do not fit.
+
+- Second recheck: a reset made in one tab was undone by another tab of
+  the same browser that still held the progress (the tabs now agree on
+  the last reset); the family question read "product_group group's" on
+  the claims sample.
+
+### Changed — Next steps: the cases that do not fit
+
+- The card *Look at the cases that do not fit* sent to the Scenarios
+  view, which only counts those cases. It now shows while fewer than
+  95 % of the cases fit, opens the Model view, advises lowering the
+  noise threshold, and is done at 95 % or more. On the claims sample,
+  *Read the main paths* takes its former place among the suggestions.
+
+### Fixed — tables sorted times and costs as text
+
+- In the Organisation view (*Performers* and *Hand-offs table*) and in
+  the Scenarios view's cost tables, a click on a time or cost header
+  sorted the values as words ("7.6m" above "45.6m", "960" above
+  "8,110"). They are numbers again, shown through a format. The
+  hand-offs table's *From* and *To* are wide enough for the role names.
+- A **"Did you know?" tip** whose feature has a mission links to that
+  mission (#297).
+- **Check again**, in the mission strip, for a step done inside a view
+  (a dashboard added in the Dashboards view reaches the app at the next
+  click). A mission that asks for a view is detected on arriving there,
+  not one click later.
+- A browser journey plays **every mission and case file** (#302). The
+  journeys find Streamlit's widgets by role: they failed in CI only,
+  where a newer Streamlit draws tabs and radios differently.
+- `docs/tutorial.md` describes it, for learners and for maintainers.
+
+### Fixed — the deployed app after an update (0.10.0rc6)
+
+- On a deployment that updates in place (Streamlit Community Cloud after
+  a pull), every page failed with a `TypeError` from the recent-projects
+  bridge once rc6 arrived: the launcher refreshed the app, the library and
+  `sessions` after a pull, but kept the two bridges as first imported, and
+  rc6 had given their functions a new argument. The launcher now watches
+  every package under `web/`, and a test holds its list to the folder. A
+  server started fresh was not affected.
+
+## [0.10.0rc6] — 2026-12-10 (release candidate)
+
+The sixth release candidate of 0.10, a pre-release on `next` and not on
+PyPI: rc5 plus one fix a user can meet, three corrections to the export
+check that rc5 introduced, and documentation.
+
+**What you may notice.** A click made just as the start page or a model
+appears is no longer lost (#282): in rc5 and before, a sample clicked the
+instant the page showed sometimes did nothing, most often in Safari and
+other WebKit browsers. Nothing else changes in how the app or the library
+behaves, and projects saved with rc5 open as they did.
+
+**Not checked for this release.** The journeys in the real Safari did not
+run on the fix (#289): GitHub assigned no macOS runner, twice. The same
+journeys pass in Playwright's WebKit.
+
+### Documentation
+
+- The two overviews in `docs/` are refreshed for 0.10.0rc5. The
+  architecture page shows the parity and constraints workflows, the
+  benchmark and the export check, and every box in its diagrams now links
+  to the module, document, workflow or site it stands for. The goal model
+  describes the tool only (papers and presentations are out of scope),
+  uses jUCMNav's four contribution labels and notation, is laid out wider,
+  and its graphs are interactive: clicking an element highlights what it
+  is directly linked to, hovering shows its description.
+- `docs/accessibility.md`: the model as a table or an outline is **decided
+  against**, with the reasoning (#268): a text form faithful to a real map
+  is no easier to follow than the picture, and a readable one is not the
+  model. It leaves the list of what is left; the statement says that the
+  picture has no text alternative and none is planned, and names the
+  tables that carry the model's figures.
+
+### Fixed — a click lost just after a page appears (#282)
+
+- A click sent in the same instant as one of the app's two invisible
+  bridges answering (the recent-projects list, a moment after the start
+  page shows; the dashboards store, a moment after a model shows) did
+  nothing: the bridge's answer asked for a rerun of the whole app, and
+  Streamlit's fast reruns replaced the click's run, not yet started, with
+  that one, so the click's callback never ran. About one start-page load
+  in ten in WebKit, whose frames mount late; rarer elsewhere.
+- A bridge with nothing to say now says nothing: no recent project, or no
+  dashboard for the open log, which is every new browser. When it does
+  answer, it asks for its own fragment, which waits behind a pending run.
+  The saved dashboards are also dropped from the session when another log
+  opens, where they stayed until the bridge answered for the new one.
+- A browser journey opens a sample on one click, with no second try, and
+  fails if a bridge answers in a new browser or if the page asks for a
+  rerun of the whole app on its own.
+
+### Fixed — the export check, from a review of 0.10.0rc5
+
+- **A single free-text note was reported as nothing.** rc5 made a column
+  with one value a small group rather than free text; with the smallest
+  group at 1, a log of one case with one note then had no finding at all.
+  A lone value that reads like a sentence (three words or more) is free
+  text, whatever the threshold; a lone label is still a group.
+- **Values on rows without a case id dropped out of the column table.**
+  Such a row supports no group (rc5), but it ships: its values count
+  among the column's distinct values, and a value only such rows hold is
+  reported as held by no case.
+- **The bundle's report could be the previous settings' report.** Two
+  privacy settings can write the same bundle byte for byte (case ids that
+  already read *Case 1*); the Save window kept its report by the bundle's
+  content alone and showed the first settings' treatments for the second.
+
+## [0.10.0rc5] — 2026-12-10 (release candidate)
+
+The fifth release candidate, a GitHub pre-release on `next`, **not on
+PyPI**. It answers an external non-functional assessment of rc3 (security,
+privacy, accessibility, learnability, performance, first impressions,
+ethics, maintainability): what belonged in the repository was built, and
+an external review of the result was fixed before this candidate.
+
+**Before upgrading**, behaviour a user may notice:
+
+- **Save… can say what a file contains** (the export check), when asked:
+  it is off by default and never holds a download back.
+- **The Save… window stays open** until it is closed; it used to vanish
+  when the app refreshed itself just after a project was opened.
+- **The Model view shows its diagram sooner**: the view's introduction is
+  behind the **?** of the counts line, and the "Done." box is gone once
+  mining has finished.
+- **The dashboard page names the log without its extension** (`claims`,
+  not `claims.csv`), as the exported pipeline always did.
+- **Tables**: a column used as the case id, the activity or the timestamp
+  is no longer also kept under a name such as `org:resource` unless a
+  resource (role, start) was mapped to it. Such a file loses a column
+  that held a copy of its case ids.
+- **In Python**, `pseudonymise(…, time_shift=True)` now shifts event
+  timestamps held as text (it left them, silently), and raises when they
+  are not dates.
+- **Compare** adds a line under its figures when a side has few cases.
+
+For maintainers: workflow actions are pinned by commit; each release gets
+`constraints-<version>.txt`; the parity corpus and the Safari journeys
+run on a release pull request labelled `parity` and `safari`.
+
+### Fixed — an external review of `next` at 65b4089
+
+Thirteen of its fourteen findings, each with a test that fails on the code
+before it. Two concern what leaves with a shared log:
+
+- **A mapped case id could leave under another column's name.** A table
+  whose case id sits in a column headed `org:resource` (or `org:role`,
+  `start_timestamp`), with nothing mapped to that role, kept the column
+  as if it were the resource: the export and the bundle carried the
+  original ids beside *Case 1, Case 2*. The loader and the exported
+  pipeline now keep a source column under its own name only when the
+  mapping writes that name.
+- **The bundle's export check listed a log the bundle does not hold.**
+  With a cost model behind a date shift the bundle's log has the frozen
+  prices in a column (`cost:model`); the check was computed before that
+  column was added. It is now read from the log the bundle writes
+  (`sessions.privacy.bundle_log`).
+
+In the export check and `pseudonymise`:
+
+- `pseudonymise(…, time_shift=True)` left event timestamps held as
+  **text** where they were while the mapping, and the check, said they
+  had moved. They are read as dates first and shifted; text that is not
+  a date raises a `ValueError` naming the column.
+- Settings that leave a flag out (`{"time_shift": True}`) are read with
+  `pseudonymise`'s own defaults, cases and resources on: they were
+  reported as original.
+- A finding's `n_cases` is the number of cases, not of values (three notes
+  in two cases said three).
+- An event without a case id no longer counts as a case holding its
+  values: one known case and one such row made a group of two.
+- A column with a single value is a small group, not free text.
+- Rare paths are compared as sequences: a path A, B and a single activity
+  whose name held the internal separator were one variant.
+
+Elsewhere:
+
+- **A kept Save… window could block Next steps**: when the guide was
+  asked for while Save… was being kept open, Streamlit refused the second
+  window. Save… now gives way to it, as it did to the windows drawn
+  before it.
+- The rail's logo has a text alternative; the guard now refuses any
+  `.image(` call in the app, not only `st.image(`.
+- `tools/benchmark.py --baseline` no longer compares two different jobs:
+  rows whose log differs from the baseline's (another `--scale` or clock)
+  are marked and left out of `--max-ratio`.
+- The parity corpus checks the **value** of a setting that is meant to
+  differ in a bundle (the other filters kept, the standard column names,
+  the same rates with frozen prices), not only that it differs; it has a
+  fixture for the mapped case id, and checks the filtered log for
+  original values in the app and in the exported pipeline.
+- Two tutorial answers no longer overstate: real logs *often* have rare
+  paths, and a cost model without a calendar charges the nights and
+  weekends *inside an event's own interval*, never the time between two
+  events.
+
+Not changed: the README's notebook links stay absolute (`blob/main`).
+PyPI renders this README and cannot resolve relative links; they point at
+the released line, and at the same notebooks once `next` is merged.
+
+Not fixed: in WebKit, a click that opens a sample is sometimes ignored
+and the session then ignores every later one (the review reproduced it in
+WebKitGTK, one fresh session in five, with the app idle). The cause is
+not known; the browser journeys reload the page after three lost clicks.
+
+### Changed — the diagram in the first screen (#269)
+
+- **The Model view's diagram starts higher.** On the claims sample its top
+  edge moved from 772 to 520 px on a 1440 × 900 window, from 952 to 677 px
+  on a 1024 × 768 laptop (it was below the fold) and from 1,321 to 762 px
+  on a 390 × 844 phone (also below). Four things made room:
+  - the view's title and introductory paragraph are behind the **?** of
+    the counts line, with the explanation of the counts;
+  - the mining status box is cleared once mining is done (it said only
+    "Done."); it stays while mining runs and when it fails;
+  - the sentence on how many cases fit the model keeps its first two
+    statements on one line, the consequence behind its **?** (the longer
+    forms, when cases are not counted or the fit is low, are unchanged);
+  - on a phone the Model toolbar stays on one row (its buttons are icons
+    at that width) instead of four stacked rows.
+- The pre-release notice is shorter.
+- A browser journey holds it: at the three sizes the diagram begins inside
+  the window.
+
+### Added — what to read beside a comparison (#263)
+
+- **Compare** names a side that has few cases: when a member has fewer
+  cases than the project's *Smallest group* (5 unless changed), one line
+  under the figures says which side, with its number of cases, and that a
+  mean over so few moves a lot with one case. It says nothing when both
+  sides are large enough. With durations on the working clock, one line
+  names the clock.
+- Where case counts already were, for the record: the *Cases* card and
+  `n=` under each picture in Compare, the *Cases* column of the
+  Organisation tables, `n_cases` in the family report, and the tooltip of
+  each bar or cell of a segmented dashboard widget.
+
+### Changed — reproducible builds (#270)
+
+- Every action in the CI workflows is named by commit, with its tag in a
+  comment (`actions/checkout@<sha> # v5`): a tag can be moved by its
+  owner, a commit cannot. `tests/test_workflows.py` keeps it so.
+- Each release (and pre-release) gets `constraints-<version>.txt` attached
+  by the new `constraints.yml` workflow: `pip freeze` of what the
+  deployment installs, after the app's start-up tests passed on that set,
+  headed by the Python and Graphviz versions of the build. `pip install
+  -c constraints-<version>.txt -r web/requirements.txt` reproduces it.
+
+### Added — running your own instance (#271)
+
+- `docs/deployment.md`: for whoever installs the web app for a team. What
+  the app does not provide (sign-in, separation between users or teams,
+  TLS, quotas, an audit log, storage), what it keeps and where (the
+  session, the cache shared by the process, the visitor's browser), the
+  settings an operator has (`PM4PY_UCM_CACHE_TTL_MINUTES`, the upload
+  size) and their defaults on a private server (no expiry, 1 GB), and what
+  is the operator's to decide. Linked from `docs/privacy.md`,
+  `docs/README.md` and `web/README.md`.
+
+### Added — exercises in the tutorials (#267)
+
+- Seventeen exercises across the six demo notebooks: seven in the main
+  tutorial (filtering events or cases, what is left after pseudonymising,
+  predicting a model, pruning an infrequent path, who performs an
+  activity, hand-overs along the model, when a model splits into maps) and
+  two in each of the others (scenarios, families, dashboards, costs and
+  calendars, sessions). Each is a prediction on a log of a few cases built
+  in the cell, with the explanation folded under *Answer* and a collapsed
+  cell that computes the answer and asserts it, so a change that alters an
+  answer fails the notebook run.
+- Each notebook opens with *Before you start*: what it needs, its sample,
+  the first output to expect, and what to do when `dot` is missing or
+  Jupyter was started from another folder.
+
+### Added — a repeatable benchmark (#266)
+
+- `tools/benchmark.py` times a whole task (open, the privacy step and a
+  filter, the export check, the model with its replay-based counts and
+  pictures, the pseudonymised bundle) on synthetic logs of three shapes:
+  few variants, many variants, forty attribute columns. One CSV row per
+  shape, state (cold, warm) and stage: wall time, process CPU time, peak
+  memory, the log's size and the versions. `--baseline <csv>` prints each
+  row's ratio to an earlier run on the same machine, `--max-ratio` turns
+  it into an exit code. Opt-in: neither the suite nor CI runs the
+  measurement. `docs/miner_performance.md` §7 has one machine's figures
+  (`docs/benchmark-reference.csv`) and how far two runs of the same code
+  differ.
+
+### Tests — the parity corpus (#265)
+
+- `tests/test_parity.py` computes thirteen tiny synthetic projects three
+  ways (the V7 app, the bundle it saves reopened in a fresh app, the Python
+  pipeline it exports) and holds them to one another: the filtered log, the
+  mined `.jucm` byte for byte, the dashboards' fact table and targets, the
+  settings after an immediate re-save, and what the bundle and the script
+  disclose. The fixtures (`tests/parity/corpus.py`) cover mapped case ids
+  in CSV, Excel and Parquet, dates with offsets and day-first, the privacy
+  step with a whole-log and a per-case shift, a cost model with dated
+  rates, prices frozen behind a date shift, a business calendar on the
+  working clock, a dashboard with a target and a family value selection.
+  What is meant to differ is written in the corpus with its reason, and
+  the test fails on anything else. Off by default (about three minutes):
+  `PM4PY_UCM_PARITY_TESTS=1`; CI runs it before a release (`parity.yml`:
+  by hand, on a pull request labelled `parity`, when a release is
+  published), like the Safari journeys. `tests/README.md` says how to add
+  a fixture.
+- The dashboards name the log by its file's stem (`claims`, not
+  `claims.csv`), in the app as in the exported pipeline: the corpus found
+  the two pages headed differently.
+
+### Fixed
+
+- **The Save… window could close by itself.** A window is drawn only in a
+  run that calls it, and the app starts runs of its own (the dashboards
+  bridge acknowledging a write, just after a project is opened): Save…
+  opened in that moment vanished. It now stays until **Close**, Escape or
+  ✕, or a *Next steps* button that leads elsewhere; if a run opens another
+  window, Save… gives way to it. Dismissing it with Escape or ✕ now reruns
+  the app once. Found through a browser journey that failed once in
+  Firefox; that journey's download step also retries now.
+
+### Added — the export check (#264)
+
+- **Save… can say what a file with event data contains**, and what in it
+  could still point to a person. **Off by default**: a toggle in the
+  window turns it on for the session, and nothing is computed until then.
+  One line on the bundle's card and on the
+  filtered log's card, and *Export check: what these files contain* with,
+  for each file, every column (treatment, case or event level, distinct
+  values, one value as the recipient sees it) and the findings, each with
+  its remedy: original case IDs or resource names, exact dates, free
+  text, exact numbers, values shared by fewer than **k** cases, and (as
+  notes) rare variants and a whole-log date shift. It informs: no download
+  waits for it. Treatments are read from the privacy settings, never
+  guessed from values. It looks at one column at a time (combinations of
+  attributes are not checked; documented).
+- The bundle's check runs on what the bundle carries, the whole log behind
+  the privacy step, and says when cases the other filters leave out are
+  inside.
+- *Filter the log… › Privacy*: **Smallest group (export check)**, the k
+  above, 5 by default, saved in the project (`privacy_min_group`).
+  Changing it re-mines nothing.
+- `pm4py_ucm.export_check(log, privacy, min_group, cost_columns=…)` returns
+  the column table and the findings (`ExportCheck`, `Finding` in
+  `pm4py_ucm.util.privacy`). The exported pipeline calls it on the filtered
+  log, prints the findings and writes `export_check.csv`
+  (`PRIVACY_MIN_GROUP`), only when the project has the privacy step.
+- `docs/privacy.md`: the export check, and a table of what each
+  downloadable file contains.
+
+### Fixed
+
+- **Model toolbar, narrow: Height, Export and Pin had no accessible name**
+  (#260). Below 760 px the toolbar keeps the icons and drops the words,
+  which would wrap one letter per line; the words were removed with
+  `display: none`, which also removed the buttons' names for a screen
+  reader. They are now hidden from sight only. A browser journey checks,
+  at 1440, 900 and 320 px, that each button is named and that no label
+  takes more than one line.
+- **Pictures drawn by the app have a text alternative** (#260): the start
+  page's gallery (decorative, described by the text beside it), the overlay
+  preview, the decomposition outline and the time-mode cards. `st.image`
+  writes an `<img>` without `alt`.
+- The README announced five tutorials and listed six (#261).
+
+### Added
+
+- `SECURITY.md`: supported versions and how to report a vulnerability
+  privately (#259).
+- `demo/README.md`, *Where to start*: a short first route through the main
+  tutorial, and a task index over the six notebooks (#261).
+- Start page: each sample states the question it answers (#262).
+- `docs/metrics.md` §4.1, *Reading a comparison between groups*: how many
+  cases, what kind of cases, which clock (#263).
+
+- Two generated overviews in `docs/`, served with the API reference on
+  GitHub Pages: `docs/architecture/` (six diagrams of the packages, the web
+  app and the external systems, with a dated status table; generated by
+  `tools/architecture_page.py` from a diagram specification) and
+  `docs/goals/` (the project's goals as a GRL model, `PM4Py-UCM-goals.jucm`,
+  that jUCMNav opens; `tools/goals_page.py` renders the page and its figures
+  from the file's own coordinates). Two tests hold them in place:
+  `test_architecture_layers.py` freezes the ten imports that run against the
+  package's layer order, and `test_docs_pages.py` fails when a page is stale
+  or the goal model is inconsistent for jUCMNav.
+
+## [0.10.0rc4] — 2026-12-08 (release candidate)
+
+The fourth release candidate, a GitHub pre-release on `next`, **not on
+PyPI**. Fixes only (and browser tests): four rounds of external review
+(Codex) after rc3, every fix with a test that fails on the code before it.
+
+**Before upgrading**, behaviour a user may notice:
+
+- **Opening a project replaces the one before**: a setting the new project
+  leaves out or sets to null goes back to its default (it used to keep the
+  previous project's value).
+- **The working clock counts elapsed time** across daylight-saving changes
+  and keeps fractions of a second; behind the privacy step's date shift the
+  calendar's holidays move with the dates.
+- **Table logs**: the case id is kept as written (only an empty cell is
+  missing: a case named `NA` is a case), the activity, role and resource
+  are read as text (`007` and `7` are two performers), and the mapped
+  source columns of the case id, activity and timestamp are no longer kept
+  beside the standard columns (an ƒ condition naming such a source column
+  must name the standard one).
+- **Shared bundles with shifted dates ship their prices**
+  (`CostModel.priced_in_log`), computed on the original log;
+  `sessions.privacy.pseudonymised_bundle` then needs `original_log=`.
+- **Dynamic stubs** run every plug-in whose precondition holds and rejoin
+  them on the exits taken; jUCMNav runs only the first
+  (JUCMNAV/jUCMNavPlus#32).
+
+### Added
+
+- **Browser journeys** (`tests/browser`, docs/browser_testing.md): the app in
+  Chromium, Firefox and WebKit on every PR (CI job `browsers`), and in the
+  real Safari on a macOS runner before a release (`safari.yml`): the model
+  viewer from the keyboard, and two projects through the browser's storage,
+  a reload, an upload and a download.
+
+### Fixed
+
+#### Round 1: the rc3 review
+
+Found by an external review of 0.10.0rc3 (Codex: tests written from the
+docs, then probes from the code); each has a test that fails on rc3.
+
+- **Simulator, dynamic stubs with several exits.** Plug-ins entered
+  together that left on *different* exit arcs stalled the run: the join
+  counted every plug-in bound to an exit, not the exit each one took, so
+  neither continuation ran and both end points were reported unreached.
+  The join now follows the exits actually taken.
+- **Cost model, suggested rates.** A worker who works in two roles was
+  charged another worker's rate in their second role (the role vote used
+  each person's usual role only); a numeric performer (42) never found the
+  row `"42"` suggested for it and cost 0; an event of exactly one minute
+  was left out although the rule says "at least a minute". One spelling of
+  a performer's name (`util.names.name_key`) is now shared by the rate
+  table, the suggestions, the rate editor and the calendars.
+- **Calendars per role and resource:** a missing performer in a nullable
+  text column (`pd.NA`) raised "boolean value of NA is ambiguous" instead
+  of falling back to the role's calendar.
+- **Working clock across daylight saving.** Durations on a calendar with a
+  time zone dropped the UTC offset: a 24/7 calendar in Paris measured the
+  spring-change hour as two hours and the autumn one as none (and an
+  interval inside the repeated hour as negative). The clock now counts
+  elapsed working seconds (docs/metrics.md §11.5).
+- **Branch costs on a log that cost nothing:** the total and per-case cost
+  (both 0) were dropped with the undefined share; only the share is.
+- **Exported pipeline.** A dashboard widget whose *title* mentioned
+  "behavioural variant" made every scheduled `--check-targets` run mine a
+  process tree; only an axis or filter on the variants does now. The
+  exported dashboards page opens on the project's active dashboard and in
+  its saved colour palette (it opened the first one, in the default
+  palette).
+- **Targets on the working clock:** the goal read "≤ 0.0416667 d" beside
+  an actual of "2.0 work-h"; it is written in working hours too, in the
+  scheduled check and in the browser, which also printed it with 17 digits.
+- **Case ids that look missing:** a CSV case named `NA`, `null` or `N/A`
+  was dropped by the app and by the exported reader (pandas' default
+  missing-value tokens). Only an empty cell is a missing case id now.
+- **Hosted expiry:** `PM4PY_UCM_CACHE_TTL_MINUTES=Infinity` (or `1e999`)
+  was accepted as an infinite expiry; it now falls back to the default.
+
+#### Round 2: projects, shared bundles and exported Python (PR #252)
+
+A second external review (Codex), of `next` after PR #251, on projects,
+shared bundles and the exported Python. Each fix has a test that fails on
+9ed3be2.
+
+- **Opening project B kept project A's settings.** A setting B left out or
+  set to null (cost model, calendar, renames, family, overlay picks, …)
+  kept A's value, and the next Save wrote it back. Opening a project now
+  resets what it does not set (docs/sessions.md §8).
+- **Family values lost on an immediate re-save:** saved before the Family
+  view was opened, the value selection became null.
+- **An upload named like a sample** (`RefundProcess.csv`) was saved as the
+  sample, so a settings-only resume attached the bundled file.
+- **A shared bundle named a real person** in the cost model's own copy of
+  the calendar.
+- **A shared bundle with shifted dates cost something else:** reopened,
+  the shifted events met other dated rates, holidays and clock changes
+  (35 became 10). The prices are now computed on the original log and
+  shipped with it (`CostModel.priced_in_log`; docs/privacy.md).
+- **Dated default rates** dropped by the Cost model window (two March
+  hours at 50/h priced 20 instead of 100); the rates CSV rounded numbers
+  to six digits (12345.67 → 12345.70).
+- **The calendar window reset a custom assignment column** (`employee_id`)
+  to `org:resource`, so the shifts matched nobody.
+- **Working clock:** the daylight-saving correction of 0.10.0rc3's fixes
+  depended on which instants were evaluated together; two open hours at New
+  Year read one when the spring change day was a holiday.
+- **Exported Python:** the replay opt-out still replayed the log when a
+  branch-cost metric was picked (the app too); a gzipped CSV was sniffed
+  compressed; a filter *value* spelled `attr:behavioural variant` made the
+  monitor mine a tree.
+- **Case ids that look like years** (`001`, `002` or `1999`, `2026`) were
+  parsed as dates by `pm4py.format_dataframe`, in the app and the exported
+  reader. The case, activity, role and resource columns now stay text.
+
+#### Round 3: shared files, project switching and readers (PR #253)
+
+A third external review (Codex), of `next` after PR #252. Each fix has a
+test that fails on 1bc4e49.
+
+- **A shared log carried the original case id beside its pseudonym**: a
+  mapped table kept its source column (`Ticket`). The loader (app and
+  exported pipeline) now drops the source columns of the case id, activity
+  and timestamp, in CSV, Excel and Parquet. (A first fix gave any column
+  whose values equalled an identifier the same pseudonyms: it missed
+  numeric ids from Excel and Parquet, brought a dropped attribute back and
+  rewrote a kept one that merely had equal values. It is gone.)
+- **A shared project kept the family's original labels**: the value
+  selection is a list per attribute, and it was looked up as one string.
+- **A second project on the same log restored the first one's
+  dashboards**: V7 never set the id the restore token is built from, so
+  both shared one token and the browser skipped the second write.
+- **Performers 007 and 7 shared one rate**: the activity, role and
+  resource columns of a CSV are read as text (app and exported reader).
+- **The umbrella option was lost on an immediate re-save.**
+- **The Cost model window re-priced a shared, date-shifted log** (showed
+  10 for 35), and Apply without an edit dropped the shipped prices.
+- **The exported reader rejected a zip holding a `.xes.gz`**, and picked a
+  Mac resource-fork entry listed before the log.
+- **The working clock cut each instant to whole seconds** (0.2 s read 1 s).
+- **Working time after the privacy step's date shift** was measured against
+  the calendar's holidays on their original dates, so a one-hour event on a
+  holiday read 0 before the shift and 1 work-h after. The holidays now move
+  with the whole-log shift (app, exported pipeline, shared bundle). Under a
+  per-case shift working time is a close approximation, since the holidays
+  cannot line up with every case; the Privacy tab says so.
+
+#### Round 4: the release assessment (PR #255)
+
+- **Privacy decided by the mapping, not by equal values.** Round 3's rule
+  (a column whose values equal an identifier's is a copy of it) missed
+  numeric ids in Excel and Parquet, brought a dropped attribute back and
+  rewrote a kept one that merely had equal values. It is gone: the loader
+  drops the mapped source columns instead (see round 3's first item).
+
+## [0.10.0rc3] — 2026-12-07 (release candidate)
+
+### Added
+
+- **Business calendar** (issue #175, stage 2, first part): working ranges
+  per weekday (a lunch break is two ranges), holidays (dates or closures,
+  typed or loaded from a `first,last,name` CSV, and saved to one; or the
+  **public holidays of a country and region** for the years the log
+  spans, from the `holidays` package, now a dependency) and a time zone,
+  with presets. One app-wide switch in the rail, *Durations:
+  Around the clock / Working time*, measures every duration of the Model,
+  Family and Organisation views in working time, written in `work-h`
+  (hours; never days, since a working day is not 24 hours) and said in
+  the Model caption. A cost model counts its hours around the clock or on
+  the calendar (its own working-hours preset of stage 1 becomes the
+  calendar). Library: `pm4py_ucm.util.timing.BusinessCalendar`
+  (`clock`, `worked_seconds`, presets), `calendar=` on
+  `compute_performance_stats` / `annotate_performance` (parameters),
+  `case_durations`, `compute_family_stats`, `discover_handover`,
+  `performer_profile`; projects carry `business_calendar` and `clock`, the
+  exported script `BUSINESS_CALENDAR` / `CLOCK`.
+- **Dashboards on the working clock** (issue #175, stage 2, second part):
+  with the switch on *Working time*, every duration metric of the
+  dashboards (case duration, time between activities, service, waiting
+  and sojourn times, edge times, hand-over delays, and `duration()` in ƒ)
+  counts the business calendar's working time and reads in `work-h`,
+  axes included; dates and the time axes stay on the calendar. The fact
+  table carries two more buffers, `wdt` / `wsdt` (`build_fact_table(
+  calendar=…)`), and the JavaScript engine reads them as the Python one
+  does.
+- **Calendars per role and resource** (issue #175): in *Business
+  calendar…*, named weekly patterns (a night shift is
+  `Every day 19:00-24:00, 00:00-07:00`; `24/7` is all the time), each off
+  on the holidays or not, and which role or resource follows which (a
+  resource wins over its role). An event's own time, its service time and
+  the hours a cost model charges, counts on its performer's calendar;
+  waiting and case durations stay on the process calendar, which may now
+  run through the holidays (*The process stops on these days*). Saved and
+  loaded as one CSV; carried by projects, shared bundles (translated to
+  the pseudonyms behind the Privacy step) and the exported script.
+  Library: `BusinessCalendar(shifts=, assign=, process_holidays=)`,
+  `event_seconds`, `parse_week` / `format_week`, `shifts_to_csv` /
+  `shifts_from_csv`, `pm4py_ucm.util.privacy.translate_calendar`; the
+  dashboards' `wsvc` buffer.
+- **Cost along the model and per scenario** (issue #175): three edge
+  metrics in *Performance overlay…* (Cost, on edges) price each branch
+  of a choice, a parallel fork (marked `∥`) or a loop: the work on that
+  branch per case that took it (per round on a rework loop, with the
+  rounds), in total, and as a share of all cost, coloured by the cost
+  heat-map. They need costs and the replay. In the Scenarios view the
+  Simulation tab says what each scenario's cases cost, and *Compare A
+  vs B* gives B against A per case and the activities that make the
+  difference; the exported script writes the same as
+  `scenario_costs.csv` and `simulation_compare_costs.csv`. Library:
+  `COST_EDGE_METRICS` (`cost_branch_case`, `cost_branch_total`,
+  `cost_branch_share`), `scenario_cases`, `scenario_costs`,
+  `compare_scenario_costs`.
+
+- **Cost model** (issue #175, stage 1): hourly rates per role and per
+  resource (a resource's own rate wins, a default rate covers the rest),
+  a fixed cost and an optional working time per activity, and rates that
+  change from a date. `cost(event) = fixed + rate × hours`, each event
+  priced with its own performer. Hours are end − start, either around the
+  clock or only inside a **working-hours preset** (Monday to Friday
+  09:00–17:00 by default, chosen days and times, an optional time zone;
+  no holidays yet). Costs come from the log's columns, the model, or both
+  added. Library: `pm4py_ucm.algo.cost_model` (`CostModel`,
+  `apply_cost_model`, `suggest_rates`, `check_cost_model`, `rate_table`)
+  and `pm4py_ucm.util.timing.WorkingHours` / `worked_seconds`. Web app: a
+  **Cost model…** window (rail, the columns window, the Organisation
+  view's *Rates & calendar* tab) with editable rate tables, *Suggest*
+  (rates read back from the log's cost columns), a check against them,
+  and the rate table saved to and loaded from **CSV**. Projects carry it
+  as `cost_model`, the exported script as `COST_MODEL`; a 🧭 card offers
+  it when the log has performers and durations but no cost.
+
+### Documentation
+
+- **Costs and business calendars tutorial** (`demo/costs_tutorial.ipynb`):
+  the log's cost columns, a cost model read back from the log and saved
+  as CSV, a business calendar with public holidays and the working clock,
+  calendars per role and resource, and what branches and scenarios cost.
+  The main tutorial gains repeated events and pseudonymising a log; the
+  families tutorial, which attribute is worth a split (`suggest_splits`).
+  Every public function of `pm4py_ucm` is now shown in a notebook (the
+  case filters, wide tables, pruning, model validation, the performer
+  profile, fitted decomposition, BPMN as a string or per family member,
+  the attribute ranker, scenario checks and variant sub-logs), except the
+  three `view_*` functions, which open a desktop viewer. Every notebook
+  re-run on this version.
+- **Notebooks kept in step**: `tests/test_notebook_coverage.py` fails when
+  a public name of `pm4py_ucm` appears in no demo notebook and is not
+  excused, when a notebook is missing from the READMEs or committed
+  without its outputs; `tools/run_notebooks.py` executes them all, and the
+  release skill runs it before every release and pre-release.
+
+### Fixed
+
+- `CostModel.rows_from_csv` reads a `pathlib.Path`, as `to_csv` writes
+  one.
+- `tools/release_check.py` sorts pre-release tags in version order (`a` <
+  `b` < `rc` < the release); it reported `v0.10.0a4` as the latest tag
+  after `v0.10.0rc2` existed.
+
+## [0.10.0rc2] — 2026-12-06 (release candidate)
+
+The second release candidate of **0.10.0**, web app **V7**. Since
+0.10.0rc1: what a shared deployment does with an uploaded log (results
+expire, and the app says where the log goes), and accessibility (an audit
+against WCAG 2.1 AA, colour palettes for the dashboards and the model's
+heat-map, text contrast, names). In the light theme the app's primary
+colour is now the garnet. Not published on PyPI (`pip install pm4py-ucm`
+still installs 0.9.7); a GitHub pre-release marks the tag.
+
+### Added
+
+- **Accessibility audit and statement** (`docs/accessibility.md`): the V7
+  app scanned with axe-core and walked with the keyboard against WCAG 2.1
+  AA, the findings split between the app and Streamlit, a comparison with
+  commercial process mining tools, the first fixes, and a draft statement.
+- **A line at the foot of the rail**: research software, provided as is,
+  without warranty, with links to the licence, the privacy page and the
+  accessibility page.
+- **Colour palettes for dashboards**: *Default*, *Colour-deficiency safe*
+  (blue, amber and vermilion in place of green and red, a blue ramp for
+  the charts) and *High contrast* (black and white, strong borders),
+  chosen in the dashboard header, in both themes, saved with the
+  dashboards and so with the project, and carried into the exported
+  pages. In Python: `dashboard_html(..., palette="cvd")`.
+- **Colour palettes for the model's heat-map**, in *Performance
+  overlay…*: *Standard* (red, blue, brown), *Colour-deficiency safe* (one
+  yellow-to-navy ramp for every kind of metric) and *Greyscale*. Applies
+  to the Model view, its SVG and PNG, the Family grid and Compare, is
+  saved with the project and used by the exported script. In Python:
+  `model_to_svg(..., heat_palette="cvd")`, `classic.HEAT_PALETTES`. The
+  BPMN file and the hand-over network keep the standard colours.
+- **The model picture has a name**: the viewer's frame, picture and
+  scrollable area are labelled with what the picture shows; the area
+  takes the keyboard focus (arrow keys scroll, + and − zoom, 0 fits),
+  and a stub link shows its explanation when it takes the focus.
+
+### Changed
+
+- **Text contrast** (WCAG 1.4.3): the small grey text of the app and of
+  the dashboards (3.7 : 1 and 2.8 : 1 on white) is now at least 4.5 : 1,
+  as are the *at risk* label and the model viewer's zoom buttons. In the
+  light theme the primary colour is the garnet `#8f001a` in place of
+  Streamlit's red, on which white text read 3.3 : 1.
+- **Dashboard details**: the widget tools are at least 24 px targets,
+  and the dashboard, notation and palette selects have names.
+- **A shared deployment no longer keeps an uploaded log without end.**
+  Every cached result of the web app held the log and what was computed
+  from it in the server's memory until the app restarted. On Streamlit
+  Community Cloud they now expire after 2 hours; a local run keeps them,
+  as before. `PM4PY_UCM_CACHE_TTL_MINUTES` sets the expiry on any
+  deployment (`0` = never).
+- **The Open… window says where the log goes.** Under each place a log is
+  dropped: on the public app, that it is sent to a server in the United
+  States, held in memory, and how long results stay, with the advice to
+  run locally or pseudonymise first for personal data; locally, that it
+  stays on the machine. `docs/privacy.md` has a new section, *Where an
+  uploaded log goes*.
+
+## [0.10.0rc1] — 2026-12-05 (release candidate)
+
+The release candidate of **0.10.0**, web app **V7**. Since 0.10.0a4: the
+exported script as a monitor of dashboard targets, split models screened
+and timed per value, and the last fixes before V7 replaces V6. Not
+published on PyPI (`pip install pm4py-ucm` still installs 0.9.7); a
+GitHub pre-release marks the tag.
+
+### Added
+
+- **Target checks for scheduled monitoring** (#165). A script exported
+  from a project with dashboards takes `--check-targets`: it checks every
+  switched-on target against the log, prints one row per target and exits
+  **0** when all are met, **1** when one is missed, **2** when it could
+  not check (including when no target is switched on). `--fail-on warn`
+  also fails on a target at risk, `--json PATH` writes the result for
+  other tools, and `--since DATE` keeps the cases that start on or after
+  a date. The model is not mined; `dashboards.html` is still written. In
+  Python: `check_targets(dashboards, table)`, `targets_exit_code` and
+  `targets_report` in `pm4py_ucm.algo.dashboards`. `docs/code_export.md`
+  §11, with cron and GitHub Actions examples.
+
+### Fixed
+
+- Web app V7: the open view in the view bar was **red** again, not green,
+  on a deployment running a recent Streamlit. The green was attached to
+  the markup Streamlit 1.57 gives a segmented control; by 1.68 an option
+  is a different element and the rule matched nothing. Both markups are
+  styled now.
+- A V6 project opened in V7 was refused with a message pointing to
+  `pm4py-ucm.streamlit.app` for the 0.9 app, the address that serves V7
+  once 0.10.0 is out. The message now says to open the project's log and
+  set it up again.
+
+### Changed
+
+- **A split model is screened and timed per value** (#167). With *Split
+  by attribute* set, the check before mining looks at each value's cases
+  on their own, as they are mined: a log of many unrelated processes no
+  longer stops at the gate for its 400 activities when no value has more
+  than 30, and when a value is large on its own the gate names it. The
+  replay prompt measures the replay a split runs (each case on its
+  value's model); before, a split skipped the prompt and always replayed,
+  whatever it cost. Declining the replay now also holds for a split. In
+  Python: `complexity.screen_split(df, attribute)` and
+  `complexity.estimate_replay_split(df, attribute, ...)`.
+- CI starts the V7 app: a `v7-app` job installs `web/requirements.txt`
+  (the newest Streamlit 1.x, as a rebuilt deployment gets) and runs
+  `tests/test_v7_smoke.py` through Streamlit's test harness: the start
+  page, the version in the rail, a bundled sample mined into the Model
+  view, and each other view opened once. Until now no CI job executed
+  the app.
+- `publish.yml` runs the test suite on the release commit, and the upload
+  waits for it as well as for the build.
+
+## [0.10.0a4] — 2026-12-04 (pre-release)
+
+The fourth pre-release of web app **V7**, fixes only: the bugs found by
+the QA pass (audit, mutation testing) and by an external review of
+0.10.0a3, and a deployment that kept running the previous library after
+an update. Not published on PyPI (`pip install pm4py-ucm` still installs
+0.9.7); a GitHub pre-release marks the tag.
+
+### Fixed
+
+- Web app V7 deployment: after an update the app kept running the
+  **previous library**. The launcher refreshed the app's own modules
+  (`ucm_app`) when their files changed, but `pm4py_ucm` and `sessions`
+  stayed as first imported until the server was rebooted. The rail then
+  read "Running pm4py-ucm 0.10.0a2" under the 0.10.0a3 app, truthfully:
+  none of the library's 0.10.0a3 changes were running. The launcher now
+  watches all three packages and drops them together, and a server
+  started by the earlier launcher refreshes once on its first run.
+- CSV import: the case column is read as text. Left to pandas, the ids
+  `001` and `1` were both read as the integer 1, so two cases were mined
+  as **one**, with a trace neither had. The web app's mining, family and
+  mapping-check paths, the wide-table reader and the exported Python
+  script (`read_log`) all read it this way now. Excel and Parquet files
+  carry their own types and are read as before.
+- `wide_to_long`: a table with a column named `case:concept:name`,
+  `concept:name` or `time:timestamp` (or `start_timestamp` /
+  `org:resource` when a milestone names a start / a resource) **replaced**
+  the chosen case id, activity or timestamp with that column's values.
+  The conversion now refuses the table with a `ValueError` naming the
+  column.
+- `wide_to_long`: a milestone column mixing UTC offsets (`+01:00` and
+  `+02:00`), or mixing stamps with and without an offset, raised pandas'
+  "Mixed timezones detected". Every stamp with an offset or zone is now
+  converted to UTC and one without is kept as written. **Changed:** a
+  typed timezone-aware column (Excel, Parquet, a DataFrame) used to keep
+  its local wall time while the same value as text was converted to UTC;
+  both are converted now.
+- Wide logs in the web app: the converted log was written with whole
+  seconds, so two milestones less than a second apart became a tie and
+  lost their elapsed time before mining. Fractions of a second are kept
+  when the log has any.
+- `compute_performance_stats`: on a log whose index labels repeat (two
+  logs put together with `pd.concat`), each performer's `cases` and `cost`
+  included every other event with the same label (two events costing 5
+  and 10 gave 30 to each performer). The index no longer matters.
+- `build_fact_table`: an event with no case id raised numpy's "'list'
+  argument must have no negative elements". Such events are dropped and
+  counted in `FactTable.dropped_events`, like events without a timestamp.
+  The web app was not affected: its import leaves them out.
+- Model overlays on interval logs: an event whose start is after its own
+  completion no longer gives a **negative service time**, and an edge
+  whose successor has no valid start no longer reads its waiting time as
+  0 (`total_time` 0 with every other statistic missing). Such an event
+  now gives no service or waiting sample, as in the dashboards and
+  `util.timing`; it still counts in every frequency. A segment spanning
+  several directly-follows pairs weights its mean by the pairs' waiting
+  samples (`PerformanceStats.pair_time_samples`). `docs/metrics.md` §2,
+  §3, §7.
+- Scenario simulation: a dynamic stub that enters several plug-ins (every
+  one whose precondition holds) now continues the parent path **once**,
+  when all of them have returned, as Z.151 and the BPMN export's inclusive
+  join specify. Before, each returning plug-in resumed the path on its
+  own, so everything after the stub ran once per plug-in, with no problem
+  reported. Generated families were not affected (their preconditions are
+  exclusive). `docs/scenario_simulation.md`, The simulator.
+- Hover text: a performer with exactly 0.5% of an activity's events read
+  **0%** (Python rounds half to even); any non-zero share now reads at
+  least `<1%`. Found by mutation testing, with new tests for the overlay's
+  edge and node labels, the `x% of N` share and the performer lines
+  (`tests/test_overlay_labels.py`).
+- Overlay durations change unit on the value as printed: 59.6 s read
+  "60s", 3599 s "60.0m", 86399 s "24.0h" and 499.99 days "500.0d"; they
+  now read "1.0m", "1.0h", "1.0d" and "1.4y".
+- A component's hover lines (share of cases, events and cost) read a
+  small non-zero share as "0%" / "0.0%"; it now reads "<1%" / "<0.1%", as
+  the performer lines do.
+- AND-fork branches: when a sibling branch spans several directly-follows
+  pairs (and so has no case count, `metrics.md` §3.2), the fork's inflow
+  case count was summed over the other branches only and understated
+  (5 for a branch all 10 cases ran). It is now left out.
+- Tests from mutation testing (mutmut) on `algo/cost.py`,
+  `algo/traversal.py`, `algo/handover.py` and `algo/performance.py`: every
+  surviving mutant that an input can tell apart from the original is now
+  killed (`tests/test_cost_details.py`, `test_traversal_details.py`,
+  `test_handover_tables.py`, `test_handover_replay_details.py`,
+  `test_overlay_text_details.py`, `test_performance_details.py`).
+- Documentation gaps found by an external black-box review (Codex) of
+  0.10.0a3: `PruneResult.affected_cases` is an `(at_least, at_most)` pair,
+  not a count; exported `<ucm:metric>` values are the overlay's rounded
+  display text (`bpmn_export.md` §7); jUCMNav's hit-count ceiling must
+  exceed the peak (`required_max_hit_count` returns peak + 1); how the loop
+  cap applies per variant; `_op="OR"` metadata for inclusive gateways;
+  variant numbering ties and the `ValueError` for an unknown name; the
+  `validate=` bypass per exporter (`write_ucm` takes it in `parameters`);
+  tied timestamps on interval logs; family spelling ties, explicit
+  bin-edge closedness and exact-label lookup; the KPI `state` strings and
+  unrounded scoring; a README section for `wide_to_long` and wide
+  layouts; the V7 pre-release in `web/README.md`; the Save window's
+  pseudonymise box (`sessions.md`).
+
+## [0.10.0a3] — 2026-12-04 (pre-release)
+
+The third pre-release of web app **V7**: wide logs, the fixes from the
+audit before 0.10.0, a Python export written from the parameter registry,
+and a "Did you know?" line on the start page. Not published on PyPI
+(`pip install pm4py-ucm` still installs 0.9.7); a GitHub pre-release marks
+the tag.
+
+### Added
+
+- Start page: a **"Did you know?"** line under the introduction names one
+  feature at random (drawn once per session). The tips are read from the
+  Next-steps guide's own catalogue (every card and every view line, plus a
+  short list in `web/ucm_app/tips.py` for features the guide does not name),
+  so a new feature registered in the guide becomes a tip with no extra list
+  to keep.
+- Wide logs (#183): `wide_to_long(df, case_col, milestones, dayfirst=False,
+  return_report=False)` turns a table with one row per case and a timestamp
+  column per milestone into an event log. Each milestone is an activity
+  (named from its header, `approved_at` -> `approved`, or as given), with an
+  optional resource column and start column (an interval event); an empty
+  cell is no event; every other column is a case attribute; ties keep the
+  milestone order and are counted; cells that are not dates are reported.
+  `wide_layout(...)` / `wide_layout_from_dict(...)` save and read the layout
+  as JSON. Vectorised (one frame per milestone column). Idea credited to the
+  logprep4pm authors.
+- Web app V7: wide tables have their own entry in the Open window,
+  **Convert a wide table (one row per case)…**, so opening an ordinary log
+  is unchanged. Its step takes the table, the case column, the milestones in
+  order, a table of activity names, resource and start columns, and shows a
+  check (cases, events, skipped milestones, ties, unreadable cells) and the
+  first cases as events. The table is **converted when it is opened**: the
+  app then holds the event log, named `<log>_events.csv`, as if it had been
+  uploaded, so every view, project and export works unchanged. **Save this
+  layout** downloads `<log>.wide.json`; **Load a saved layout** applies it
+  to the next file like it, and a bundled sample with a layout beside it
+  goes to this step and offers its layout in one click. **Download the
+  converted log** keeps the event log a settings-only project or an exported
+  script refers to. A table that looks wide (several date columns, nothing
+  named like an activity) dropped through the normal route gets a one-line
+  hint in the column step, with a button to convert it instead.
+- Sample `ClaimsWide` (400 claims, a column per milestone, with its
+  `ClaimsWide.wide.json`), generated by `tools/make_wide_sample.py`.
+
+### Fixed
+
+- Web app V7: the launcher (`web/streamlit_app_v7.py`) no longer breaks a
+  session when another one starts at the same time (`KeyError:
+  'ucm_app'`). Its refresh of the helper modules after a source change now
+  ignores modules a run is still importing and waits until no other run is
+  using them; its state is shared by every session.
+- Web app V7, from the audit before 0.10.0:
+  - A log with a resource column but no role (the *Customer refunds*
+    sample) now opens with `org:resource` as its performer. It opened with
+    `org:role`, which it lacks, so the map had no components and the
+    Organisation view was empty. A project's own choice is kept.
+  - The log card ticks the performer only when the log carries it; a
+    missing one shows with a ✗ and a hint.
+  - Dashboards: the *ƒ reference* button no longer wraps onto three lines
+    at 1024 px.
+  - The *Split by attribute…* window reads Cancel, then Apply, like every
+    other window.
+- Python export: on a split model the script now says the hand-over
+  network is not available there, instead of "not mined in the session".
+
+### Changed
+
+- Python / notebook export (#204): the script's CONFIG block is written from
+  the parameter registry. Each `Param` carries an `export` (`Export`:
+  section, literal, comment; or `NotExported` with the reason), so adding a
+  setting no longer needs a hand-written CONFIG line in
+  `web/sessions/codegen.py`, only the pipeline line that uses it. Generated
+  scripts and notebooks are unchanged byte for byte. The drift guard derives
+  from the registry: every parameter decides its export, and every exported
+  constant must be used by the pipeline. The hand-over and cost parameters
+  moved up the registry, next to the performer, which also changes the key
+  order inside a saved project's `config` (not its meaning).
+- Web app V7: the start page's journey is a strip of the six stage names
+  (each one's description on hover) that wraps on a narrow window, instead
+  of six columns of text.
+
+## [0.10.0a2] — 2026-12-03 (pre-release)
+
+The second pre-release of web app **V7**: privacy before sharing, and a
+guide on every page. Not published on PyPI (`pip install pm4py-ucm` still
+installs 0.9.7); a GitHub pre-release marks the tag.
+
+### Added
+
+- `pseudonymise(log, cases=True, resources=True, roles=False,
+  attributes={...}, time_shift=False, case_jitter=0, seed=None)` (#186,
+  `util.privacy`): numbered pseudonyms (`Case 1…` by case start,
+  `Resource 1…` busiest first, `Role 1…`, `<attribute> 1…`), attributes
+  kept, dropped, pseudonymised or binned, dates moved by whole weeks
+  (durations and weekdays unchanged), optionally each case by its own
+  random ±N weeks on top (cases then numbered by their shifted start);
+  returns the log and the mapping. Deterministic, never hash-based.
+  `translate_formula` / `shift_time_text` restate ƒ conditions and dates.
+  See `docs/privacy.md`. Idea credited to the logprep4pm authors.
+
+### Changed
+
+- Web app V7 (#186): a **Privacy** tab, first in *Filter the log…*:
+  pseudonymise case IDs, resources, roles and chosen attributes, shift
+  dates by whole weeks and, optionally, each case by its own random ±N
+  weeks (with a note on what that blurs), applied first on the whole log,
+  with the mapping as a download (never saved anywhere). Filters naming
+  pseudonymised values (ƒ, time window) are restated. *Save… › Bundle*
+  gets a working *Pseudonymise first* box, and a bundle saved with the
+  step on ships the pseudonymised log, never the original or the mapping.
+  A *pseudonymised* chip on the log card. A test searches every export
+  for an original case ID or resource name.
+- Web app V7 (#194): **🧭 Next steps.**
+  - An amber *Next steps* button forms the view bar's **Guide** group on
+    every view (full width under the view dropdowns on a narrow window).
+    Its window shows the journey (Open › Prepare › Mine › Explain ›
+    Compare › Share; click a stage for all of its steps — suggested now,
+    done, or when they become useful), up to four suggested cards going to
+    different places, each with its evidence and a button that opens the
+    right view, window or filter tab, the open view's other features, and
+    links to learn more.
+  - A collapsed **🧭 Next steps here** panel under every view's title and
+    in every window lists that place's cards, its own features first (the
+    Dashboards view starts with ✦ Suggest and + Add widget).
+  - 45 plain rules in one table (`web/ucm_app/guide.py`), their evidence
+    quoting this log: the slowest activity, rework, the costly step, the
+    main paths, the strongest hand-off, the attribute value that slows
+    cases most, cycle-time outliers, the log's span. The notation card
+    offers the one not shown. Order, wording, thresholds and granularity
+    change by editing the table; `tools/guide_journey_ucm.py` draws the
+    journey as a Use Case Map from it and prints the rule table of
+    `docs/next_steps.md` (held by a test).
+- Web app V7 (#194): a **start page** before a log is open: three samples
+  in one click, a gallery of what the tool does (real screenshots), and
+  the journey.
+- Web app V7: the **Custom decomposition** preview draws a narrow tree
+  (one map per level) centred on a full-width canvas at the box size of a
+  wide tree, and long labels in capitals fit their boxes; the ✎ next to
+  *Decomposition* is always enabled and opens the Custom window from the
+  current choice (Cancel keeps that choice).
+
+## [0.10.0a1] — 2026-12-02 (pre-release)
+
+The first pre-release of the 0.10 line: web app **V7**, from the `next`
+branch, deployed as its own Streamlit app for testing. Not published on
+PyPI (`pip install pm4py-ucm` still installs 0.9.7); a GitHub pre-release
+marks the tag. The app labels itself a pre-release — "(pre-release)" in
+the browser tab, an amber badge in the rail, and a strip at the top of
+every page linking to the stable app — exactly while the package version
+is an alpha, beta, release candidate or development version.
+
+### Added
+
+- `decomposition.plan_outline(tree, decomposition)`: the maps a
+  decomposition would make (name, depth, parent, activities on the map,
+  plug-ins), without building the UCM — a cheap preview.
+- `performer_profile(net, log)`: one row per performer of a hand-over
+  network — people behind it, events, cases, activities, cost, median
+  service time, and whom it hands work to most.
+- `handover_graph(node_urls=True)` also marks nodes and edges with SVG
+  classes (`pm-perf pm-<id>`, `pm-from-<id> pm-to-<id>`), so a viewer can
+  highlight one performer's hand-offs.
+- `FamilyStats.pair_verdict(a, b)`: whether two family members are alike
+  (same activities, OR-fork shares and median durations close) or what
+  differs, in one line.
+- `pm4py_ucm.util.timing.filter_time_window(log, time_from, time_to, mode)`
+  with five modes (`TIME_MODES`): pm4py's `traces_contained`,
+  `traces_intersecting` and `events` (trim), and new `case_started` /
+  `case_completed` (select on a case's start or end); `case_bounds(log)`
+  gives each case's start and end as `case_durations` defines them.
+- ƒ functions **`starts_with("A", "B", …)`** and **`ends_with("Y", "Z", …)`**:
+  1 when the case starts (at its earliest start) or ends (at its latest
+  completion) with any of the activities, ties included — in the log
+  filter, the dashboards' custom metrics (Python and the browser engine,
+  held together by the parity test) and the exported script.
+  `pm4py_ucm.util.timing.endpoint_activities(log, last=)` counts the cases
+  starting / ending with each activity by the same rule.
+- Case-level cleaning filters (#185) in `pm4py_ucm` (`util.case_filters`):
+  `filter_endpoints(log, start_activities, end_activities)` (complete
+  cases), `filter_trace_length(log, lo, hi)`, `filter_cases_with(log,
+  activities, how="any"|"all")` and `filter_cases_without(log,
+  activities)` — whole cases, on the case as recorded, ties included.
+  Ideas credited to the logprep4pm authors.
+- `collapse_repeats(log, activities=None, within=None, keep="first"|"last"|
+  "merge", agg=None)` (#184, `util.repeats`): runs of the same activity in
+  a case collapse to their first or last event, or merge into one (first
+  event's performer and attributes, first start to last completion, the
+  columns in `agg` aggregated — e.g. costs summed). `within` keeps
+  repeats more than *n* seconds apart; on an interval log overlapping
+  events are concurrency, not a repeat. Vectorised (no loop over cases).
+  `repeat_summary(log, …)` says what it would remove, per activity.
+  Ideas credited to the logprep4pm authors.
+- `formula.REFERENCE`: the ƒ language at a glance (every function, the
+  operators, examples), shown in the app and held complete by a test.
+- `predicate_problems(ast, activities=, attributes=)` (dashboards formula):
+  why an ƒ predicate cannot select what it says on a given log — an
+  unknown activity or attribute, a value the attribute never takes, a
+  number compared with a categorical attribute. The log filter refuses
+  such a predicate instead of keeping no case.
+
+### Changed
+
+- Web app V7 (#193): **Custom** in the Decomposition box opens a
+  *Custom decomposition* window (plain-language sliders, *Start from*
+  buttons, a preview of the map tree and a summary line); ✎ reopens it.
+  The *Advanced decomposition* expander and its four operator checkboxes
+  are gone (always on); projects that turn one off still load and are
+  honoured, with a note.
+- Web app V7 (#198): a new **Organisation** view (Process group) holds the
+  hand-over network, moved from the Model view (click a performer to
+  highlight its in- and out-flow; *Show hand-offs from* with "k of n
+  edges"), a **Performers** table, and a **Rates & calendar** tab reserved
+  for #175. Opening the view mines the network. The Model view keeps
+  performers as components, the cost overlays and *Costs by performer*.
+- Web app V7 (#199): **Family and Compare are one view.** The attribute
+  choice (with *💡 Suggest attributes*) sits above three tabs — Cells,
+  Compare, Report — rendered lazily; A/B pickers coloured green/orange
+  with case counts and a one-line verdict; the report and the model files
+  in Report. `active_view: "Compare"` opens Family on its Compare tab.
+- Web app V7 (#200): the **Scenarios view has three tabs** — Scenarios
+  (metrics and variants), Conditions (condition mining per OR-fork),
+  Simulation (coverage / compare A vs B, pickers framed green/orange) —
+  rendered lazily, and **one Export menu** for the `.jucm`, the variant
+  CSVs and the Simulation's filtered log. The technical description moves
+  to a *Technical details* expander.
+- Web app V7: the **open view is shown in green** in the view bar (light
+  and dark themes), so it no longer competes with the red of the primary
+  buttons.
+- Web app V7 (#190): the sidebar's *Log filters* section is replaced by a
+  **Filter the log…** window: a live summary of what the draft keeps
+  (cases with a bar, events, activities, variants), tabs in the order the
+  filters apply (Activities · Cases (ƒ) · Time window · Cycle time ·
+  Variants) with per-tab badges, *Reset all*, and **Apply & re-mine** —
+  nothing is mined before. Activities scale to hundreds (cumulative curve,
+  search with *Exclude / Keep only matches*, a table that never lists them
+  all at once); the time window has From / To over a histogram of case
+  starts and five modes with pictures (three new: *first event in*,
+  *last event in*, *trim to* the window). The one-click reductions appear
+  as removable rows in their tabs. The Cases (ƒ) tab lists the case
+  attributes with their values or range, offers examples built from the
+  log, and refuses an expression that would keep no case (unknown
+  attribute or value) with an error to fix. Saved projects keep their
+  filters and time mode; the Python export mirrors the new modes.
+- Web app V7 (#185): a **Cleaning** tab, first in *Filter the log…*:
+  complete cases (start / end activities with case counts), trace length,
+  and cases with / without activities, each saying how many cases it keeps;
+  carried by projects and the Python export.
+- Web app V7 (#184): **Repeated events** at the top of the Cleaning tab:
+  collapse runs of one activity (first, last or merged, the cost columns
+  summed), optionally only within *n* seconds and only for chosen
+  activities, with the events and cases it removes and a per-activity
+  table. Applied right after the rename, before every other filter;
+  carried by projects and the Python export.
+- Web app V7: **opening a log shows progress.** The Open window closes at
+  once ("Opening …"), a *Reading …* box names the parsing and profiling
+  steps and the counts found, then mining shows its own progress. Before,
+  the closed window stayed on screen, greyed, over the whole first run.
+- Web app V7: an **ƒ reference** (functions, operators, examples, a link to
+  the full description) in the filter window's Cases tab and in the
+  Dashboards view.
+- **The filters apply in the order of the window's tabs**, in the app and
+  in exported scripts: rename → Cleaning (repeated events first) → Cases (ƒ) → Activities → Time window →
+  Cycle time → Variants (one-click reduction, then ranks); a test holds
+  the tabs, the app and the export to it. Three things moved:
+  - the **time window** now applies before cycle time and variants (it
+    used to come last, so a variant rank range was chosen on the windowed
+    log but applied to the unwindowed one);
+  - the **ƒ filter** now applies before the activity filters, so it reads
+    each case as recorded (excluding an activity no longer changes what
+    `contains` / `count` / `duration()` see);
+  - the **one-click variant reduction** applies with the variant ranks,
+    where the window shows it, instead of first (its selection is still
+    made on the log as it stood when it was clicked).
+
+  A saved project combining these filters can keep a different set of
+  cases than before.
+
 ## [0.9.7] — 2026-11-29
 
 Ships at patch level at the maintainer's request although it adds

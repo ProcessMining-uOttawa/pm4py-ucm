@@ -479,3 +479,51 @@ class TestReport:
         family.log_df = None
         html = family_report_html(family, stats=stats, images=False)
         assert _report_data(html)["totalCases"] == 12
+
+
+# ---- pair_verdict (the Family view's Compare tab, #199) ---------------------
+
+def _vcell(label, acts, median):
+    from pm4py_ucm.algo.discovery.families.stats import CellStats
+    return CellStats(labels=(label,), label=label, file_stem=label,
+                     n_cases=10, coverage=0.5, n_events=30,
+                     n_activities=len(acts),
+                     duration={"median": median} if median else {},
+                     activity={a: {"frequency": 5} for a in acts})
+
+
+def _vstats(cells, choice_counts):
+    from pm4py_ucm.algo.discovery.families.stats import (
+        FamilyChoice, FamilyStats)
+    ch = FamilyChoice(choice_id="c", name="after A", branches=["B", "C"],
+                      inside_loop=False, shared=True, counts=choice_counts)
+    return FamilyStats(attribute_names=["x"], cells=cells, choices=[ch],
+                       activity_names=[], has_intervals=False,
+                       has_timestamps=True, total_cases=20,
+                       covered_cases=20, dropped_cases=0)
+
+
+def test_pair_verdict_alike():
+    st = _vstats([_vcell("A", "ABC", 100.0), _vcell("B", "ABC", 104.0)],
+                 [[50, 50], [48, 52]])
+    v = st.pair_verdict(0, 1)
+    assert v["alike"] and v["max_share_gap"] == pytest.approx(0.02)
+    assert v["text"].startswith("alike: same activities, shares within ±0.02")
+
+
+def test_pair_verdict_names_what_differs():
+    st = _vstats([_vcell("A", "ABC", 100.0), _vcell("B", "ABD", 200.0)],
+                 [[80, 20], [40, 60]])
+    v = st.pair_verdict(0, 1)
+    assert not v["alike"]
+    assert v["only_a"] == ["C"] and v["only_b"] == ["D"]
+    assert v["text"] == ("differ: 1 activity only in A; 1 activity only in "
+                         "B; choice shares differ by up to 0.40; median "
+                         "duration ×2.00")
+
+
+def test_pair_verdict_skips_a_choice_one_cell_never_reaches():
+    st = _vstats([_vcell("A", "AB", None), _vcell("B", "AB", None)],
+                 [[10, 0], None])
+    v = st.pair_verdict(0, 1)
+    assert v["alike"] and v["duration_ratio"] is None

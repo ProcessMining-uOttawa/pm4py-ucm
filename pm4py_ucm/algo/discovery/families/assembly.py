@@ -262,6 +262,9 @@ def _annotate_maps(
                     # (the overlay's cost_* metrics; docs/metrics.md §11).
                     "cost_columns": (family.cell_parameters or {}).get(
                         "cost_columns"),
+                    # The business calendar: times in working hours.
+                    "calendar": (family.cell_parameters or {}).get(
+                        "calendar"),
                     # The performer attribute: the hover text's performer
                     # lines and the components' numbers.
                     "resource_attribute": (family.cell_parameters or {}).get(
@@ -513,6 +516,9 @@ def _annotate_split_root(container, family, root, synthetic, cells,
                     # (the overlay's cost_* metrics; docs/metrics.md §11).
                     "cost_columns": (family.cell_parameters or {}).get(
                         "cost_columns"),
+                    # The business calendar: times in working hours.
+                    "calendar": (family.cell_parameters or {}).get(
+                        "calendar"),
                     # The performer attribute: the hover text's performer
                     # lines and the components' numbers.
                     "resource_attribute": (family.cell_parameters or {}).get(
