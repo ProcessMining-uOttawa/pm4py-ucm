@@ -483,8 +483,6 @@ def _rail(inputs: "Inputs") -> "Rail":
         from pm4py_ucm.algo.performance import (
             COST_EDGE_METRICS as _COST_EDGE_METRICS,
             COST_METRICS as _COST_METRICS,
-            EDGE_METRICS as _EDGE_METRICS,
-            NODE_METRICS as _NODE_METRICS,
         )
         # Pre-select overlay metrics that fit the log: a time metric — service
         # time (median_time) when the log has two timestamps, otherwise the

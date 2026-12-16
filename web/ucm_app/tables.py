@@ -5,7 +5,6 @@ Moved verbatim from ``web/streamlit_app_v6.py`` (V7 groundwork, #196).
 from __future__ import annotations
 
 import tempfile
-import warnings
 from pathlib import Path
 from typing import Dict
 

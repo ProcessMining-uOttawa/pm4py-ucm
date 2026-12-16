@@ -17,13 +17,18 @@ either passed silently for a dozen releases or cost real time when it failed:
 * a clean tree on ``main``, so the tag lands on what was reviewed;
 * the static security scan (``bandit -r pm4py_ucm web -ll``) reporting no
   medium- or high-severity finding, so every release carries the scan the
-  README documents instead of relying on someone remembering it.
+  README documents instead of relying on someone remembering it;
+* ``ruff check`` (pyflakes and syntax errors, ``[tool.ruff]`` in
+  pyproject.toml) and ``mypy`` on the library (``[tool.mypy]``) reporting
+  nothing. They run here, at release, not in CI on every pull request
+  (the maintainer's choice: CI is slow enough).
 
 It does not run the test suite — that is the slow part and CI does it — and it
 does not touch anything. Exit code 0 means ready.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -103,6 +108,50 @@ def bandit_scan() -> tuple:
     return OK, f"no medium/high finding ({low} low, the accepted baseline)"
 
 
+def _tool_missing(proc, module: str) -> bool:
+    return f"No module named {module}" in (proc.stderr or "")
+
+
+def ruff_check() -> tuple:
+    """``ruff check .`` with the project's rules: unused or undefined names,
+    redefinitions, syntax. Any finding fails the gate."""
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "ruff", "check", ".", "--no-cache",
+             "--output-format", "concise", "--quiet"],
+            capture_output=True, text=True, cwd=ROOT)
+    except OSError as exc:  # pragma: no cover
+        return WARN, f"could not run ruff: {exc}"
+    if _tool_missing(proc, "ruff"):
+        return WARN, "ruff not installed — pip install -e .[dev]"
+    findings = [l for l in proc.stdout.splitlines() if l.strip()]
+    if proc.returncode == 0:
+        return OK, "no finding"
+    head = "; ".join(findings[:3])
+    return BAD, (f"{len(findings)} finding(s): {head}"
+                 + (" …" if len(findings) > 3 else ""))
+
+
+def mypy_check() -> tuple:
+    """``mypy`` on the library (``[tool.mypy]`` in pyproject.toml). Any
+    error fails the gate."""
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "mypy", "--no-error-summary"],
+            capture_output=True, text=True, cwd=ROOT)
+    except OSError as exc:  # pragma: no cover
+        return WARN, f"could not run mypy: {exc}"
+    if _tool_missing(proc, "mypy"):
+        return WARN, "mypy not installed — pip install -e .[dev]"
+    errors = [l for l in proc.stdout.splitlines() if ": error:" in l]
+    if proc.returncode == 0 and not errors:
+        return OK, "no error in pm4py_ucm"
+    head = "; ".join(e.split(": error:")[0] for e in errors[:3])
+    return BAD, (f"{len(errors)} error(s): {head}"
+                 + (" …" if len(errors) > 3 else "")
+                 + ("" if errors else " " + proc.stderr.strip()[-200:]))
+
+
 def main() -> int:
     target = sys.argv[1] if len(sys.argv) > 1 else None
     rows, ready = [], True
@@ -176,6 +225,15 @@ def main() -> int:
     if status == BAD:
         ready = False
     rows.append((status, "bandit", detail))
+    # The suite's own check of this tool skips the two (they belong to the
+    # release, not to every CI run); a release never sets this.
+    skip_static = os.environ.get("PM4PY_UCM_RELEASE_CHECK_SKIP_STATIC") == "1"
+    for key, check in (("ruff", ruff_check), ("mypy", mypy_check)):
+        status, detail = ((WARN, "skipped (PM4PY_UCM_RELEASE_CHECK_SKIP_STATIC)")
+                          if skip_static else check())
+        if status == BAD:
+            ready = False
+        rows.append((status, key, detail))
 
     # --- the publish workflow must be in the tagged commit --------------
     wf = sh("git", "show", "HEAD:.github/workflows/publish.yml")

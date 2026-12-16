@@ -16,10 +16,9 @@ file-like object."""
 from __future__ import annotations
 
 import csv
-import io
-from typing import IO, List, Optional, Sequence, Union
+from typing import IO, Union
 
-from ..variants.clustering import ClusteringResult, Variant
+from ..variants.clustering import ClusteringResult
 
 
 def write_variants_report(

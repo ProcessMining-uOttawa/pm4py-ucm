@@ -15,7 +15,7 @@ than grafting the standalone per-cell models together.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, cast
 
 from ..resources import algorithm as _resources
 from ....objects.ucm.conversion import from_process_tree as _converter
@@ -237,10 +237,10 @@ def discover(
         ignore_value_case=ignore_value_case,
         # Only when given, so partition_log's own defaults stay the one
         # place those numbers are written down.
-        **{k: v for k, v in (
+        **cast(Dict[str, Any], {k: v for k, v in (
             ("max_enum_cardinality", max_enum_cardinality),
             ("numeric_coercion_threshold", numeric_coercion_threshold),
-        ) if v is not None},
+        ) if v is not None}),
     )
     if not part.cells:
         raise ValueError(

@@ -37,8 +37,7 @@ counts non-missing cases and asks what fraction are non-zero.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, cast
 
 from .catalog import BY_ID
 from .contract import FactTable
@@ -467,7 +466,6 @@ def _formula_base(table: FactTable) -> Dict[str, Any]:
         ok = first >= 0
         # Absolute epoch seconds of the first occurrence.
         starts = table.starts.astype(np.float64)
-        owner = _case_of_event(table)
         out[ok] = starts[ok] + table.dt.astype(np.float64)[first[ok]]
         return out
 
@@ -719,9 +717,10 @@ def _box_stats(values) -> Dict[str, Any]:
                 "max": None, "whiskerLo": None, "whiskerHi": None,
                 "outliers": [], "nOutliers": 0}
 
-    q1 = percentile(v, 0.25)
-    median = percentile(v, 0.5)
-    q3 = percentile(v, 0.75)
+    # n > 0, so the percentiles are numbers
+    q1 = cast(float, percentile(v, 0.25))
+    median = cast(float, percentile(v, 0.5))
+    q3 = cast(float, percentile(v, 0.75))
     iqr = q3 - q1
     lo_f, hi_f = q1 - 1.5 * iqr, q3 + 1.5 * iqr
 
@@ -1011,7 +1010,7 @@ def _one_filter(table: FactTable, f: Dict[str, Any]):
 
     field = f.get("field", "")
     op = f.get("op", "is")
-    value = f.get("value")
+    value: Any = f.get("value")
     n = table.n_cases
 
     if field == "contains":
@@ -1022,7 +1021,7 @@ def _one_filter(table: FactTable, f: Dict[str, Any]):
     if field == "date":
         lo, hi = (value or [None, None])[:2]
         start = _dt64(table.starts)
-        m = np.ones(n, dtype=bool)
+        m: Any = np.ones(n, dtype=bool)
         if lo:
             m &= start >= np.datetime64(str(lo)).astype("datetime64[s]")
         if hi:
@@ -1464,7 +1463,7 @@ def _grid(table, values, rows_ax, cols_ax, agg_kind, unit,
 
     cells, states = [], []
     for ri in r_used:
-        row = []
+        row: List[Dict[str, Any]] = []
         for ci in c_used:
             sel = np.where((r_codes == ri) & (c_codes == ci), values, np.nan)
             n = int(np.count_nonzero(np.isfinite(sel)))
@@ -1547,7 +1546,7 @@ def _by_activity(table, spec, mask, rows_ax, cols_ax, agg_kind, unit,
     # cells[a][k]: activity a, segment k of the other axis.
     cells, states = [], []
     for _, v in per_activity:
-        row = []
+        row: List[Dict[str, Any]] = []
         for k in used:
             sel = np.where(codes == k, v, np.nan)
             n = int(np.count_nonzero(np.isfinite(sel)))

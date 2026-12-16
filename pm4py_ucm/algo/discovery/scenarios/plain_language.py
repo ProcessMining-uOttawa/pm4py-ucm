@@ -182,8 +182,8 @@ def describe_condition(expression: str,
     if not all(_NAME.match(n) and _LITERAL.match(v)
                for c in clauses for n, _, v in c):
         return None
-    counters = None if counters is None else set(counters)
-    other = _not_a_rule(clauses, attribute_specs, counters)
+    counter_set = None if counters is None else set(counters)
+    other = _not_a_rule(clauses, attribute_specs, counter_set)
     if other:
         return other
     # One attribute equal to one of several values: a list.

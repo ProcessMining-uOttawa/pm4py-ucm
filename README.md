@@ -225,7 +225,7 @@ full notation reference.
 pip install "pm4py-ucm[pm4py]"  # recommended: core package + pm4py, needed for discovery
 pip install pm4py-ucm           # core package + graphviz Python bindings, without pm4py
 pip install "pm4py-ucm[viz]"    # add matplotlib for inline notebook display
-pip install "pm4py-ucm[dev]"    # everything for development (pytest, pm4py, matplotlib, bandit, lxml)
+pip install "pm4py-ucm[dev]"    # everything for development (pytest, pm4py, matplotlib, bandit, ruff, mypy, lxml)
 ```
 
 Python 3.10 or later is required.
@@ -1826,11 +1826,14 @@ CI minutes required:
 
 ```bash
 bandit -r pm4py_ucm web -ll     # medium+ severity; ships in .[dev]
+ruff check .                    # unused or undefined names, syntax
+mypy                            # the library's types
 ```
 
-The medium/high baseline is clean, and `tools/release_check.py` runs this
-scan as part of the release gate, so no release goes out with a medium- or
-high-severity finding. The scenario-traversal guard evaluator compiles jUCMNav
+The medium/high baseline is clean, and `tools/release_check.py` runs the
+three as part of the release gate (not in CI on every pull request), so no
+release goes out with a medium- or high-severity finding, a ruff finding or
+a type error in the library. The scenario-traversal guard evaluator compiles jUCMNav
 expressions through a closed grammar before `eval` (no attribute access,
 subscripts, string literals or fused operators such as `**`), and a test pins
 the escapes it refuses. The `.jucm` importer refuses DTDs

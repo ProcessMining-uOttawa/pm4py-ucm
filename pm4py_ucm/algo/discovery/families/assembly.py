@@ -38,7 +38,7 @@ global decision, not a per-cell one.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
 import sys
 from typing import Sequence
@@ -886,7 +886,8 @@ def _group_expression(family: ModelFamily, cells: List[FamilyCell]) -> str:
     grouped: Dict[Tuple[str, ...], List[str]] = {}
     group_order: List[Tuple[str, ...]] = []
     for t1 in order1:
-        key = tuple(sorted(cover[t1], key=axis2_pos.get))
+        # Every cover token comes from axis 2, so the lookup never misses.
+        key = tuple(sorted(cover[t1], key=cast(Callable[[str], int], axis2_pos.get)))
         if key not in grouped:
             grouped[key] = []
             group_order.append(key)

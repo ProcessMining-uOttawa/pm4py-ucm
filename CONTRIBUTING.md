@@ -50,7 +50,12 @@ python tests/gen_readme.py                   # if you added or removed tests
 python tools/cache_audit.py web/ucm_app      # the suite runs it too; quicker on its own
 python tools/run_notebooks.py --check        # if you changed the public API or a notebook
 bandit -r pm4py_ucm web -ll                  # no medium or high finding
+ruff check .                                 # unused or undefined names, syntax ([tool.ruff])
+mypy                                         # the library's types ([tool.mypy])
 ```
+
+Bandit, ruff and mypy run at release (`tools/release_check.py`), not in CI:
+run them before a pull request that touches the library or the app.
 
 The browser journeys and the parity corpus are opt-in; how to run them,
 and what each CI workflow runs, is in [`tests/README.md`](tests/README.md)

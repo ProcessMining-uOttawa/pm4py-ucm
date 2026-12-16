@@ -14,7 +14,6 @@ import unittest
 from types import SimpleNamespace as NS
 
 import pm4py_ucm
-from pm4py_ucm import UCM
 from pm4py_ucm.objects.ucm.layout.graphviz_layouter import (
     apply_graphviz_layout,
 )

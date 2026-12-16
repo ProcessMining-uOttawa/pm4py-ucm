@@ -453,3 +453,18 @@ def test_fractions_of_a_second_are_kept():
     assert WorkingHours().worked_seconds(T("2026-03-02 09:00:00.250"),
                                          T("2026-03-02 09:00:00.750")) \
         == pytest.approx(0.5, abs=1e-6)
+
+
+def test_an_empty_calendar_is_the_wall_clock():
+    """Found by mypy (2026-12-16): ``calendar_from`` reads "" and {} as no
+    calendar, but ``case_durations`` called ``.clock`` on its None."""
+    import pandas as pd
+    from pm4py_ucm.util.timing import case_durations
+    df = pd.DataFrame({
+        "case:concept:name": ["a", "a"], "concept:name": ["A", "B"],
+        "time:timestamp": pd.to_datetime(
+            ["2026-01-05 09:00", "2026-01-05 10:00"], utc=True)})
+    wall = list(case_durations(df))
+    assert wall == [3600.0]
+    for empty in ({}, ""):
+        assert list(case_durations(df, calendar=empty)) == wall

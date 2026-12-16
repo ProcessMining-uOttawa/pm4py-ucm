@@ -433,10 +433,11 @@ def _case_events(df, attributes: Sequence[str], *, case_col, activity_col,
     if has_ts:
         frame = frame.sort_values([case_col, timestamp_col], kind="stable")
     frame["_perf"] = _resolve_performers(frame, present)
-    ends = (pd.to_datetime(frame[timestamp_col], utc=True, errors="coerce")
-            if has_ts else None)
-    starts = (pd.to_datetime(frame[start_col], utc=True, errors="coerce")
-              if has_start else None)
+    ends: Any = (pd.to_datetime(frame[timestamp_col], utc=True,
+                                errors="coerce")
+                 if has_ts else None)
+    starts: Any = (pd.to_datetime(frame[start_col], utc=True, errors="coerce")
+                   if has_start else None)
     if starts is not None and ends is not None:
         starts = starts.where(starts <= ends)
     costs_all = None
@@ -751,7 +752,7 @@ def performer_profile(
         if e.count > top.get(a, ("", 0))[1] or (
                 e.count == top.get(a, ("", 0))[1] and b < top[a][0]):
             top[a] = (b, e.count)
-    rows = []
+    rows: List[Dict[str, Any]] = []
     for name, p in net.performers.items():
         s = svc.get(name) if hasattr(svc, "get") else None
         to = top.get(name)

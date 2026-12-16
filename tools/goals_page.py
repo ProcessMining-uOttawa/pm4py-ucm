@@ -203,7 +203,7 @@ def _shape(e: Element, x, y, w, h):
     if e.type == "Resource":
         return f'<rect class="{cls}" x="{x}" y="{y}" width="{w}" height="{h}"/>'
     # Softgoal: jUCMNav's cloud, four arcs around the box (left, top, right, bottom)
-    cx, cy = x + w / 2, y + h / 2
+    cx, _cy = x + w / 2, y + h / 2
     rx, ry = w * 0.19, h * 0.5
     tx, ty = w * 0.31, h * 0.14
     path = (f"M {x + rx:.1f} {y + 2:.1f} "

@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 from ....objects.ucm.obj import UCM
 from ..variants import choice_signature as _cs
@@ -591,7 +591,7 @@ def _children(node) -> List[Any]:
 
 def _index_ucm_forks_by_tree_id(
     ucm: UCM, node_ids: Dict[int, int],
-) -> Dict[int, "UCM.PathNode"]:
+) -> Dict[Tuple[int, str, str], "UCM.PathNode"]:
     """Build ``{tree_stable_id: ucm_fork_or_join}`` over every map.
 
     The converter stamps ``_tree_python_id = id(tree_node)`` on each
@@ -614,7 +614,7 @@ from_process_tree`). Combined with the synthesizer's
     Returns one mapping per stable id; nodes without a
     ``_tree_python_id`` (synthetic LoopEntryGuard, routing bends, …)
     are skipped."""
-    out: Dict[int, "UCM.PathNode"] = {}
+    out: Dict[Tuple[int, str, str], "UCM.PathNode"] = {}
     for m in ucm.maps:
         for n in m.nodes:
             py_id = getattr(n, "_tree_python_id", None)
@@ -628,7 +628,7 @@ from_process_tree`). Combined with the synthesizer's
             # storing both under separate sub-keys keeps both
             # reachable. We tag the value's role inline.
             key = (stable, type(n).__name__, getattr(n, "name", ""))
-            out[key] = n  # type: ignore[assignment]
+            out[key] = n
     return out
 
 
@@ -1237,7 +1237,8 @@ def _wire_loop_counters(
         # with each of the alternatives.
         body_resp = _synthesize_decrement_resp_ref(ucm, lj_map, lf, name)
         decrement = f"{name} = {name} - 1;"
-        resp_def = body_resp.resp_def
+        # The synthesised reference always carries its definition.
+        resp_def = cast(UCM.Responsibility, body_resp.resp_def)
         existing = resp_def.expression or ""
         if decrement not in existing:
             resp_def.expression = (
@@ -1252,7 +1253,8 @@ def _wire_loop_counters(
         # to LoopJoin directly, so subsequent iterations skip the
         # guard.
         if exit_target is not None:
-            _insert_loop_entry_guard(lj_map, lj, exit_target, name, ucm=ucm)
+            _insert_loop_entry_guard(
+                lj_map, cast(UCM.OrJoin, lj), exit_target, name, ucm=ucm)
 
     return counters
 
@@ -1686,7 +1688,8 @@ def _emit_orfork_conditions_data_driven(
 
     mining_results: List["_dm.OrForkMiningResult"] = []
     for of_idx, (tree_xor_id, n_branches, enclosing_loop_id) in enumerate(xor_seq):
-        of = _ucm_node_for(ucm_index, tree_xor_id, "OrFork", "OrFork")
+        of = cast(Optional[UCM.OrFork], _ucm_node_for(
+            ucm_index, tree_xor_id, "OrFork", "OrFork"))
         if of is None:
             continue  # converter elided this XOR (e.g. single-child collapse)
         if enclosing_loop_id is not None:
@@ -1815,7 +1818,7 @@ def _set_inside_loop_xor_conditions(
     variants: List[Variant],
     loop_counters: Dict[int, UCM.Variable],
     max_loop_iterations: Optional[int] = None,
-    variant_var_name: str = None,
+    variant_var_name: Optional[str] = None,
     plan: Optional["_LoopPlan"] = None,
 ) -> None:
     """Wire an inside-loop XOR's outgoing arcs with combined
@@ -1992,7 +1995,8 @@ def _emit_orfork_conditions(
     ucm_index = _index_ucm_forks_by_tree_id(ucm, node_ids)
 
     for of_idx, (tree_xor_id, n_branches, enclosing_loop_id) in enumerate(xor_seq):
-        of = _ucm_node_for(ucm_index, tree_xor_id, "OrFork", "OrFork")
+        of = cast(Optional[UCM.OrFork], _ucm_node_for(
+            ucm_index, tree_xor_id, "OrFork", "OrFork"))
         if of is None:
             continue  # converter elided this XOR (e.g. single-child collapse)
         if enclosing_loop_id is not None:

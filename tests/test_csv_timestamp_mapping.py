@@ -14,7 +14,6 @@ Streamlit, so the tests that use it skip without it (#315).
 """
 from __future__ import annotations
 
-import io
 import sys
 from pathlib import Path
 

@@ -68,7 +68,7 @@ from __future__ import annotations
 
 import time as _time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, cast
 
 from .discovery.variants import choice_signature as _cs
 from .discovery.variants import parses as _parses
@@ -709,7 +709,7 @@ def compute_traversal_stats(
             if result is None:
                 still.append(seq)
             else:
-                repaired_paths[seq] = tuple(hint)
+                repaired_paths[seq] = tuple(cast(Tuple[str, ...], hint))
                 hinted[seq] = result
         nofit = still
     if repair and nofit and (max_repair_sequences is None
@@ -723,8 +723,10 @@ def compute_traversal_stats(
         r_ticker = Ticker(progress_callback, stage, len(nofit))
         repaired_paths.update(_aligned_paths(
             tree, nofit, weights=sequence_cases,
-            seconds_per_sequence=max_repair_seconds_per_sequence,
-            seconds_total=max_repair_seconds,
+            # "auto" was resolved to a number above.
+            seconds_per_sequence=cast(Optional[float],
+                                      max_repair_seconds_per_sequence),
+            seconds_total=cast(Optional[float], max_repair_seconds),
             ticker=r_ticker,
         ))
         r_ticker.finish()

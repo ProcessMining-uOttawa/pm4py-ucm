@@ -21,8 +21,6 @@ what each shot shows and where it is used.
 from __future__ import annotations
 
 import argparse
-import json
-import os
 import socket
 import subprocess
 import sys

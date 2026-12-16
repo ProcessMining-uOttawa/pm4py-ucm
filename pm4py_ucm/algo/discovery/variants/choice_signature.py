@@ -47,7 +47,7 @@ Public entry points
 from __future__ import annotations
 
 from math import factorial
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 
 # ---------------------------------------------------------------------------
@@ -158,7 +158,7 @@ def replay(
     tree,
     trace: Sequence[str],
     node_ids: Optional[Dict[int, int]] = None,
-    coarsen_loops: bool = True,
+    coarsen_loops: Union[bool, str] = True,     # or KEEP_REDO
     loop_iter_counts: Optional[Dict[int, int]] = None,
     xor_branch_counts: Optional[Dict[int, Dict[int, int]]] = None,
     max_replay_states: int = DEFAULT_MAX_REPLAY_STATES,
@@ -379,7 +379,7 @@ def _replay(
     tree,
     node_ids: Dict[int, int],
     alpha_cache: Dict[int, frozenset],
-    coarsen_loops: bool,
+    coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
 ) -> Optional[_Parse]:
@@ -468,7 +468,7 @@ def _replay_sequence(
     nid: int,
     node_ids: Dict[int, int],
     alpha_cache: Dict[int, frozenset],
-    coarsen_loops: bool,
+    coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
 ) -> Optional[_Parse]:
@@ -493,10 +493,10 @@ def _seq_split_first(
     children: List[Any],
     node_ids: Dict[int, int],
     alpha_cache: Dict[int, frozenset],
-    coarsen_loops: bool,
+    coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
-) -> Optional[Tuple[Tuple[tuple, ...], Dict[int, int], Dict[int, Dict[int, int]]]]:
+) -> Optional[Tuple[Tuple[tuple, ...], _LoopDelta, Dict[int, Dict[int, int]]]]:
     """Consume ``children[ch_idx:]`` over ``trace[pos:e]``.
 
     Peel lengths greedy-first (longest alphabet-compatible prefix),
@@ -554,7 +554,7 @@ def _replay_xor(
     nid: int,
     node_ids: Dict[int, int],
     alpha_cache: Dict[int, frozenset],
-    coarsen_loops: bool,
+    coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
 ) -> Optional[_Parse]:
@@ -619,7 +619,7 @@ def _replay_parallel(
     nid: int,
     node_ids: Dict[int, int],
     alpha_cache: Dict[int, frozenset],
-    coarsen_loops: bool,
+    coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
 ) -> Optional[_Parse]:
@@ -647,7 +647,7 @@ def _replay_parallel(
             return None
 
     sub_fragments: List[tuple] = []
-    merged_loop: Dict[int, int] = {}
+    merged_loop: _LoopDelta = {}
     merged_xor: Dict[int, Dict[int, int]] = {}
     for c, proj in zip(children, projections):
         # Each projection is a FRESH list, so its positions live in their
@@ -684,7 +684,7 @@ def _replay_loop(
     nid: int,
     node_ids: Dict[int, int],
     alpha_cache: Dict[int, frozenset],
-    coarsen_loops: bool,
+    coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
 ) -> Optional[_Parse]:
@@ -762,14 +762,14 @@ def _loop_continue(
     do_alpha: frozenset,
     node_ids: Dict[int, int],
     alpha_cache: Dict[int, frozenset],
-    coarsen_loops: bool,
+    coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
     iter_count: int,
     iter_frags: List[tuple],
-    loop_d: Dict[int, int],
+    loop_d: _LoopDelta,
     xor_d: Dict[int, Dict[int, int]],
-) -> Optional[Tuple[int, List[tuple], Dict[int, int], Dict[int, Dict[int, int]]]]:
+) -> Optional[Tuple[int, List[tuple], _LoopDelta, Dict[int, Dict[int, int]]]]:
     """After ``iter_count`` body iterations, either end the loop (if
     ``pos == e``) or try one more ``(redo, do)`` pair.
 
@@ -867,17 +867,17 @@ def partial_order_expression(
         if tag == "PAR":
             _, nid, frags = sig
             rendered = [(f, _render(f)) for f in frags]
-            parts = [(f, r) for f, r in rendered if r and r != "tau"]
-            if not parts:
+            branches = [(f, r) for f, r in rendered if r and r != "tau"]
+            if not branches:
                 return "tau"
-            if len(parts) == 1:
+            if len(branches) == 1:
                 # A parallel block with a single surviving branch is
                 # just that branch (``A || tau ≡ A``). Drop the wrapper
                 # only around an atomic activity; keep it around a
                 # compound so ``->`` / ``||`` precedence stays clear.
-                frag, text = parts[0]
+                frag, text = branches[0]
                 return text if frag and frag[0] == "ACT" else f"({text})"
-            return "(" + " || ".join(r for _, r in parts) + ")"
+            return "(" + " || ".join(r for _, r in branches) + ")"
         if tag == "LOOP":
             _, nid, coarse = sig
             node = id_to_node.get(nid)

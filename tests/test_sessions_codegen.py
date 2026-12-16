@@ -648,7 +648,7 @@ def test_emitted_read_log_maps_role_column_named_concept_name(tmp_path):
     a real ``concept:name`` column instead of being clobbered and renamed away
     (which used to fail mining with "the specified activity column is not
     contained in the dataframe")."""
-    pd = pytest.importorskip("pandas")
+    pytest.importorskip("pandas")
     pytest.importorskip("pm4py")  # the emitted script imports it at module load
     ns = {"__name__": "codegen_test"}  # not "__main__" → the CLI block is skipped
     exec(compile(generate_script(_doc({})), "gen.py", "exec"), ns)

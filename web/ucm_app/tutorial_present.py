@@ -22,7 +22,6 @@ from ucm_app import guide as _guide
 from ucm_app.tutorial_catalogue import CASE, by_id, stage_label, stage_missions
 from ucm_app.tutorial_engine import (
     _now,
-    completed,
     completed_at,
     counts,
     is_done,

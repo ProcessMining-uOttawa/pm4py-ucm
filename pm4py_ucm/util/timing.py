@@ -28,7 +28,7 @@ Three callers share this definition and must keep agreeing:
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from .names import name_key
 
@@ -60,9 +60,11 @@ def case_durations(
     """
     first, last = case_bounds(log_df, case_id_col, timestamp_col,
                               start_timestamp_col, case=case)
-    if calendar is not None:
+    # An empty calendar ("" or {}, as a project or the app can hold one)
+    # means the wall clock, as calendar_from says; it used to raise here.
+    cal = calendar_from(calendar) if calendar is not None else None
+    if cal is not None:
         import pandas as pd
-        cal = calendar_from(calendar)
         return pd.Series(cal.clock(last) - cal.clock(first), index=last.index)
     return (last - first).dt.total_seconds()
 
@@ -445,7 +447,7 @@ class BusinessCalendar:
 
     # -- plain data ---------------------------------------------------------
     def to_dict(self) -> Dict[str, Any]:
-        out = {"week": {str(d): [list(r) for r in rs]
+        out: Dict[str, Any] = {"week": {str(d): [list(r) for r in rs]
                         for d, rs in self.week.items()},
                "holidays": [list(h) for h in self.holidays],
                "timezone": self.timezone}
@@ -980,7 +982,7 @@ def merge_holidays(existing, added) -> List[Tuple[str, str, str]]:
     nothing, and a closure typed by hand is kept as it is."""
     import pandas as pd
     rows = [tuple(h) for h in existing or ()]
-    covered = set()
+    covered: Set[str] = set()
     for h in rows:
         first = _iso_day(h[0])
         last = _iso_day(h[1]) if len(h) > 1 and h[1] else first
@@ -1080,7 +1082,7 @@ def worked_seconds(start, end, working_hours: Optional[BusinessCalendar] = None,
     import pandas as pd
 
     if (working_hours is not None and frame is not None
-            and getattr(working_hours, "assign", ())):
+            and getattr(working_hours, "assign", None)):
         out = working_hours.event_seconds(pd.Series(start), pd.Series(end),
                                           frame)
         return np.where(np.isnan(out), np.nan, np.maximum(out, 0.0))

@@ -109,7 +109,6 @@ class RoutingEmptyPointsTests(unittest.TestCase):
         be a no-op for those arcs."""
         tree = op("X", leaf("A"), leaf("B"))
         ucm = convert_to_ucm(tree)
-        count_once = len(ucm.maps[0].nodes)
         insert_routing_empty_points(ucm)
         count_twice = len(ucm.maps[0].nodes)
         # Second pass adds empty points around the previously-inserted

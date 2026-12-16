@@ -45,7 +45,7 @@ import math
 import os
 import shutil
 import tempfile
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from . import dot as _dot
 from . import stacked as _stacked
@@ -267,6 +267,7 @@ def render(
         panels: Dict[Tuple[int, int], Image.Image] = {}
         captions: Dict[Tuple[int, int], str] = {}
         placeholders: Dict[Tuple[int, int], str] = {}
+        im: Optional[Image.Image]
 
         grid = family.grid()
         skipped = {
@@ -288,7 +289,7 @@ def render(
                         f = int(max_panel_w) / im.width
                         im = im.resize(
                             (int(max_panel_w), max(1, int(im.height * f))),
-                            Image.LANCZOS,
+                            Image.Resampling.LANCZOS,
                         )
                     panels[(r, c)] = im
                     captions[(r, c)] = cell.caption
@@ -391,7 +392,7 @@ def render(
                 panels[key] = im.resize(
                     (max(1, round(im.width * shrink)),
                      max(1, round(im.height * shrink))),
-                    Image.LANCZOS,
+                    Image.Resampling.LANCZOS,
                 )
             effective_dpi = max(_BASE_DPI, effective_dpi * shrink)
 

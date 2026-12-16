@@ -62,7 +62,7 @@ from __future__ import annotations
 import csv
 import io
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple, cast
 
 from ..util.names import name_key, name_keys
 
@@ -203,7 +203,9 @@ class Permissions:
         permitted], …], "checked": [a, …]}``, and ``"left_out"`` when a
         protected bundle left rows out."""
         out: Dict[str, Any] = {"rows": [list(r) for r in self.rows],
-                               "checked": list(self.checked)}
+                               # a list once __post_init__ has run
+                               "checked": list(cast(List[str],
+                                                    self.checked))}
         if self.left_out:
             out["left_out"] = self.left_out
         return out
@@ -253,7 +255,7 @@ class Permissions:
         by_act: Dict[str, list] = {}
         for r in self.rows:           # one pass, rows kept in their order
             by_act.setdefault(r[0], []).append(r)
-        for a in self.checked:
+        for a in cast(List[str], self.checked):  # set by __post_init__
             for r in by_act.get(a, ()):
                 w.writerow([r[0], r[1], r[2], "true" if r[3] else "false"])
             if a not in by_act:
@@ -305,7 +307,7 @@ class Permissions:
     # ---- queries --------------------------------------------------------
     def activities(self) -> List[str]:
         """The checked activities, in the table's order."""
-        return list(self.checked)
+        return list(cast(List[str], self.checked))  # set by __post_init__
 
     def grants(self) -> List[Tuple[str, str, str]]:
         """The permitted rows, ``(activity, kind, name)``."""

@@ -455,7 +455,6 @@ def _process_level(
     cell's sub-log. ``duration`` includes the **total** (summed) case
     duration plus std / P90 / P95; empty when the log has no completion
     timestamps."""
-    import pandas as pd
 
     n_events = int(len(cell_df))
     n_activities = int(cell_df[activity_col].astype(str).nunique())
@@ -813,8 +812,8 @@ def compute_family_stats(
                 if py_id is None:
                     continue
                 original = alias.get(py_id)
-                key = id(original) if original is not None else py_id
-                choice = choice_by_node.get(key)
+                node_key = id(original) if original is not None else py_id
+                choice = choice_by_node.get(node_key)
                 if choice is None:
                     continue
                 counts = choice.counts[cell_index]

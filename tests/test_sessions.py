@@ -25,7 +25,7 @@ from sessions import (  # noqa: E402
     save_bundle,
     save_settings,
 )
-from sessions.bundle import read_bundle, write_bundle  # noqa: E402
+from sessions.bundle import read_bundle  # noqa: E402
 from sessions.dashboards import (  # noqa: E402
     BRIDGE_VERSION,
     unwrap_registry,

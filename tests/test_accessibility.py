@@ -268,7 +268,7 @@ def test_the_light_theme_primary_colour_carries_white_text():
 
 
 def test_the_model_viewer_names_the_picture_and_takes_the_keyboard():
-    src = APP.read_text(encoding="utf-8")
+    APP.read_text(encoding="utf-8")
     tpl = (APP_ASSETS / "svg_viewer.html").read_text(encoding="utf-8")
     assert 'document.documentElement.lang = "en"' in tpl
     assert "document.title = label" in tpl
@@ -345,7 +345,7 @@ def test_the_window_draws_its_picks_and_preview_in_the_palette_being_chosen():
 
 
 def test_the_palette_is_called_colour_deficiency_safe():
-    src = APP.read_text(encoding="utf-8")
+    APP.read_text(encoding="utf-8")
     engine = (ASSETS / "dash-engine.js").read_text(encoding="utf-8")
     shared = (APP.parent / "ui.py").read_text(encoding="utf-8")
     assert '"cvd": "Colour-deficiency safe (yellow to navy)"' in shared

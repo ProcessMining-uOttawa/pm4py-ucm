@@ -39,6 +39,14 @@ docs workflow rebuilds from `main`.
 machine runs 1.68 too. The traps below that mention AppTest 1.57 are
 history; do not add code for 1.57.
 
+**ruff and mypy run in the release check** (2026-12-16; at release only,
+not in CI, the maintainer's choice): `tools/release_check.py` fails on any
+ruff finding (`ruff check .`, rules F and E9 in `[tool.ruff]`) or mypy
+error (`mypy`, `[tool.mypy]`: `pm4py_ucm`). The library passes both; keep
+it so: run `ruff check .` and `mypy` before a pull request that touches
+the library. The test of the release check sets
+`PM4PY_UCM_RELEASE_CHECK_SKIP_STATIC=1` so the suite does not run them.
+
 **Remaking the screenshots:** `python tools/screenshots.py`
 (docs/screenshots.md); never edit `web/` or `pm4py_ucm/` while it runs.
 

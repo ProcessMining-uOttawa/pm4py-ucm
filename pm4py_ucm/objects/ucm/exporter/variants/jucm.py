@@ -38,7 +38,7 @@ from __future__ import annotations
 import datetime
 import io
 import time
-from typing import IO, Dict, Iterable, List, Optional, Tuple, Union
+from typing import IO, Dict, Iterable, List, Optional, Tuple, Union, cast
 
 from ...obj import UCM
 from ...layout.layouter import apply_layout
@@ -154,7 +154,7 @@ def serialize_to_string(
     layout: bool = True,
     encoding: str = "UTF-8",
     wrap_names: bool = True,
-    wrap_width: int = None,
+    wrap_width: Optional[int] = None,
     layout_engine: str = "graphviz",
     emit_conditions: bool = False,
     validate: bool = True,
@@ -586,6 +586,7 @@ def _build_stub_context(
             n.cont_ref for n in ucm_map.nodes if n.cont_ref is not None
         }
         keep: set = set()
+        cr: Optional["UCM.ComponentRef"]
         for cr in used_directly:
             while cr is not None and id(cr) not in keep:
                 keep.add(id(cr))
@@ -881,13 +882,19 @@ def _emit_node(
         if dy:
             label_attrs.append(("deltaY", str(dy)))
         w.empty("label", label_attrs)
+    # ``pre`` / ``post`` / ``has_bindings`` imply the node type, the
+    # non-None condition and a non-None ``ctx`` checked above.
     if pre:
-        _emit_condition_element(w, "precondition", n.pre_condition)
+        _emit_condition_element(w, "precondition",
+                                cast("UCM.Condition",
+                                     cast("UCM.StartPoint", n).pre_condition))
     if post:
-        _emit_condition_element(w, "postcondition", n.post_condition)
+        _emit_condition_element(w, "postcondition",
+                                cast("UCM.Condition",
+                                     cast("UCM.EndPoint", n).post_condition))
     if has_bindings:
-        for binding in n.bindings:
-            _emit_plugin_binding(w, binding, ctx)
+        for binding in cast("UCM.Stub", n).bindings:
+            _emit_plugin_binding(w, binding, cast("_StubContext", ctx))
     w.close("nodes")
 
 
@@ -1121,7 +1128,7 @@ def _emit_connection(
         w.empty("connections", attrs)
         return
     w.open("connections", attrs)
-    _emit_condition_element(w, "condition", c.condition)
+    _emit_condition_element(w, "condition", cast("UCM.Condition", c.condition))
     w.close("connections")
 
 

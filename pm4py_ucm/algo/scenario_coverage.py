@@ -24,7 +24,7 @@ hard did this element work" is a different and also useful question.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Iterable, List, Set, Tuple
 
 from ..objects.ucm.obj import UCM
 
@@ -202,7 +202,7 @@ def coverage(ucm: UCM, results: Iterable[Any]) -> Coverage:
     cov = Coverage(total=total)
     for r in results:
         cov.scenarios.append(getattr(r, "scenario", ""))
-        visited = getattr(r, "visited", set())
+        visited: Iterable[Any] = getattr(r, "visited", set())
         cov.covered |= set(visited)
         for k in visited:
             cov.hits[k] = cov.hits.get(k, 0) + r.visits.get(k, 0)

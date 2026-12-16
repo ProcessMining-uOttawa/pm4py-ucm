@@ -59,6 +59,8 @@ dev = [
     "pm4py>=2.7",
     "matplotlib>=3.5",
     "bandit>=1.7",          # local SAST: `bandit -r pm4py_ucm web -ll`
+    "ruff>=0.6",            # release check: `ruff check .` ([tool.ruff])
+    "mypy>=1.10",           # release check: `mypy` ([tool.mypy])
     "lxml>=4.9",            # XSD validation of the BPMN export in tests
     "openpyxl>=3.1",        # the Excel import, and its tests
     "pyarrow>=14",          # the Parquet import, and its tests
@@ -79,3 +81,23 @@ include-package-data = true
 where = ["."]
 include = ["pm4py_ucm*"]
 exclude = ["tests*", "examples*"]
+
+[tool.ruff]
+# Static checks (CI's `lint` job). The deprecated apps (V2–V6) and the
+# folders that are not code of the project are left out.
+extend-exclude = [
+    "web/streamlit_app_v2.py", "web/streamlit_app_v3.py",
+    "web/streamlit_app_v5.py", "web/streamlit_app_v6.py",
+    "qa-reports", "presentations", "papers", "downloads",
+    "browser-artifacts", "demo",
+]
+
+[tool.ruff.lint]
+# Errors only: pyflakes (unused or undefined names, redefinitions) and
+# syntax. Style is not checked.
+select = ["F", "E9"]
+
+[tool.mypy]
+# The library's types (the release check runs `mypy` with no argument).
+files = ["pm4py_ucm"]
+ignore_missing_imports = true

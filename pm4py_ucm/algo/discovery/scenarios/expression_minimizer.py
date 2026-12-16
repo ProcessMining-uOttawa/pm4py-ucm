@@ -35,7 +35,6 @@ trivial-branch forks and decide whether to restructure.
 """
 from __future__ import annotations
 
-import re
 from typing import FrozenSet, List, Optional, Tuple
 
 

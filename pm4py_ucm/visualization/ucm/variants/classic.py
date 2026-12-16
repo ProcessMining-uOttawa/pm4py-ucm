@@ -23,7 +23,7 @@ component-cluster machinery, edge routing, and label-wrapping logic.
 from __future__ import annotations
 
 import tempfile
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple, Union
 
 from graphviz import Digraph
 
@@ -384,7 +384,7 @@ def _edge_perf_text(c: "UCM.NodeConnection") -> "Optional[str]":
 def _wrapped_resp_name(node: "UCM.RespRef") -> str:
     """Resolve and wrap the responsibility name behind a RespRef."""
     rd = getattr(node, "resp_def", None) or getattr(node, "respDef", None)
-    raw = rd.name if (rd is not None and getattr(rd, "name", "")) else (
+    raw = rd.name if (rd is not None and bool(getattr(rd, "name", ""))) else (
         node.name or "resp")
     return wrap_name(raw)
 
@@ -415,6 +415,7 @@ _HEAT_NODE_MAX = 5.0
 #: paths start a little heavier and top out at 6.
 _HEAT_EDGE_PW = {STYLE_UCM: (2.6, 6.5), STYLE_BPMN: (1.33, 6.0)}
 #: Contour / marker ramp endpoints (light = lowest value, dark = highest), RGB.
+_Ramp = Tuple[Tuple[int, int, int], Tuple[int, int, int]]
 _HEAT_RED = ((250, 170, 170), (127, 20, 20))    # pinkish → dark red
 _HEAT_BLUE = ((150, 195, 250), (20, 55, 140))   # light blue → dark blue
 _HEAT_BROWN = ((225, 190, 150), (95, 50, 15))   # tan → dark brown (cost)
@@ -467,7 +468,7 @@ _DURATION_UNITS = {"s": 1.0, "m": 60.0, "h": 3600.0,
 def _metric_is_time(metric: "Optional[str]") -> bool:
     """A metric is time-based (→ red ramp) iff it is one of the ``*_time``
     aggregates; frequencies, coverage and shares (→ blue) are not."""
-    return bool(metric) and metric.endswith("_time")
+    return bool(metric and metric.endswith("_time"))
 
 
 def heat_kind(metric: "Optional[str]", time_flag=None) -> str:
@@ -637,7 +638,7 @@ def _lerp_rgb(lo, hi, t: float) -> str:
         f"{round(lo[i] + (hi[i] - lo[i]) * t):02x}" for i in range(3))
 
 
-def _ramp_of(kind):
+def _ramp_of(kind) -> "Tuple[_Ramp, _Ramp]":
     """``(contour ramp, fill ramp)`` for a kind, or for the legacy boolean
     (``True`` = time)."""
     if kind is True:
@@ -792,16 +793,16 @@ def apply(ucm: UCM, parameters: Optional[Dict[str, Any]] = None) -> Digraph:
         _nm = heatmap_node[0]
         _nv = [_perf_metric_value(n, _nm) for m in ucm.maps for n in m.nodes
                if isinstance(n, UCM.RespRef)]
-        _nv = [v for v in _nv if v is not None]
-        if _nv:
-            node_span = (min(_nv), max(_nv))
+        _nv_set = [v for v in _nv if v is not None]
+        if _nv_set:
+            node_span = (min(_nv_set), max(_nv_set))
     if edge_span is None and heatmap_global and heatmap_edge:
         _em = heatmap_edge[0]
         _ev = [_segment_metric_value(c, _em)
                for m in ucm.maps for c in m.connections]
-        _ev = [v for v in _ev if v is not None]
-        if _ev:
-            edge_span = (min(_ev), max(_ev))
+        _ev_set = [v for v in _ev if v is not None]
+        if _ev_set:
+            edge_span = (min(_ev_set), max(_ev_set))
     # ``map_name`` (or the public ``map=`` kwarg piped in via parameters)
     # selects a map by name and overrides ``map_index``. Unknown names
     # raise rather than silently falling back to the first map — better
@@ -956,7 +957,7 @@ def _emit_map(
     # values for the driving metric and scale each to [0, 1] on the map's own
     # min/max, so every sub-map reads on its own scale under decomposition.
     node_heat: Dict[int, float] = {}
-    node_heat_time = False
+    node_heat_time: Union[bool, str] = False
     if heatmap_node:
         _metric, node_heat_time = heatmap_node
         node_heat_time = heat_kind(_metric, node_heat_time)
@@ -968,7 +969,7 @@ def _emit_map(
         }
         node_heat = _heat_normalize(_nvals, span=node_span)
     edge_heat: Dict[int, float] = {}
-    edge_heat_time = False
+    edge_heat_time: Union[bool, str] = False
     if heatmap_edge:
         _metric, edge_heat_time = heatmap_edge
         edge_heat_time = heat_kind(_metric, edge_heat_time)

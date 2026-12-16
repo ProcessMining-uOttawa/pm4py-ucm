@@ -610,7 +610,9 @@ class _Traversal:
                 return
             if returns:
                 binding, exit_conn = returns[0]
-                join = self.joins.get(self.binding_stub.get(id(binding)))
+                stub_id = self.binding_stub.get(id(binding))
+                join = (self.joins.get(stub_id)
+                        if stub_id is not None else None)
                 if join is None:
                     self.visit_connection(exit_conn)
                     return
@@ -661,7 +663,7 @@ class _Traversal:
             rd = getattr(node, "resp_def", None)
             self.result.responsibilities.append(
                 getattr(rd, "name", None) or node.name)
-            if rd is not None and getattr(rd, "expression", ""):
+            if rd is not None and getattr(rd, "expression", None):
                 try:
                     _run_actions(rd.expression, self.values, self.var_names)
                 except ExpressionError as exc:

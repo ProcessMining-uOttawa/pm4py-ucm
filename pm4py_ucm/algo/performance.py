@@ -85,7 +85,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import (
-    TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple,
+    TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple, cast,
 )
 
 from ..objects.ucm.obj import UCM
@@ -372,7 +372,7 @@ def compute_performance_stats(
                 if _cc:
                     _costv = _ec(log_df, _cc).loc[_pairs.index]
             for p, g in _pairs.groupby("perf"):
-                entry: Dict[str, Any] = {
+                entry = {
                     "events": int(len(g)),
                     "cases": int(_cases.loc[g.index].nunique()),
                     "activities": sorted(set(g["act"].astype(str))),
@@ -1040,10 +1040,13 @@ class _TraversalIndex:
         """Traversals of the tree node ``element`` was built from."""
         if not self.active:
             return None
-        nid = self._node_ids.get(getattr(element, "_tree_python_id", None))
+        # A missing or unknown id is a miss, not an error.
+        py_id: Any = getattr(element, "_tree_python_id", None)
+        nid = self._node_ids.get(py_id)
         if nid is None:
             return None
-        return self._stats.node_counts.get(nid)
+        # self.active: the stats are there
+        return cast("TraversalStats", self._stats).node_counts.get(nid)
 
     def augment(self, entry: Dict[str, float], element,
                 total: Optional[int] = None) -> Dict[str, float]:
@@ -1078,8 +1081,10 @@ class _BranchCostIndex:
         self._ok = False
         if traversal is None or tree is None:
             return
-        costs = {a: e.get("cost_total") for a, e in stats.activity.items()
-                 if e.get("cost_total") is not None}
+        costs = cast(Dict[str, float],  # the Nones are filtered out
+                     {a: e.get("cost_total")
+                      for a, e in stats.activity.items()
+                      if e.get("cost_total") is not None})
         if not costs:
             return
         from .discovery.variants.choice_signature import assign_node_ids
@@ -1105,7 +1110,9 @@ class _BranchCostIndex:
             total = costs.get(label)
             if total is None:
                 continue
-            counts = [traversal.node_counts.get(self._ids.get(id(n)), 0)
+            # an unknown subtree (id None) counts 0
+            counts = [traversal.node_counts.get(cast(Any, self._ids.get(id(n))),
+                                                0)
                       for n in nodes]
             denom = sum(counts)
             for n, c in zip(nodes, counts):
@@ -1130,9 +1137,10 @@ class _BranchCostIndex:
         """The branch-cost fields of an arc leaving a fork, or None."""
         if not self._ok:
             return None
-        fork = self._by_py.get(getattr(connection.source, "_tree_python_id",
-                                       None))
-        node = self._by_py.get(getattr(connection, "_tree_python_id", None))
+        fork_py: Any = getattr(connection.source, "_tree_python_id", None)
+        node_py: Any = getattr(connection, "_tree_python_id", None)
+        fork = self._by_py.get(fork_py)
+        node = self._by_py.get(node_py)
         if fork is None or node is None or node is fork:
             return None
         # Climb from the arc's own subtree to the fork's child.
@@ -1141,8 +1149,8 @@ class _BranchCostIndex:
         if self._parent.get(id(node)) is not fork:
             return None
         op = _tree_op(fork)
-        kids = list(fork.children)
-        nid = self._ids.get(id(node))
+        kids = list(cast(Any, fork).children)  # fork is not None (above)
+        nid: Any = self._ids.get(id(node))   # None: no counts below
         cases = self._t.node_cases.get(nid) or 0
         walks = self._t.node_counts.get(nid) or 0
         cost = self._cost(node)
@@ -1221,14 +1229,14 @@ def annotate_performance(
     assemblers, where different maps carry statistics from different
     sub-logs. Re-annotating replaces any previous overlay on the
     touched maps. Returns ``ucm``."""
-    for m in node_metrics:
-        if m not in NODE_METRICS:
-            raise ValueError(
-                f"Unknown node metric {m!r}; expected one of {NODE_METRICS}")
-    for m in edge_metrics:
-        if m not in EDGE_METRICS:
-            raise ValueError(
-                f"Unknown edge metric {m!r}; expected one of {EDGE_METRICS}")
+    for metric in node_metrics:
+        if metric not in NODE_METRICS:
+            raise ValueError(f"Unknown node metric {metric!r}; "
+                             f"expected one of {NODE_METRICS}")
+    for metric in edge_metrics:
+        if metric not in EDGE_METRICS:
+            raise ValueError(f"Unknown edge metric {metric!r}; "
+                             f"expected one of {EDGE_METRICS}")
 
     if stats is None:
         if log is None:
@@ -1300,7 +1308,7 @@ def annotate_performance(
                 entry = {}
             percentage = None
             if isinstance(c.source, UCM.OrFork):
-                total = 0
+                total: float = 0
                 for sibling in c.source.succ_connections:
                     s_entry = _aggregate_pair_stats(
                         stats, prevs, resolver.next_activities(sibling),
@@ -1320,7 +1328,8 @@ def annotate_performance(
                 # (a case appears in exactly one branch's directly-follows pair
                 # — whichever it ran first). Overriding only the counts leaves
                 # the branch's own waiting-time stats intact.
-                inflow_f = inflow_c = 0
+                inflow_f: float = 0
+                inflow_c: float = 0
                 cases_known = True
                 for sibling in c.source.succ_connections:
                     s_entry = _aggregate_pair_stats(

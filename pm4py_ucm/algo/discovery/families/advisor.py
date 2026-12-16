@@ -32,7 +32,7 @@ by an explicit high-cardinality flag.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, List, Optional
+from typing import List
 
 from .partition import detect_case_attributes
 
@@ -154,7 +154,6 @@ def _bucket(series, attr_type: str):
 def _variant_codes(log_df, case_id_col, activity_col, timestamp_col):
     """Per-case behavioural-variant code (capped to the ``_MAX_VARIANTS`` most
     frequent + one ``other`` bucket), indexed by case id."""
-    import pandas as pd
 
     df = log_df.sort_values([case_id_col, timestamp_col], kind="stable")
     # Cast the activity to plain str (object) first: an arrow-backed string
@@ -200,7 +199,6 @@ def rank_partition_attributes(
     """
     import warnings
 
-    import pandas as pd
 
     with warnings.catch_warnings():
         # A log with no case-constant attribute is normal here (the advisor

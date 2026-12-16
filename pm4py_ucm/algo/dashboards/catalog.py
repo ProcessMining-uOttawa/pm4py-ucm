@@ -44,7 +44,7 @@ Result types
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Tuple
 
 #: Surfaced in the composer next to activity time metrics, and in the
 #: docs, so the difference from the model overlays is never a surprise.

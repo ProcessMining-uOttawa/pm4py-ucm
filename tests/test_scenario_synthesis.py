@@ -1237,7 +1237,7 @@ def test_synthesis_data_driven_strategy_creates_attribute_variables_not_variant_
     log_df = pd.DataFrame(rows)
     result = _clustering.cluster(log_df, tree)
     ucm = pm4py_ucm.convert_to_ucm(tree)
-    group = _scenarios.synthesize_scenarios(
+    _scenarios.synthesize_scenarios(
         ucm, tree, result,
         condition_strategy="data-driven",
         log=log_df,
@@ -1286,7 +1286,7 @@ def test_synthesis_data_driven_abandons_with_warning_when_no_useful_attributes()
     ucm = pm4py_ucm.convert_to_ucm(tree)
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always")
-        group = _scenarios.synthesize_scenarios(
+        _scenarios.synthesize_scenarios(
             ucm, tree, result,
             condition_strategy="data-driven", log=log_df,
         )

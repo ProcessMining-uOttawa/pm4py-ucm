@@ -187,7 +187,6 @@ def suggest_splits(
     activities = log_df[activity_col].astype(str)
     alphabet = set(activities.unique())
     n_alpha = len(alphabet)
-    n_cases = int(case_ids.nunique())
     out: List[SplitCandidate] = []
     partitions: Dict[str, Any] = {}
     for spec in specs.values():

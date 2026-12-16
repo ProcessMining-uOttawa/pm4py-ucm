@@ -547,9 +547,9 @@ def extract_case_features(
             # name uses the sanitised form so downstream
             # tree-to-expression conversion can split it apart
             # via the ``__`` delimiter.
-            for sanitised in spec.enum_values:
-                raw_val = spec.enum_value_mapping.get(sanitised, sanitised)
-                col_name = f"{jname}__{sanitised}"
+            for enum_value in spec.enum_values:
+                raw_val = spec.enum_value_mapping.get(enum_value, enum_value)
+                col_name = f"{jname}__{enum_value}"
                 encoded[col_name] = (series == raw_val).astype("float")
                 feature_columns.append((jname, col_name))
 

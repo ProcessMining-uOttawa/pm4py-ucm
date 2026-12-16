@@ -141,7 +141,7 @@ class StubBindingExportTests(unittest.TestCase):
     def test_dynamic_stub_emits_dynamic_attribute(self):
         ucm = UCM(name="D")
         m = ucm.add_map(name="M")
-        stub = m.add_node(UCM.Stub(name="Dyn", dynamic=True))
+        m.add_node(UCM.Stub(name="Dyn", dynamic=True))
         xml = serialize_to_string(ucm, validate=False)
         self.assertIn('dynamic="true"', xml)
 

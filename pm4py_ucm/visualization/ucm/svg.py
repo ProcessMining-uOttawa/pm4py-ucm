@@ -216,7 +216,7 @@ def _node_hover(node, currency: str = "") -> Optional[str]:
     if not v:
         return None
     rd = getattr(node, "resp_def", None)
-    name = (rd.name if rd is not None and getattr(rd, "name", "") else
+    name = (rd.name if rd is not None and bool(getattr(rd, "name", "")) else
             getattr(node, "name", "") or "")
     lines = [name] if name else []
     counts = []
@@ -790,6 +790,7 @@ def model_to_svg(ucm: "UCM", style: str = "ucm", *,
         #: plug-in map id → index of the parent map that binds it (via a stub).
         map_parent: Dict[int, int] = {}
         sid = 0
+        parent_i: Optional[int]
         for parent_i, m in enumerate(ucm.maps):
             for node in m.nodes:
                 if not isinstance(node, UCM.Stub):

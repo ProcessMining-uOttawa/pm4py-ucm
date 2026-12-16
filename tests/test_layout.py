@@ -15,7 +15,7 @@ The layouter must:
 import unittest
 from types import SimpleNamespace as NS
 
-from pm4py_ucm import UCM, bind_performers
+from pm4py_ucm import UCM
 from pm4py_ucm.objects.ucm.conversion.from_process_tree import apply as convert
 from pm4py_ucm.objects.ucm.layout.layouter import apply_layout
 
