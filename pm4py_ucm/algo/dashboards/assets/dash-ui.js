@@ -266,7 +266,36 @@ export class Dashboard {
     if (this.headless) this.dark = !!opts.dark;
     else this._initTheme(opts.theme);
     this._applyPendingPin(opts.pendingPin);
+    this._initColumns();
     this.render();
+  }
+
+  /**
+   * The grid has four columns, two on a narrow page (the style sheet's
+   * `max-width: 900px` rule). A widget's own size is an inline span that
+   * would win over that rule: a heatmap saved four wide, on a page of two
+   * columns, made the grid add two columns sized to their content and
+   * squeezed the real two to slivers (the suggested Bottlenecks dashboard
+   * in an 820 px frame). So the span is capped at the grid's columns, and
+   * capped again when the page crosses the breakpoint.
+   */
+  _initColumns() {
+    this._narrow = window.matchMedia("(max-width: 900px)");
+    const refit = () => this.root.querySelectorAll(".pm-w[data-w]")
+      .forEach((card) => {
+        card.style.gridColumn = `span ${this._fitSpan(+card.dataset.w)}`;
+      });
+    if (this._narrow.addEventListener) {
+      this._narrow.addEventListener("change", refit);
+    } else if (this._narrow.addListener) {
+      this._narrow.addListener(refit);
+    }
+  }
+
+  /** A width in grid columns, at most the columns the grid has now. */
+  _fitSpan(w) {
+    const cols = this._narrow && this._narrow.matches ? 2 : 4;
+    return Math.max(1, Math.min(w, cols));
   }
 
   /** Re-filter and re-render — the report calls this when its shared
@@ -1340,7 +1369,8 @@ export class Dashboard {
     // default (a KPI is 1×1, a chart 2×2, …). It rides on the spec, so it
     // persists to storage and travels with a saved/exported dashboard.
     if (spec.size && spec.size.w && spec.size.h) {
-      card.style.gridColumn = `span ${spec.size.w}`;
+      card.dataset.w = spec.size.w;
+      card.style.gridColumn = `span ${this._fitSpan(spec.size.w)}`;
       card.style.gridRow = `span ${spec.size.h}`;
     }
 

@@ -1287,3 +1287,58 @@ def test_a_permission_for_a_pseudonym_grants_no_one_behind_privacy(
     page.wait_for_selector(
         '[role=tab][aria-selected=true]:has-text("Authorisation")',
         timeout=60000)
+
+
+def test_a_widget_saved_four_wide_fits_a_two_column_grid(page, tmp_path):
+    """A widget's own size is an inline grid span. A heatmap saved four
+    wide, on a page narrow enough for the two-column grid, made the grid
+    add two columns sized to their content and squeezed the real ones to
+    slivers (the suggested Bottlenecks dashboard, 2026-12-16). The span is
+    capped at the grid's columns, and follows the page across the
+    breakpoint."""
+    from sessions import LogRef, ProjectDoc
+    from sessions.dashboards import wrap_registry
+    from sessions.io import save_bundle
+
+    board = {"active": "d", "dashboards": [{
+        "id": "d", "name": "Wide", "filters": [], "specs": [
+            {"id": "k1", "viz": "kpi", "metric": "duration", "agg": "avg",
+             "params": {}, "filter": [], "segment": {}},
+            {"id": "k2", "viz": "kpi", "metric": "duration", "agg": "max",
+             "params": {}, "filter": [], "segment": {}},
+            {"id": "t", "viz": "table", "metric": "duration", "agg": "avg",
+             "params": {}, "filter": [],
+             "segment": {"rows": "activity", "cols": "resource"},
+             "size": {"w": 4, "h": 2}}]}]}
+    doc = ProjectDoc(LogRef("upload", "claims.csv", "csv", "",
+                            ["key", "step", "end", "", "worker", False,
+                             "start"]), {"active_view": "Dashboards"})
+    doc.dashboards = wrap_registry(board)
+    path = tmp_path / "wide.ucmproj.zip"
+    path.write_bytes(save_bundle(doc, "claims.csv", _NAMES_LOG))
+
+    def grid(frame):
+        return frame.evaluate("""() => {
+            const g = document.querySelector('.pm-grid');
+            const cols = getComputedStyle(g).gridTemplateColumns
+                .split(' ').map(parseFloat);
+            const t = [...g.children].find(c => c.dataset.w);
+            return {cols, inner: g.clientWidth, table: t &&
+                    t.getBoundingClientRect().width};
+        }""")
+
+    for width, ncols in ((900, 2), (1900, 4)):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.reload()
+        page.wait_for_load_state("networkidle")
+        _open_project(page, path)
+        _idle(page, timeout=240000)
+        frame = _dashboard_frame(page)
+        frame.locator(".pm-w[data-w]").first.wait_for(timeout=60000)
+        page.wait_for_timeout(1000)
+        g = grid(frame)
+        frame_wide = frame.evaluate("() => window.innerWidth") > 900
+        assert len(g["cols"]) == (4 if frame_wide else 2), (width, g)
+        assert max(g["cols"]) - min(g["cols"]) < 2, (width, g)
+        # The table spans the whole grid, whichever the column count.
+        assert g["table"] >= sum(g["cols"]) - 2, (width, g)

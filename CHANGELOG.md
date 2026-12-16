@@ -113,6 +113,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A dashboard widget saved wider than the grid squeezed the others to
+  slivers.** On a page narrow enough for the two-column grid (the
+  dashboards frame is narrower than 900 px in a 1280 px window), a widget
+  saved four columns wide, as the suggested heatmaps are, made the grid
+  add columns and left the real ones a few pixels wide: the suggested
+  *Bottlenecks* dashboard showed three of its numbers as slivers. A
+  widget's width is now capped at the grid's columns, and follows the
+  page across the breakpoint.
 - **A saved project's cost overlay came back without its cost
   metrics.** Opening a project draws the page once before the log is
   read, and in that run the rail saw no cost columns and dropped the

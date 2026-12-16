@@ -410,9 +410,11 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   READMEs, tests/README (generated), session keys, a new
   `docs/maintaining.md`, the architecture page and the goal model are
   current; `web/streamlit_app.py` now runs V7 (the cut-over's switch,
-  effective when this reaches `main`). Seen, not fixed: the suggested
-  *Bottlenecks* dashboard squeezes three KPI tiles into slivers at
-  1280 px wide. Earlier rounds:
+  effective when this reaches `main`). Then fixed: the suggested
+  *Bottlenecks* dashboard squeezed three KPI tiles into slivers at
+  1280 px (a widget's saved span of 4 beat the two-column rule of the
+  < 900 px frame; `dash-ui.js` `_fitSpan` caps it; browser journey
+  `test_a_widget_saved_four_wide_fits_a_two_column_grid`). Earlier rounds:
   - **#351, conditions in plain language**:
     `scenarios.plain_language.describe_condition(expr, specs)` reuses the
     minimiser's DNF parser; the synthesis keeps `group._attribute_specs`
