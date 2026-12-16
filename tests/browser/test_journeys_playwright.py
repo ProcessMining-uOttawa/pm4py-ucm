@@ -1333,11 +1333,21 @@ def test_a_widget_saved_four_wide_fits_a_two_column_grid(page, tmp_path):
         page.wait_for_load_state("networkidle")
         _open_project(page, path)
         _idle(page, timeout=240000)
-        frame = _dashboard_frame(page)
-        frame.locator(".pm-w[data-w]").first.wait_for(timeout=60000)
-        page.wait_for_timeout(1000)
-        g = grid(frame)
-        frame_wide = frame.evaluate("() => window.innerWidth") > 900
+        # A rerun can replace the dashboards frame after it is found
+        # ("Frame was detached", CI): find it again and read it again.
+        for attempt in range(6):
+            frame = _dashboard_frame(page)
+            try:
+                frame.locator(".pm-w[data-w]").first.wait_for(timeout=60000)
+                page.wait_for_timeout(1000)
+                g = grid(frame)
+                frame_wide = frame.evaluate("() => window.innerWidth") > 900
+                break
+            except Exception:   # noqa: BLE001 - detached: try the new one
+                if attempt == 5:
+                    raise
+                page.wait_for_timeout(2000)
+                _idle(page, timeout=120000)
         assert len(g["cols"]) == (4 if frame_wide else 2), (width, g)
         assert max(g["cols"]) - min(g["cols"]) < 2, (width, g)
         # The table spans the whole grid, whichever the column count.
