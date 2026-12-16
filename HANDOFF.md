@@ -12,8 +12,16 @@ redeploys; V6, V5, V3 and V2 are deprecated files. Issues #337, #346,
 #348–#351, #353 and the umbrella #195 close with the release PR.
 
 **From here on there is one line again.** Work branches from `main`; the
-"two lines" text below is history. Decide with the maintainer whether
-`next` is kept (for the next pre-release cycle) or deleted. The README's
+"two lines" text below is history. **`next` was deleted** after the
+release (its last tip, 3a9826d, is in `main`).
+
+**The second Streamlit Cloud app is a staging copy** (the maintainer's
+decision, 2026-12-16). It used to follow `next`; it is kept only to preview
+a coming release before it reaches the main app. When there is such work,
+put it on a branch, push it, and ask the maintainer to point the staging
+app at that branch (main file `web/streamlit_app_v7.py`); he changes the
+Streamlit Cloud settings himself. Between releases it has nothing to show,
+and its address is published nowhere. The README's
 Overviews links point at the published site again (github.io), which the
 docs workflow rebuilds from `main`.
 
@@ -21,7 +29,7 @@ docs workflow rebuilds from `main`.
 (docs/screenshots.md); never edit `web/` or `pm4py_ucm/` while it runs.
 
 
-## On the `next` branch: web app V7 (read this first when working on V7)
+## History: the `next` branch while V7 was built (now in `main`)
 
 **Two lines.** `main` is the 0.9 line: the live deployment
 (https://pm4py-ucm.streamlit.app/, V6 through the shim) and 0.9.x patches.

@@ -109,8 +109,11 @@ hand and only touch what the release actually changed:
   `tests/test_notebook_coverage.py` to growing it. Version numbers inside
   them are usually historical ("As of pm4py-ucm 0.3.1"), and are correct as
   they stand.
-- **Screenshots in `web/*.png`** — the maintainer captures these by hand. If
-  the release changed the UI visibly, *say so and ask*; do not generate them.
+- **Screenshots in `web/*.png`** — made by `python tools/screenshots.py`
+  (docs/screenshots.md), which shows the release's version without a
+  pre-release suffix. If the release changed the UI visibly, *say so and
+  ask* whether to remake them; never edit `web/` or `pm4py_ucm/` while the
+  tool runs.
 
 ## 5. PR, and merge
 
@@ -164,18 +167,13 @@ gh release view v<version> --json assets -q '.assets[].name'
 Streamlit Community Cloud redeploys from `main` on its own; the maintainer
 handles deployments and does not want reminders. Delete the merged branches.
 
-## Two release lines while web app V7 is built (#195, #196)
+## One line, and a staging app
 
-- **`main` is the 0.9 line.** Patch releases (`0.9.x`) are cut from `main`
-  exactly as above; the live deployment serves it.
-- **`next` is the V7 line.** It releases **pre-releases only** —
-  `0.10.0a1`, `0.10.0a2`, … — which `pip install pm4py-ucm` ignores unless
-  asked (`pip install --pre`). Same steps, with these differences: the release
-  branch starts from `next` and its PR targets `next`; `release_check.py`
-  warns that the branch is not `main` (expected); the GitHub release is
-  `gh release create v0.10.0a1 --target next --prerelease …`; the `pypi`
-  gate is the same gate. The second Streamlit deployment follows `next`.
-- **Merge `main` into `next`** after every 0.9.x release (never the other
-  way). A fix to `web/streamlit_app_v6.py` does not reach V7 by merging —
-  port it to `web/ucm_app/` by hand.
-- **The final 0.10.0** is cut after `next` is merged into `main`.
+Since 0.10.0 (the V7 cut-over) there is one line: releases are cut from
+`main` as above, and `next` was deleted. A pre-release (`0.11.0a1`, …;
+`pip install pm4py-ucm` ignores it unless asked with `--pre`) follows the
+same steps with `gh release create v<version> --target main --prerelease
+…`, or from a feature branch with `--target <branch>` when it must not
+reach `main` yet. The second Streamlit Cloud app is a **staging copy**:
+to preview a coming release there, push its branch and ask the maintainer
+to point the staging app at it (main file `web/streamlit_app_v7.py`).
