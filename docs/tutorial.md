@@ -5,6 +5,8 @@ The web app (V7) has a tutorial of its own: short **missions** and longer
 app. It is for a newcomer who does not want to start with Python and the
 notebooks. Umbrella issue: #293.
 
+![The tutorial window: missions grouped by the six stages of the journey, with the next one to start at the top](../web/PM4Py-UCM-Tutorial.png)
+
 It is separate from 🧭 Next steps. Next steps suggests what to do on *your*
 log; the tutorial teaches on *one* log, the claims sample (and its wide
 version, `ClaimsWide`, for the table conversion). It has its own button
@@ -111,7 +113,9 @@ mission added in a later version hides the section until it is done too.
 There is no partial version.
 
 - **The image** (PNG, 1200 × 630 pixels, the size of a link preview): the
-  journey with every mission ticked, the seven badges, the tool's name,
+  tool's logo (`web/assets/logo-240.png`, a committed small copy, so that
+  drawing the card needs no Pillow), the journey with every mission
+  ticked, the seven badges, the tool's name,
   the version that ran, the day of completion, the number of missions and
   the two addresses (the hosted app and the GitHub repository). It says
   the tutorial was *completed*, nothing more, and carries no name: who did
@@ -245,7 +249,9 @@ test holds both ends of a link to what exists.
 
 To add a mission, add one entry to `MISSIONS` or `CASE_FILES` in
 `tutorial_catalogue.py`: everything about it is in that entry (its badge
-follows from its stage).
+follows from its stage). The full checklist, with the facts, the
+curriculum, the browser journey and the documents, is in
+[maintaining.md](maintaining.md#add-a-mission-or-a-case-file).
 [`tests/test_tutorial.py`](../tests/test_tutorial.py) then checks, on the
 bundled sample, that its state can be reached, that each question has
 exactly one right answer among two to four options, and that its button

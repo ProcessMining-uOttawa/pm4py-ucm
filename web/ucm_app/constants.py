@@ -131,3 +131,48 @@ _SAVE_OPEN = "_save_open"
 #: attributes, and the entry that asks for another one by name.
 _RES_BUILTIN = ["org:role", "org:resource"]
 _RES_OTHER = "Other..."
+
+#: The start page's gallery, three to a row: (screenshot in web/, crop box
+#: as fractions (left, top, right, bottom) — the screenshots show the whole
+#: window, the crop keeps what they are about —, title, what it shows,
+#: where it is). The screenshots come from tools/screenshots.py
+#: (docs/screenshots.md); a crop is checked again when they are remade.
+_START_GALLERY = (
+    ("PM4Py-UCM-Model.png", (0.29, 0.14, 0.94, 0.62),
+     "A process model, mined",
+     "BPMN from the log, with a lane per role and a heat-map of times or "
+     "costs; export to BPMN 2.0.", "Model"),
+    ("PM4Py-UCM-Model-UCM.png", (0.29, 0.14, 0.94, 0.62),
+     "Or a Use Case Map",
+     "The same model with stubs and components, ready for jUCMNav.",
+     "Model"),
+    ("PM4Py-UCM-Filter.png", (0.02, 0.16, 0.99, 0.94), "Filter the log",
+     "A time window, variants, cleaning and privacy, before mining.",
+     "Filter the log…"),
+    ("PM4Py-UCM-Costs.png", (0.29, 0.14, 0.94, 0.62), "What it costs",
+     "Rates per role and a business calendar: the cost of each activity "
+     "and branch.", "Model"),
+    ("PM4Py-UCM-Simulation.png", (0.29, 0.06, 0.94, 0.80),
+     "Scenarios, simulated",
+     "Executable scenarios, run the way jUCMNav runs them, painted on the "
+     "map.", "Scenarios"),
+    ("PM4Py-UCM-Compare.png", (0.29, 0.12, 0.94, 0.72), "Compare",
+     "One model per channel, product or any attribute, side by side.",
+     "Family"),
+    ("PM4Py-UCM-Handover.png", (0.29, 0.45, 0.94, 0.78),
+     "Hand-over of work",
+     "Who hands work to whom, with what delay and cost.", "Organisation"),
+    ("PM4Py-UCM-Dashboard.png", (0.29, 0.07, 0.94, 0.85), "Dashboards",
+     "Suggested from the log, or your own charts and ƒ metrics.",
+     "Dashboards"),
+    ("PM4Py-UCM-NextSteps.png", (0.02, 0.07, 0.99, 0.84), "Next steps",
+     "What to try next, from your log's own numbers.", "Guide"),
+    ("PM4Py-UCM-Notebook.png", (0.0, 0.0, 1.0, 0.72),
+     "Python or a notebook",
+     "The whole session as a script or a Jupyter notebook that reproduces "
+     "it.", "Save…"),
+    ("PM4Py-UCM-Tutorial.png", (0.02, 0.16, 0.99, 0.84), "A tutorial",
+     "Short missions on a sample, each checked by the app.", "Guide"),
+    ("PM4Py-UCM-Family.png", (0.5, 0.0, 1.0, 1.0), "A family of models",
+     "One model per value of an attribute, in one grid.", "Family"),
+)

@@ -6,6 +6,8 @@
 dashboards pipelines, the `.py` and `.ipynb` flavours and the reproduction
 tests all ship. Not built: the optional LLM comment pass (§7).
 
+![A Jupyter notebook exported from a session and run: the mining cell's code, its output line, and the mined BPMN model with its heat-map drawn inline](../web/PM4Py-UCM-Notebook.png)
+
 ## 1. Thesis
 
 A GUI analysis is a black box; a script is a white box. pm4py-ucm already

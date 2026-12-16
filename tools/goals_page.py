@@ -493,7 +493,9 @@ def build_page(path: Path = JUCM):
 <li><strong>Hand-over networks, cost rates and bundles</strong> expose the names of real people and entire logs. Pseudonymisation was built in response to that pressure.</li>
 <li><strong>The dual dashboard engine, the single re-run user-interface script and the deprecated applications left in the tree</strong> all weigh on maintainability. The drift guards exist to recover part of that cost.</li>
 <li><strong>Keeping every language model out of the tool</strong> is a deliberate stance that keeps the tool open and safe, but it also leaves it behind nine of the twelve commercial tools surveyed, which all offer an assistant. The brief exported for an external model is the compromise.</li>
-<li><strong>More capability means more to learn.</strong> The answer chosen was the guide, the suggestions and the version 7 windows, rather than fewer features.</li>
+<li><strong>More capability means more to learn.</strong> The answer chosen was the guide, the suggestions, the version 7 windows and the in-app tutorial, rather than fewer features. The tutorial, in turn, is one more thing that must follow every change to the app, which is why its missions are tied to a curriculum register.</li>
+<li><strong>The data-quality report</strong> makes reading a log with long, mostly unique timestamps about a third slower, so the library computes it only when asked.</li>
+<li><strong>The authorisation check</strong> names people, as the hand-over network does; behind the privacy step its table is translated only through the pseudonym mapping.</li>
 <li><strong>The same agent writes the code and checks it.</strong> The maintainer asked for an independent checker, and the Codex reviews now play that role.</li>
 </ul>
 
@@ -507,7 +509,7 @@ def build_page(path: Path = JUCM):
 {INTERACTION_JS}
 document.getElementById('cp').addEventListener('click', function(ev){{ev.preventDefault();ev.stopPropagation();var t=document.getElementById('jucm').textContent;try{{navigator.clipboard.writeText(t).then(function(){{ev.target.textContent='Copied';}},function(){{ev.target.textContent='Copy failed';}});}}catch(e){{ev.target.textContent='Copy failed';}}}});
 </script>
-<p class="lede">The model was prepared from the <code>next</code> branch at 0.10.0rc4 and the <code>main</code> branch at 0.9.7, from every GitHub issue, from HANDOFF.md, the docs folder and CONTRIBUTING.md, from the maintainer's messages in the sessions "PM4Py-UCM features comparison" (17 to 28 November 2026) and "PM4Py-UCM quality assurance strategy" (4 December 2026), and from the decisions recorded across the development sessions. The strengths of the contributions are the author's reading of that evidence rather than measurements.</p>
+<p class="lede">The model was prepared from the <code>next</code> branch at 0.10.0rc4 and the <code>main</code> branch at 0.9.7, and revised on 16 December 2026 for 0.10.0 (the branch <code>release/0.10-last-issues</code>: authorisation check, data-quality report, business calendar, hand-over on the model, conditions in plain language, the in-app tutorial and its share card, the app script cut into modules), from every GitHub issue, from HANDOFF.md, the docs folder and CONTRIBUTING.md, from the maintainer's messages in the sessions "PM4Py-UCM features comparison" (17 to 28 November 2026) and "PM4Py-UCM quality assurance strategy" (4 December 2026), and from the decisions recorded across the development sessions. The strengths of the contributions are the author's reading of that evidence rather than measurements.</p>
 </main></body></html>
 """
     files = {OUT: html}

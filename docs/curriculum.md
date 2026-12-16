@@ -143,7 +143,22 @@ is not valid TOML.
 For a cell that is gone, it lists the notebook's question cells, so that
 the link can be pointed at the exercise that replaced it.
 
+## The exercises
+
+The exercises are in the six notebooks of `demo/` (the main tutorial,
+dashboards, model families, scenario synthesis, sessions and costs), at
+least two per notebook and seven in the main one. Each is three cells
+whose ids share a stem: the question `ex-…-q` with its answer folded in
+`<details>`, the inputs `ex-…-setup`, and a hidden cell `ex-…-answer` that
+asserts the answer and was run, so that a change of result fails the
+notebook run (`tools/run_notebooks.py`). The notebook gate,
+`tests/test_notebook_coverage.py`, holds that shape.
+
 ## When you change a mission or an exercise
+
+Step-by-step instructions, for missions, exercises, capabilities, Next
+steps cards and tips, are in [maintaining.md](maintaining.md). In short:
+
 
 - **Renaming or removing a mission, or removing an exercise**: the suite
   fails and says which topic to edit.

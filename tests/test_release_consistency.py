@@ -311,7 +311,8 @@ def test_the_app_does_not_claim_the_scenarios_view_runs_flat():
     """The Scenarios view attaches scenarios to a model built with the
     sidebar's decomposition; the help text and comments said it "always
     runs flat (decomposition=None)". Guard the fact, then the wording."""
-    src = (_WEB / _shimmed_app()).read_text(encoding="utf8")
+    # V7's entry point is a launcher; the view is ucm_app/scenarios_ui.py.
+    src = (_WEB / "ucm_app" / "scenarios_ui.py").read_text(encoding="utf8")
     synth = src[src.index("def _synthesize("):]
     synth = synth[:synth.index("\ndef ", 1)]
     assert "decomposition=decomp_arg" in synth, (

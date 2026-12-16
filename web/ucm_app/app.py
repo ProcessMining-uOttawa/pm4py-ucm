@@ -211,6 +211,7 @@ from ucm_app.constants import (  # noqa: F401
     _SAMPLE_DESCRIPTIONS,
     _SAMPLE_FEATURES,
     _SAMPLES_DIR,
+    _START_GALLERY,
     _WEB_DIR,
     _SIM_MODES,
     _STABLE_APP_URL,
@@ -666,32 +667,6 @@ _START_SAMPLES = (
      "Purchasing with start and complete times, roles and resources: "
      "service times and hand-overs."),
 )
-
-#: The gallery: (screenshot in web/, crop box as fractions (left, top,
-#: right, bottom) — the screenshots show a whole earlier interface, the
-#: crop keeps what they are about —, title, what it shows, view).
-_START_GALLERY = (
-    ("PM4Py-UCM-Model.png", (0.19, 0.37, 0.96, 0.89),
-     "A Use Case Map, mined",
-     "Maps, stubs and responsibilities from the log; a heat-map of times or "
-     "costs; export to jUCMNav or BPMN.", "Model"),
-    ("PM4Py-UCM-Scenarios.png", (0.18, 0.02, 1.0, 0.68), "Scenarios",
-     "Executable scenarios, conditions mined on the forks, and the cases "
-     "that do not fit.", "Scenarios"),
-    ("PM4Py-UCM-Simulation.png", (0.17, 0.38, 0.96, 0.99), "Simulation",
-     "Cases replayed or simulated through the model.", "Scenarios"),
-    ("PM4Py-UCM-Family.png", (0.5, 0.0, 1.0, 1.0), "A family of models",
-     "One model per value of an attribute, side by side.", "Family"),
-    ("PM4Py-UCM-Compare.png", (0.17, 0.0, 1.0, 0.72), "Compare",
-     "What differs between two members: activities, paths, times.",
-     "Family"),
-    ("PM4Py-UCM-Handover.png", (0.0, 0.0, 0.95, 0.6), "Hand-over of work",
-     "Who hands work to whom, with what delay and cost.", "Organisation"),
-    ("PM4Py-UCM-Dashboard.png", (0.19, 0.08, 0.98, 0.95), "Dashboards",
-     "Suggested from the log, or your own charts and ƒ metrics.",
-     "Dashboards"),
-)
-
 
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _thumbnail(path: str, crop=(0.0, 0.0, 1.0, 1.0),

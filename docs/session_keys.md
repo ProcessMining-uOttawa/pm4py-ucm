@@ -2,9 +2,11 @@
 
 What the web app keeps in the session (`st.session_state`), key by key:
 who may write it, who reads it, how long it lives and what resets it.
-Part of the maintainability plan (#305): every pull request that moves a
-feature out of the app script adds the keys it touches here, and the page
-is reviewed as a whole in #315, with the keys no extraction touched.
+Part of the maintainability plan (#305): every pull request that adds a
+key, or moves a feature out of the app script, adds the keys it touches
+here. For 0.10.0 the page was checked against every key literal the
+modules of `web/ucm_app/` write; no test holds it to the code, so a new
+key reaches this page only through its pull request.
 
 A key is **owned** by the code that may write it. The modules of
 `web/ucm_app/` are imported once and shared by every session, so nothing
@@ -18,6 +20,24 @@ the log they described (#319).
 
 All keys are per browser session. A key is saved in a project only where
 the last column says so.
+
+## Families of keys
+
+Some keys follow a pattern; they are described once here, not in every
+table.
+
+| Pattern | What it is | Where it is defined |
+| --- | --- | --- |
+| `cfg_*` | A project setting: a widget key or a plain key mapped to a parameter of [`web/sessions/registry.py`](../web/sessions/registry.py) (`REGISTRY`, with `WIDGET_PARAMS` derived from it). Saved in a project and restored from one; the drift guard (`tests/test_session_param_drift.py`) fails on a `cfg_*` widget that is neither mapped there nor listed in `NOT_PERSISTED` with a reason. The tables below name a `cfg_*` key only where its lifetime is not simply "the session, saved in a project". | [`docs/sessions.md`](sessions.md) §5 and §17 |
+| `NOT_PERSISTED` keys | Display choices kept for the session and never saved: `model_svg_height`, `family_tab`, `org_tab`, `scn_tab`, `scn_cond_words`; and `cfg_prune_on`, derived on restore. | `registry.NOT_PERSISTED` |
+| `_keep::<key>` | The mirror of a sticky widget (`state._sticky`): Streamlit drops a widget's key when the widget is not drawn (another view), and the mirror keeps the value until it is drawn again. Written by `_sticky`, `_sticky_save` and `_sticky_seed`, and by a Next steps card that sets a sticky setting (`guide_ui`). | [`state.py`](../web/ucm_app/state.py) |
+| `_draft::<window>::<key>` | A modal window's draft of a committed setting (`windows.draft_key`): seeded by `windows.open_drafts` on the button's click, committed by Apply, dropped by Cancel. | [`windows.py`](../web/ucm_app/windows.py) |
+| `_<window>_requested` | One run's request to open a window, set by a button, a Next steps card (`guide_ui`, `ss[f"_{act.window}_requested"]`) or a mission's button (`tutorial_ui`), and removed by the script when it opens the window. The windows: `open`, `cols`, `filter`, `rename`, `split`, `decomp`, `overlay`, `cm`, `cal`, `auth`, `save`; and `_guide_requested`, `_tut_requested` for Next steps and the tutorial. | the script (`app.py`), `rail_ui.py` |
+| `_view_tab::<view>` | The tab a view should open on, when an old view name (`views.ALIASES`) is asked for: written by `views.current`, removed by the view that reads it (Family, Scenarios). One run. | [`views.py`](../web/ucm_app/views.py) |
+| `_project_restore` | The restore slot: the values of a project just opened for widgets that pass a `value=` (`state._rv` pops each one the first time its widget draws). | `projects_restore.py`, `state.py` |
+
+Widget keys that hold nothing beyond the widget's own value (buttons,
+`tut_go_*`, `dq_*`, `open_upload::<n>` and the like) are not listed.
 
 ## The tutorial
 
@@ -65,6 +85,9 @@ See [next_steps.md](next_steps.md); the interface is
 | `_guide_split_verdict` | a log with its filter and columns (it names them) | The split advisor's first suggestion: `(attribute, verdict, what it ran on)`, the last being the filter, the log's hash and its column mapping (`guide.population`). | The script, when the Split window opens; removed there when the advisor suggests nothing or fails. | `_guide_facts` (the fact `split_verdict`) and the Split window's panel, both through `guide.verdict_for`: only while the filter, the log and the columns are those it ran on. | Kept in the session, but silent once the filter, the log or the columns change; replaced when the advisor runs again. |
 | `_guide_facts_last` | a log with its filter and columns | The facts computed under the view's title. | The script, on every run with a log. | `_guide_inline` (the panels of the views and of the windows). | Replaced on every run with a log; a run without one leaves the last in place. Removed, with `_guide_facts_for`, by a run whose facts cannot be computed. |
 | `_guide_facts_for` | a log with its filter and columns (it is their name) | What those facts are about: the filter, the log's hash and its column mapping (`guide.population`). | The script, with `_guide_facts_last`. | `_guide_inline`. A panel shows nothing when the open log is another one (a window drawn in the run that opens a log). The Split window's panel also wants the same filter and columns, and shows the verdict of the run it opens in: the advisor has just run, and the kept facts are those of the run before. | As `_guide_facts_last`. |
+| `_guide_requested` | a run | The Next steps window is asked for. | The 🧭 button beside the view bar. | The script, which opens the window (the Save window first, when both are asked for). | One run: removed when read. |
+| `_guide_stage` | the session | The stage page the window shows (`"now"` or a stage id). | The 🧭 button (back to `"now"`); the window's stage buttons. | `guide_ui`, the window. | The session. |
+| `_tip` | the session | The start page's "Did you know?" line (`tips.pick()`). | The start page, when the kept tip is not one of `tips.all_tips()`. | The start page; `tutorial.mission_for_tip`, for the button to its mission. | The session: one tip per session, not per rerun. |
 
 ## Data quality
 
@@ -126,7 +149,8 @@ logic in `filterwin.py`.
 | `ho_mined::<log hash>` | a log | See the Organisation view. | Here, the *Mine the hand-over network* button. | Here, through `mining._handover_net_for_dashboard`. | See the Organisation view. |
 | `pending_pin` | the open log in this project | A widget to pin to a dashboard: a fresh id, the widget, the dashboard's name. | The Model and Organisation views' pin buttons. | Here: spliced into the cached page, outside its cache key. The page skips an id it has applied. | Replaced on the next pin. Cleared on a log change or project restore. |
 | `_dash_gen` | the session | How many times a project's dashboards were written to the browser. | The dashboards bridge. | Here: appended to the page so that it loads again once per restore. | The session. |
-| `family_result`, `family_fp` | a log (dropped when another opens) | The mined family. | The Family view. | The script's `_dash_family_report`, which the view calls for the session report's Family section. | See the Family view (not listed yet, #315). |
+| `family_result`, `family_fp` | a log (dropped when another opens) | The mined family. | The Family view. | The script's `_dash_family_report`, which the view calls for the session report's Family section. | See the Family view. |
+| `_dash_restored_token` | a project opened | The restore token the dashboards bridge last confirmed as written to the browser. | `projects_ui` (the bridge's fragment), once per token. | The same, so that the confirmation bumps `_dash_gen` and reruns only once. | Replaced by the next project's token. |
 
 ## The Scenarios view
 
@@ -138,15 +162,18 @@ logic in `filterwin.py`.
 | `synth_fp` | the same | The fingerprint of what `synth_result` was computed from. | The view, with `synth_result`. | The view. | Replaced by the next synthesis. |
 | `scn_tab` | the session | The open tab. | `st.tabs`; a project being opened; an old view name (`views.ALIASES`). | The view. | The session (sticky, not saved). |
 | `scn_cond_words` | the session | Whether the Conditions tab shows the mined guards in plain language (#351) or as formulas. | The toggle. | The Conditions tab. | The session (sticky, not saved). |
+| `sim_mode`, `sim_cov_picks`, `sim_a`, `sim_b` | the settings (they name scenarios of the synthesis) | The Simulation tab's mode, the scenarios picked for coverage, and the two of an A/B comparison. | The tab's widgets (sticky); a project being opened. | The tab; the Export menu (`_sim_selection`), with the tab closed. | The session. Saved in a project (`simulation_*`). |
+| `sim_sublog_for` | the synthesis and the variants picked | What *Prepare the filtered log…* was clicked for: `(synth_fp, picks)`. | That button. | The Export menu, which offers the download only while the synthesis and the picks are those. | The session; silent once either changes. |
 
 ## The Model view
 
-[`model_ui.py`](../web/ucm_app/model_ui.py) (#313). The view draws; the script mines (`mined`, read by every view) and hands the result over. Its toolbar's notation and height are sticky widgets (`cfg_notation`, `model_svg_height`). The files behind *Prepare PNG…*, *Prepare BPMN…* and *.jucm with scenarios…* are built on the click and kept by the cached functions of `mining.py`, not in the session.
+[`model_ui.py`](../web/ucm_app/model_ui.py) (#313). The view draws; the script mines (`mined`, read by every view) and hands the result over. Its toolbar's notation and height are sticky widgets (`cfg_notation`, `model_svg_height`). The files behind *Prepare PNG…* and *Prepare BPMN…* are built on the click and kept in the session under a key that names what they show (below); *.jucm with scenarios…* is kept by the cached functions of `mining.py`.
 
 | Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
 | --- | --- | --- | --- | --- | --- |
 | `pending_pin` | the open log in this project | See the Dashboards view. | Here, *Pin ▦*. | The Dashboards view. | See the Dashboards view. |
 | `goto_view` | a run | The view asked for. | Here, the pointer to the Organisation view and the pin; Next steps; the tutorial. | `views.apply_request`, before the bar. | One run: removed when read. |
+| `model_png::<log hash>::<notation>::<heat-map>`, `model_bpmn::<log hash>::<heat-map>` | a log, a notation and a heat-map setting (the key names them) | The PNG or BPMN file prepared, as bytes. | *Prepare PNG…*, *Prepare BPMN…*. | The download button that replaces the prepare button. | The session; another notation or heat-map setting asks for a new one, which arms the button again. |
 | `ho_on_model` | an identity scope with its filter | See the Organisation view. | The Organisation view. | Here, the chip above the diagram and the highlight drawn (`mining._render_svg_cached(highlight_pairs=…)`); *Clear* removes it. | See the Organisation view. |
 
 ## The Family view
@@ -159,6 +186,11 @@ logic in `filterwin.py`.
 | `family_fp` | the same | The fingerprint of what `family_result` was mined from. | The Cells tab, with `family_result`. | The view; the cached report and renderings, as their key. | Cleared on project restore or log change, or by Cells when settings change. The script keeps it across base changes to explain why re-mining is needed. |
 | `family_base_fp` | the session | The fingerprint of what any family of this log would be mined from, the attributes apart. | The script, on every run with a log. | The script. | Replaced on every run. |
 | `family_attrs_mined` | the mined family | The attributes it was mined with. | The Cells tab, with `family_result`. | The view, to say so when the pickers have moved on. | Replaced by the next mining. Cleared on project restore. |
+| `cfg_family_attrs`, `cfg_family_include_values`, `cfg_family_dedup`, `cfg_family_min_cases`, `cfg_family_max_values`, `cfg_family_bins` | the settings (the first two name a log's attributes and values) | The family's settings, as a project saves them. | The view's widgets; a project being opened (`projects_restore`, so that an immediate re-save keeps them before the view is drawn). | A project being saved; the view. | The session; the first two, with the attribute pickers (`family_attr1`, `family_attr2`, `family_values_*` and their `_keep::` mirrors), are dropped when another log is taken. Saved in a project. |
+| `cmp_cell_a`, `cmp_cell_b` | the mined family (they name two of its cells) | The Compare tab's two cells. | The tab's pickers; a project being opened. | The Compare tab. | The session. Saved in a project (`compare_a`, `compare_b`). |
+| `family_dedup::<family fp>` | the mined family | *Merge behaviourally identical plug-ins*: a checkbox keyed by the family's fingerprint. | The checkbox; seeded from `_pending_family_dedup`. | The Report and downloads. | The session; a new family has a new key. |
+| `_pending_family_dedup` | a project opened | The project's `family_dedup`, waiting for the checkbox above (its key is known only once the family is mined). | `projects_restore`. | The Family view, which seeds the checkbox and removes it. | Until the family is mined. |
+| `family_dl::<family fp>` | the mined family | The model files were asked for (*Prepare…*): they are built only on request. | The button. | The view. | The session; a re-mined family has a new key, so the files are asked for again. |
 
 ## The rail
 
@@ -170,6 +202,7 @@ logic in `filterwin.py`.
 | `cost_cols_seeded::<log hash>` | a log | The rail gave this log its detected cost columns. | The rail. | The rail, to do it once. | Dropped for the log that is taken, so that a log opened again is given its columns again. |
 | `cfg_resource_choice`, `cfg_resource_custom` | the session (their value names a log's attribute) | The performer attribute. | The columns window; the rail, on a log's first run, when the kept choice is not in the log; a project being opened. | The rail. | The session. Saved in a project. |
 | `performer_seeded::<log hash>` | a log | The rail checked the performer choice against this log. | The rail. | The rail, to do it once. | Dropped for the log that is taken. |
+| `cfg_split_attr` (and its `_keep::` mirror) | the session (its value names a log's attribute) | The attribute the model is split by (sticky). | The Split window's Apply; a Next steps card; a project being opened. | The script, as `split_attribute`; the Filters window. | Dropped when another log is taken. Saved in a project, as `split_attribute`. |
 | `applied_decomp` | the settings | The decomposition in force, as the mining takes it. | The rail; the decomposition window's Apply; a project being opened. | The script, as `decomposition_spec`. | The session. Saved in a project. |
 
 **A choice kept for the session beside a flag kept per log is a pair to check whenever one of them is reset**: the two flags above went on saying "done" for a log whose choice had been cleared by the opening of another.
@@ -182,6 +215,8 @@ logic in `filterwin.py`.
 | --- | --- | --- | --- | --- | --- |
 | `cfg_calendar` (`calwin.KEY`), `cfg_clock` | the settings | The committed calendar; whether durations count working time. | The calendar window's Apply and Remove; the rail's clock switch; a project being opened. | The rail (`clock`, `clock_calendar_json`), the cost model. | The session. Saved in a project. |
 | `cfg_cost_model` (`costwin.KEY`) | the settings (its rates may name a log's performers) | The committed cost model. | The cost model window's Apply; a project being opened. | The rail; the filter spec, which prices the events. | The session; dropped, with `cfg_calendar` and `cfg_clock`, when another log is taken after a protected one. Saved in a project. |
+| `cfg_currency` | the settings | The currency the costs are shown in. | The cost model window's Apply (from `cm_currency`); the Open window's column step (`_open_post`); a project being opened. | The rail; the cost tables. | The session. Saved in a project. |
+| `cm_currency`, `_cm_rows` | the cost model window | The window's currency field, and its rates as rows, seeded from the committed model. | `_cm_seed`; the field. | The window; Apply commits them. | Seeded again at each opening; dropped after a protected log. |
 | `_cal_gen`, `_cm_gen` | the session | The number of the window's current seeding. | `_cal_seed`, `_cm_seed`: each opening, and each re-seed inside the window (a preset, holidays added, a file loaded, Suggest). | The window, for its widgets' keys. | The session. |
 | `_cal_<table>_in_<n>`, `_cal_<table>_df_<n>`, `_cal_cols_<n>`, `_cm_<table>_df_<n>` | the window's seeding number `n` | The tables the window's editors start from, and what they hold. | The seeding; the editors. | `_cal_current`, `_cm_draft`. | Those of the seeding before are dropped by the next one. **The last ones stay after the window closes, and after another log is opened**: to decide (#315). |
 | the windows' drafts (`windows.draft_key("cal", …)`, `("cm", …)`) | the window, while it is open | The draft of the committed value. | The seeding. | The window. | As the tables above. |
@@ -200,4 +235,58 @@ logic in `filterwin.py`.
 | `_save_requested` | a run | The Save window is asked for. | The rail's Save… button; a Next steps card; the window itself, to come back after a re-mining. | The script, after the project is gathered. | One run: removed when read. |
 | `_save_open` (`constants._SAVE_OPEN`), `_save_open_n` | the session | The Save window is to stay open across runs; the number of its opening (its tutorial box is a new widget each time). | `_save_dialog`. | The script, which opens the window again while it is set. | Removed by Close, by dismissing the window, and by a Next steps card that leaves it. |
 | `_export_check_on` | the session | The export check is switched on in the Save window. | Its toggle. | The Save window. | The session. Off by default. |
+| `save_export_check` | the Save window | The export check's toggle (a widget), seeded from `_export_check_on` because Streamlit drops it while the window is closed. | The toggle. | Its callback, which copies it to `_export_check_on`. | Dropped by Streamlit when the window closes. |
+| `save_name`, `_save_name_keep`, `_save_name_for` | the open log | The name used for every file of the Save window (a widget), the same kept in a plain key while the window is closed, and the `(log hash, log name)` it was set for. | The window. | The window. | The name goes back to the log's own when another log is open (`_save_name_for` differs). |
+| `_bundle_check_memo` | a bundle | The export check's last report, with what it was computed on (the bundle's hash, the smallest group, the cost columns, the privacy settings). | `projects_ui`, after a check. | The same, to skip a check already made. | Replaced by the next check. |
+| `project_notes` | a project opened | What applying it said (another log than the one it was saved with, a newer schema, dashboards not restored…). | The script, when it applies a project. | The script, which shows them above the views. | Removed when another log is taken, unless a project is in flight. |
+| `project_uploader_nonce` | the session | The generation of the Open window's uploaders (`open_upload::<n>`, `open_proj_log::<n>`). | `_accept_log_bytes`, outside a project: a new generation, so that the same file can be uploaded again. | The Open window. | The session. |
+| `recent_add`, `recent_clear`, `recent_items` | the browser's *Recent* list | An entry to add, a token asking to clear the list, and the list as the browser last gave it (newest first). | `projects_ui` (a save or an opening queues `recent_add`; *Clear this list* sets `recent_clear`); the recent bridge (`recent_items`). | The recent bridge; the Open window. | The first two until the bridge confirms them; the list is replaced at each answer. |
+
+## The Open window and the column mapping
+
+The Open window ([`projects_ui.py`](../web/ucm_app/projects_ui.py), with the
+column step in [`columns_ui.py`](../web/ucm_app/columns_ui.py), #188) and the
+column mapping panel of a table (CSV, Excel, Parquet) in the script.
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `_open_step` | the window, while it is open | Which step it shows: `"project"`, `"columns"` (a table's mapping) or `"wide"` (the wide-table conversion). | The window; the start page (a table dropped on it). | The window. | Removed by `_close_open_window`, with the two below. |
+| `_open_log`, `_open_project` | the window, while it is open | The file chosen and not yet opened: `{"name", "data"}`. | The window; the start page; a recent project. | The window's steps. | As `_open_step`. |
+| `open_sample` | the session | The bundled sample picked in the window (a widget). | The picker. | The window. | The session. |
+| `_open_post` | a run | Settings the column step chose for the rail (`cfg_cost_cols`, `cfg_currency`, the seeded flag), applied at the top of the next run, before the rail draws them. | The column step's *Open*. | The script. | One run: removed when applied. |
+| `_opening_armed` | a run | The timer of the "Opening…" page has fired once. | The fragment `_continue_opening`. | The same. | One run. |
+| `_read_fh` | the open log | The hash of the log last read, with progress shown, by `_read_new_log`. | `_read_new_log`. | The script, which reads a newly opened log visibly once. | Replaced by the next log read. |
+| `applied_csv_columns` | a table log | The column mapping in force (`csv_columns`: case, activity, timestamp, role, resource, day-first, start, sheet). | *Apply column mapping*; the Open window's column step and a project (`state._seed_csv_state`). | Everything that reads the log. | Dropped when another log is taken, when another sheet is chosen, and when the mapping cannot be mined (with `csv_mapping_error`). Saved in a project, as `csv_columns`. |
+| `csv_case`, `csv_activity`, `csv_timestamp`, `csv_role`, `csv_resource`, `csv_start`, `csv_dayfirst`, `csv_sheet` | a table log | The mapping panel's widgets (`constants._CSV_AUTOPICK`). | The widgets; seeded from the columns (`_seed_csv_selectors`) or from an applied mapping (`_seed_csv_state`). | The panel, which builds the candidate mapping from them. | Dropped when another table is taken. |
+| `csv_seeded_for_hash` | a table log and its sheet | `"<hash>:<sheet>"`: the panel was seeded for them. | The panel; `_seed_csv_state`. | The panel, to seed once. | Dropped when another log is taken. |
+| `csv_mapping_error` | a table log (it names the hash) | Why the applied mapping cannot be mined. | The script, which un-applies the mapping and reruns. | The panel, beside the selectors. | Removed by the next mapping that can be mined. |
+
+## Mining and the replay
+
+The script ([`app.py`](../web/ucm_app/app.py)): the pre-mining screen and the
+replay.
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `mine_ok_fp` | a log with its filter and settings (the screen's fingerprint) | A large log was mined as it is, on the screen's *Mine* button. | That button. | The screen, which does not ask again for the same fingerprint. | The session; another filter or log asks again. |
+| `replay_choice` | a log with its filter and noise threshold (`fp` names them) | `{"fp", "choice"}`: run the replay now (`"go"`) or leave it off (`"drop"`). | The replay estimate's buttons. | The script, which replays or not. | Silent once the fingerprint changes. |
+| `auto_metrics_off` | the session | *Skip replay-based metrics for this log* (a widget of the screen): a standing "no" to the replay. | The checkbox; *Run the replay now* clears it. | The script. | The session. |
+| `_prune_warm_fp` | a log with its filter and noise threshold | The unpruned replay was run once, with progress, for the infrequent-paths pruning. | The script. | The script, to run it once. | Replaced when the fingerprint changes. |
+
+## The Performance overlay, Rename and Custom decomposition windows
+
+The overlay window is in [`overlay_ui.py`](../web/ucm_app/overlay_ui.py); the
+rename window in [`rename_ui.py`](../web/ucm_app/rename_ui.py); the
+decomposition window in [`decomp_ui.py`](../web/ucm_app/decomp_ui.py) with
+its logic in `decomp.py`.
+
+| Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
+| --- | --- | --- | --- | --- | --- |
+| `overlay_nodes::<h>`, `overlay_edges::<h>`, `overlay_nodes_applied::<h>`, `overlay_edges_applied::<h>`, `overlay_heatmap::<h>`, `overlay_heat_scope::<h>`, `overlay_replay::<h>` | a log (`h` is its hash) | The overlay applied to that log: the metrics on activities and edges (staged and applied, together), the heat-map, its scale, the replay. | The window's Apply; a project being opened. | The Model view; a project being saved (`overlay_*` parameters). | The session; each log has its own. Saved in a project. |
+| `cfg_heat_palette` | the settings | The heat-map's palette (colour-deficiency safe or standard). | The window's Apply; a project being opened. | The Model view; the window. | The session. Saved in a project, as `overlay_heat_palette`. |
+| `ovl_heatmap`, `ovl_scope`, `ovl_palette`, `ovl_replay`, `ovl_all_stats`, `ovl_pick::<side>::<group>`, `ovl_order::<side>` | the window, while it is open | The window's widgets and the order of the picks (① drives the heat-map). | `_open_overlay_window`, which seeds them from the applied overlay; the widgets. | The window. | Seeded again at each opening. |
+| `rename_map_applied` | a log (it names its activities) | The activity renames in force: `{original: new}`. | The rename window's Apply; a project being opened. | The script, for `filter_spec`; the cost model and authorisation windows, which read names after renaming. | Dropped when another log is taken and on project restore. Saved in a project, in `filter_spec`. |
+| `rename_open_id` | the session | The number of the rename window's opening: its editor gets a fresh key each time. | The script, when the window opens. | The window. | The session. |
+| `_decomp_revert` | the window, while it is open | The decomposition choice to go back to on Cancel. | `decomp.open_window`. | `_decomp_cancel`. | Removed by Cancel and Apply. |
+| `_decomp_choice_last` | the settings | The decomposition chosen before *Custom*, so that choosing Custom and cancelling goes back to it. | The rail, on every run. | `_decomp_choice_changed`. | Replaced on every run. |
 

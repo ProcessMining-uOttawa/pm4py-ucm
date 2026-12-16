@@ -1,5 +1,7 @@
 # 🧭 Next steps (#194)
 
+![The Next steps window on the claims sample: the journey's stages, and four suggestions, each with the number from the log behind it and a button](../web/PM4Py-UCM-NextSteps.png)
+
 An amber **Next steps** button, the view bar's **Guide** group (under the
 two view dropdowns on a narrow window), opens a window that suggests what
 to try next:
