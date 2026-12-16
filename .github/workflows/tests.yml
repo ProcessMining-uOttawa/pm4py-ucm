@@ -91,7 +91,8 @@ jobs:
           tests/test_v7_window_work.py tests/test_upload_edge_cases.py tests/test_input_edge_cases.py
           tests/test_xes_gz_upload.py tests/test_bundled_csv_samples.py tests/test_csv_timestamp_mapping.py
           tests/test_performer_candidates.py tests/test_overlay_window.py tests/test_quick_reductions.py
-          tests/test_complexity.py
+          tests/test_complexity.py tests/test_session_param_drift.py tests/test_v7_session_scope.py
+          tests/test_sessions_codegen.py::test_cycle_time_filter_measures_earliest_start_to_latest_completion
 
   browsers:
     # The app in three browser engines through Playwright (tests/browser):

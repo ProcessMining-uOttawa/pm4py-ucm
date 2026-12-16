@@ -47,3 +47,33 @@ def test_the_same_log_again_keeps_them(monkeypatch):
     monkeypatch.setattr(st, "session_state", state)
     projects_log._accept_log_bytes("a.csv", data)
     assert "_draft::cm::cfg_cost_model" in state
+
+
+def test_after_a_protected_log_one_policy_holds(monkeypatch):
+    """Codex's review of #357: the protected branch used to remove the
+    generation counters and the open requests that the general rule
+    keeps. Now it drops the committed values (and their mirrors), and the
+    working copies go by the general rule."""
+    import streamlit as st
+    state = {
+        "log_hash": "old", "log_name": "a.csv",
+        "flt_committed": {"pseudonymise": [["resources", True]]},
+        "cfg_cost_model": {"rows": [["role", "Clerk", 30]]},
+        "_keep::cfg_cost_model": {"rows": [["role", "Clerk", 30]]},
+        "cfg_calendar": {"week": {}}, "_keep::cfg_calendar": {"week": {}},
+        "cfg_permissions": {"rows": [["A", "role", "Clerk", True]]},
+        "_keep::cfg_permissions": {"rows": [["A", "role", "Clerk", True]]},
+        "_draft::cm::cfg_cost_model": {}, "_cm_rows": [], "_auth_df_2": 1,
+        "_cm_gen": 4, "_auth_gen": 2, "_cm_requested": True,
+    }
+    monkeypatch.setattr(st, "session_state", state)
+    projects_log._accept_log_bytes("b.csv", b"case,activity,time\n1,A,2026-01-01\n")
+    for gone in ("cfg_cost_model", "_keep::cfg_cost_model", "cfg_calendar",
+                 "_keep::cfg_calendar", "cfg_permissions",
+                 "_keep::cfg_permissions", "_draft::cm::cfg_cost_model",
+                 "_cm_rows", "_auth_df_2", "flt_committed"):
+        assert gone not in state, gone
+    for kept in ("_cm_gen", "_auth_gen", "_cm_requested"):
+        assert kept in state, kept
+    assert state["_protected_settings_dropped"] == (
+        "cfg_cost_model", "cfg_calendar", "cfg_permissions")

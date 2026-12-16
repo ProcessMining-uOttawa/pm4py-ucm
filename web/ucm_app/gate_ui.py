@@ -53,6 +53,21 @@ class Gate(NamedTuple):
     replay_fp: str         # what the replay choice was made on
 
 
+def screen_fingerprint(inp: Inputs) -> str:
+    """What the consent to mine is given on: the log, how it is read (its
+    kind and column mapping, worksheet included: another mapping can change
+    every trace), its filters and the split. The noise threshold is not in
+    it: a slider move must not ask again for consent the log already has."""
+    return _arg_fingerprint(inp.file_hash, inp.log_kind, inp.csv_columns,
+                            inp.filter_spec, inp.split_attribute or "")
+
+
+def replay_fingerprint(inp: Inputs) -> str:
+    """What the replay choice is made on: the screen's identity and the
+    noise threshold (another model, another replay)."""
+    return _arg_fingerprint(screen_fingerprint(inp), inp.noise_threshold)
+
+
 def screen_and_gate(inp: Inputs) -> Gate:
     """Screen the log, then gate the replay; stops the run while either
     waits for the user."""
@@ -118,7 +133,8 @@ def screen_and_gate(inp: Inputs) -> Gate:
     # the gate instead of re-mining the log they already approved.
     # The split attribute is part of it too: a split model is screened per
     # value (#167), which is a different question with a different answer.
-    _screen_fp = _arg_fingerprint(file_hash, filter_spec, split_attribute or "")
+    # A different mapping or worksheet can change every trace.
+    _screen_fp = screen_fingerprint(inp)
 
     # Under a split each value is mined on its own, so each value is screened
     # on its own: a log of 55 unrelated services trips the whole-log screen on
@@ -384,8 +400,7 @@ def screen_and_gate(inp: Inputs) -> Gate:
         _replay_needs.append("the removal of infrequent paths")
     _replay_what = " and ".join(_replay_needs)
     _replay_what_single = (len(_replay_needs) == 1 and not _metrics_wanted)
-    _replay_fp = _arg_fingerprint(file_hash, filter_spec, noise_threshold,
-                                  split_attribute or "")
+    _replay_fp = replay_fingerprint(inp)
 
 
     def _replay_cost() -> Dict[str, Any]:

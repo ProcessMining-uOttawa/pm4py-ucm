@@ -2,9 +2,13 @@
 
 The app cannot be imported without Streamlit, so several tests read its
 source instead: to find widget keys, registry bindings or ``spec.get``
-keys across the whole app, or to take one definition out of the module
-that holds it. These helpers read ``web/ucm_app/*.py`` (sorted) as they
-are on disk, one module at a time, so ``ast`` sees each file whole.
+keys across the whole app, or to read one definition in the module that
+holds it. These helpers read ``web/ucm_app/*.py`` (sorted) as they are on
+disk, one module at a time, so ``ast`` sees each file whole.
+
+They are for inventory, never for running code: a test of behaviour
+imports the function (and skips without Streamlit). ``test_app_size.py``
+fails if a definition read here is passed to ``exec``.
 """
 from __future__ import annotations
 
@@ -69,11 +73,6 @@ def definition(name: str) -> str:
     included)."""
     _mod, text, node = top_level(name)
     return ast.get_source_segment(text, node)
-
-
-def definitions(*names: str) -> str:
-    """The named definitions' texts, in the order given."""
-    return "\n\n\n".join(definition(n) for n in names)
 
 
 def literal(name: str):

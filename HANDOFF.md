@@ -521,6 +521,17 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   functions themselves; `tutorial.WHY`/`TIP_MISSIONS` retired). The start
   page is `start_ui.py`, the cost screen and replay gate `gate_ui.py`
   (`screen_and_gate(Inputs) -> Gate`). `app.py` is about 1,630 lines.
+  Codex reviewed PR #357 (`qa-reports/2026-12-16-review-357/`): three
+  older defects fixed in it, each with a test that fails on the old code
+  (`tests/test_v7_session_scope.py`, and a browser journey): the
+  previous log's filters dropped in `_accept_log_bytes` before the rail
+  and the bridge read them (the dashboards said "protected" beside a raw
+  export), plus a recheck of the dashboards key before the view; the
+  gate's identities include the mapping (`gate_ui.screen_fingerprint`,
+  `replay_fingerprint`); the family's merge option reset on another log.
+  The protected branch now drops only committed values; the working
+  copies go by `_forget_window_work`. No test runs package source as
+  text any more (`test_app_size.py` checks it).
   Left, by choice: cutting up the long functions (the list in
   `tests/test_app_size.py`), merging the three `projects_*` modules (no
   longer forced apart, but each is coherent), and the log reading and

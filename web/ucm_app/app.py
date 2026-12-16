@@ -1619,6 +1619,19 @@ def _dash_family_report() -> str:
 
 
 if _view == "Dashboards":
+    # The key the bridge used must still be the one this run's filters
+    # give: the page says from it whether the data is protected, and a key
+    # left from the log before promised pseudonyms beside a raw export
+    # (Codex's review of #357). Rerun once with the right key; should it
+    # still differ, the page follows the filters.
+    _dash_key_now = _fw.dashboards_key(
+        file_hash, st.session_state.get(_fw.COMMITTED),
+        st.session_state.get("applied_csv_columns"))
+    if _dash_key_now != _dash_key:
+        if st.session_state.get("_dash_key_rerun") != _dash_key_now:
+            st.session_state["_dash_key_rerun"] = _dash_key_now
+            st.rerun()
+        _dash_key = _dash_key_now
     _ft = _dashui.view(_dashui.Inputs(
         log=_log_here,
         mined=mined, noise_threshold=noise_threshold, prune_spec=prune_spec,

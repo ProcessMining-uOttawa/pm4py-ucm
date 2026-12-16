@@ -728,18 +728,16 @@ def _lead_in_log(pd):
 
 
 def _app_apply_log_filters():
-    """``_apply_log_filters`` taken out of ``web/ucm_app/logdata.py`` and run
-    on its own: that module imports Streamlit, which this file must not
-    need. The definition is read with ``ast`` (decorators left out)."""
-    import pandas as pd
-    import pm4py
-
-    from tests.ucm_sources import definition
-    ns = {"pd": pd, "pm4py": pm4py}
-    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
-    exec(compile(definition("_apply_log_filters"),  # noqa: S102
-                 "<ucm_app/logdata.py _apply_log_filters>", "exec"), ns)
-    return ns["_apply_log_filters"]
+    """The app's ``_apply_log_filters`` (``ucm_app.logdata``), imported; None
+    without Streamlit, which that module needs (CI's v7-app job has it)."""
+    import importlib.util
+    if importlib.util.find_spec("streamlit") is None:
+        return None
+    try:
+        from ucm_app.logdata import _apply_log_filters
+    except ImportError:          # Streamlit blocked, as in the plain jobs
+        return None
+    return _apply_log_filters
 
 
 def test_cycle_time_filter_measures_earliest_start_to_latest_completion():
@@ -753,9 +751,11 @@ def test_cycle_time_filter_measures_earliest_start_to_latest_completion():
     ns = {"__name__": "codegen_test"}
     exec(compile(generate_script(_doc({})), "gen.py", "exec"), ns)
 
-    for apply in (ns["apply_log_filters"],
-                  lambda d, spec: _app_apply_log_filters()(
-                      d, tuple(spec.items()))):
+    appliers = [ns["apply_log_filters"]]
+    app_apply = _app_apply_log_filters()
+    if app_apply is not None:     # the app's own, where Streamlit is installed
+        appliers.append(lambda d, spec: app_apply(d, tuple(spec.items())))
+    for apply in appliers:
         fastest = apply(df, {"duration_pct": (0, 25)})
         assert list(fastest["case:concept:name"].unique()) == ["c2"]
         slowest = apply(df, {"duration_pct": (75, 100)})

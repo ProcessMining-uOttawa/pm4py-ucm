@@ -207,7 +207,7 @@ logic in `filterwin.py`.
 | `cfg_family_attrs`, `cfg_family_include_values`, `cfg_family_dedup`, `cfg_family_min_cases`, `cfg_family_max_values`, `cfg_family_bins` | the settings (the first two name a log's attributes and values) | The family's settings, as a project saves them. | The view's widgets; a project being opened (`projects_restore`, so that an immediate re-save keeps them before the view is drawn). | A project being saved; the view. | The session; the first two, with the attribute pickers (`family_attr1`, `family_attr2`, `family_values_*` and their `_keep::` mirrors), are dropped when another log is taken. Saved in a project. |
 | `cmp_cell_a`, `cmp_cell_b` | the mined family (they name two of its cells) | The Compare tab's two cells. | The tab's pickers; a project being opened. | The Compare tab. | The session. Saved in a project (`compare_a`, `compare_b`). |
 | `family_dedup::<family fp>` | the mined family | *Merge behaviourally identical plug-ins*: a checkbox keyed by the family's fingerprint. | The checkbox; seeded from `_pending_family_dedup`. | The Report and downloads. | The session; a new family has a new key. |
-| `_pending_family_dedup` | a project opened | The project's `family_dedup`, waiting for the checkbox above (its key is known only once the family is mined). | `projects_restore`. | The Family view, which seeds the checkbox and removes it. | Until the family is mined. |
+| `_pending_family_dedup` | a project opened | The project's `family_dedup`, waiting for the checkbox above (its key is known only once the family is mined). | `projects_restore`. | The Family view, which seeds the checkbox and removes it. | Removed when read, and when another log is taken (Codex's review of #357, with `cfg_family_dedup`). |
 | `family_dl::<family fp>` | the mined family | The model files were asked for (*Prepare…*): they are built only on request. | The button. | The view. | The session; a re-mined family has a new key, so the files are asked for again. |
 
 ## The rail
@@ -286,8 +286,8 @@ replay.
 
 | Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
 | --- | --- | --- | --- | --- | --- |
-| `mine_ok_fp` | a log with its filter and settings (the screen's fingerprint) | A large log was mined as it is, on the screen's *Mine* button. | That button. | The screen, which does not ask again for the same fingerprint. | The session; another filter or log asks again. |
-| `replay_choice` | a log with its filter and noise threshold (`fp` names them) | `{"fp", "choice"}`: run the replay now (`"go"`) or leave it off (`"drop"`). | The replay estimate's buttons. | The script, which replays or not. | Silent once the fingerprint changes. |
+| `mine_ok_fp` | a log as read (its kind and column mapping, worksheet included), with its filter and split: `gate_ui.screen_fingerprint` | A large log was mined as it is, on the screen's *Mine* button. | That button. | The screen, which does not ask again for the same fingerprint. | The session; another filter or log asks again. |
+| `replay_choice` | the screen's identity and the noise threshold (`fp`, `gate_ui.replay_fingerprint`) | `{"fp", "choice"}`: run the replay now (`"go"`) or leave it off (`"drop"`). | The replay estimate's buttons. | The script, which replays or not. | Silent once the fingerprint changes. |
 | `auto_metrics_off` | the session | *Skip replay-based metrics for this log* (a widget of the screen): a standing "no" to the replay. | The checkbox; *Run the replay now* clears it. | The script. | The session. |
 | `_prune_warm_fp` | a log with its filter and noise threshold | The unpruned replay was run once, with progress, for the infrequent-paths pruning. | The script. | The script, to run it once. | Replaced when the fingerprint changes. |
 

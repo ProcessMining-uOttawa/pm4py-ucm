@@ -23,12 +23,9 @@ permissive stub.
 """
 from __future__ import annotations
 
-import builtins
 import re
 import sys
-import types
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
@@ -36,10 +33,6 @@ _ROOT = Path(__file__).resolve().parent.parent
 from tests import ucm_sources as _ucm  # noqa: E402  (the ucm_app modules, #315)
 sys.path.insert(0, str(_ROOT / "web"))
 
-import sessions as _sessions_pkg  # noqa: E402
-from ucm_app import decomp as _decomp_mod  # noqa: E402  (no streamlit)
-from ucm_app import windows as _win_mod  # noqa: E402  (no streamlit)
-from ucm_app import filterwin as _fw_mod  # noqa: E402  (no streamlit)
 from sessions.registry import (  # noqa: E402
     NOT_PERSISTED, WIDGET_PARAMS, bound, param_ids,
 )
@@ -98,55 +91,20 @@ def test_the_widget_map_is_current():
 
 # ---- the restore guard --------------------------------------------------------
 
-class _Globals(dict):
-    """Globals for the sliced restore: a name the slice does not define
-    resolves to a permissive stub rather than a NameError, so the test
-    stays about *which keys the restore writes*, not about the app's
-    module-level wiring."""
-
-    def __missing__(self, name):
-        # A KeyError lets the lookup fall through to the real builtins
-        # (``tuple``, ``str``, ``max`` …); only app-level names are stubbed.
-        if hasattr(builtins, name):
-            raise KeyError(name)
-        return MagicMock(name=name)
-
-
 def _restore(cfg, fh="fh"):
-    """Run the app's ``_apply_project_config`` on ``cfg``; return
-    ``(session_state, restore_slot)``."""
-    # The definitions the single-file app's slices used to cover, each read
-    # from the module that now holds it (constants, logio, state,
-    # projects_restore, mining).
-    code = _ucm.definitions(
-        "_CSV_AUTOPICK", "_TABLE_KINDS", "_TABLE_SUFFIXES", "_LOG_SUFFIXES",
-        "_STABLE_APP_URL", "_prerelease_kind", "_performer_names",
-        "_performer_in_log", "_performer_for_log", "_BRIDGES_INLINE",
-        "_SAVE_OPEN", "_RES_BUILTIN", "_RES_OTHER", "_START_GALLERY",
-        "_table_kind_of",
-        "_csv_mapping_tuple", "_csv_sheet", "_csv_start_col",
-        "_rv", "_seed_choice",
-        "_sticky_seed", "_seed_csv_state", "_apply_filter_spec_to_state",
-        "_apply_project_config",
-        "_handover_flag",
-    )
-    st = types.SimpleNamespace(session_state={})
-    ns = _Globals({
-        "st": st, "_NONE_OPT": "(none)", "_NEWER_PROJECT_NOTE": "newer",
-        # The real package: the restore hands bound parameters to it (#174).
-        "_sessions": _sessions_pkg,
-        "_decomp": _decomp_mod, "_win": _win_mod, "_fw": _fw_mod,
-        "Optional": object, "List": list, "Dict": dict, "Tuple": tuple,
-        "__builtins__": __builtins__,
-    })
-    # The slice's own definitions of _SIM_MODES etc. are not in it; take
-    # the app's literal values where the restore compares against them.
-    for const in ("_SIM_MODES", "_RES_BUILTIN"):
-        ns[const] = _ucm.literal(const)  # the app's own literal
-    exec(compile(code, "<ucm_app restore definitions>", "exec"), ns)
-    ns["_apply_project_config"](dict(cfg), fh, None)
-    ss = st.session_state
-    return ss, ss.get("_project_restore", {})
+    """Run the app's ``_apply_project_config`` (``ucm_app.projects_restore``)
+    on ``cfg`` against an empty session; return ``(session_state,
+    restore_slot)``. It is the real function, imported: the app modules
+    need Streamlit, so these tests skip without it (CI's v7-app job has
+    it)."""
+    pytest.importorskip("streamlit")
+    import streamlit as st
+    from ucm_app import projects_restore
+    state = {}
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(st, "session_state", state)
+        projects_restore._apply_project_config(dict(cfg), fh, None)
+    return state, state.get("_project_restore", {})
 
 
 #: Where each custom parameter must leave a trace on restore: keys looked

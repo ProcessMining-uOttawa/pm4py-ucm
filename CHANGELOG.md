@@ -27,6 +27,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The dashboards promised pseudonyms for a raw log.** Opening a raw log
+  from the Dashboards view of a protected project kept the project's
+  filters for that run: the page said "The privacy step is on" and used
+  the protected set of dashboards, while *Export* wrote the raw log's
+  names, as it should for that log. Opening another log now drops the
+  previous log's filters before anything reads them (a project brings its
+  own), and the Dashboards view checks its key against the run's filters
+  before drawing (Codex's review of #357). If you exported dashboards
+  right after switching from a protected project to another log with
+  0.10.0, check the file before sharing it.
+- **The mining consent and the replay choice survived another column
+  mapping.** The cost screen's *Mine* and the replay decision were kept
+  for the same file under another mapping or worksheet, which can change
+  every trace. Both now include how the log is read.
+- **The family's merge option followed a raw log.** The *Merge
+  behaviourally identical plug-ins* choice of a project carried over to
+  the next log opened; it is now reset with the other family settings.
 - **A window's draft outlived its log.** The drafts and working tables of
   the cost model, calendar and permissions windows (and every other
   window's draft) stayed in the session after another log was opened.

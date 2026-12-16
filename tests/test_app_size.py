@@ -309,6 +309,12 @@ def test_no_test_reads_a_rebuilt_source():
                    if mention in p.read_text(encoding="utf-8")
                    and p.name != Path(__file__).name)
     assert not using, using
+    # Nor is a definition read from the package run as text (Codex's
+    # review of #357): behaviour is tested on the imported function.
+    run_text = re.compile(r"exec\((compile\()?[^\n]*\bdefinitions?\(")
+    running = sorted(p.name for p in (ROOT / "tests").glob("test_*.py")
+                     if run_text.search(p.read_text(encoding="utf-8")))
+    assert not running, running
 
 
 def test_the_static_text_is_in_files_read_when_they_change(tmp_path,
