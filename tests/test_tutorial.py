@@ -388,12 +388,17 @@ def test_the_browser_bridge_keeps_text_only():
 
 # ---- tips link to missions (#297) ---------------------------------------------
 
+def _tip_missions():
+    """The tips' links, as the missions name them (``Mission.tips``)."""
+    return {tip: m.id for m in t.ALL for tip in m.tips}
+
+
 def test_tips_link_only_to_missions_that_exist():
     from ucm_app import tips
     src = tips.sources()
     assert set(src) == set(tips.all_tips())
     known = set(src.values())
-    for source, mission in t.TIP_MISSIONS.items():
+    for source, mission in _tip_missions().items():
         assert source in known, f"{source}: no tip comes from it"
         assert t.by_id(mission) is not None, mission
     linked = [tip for tip in tips.all_tips() if t.mission_for_tip(tip)]
@@ -509,7 +514,6 @@ def test_a_wrong_answer_gets_a_clue_and_a_mission_its_reason():
     assert text.startswith("Good try") and "another go" in text
     for m in t.ALL:
         assert len(t.why(m)) > 40, f"{m.id}: no reason given"
-    assert set(t.WHY) == {m.id for m in t.ALL}
     assert set(t.BADGE_STAGE) == {b[0] for b in t.BADGES}
     s = t.new_state()
     assert t.praise(s).endswith("!")
@@ -601,7 +605,7 @@ def test_a_mission_that_left_the_catalogue_is_dropped_on_loading(
 
 NAMES = """ALL APP_URL BADGES BADGE_STAGE CARD_SIZE CASE CASE_FILES CSV_COLUMNS EVENTS
 FIT_TARGET Facts MAGIC MISSIONS Mission OPENS_ITS_LOG PALETTE Question
-REPO_URL SAMPLE TIP_MISSIONS WHY WIDE adopt answer ask badges_svg by_id
+REPO_URL SAMPLE WIDE adopt answer ask badges_svg by_id
 completed completed_at completion_date counts dashboard_baseline
 dashboards_count detected dump earned events_csv facts handover_facts
 has_progress is_done journey_svg leave load log_facts merge mission_for_tip
@@ -626,7 +630,7 @@ def test_everything_is_still_reached_through_the_one_module():
 def test_the_tips_lead_to_the_missions_they_led_to():
     """The links as they were when they were one table (0.10.0rc7): a
     mission now names its tips, and the lookup by tip is derived."""
-    assert t.TIP_MISSIONS == {
+    assert _tip_missions() == {
         "main_variants": "variants", "rename": "rename",
         "pseudonymise": "pseudonymise", "performers": "columns",
         "map_costs": "price", "cost_hotspot": "price", "decompose": "maps",
@@ -638,7 +642,7 @@ def test_the_tips_lead_to_the_missions_they_led_to():
         "compare_pair": "family", "split_advisor": "case_split",
         "split_by": "split", "save": "save", "extra:0": "wide_table"}
     # Several tips may lead to one mission.
-    assert sum(1 for m in t.TIP_MISSIONS.values() if m == "family") == 3
+    assert sum(1 for m in _tip_missions().values() if m == "family") == 3
 
 
 def test_each_tip_is_named_by_one_mission_only():
@@ -649,7 +653,7 @@ def test_each_tip_is_named_by_one_mission_only():
         for tip in m.tips:
             assert tip not in owners, (tip, owners.get(tip), m.id)
             owners[tip] = m.id
-    assert owners == t.TIP_MISSIONS
+    assert owners == _tip_missions()
     assert len(owners) == sum(len(m.tips) for m in t.ALL) == 24
 
 

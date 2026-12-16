@@ -44,7 +44,7 @@ main deployment points at, and names the version it serves.
 
 ```bash
 W=$(pwd -W)                                  # Git Bash on Windows; elsewhere W=$PWD and ':' below
-export PYTHONPATH="$W;$W/web;$W/tests"       # the tests import ucm_app, sessions and app_source
+export PYTHONPATH="$W;$W/web;$W/tests"       # the tests import ucm_app, sessions and the helpers in tests/
 python -m pytest -q tests                    # several minutes
 python tests/gen_readme.py                   # if you added or removed tests
 python tools/cache_audit.py web/ucm_app      # the suite runs it too; quicker on its own
@@ -96,7 +96,7 @@ Each of these exists because it went wrong once.
 | link a repository file from the root `README.md` | use an absolute `https://github.com/…/blob/main/…` URL: PyPI renders that file and cannot follow relative links | `tests/test_release_consistency.py` |
 | rename or remove a tutorial mission or a notebook exercise | edit the topic that names it in `curriculum/topics.toml` ([`docs/curriculum.md`](docs/curriculum.md)); when you change what one teaches, look at the other side of its links | `tests/test_curriculum.py`, for a link that points at nothing |
 | add a mission, a notebook exercise, a Next steps card or a line of a view's features | put the mission or exercise in a topic (`curriculum/topics.toml`); name the card or line as a source of a capability with its teaching disposition (`curriculum/capabilities.toml`); then `python tools/curriculum.py --docs` | `tests/test_curriculum.py` |
-| add code to the web app | put it in a module of `web/ucm_app/`, not in `app.py`: the script has a ceiling in lines, a function over 150 lines is a listed exception, a module keeps no session's state in a module variable and never imports the script, a new test imports the module rather than slicing the source (`tests/app_source.py`), and Pillow's pixel limit is raised only in `mining.py`; raising a guard needs its reason in the pull request | `tests/test_app_size.py` |
+| add code to the web app | put it in a module of `web/ucm_app/`, not in `app.py`: the script has a ceiling in lines, a function over 150 lines is a listed exception, a module keeps no session's state in a module variable and never imports the script, a test imports the module that holds the code (or reads its file through `tests/ucm_sources.py`), never a slice of the source, and Pillow's pixel limit is raised only in `mining.py`; raising a guard needs its reason in the pull request | `tests/test_app_size.py` |
 | add or remove a test | regenerate `tests/README.md` with `python tests/gen_readme.py`; never edit it by hand | `python tests/gen_readme.py --check` |
 
 Two rules no test can enforce:

@@ -785,11 +785,6 @@ CASE_FILES: Tuple[Mission, ...] = (
 ALL: Tuple[Mission, ...] = MISSIONS + CASE_FILES
 
 
-#: What each mission taught and why it matters, by mission id: read from
-#: the missions (``Mission.why``), which is where to change it.
-WHY: Dict[str, str] = {m.id: m.why for m in ALL}
-
-
 def why(m: Mission) -> str:
     """What the mission taught and why it matters."""
     return m.why
@@ -811,16 +806,16 @@ _BY_ID = {m.id: m for m in ALL}
 
 
 #: The mission that lets a learner try a "Did you know?" tip (#297), by
-#: the tip's source: read from the missions (``Mission.tips``), which is
+#: the tip's source: derived from the missions (``Mission.tips``), which is
 #: where to add a link. A tip no mission names has no link.
-TIP_MISSIONS: Dict[str, str] = {
+_TIP_MISSIONS: Dict[str, str] = {
     tip: m.id for m in ALL for tip in m.tips}
 
 
 def mission_for_tip(tip: str) -> Optional[Mission]:
     """The mission a start-page tip links to, if any."""
     from ucm_app import tips as _tips
-    return _BY_ID.get(TIP_MISSIONS.get(_tips.sources().get(tip, ""), ""))
+    return _BY_ID.get(_TIP_MISSIONS.get(_tips.sources().get(tip, ""), ""))
 
 
 def by_id(mission_id: str) -> Optional[Mission]:

@@ -252,31 +252,29 @@ def test_as_hashable_converts_all_the_way_down():
     assert as_hashable(3) == 3
 
 
-def _restore_fn():
-    """``_apply_filter_spec_to_state`` sliced out of the Streamlit script.
+def _restore_fn(monkeypatch):
+    """``_apply_filter_spec_to_state`` (``web/ucm_app/projects_restore.py``),
+    run against a stub ``session_state``.
 
-    The script cannot be imported (its module body calls Streamlit), so run
-    the function against a stub ``session_state``. This is the only headless
-    cover for the resume path, and it is where the coercion bug showed up.
+    This is the only headless cover for the resume path, and it is where the
+    coercion bug showed up. The module imports Streamlit, so these tests skip
+    without it; the rest of this file does not need it.
     """
+    import sys
     import types
-    src = __import__("tests.app_source", fromlist=["app_source"]).app_source()
-    slice_ = (
-        src[src.index("def _as_hashable("):src.index("def _apply_log_filters(")]
-        + "\n\n"
-        + src[src.index("def _apply_filter_spec_to_state("):
-              src.index("def _apply_project_config(")]
-    )
+    from pathlib import Path
+    pytest.importorskip("streamlit")
+    web = str(Path(__file__).resolve().parent.parent / "web")
+    if web not in sys.path:
+        sys.path.insert(0, web)
+    from ucm_app import projects_restore
     st = types.SimpleNamespace(session_state={})
-    from ucm_app import filterwin
-    ns = {"st": st, "date": __import__("datetime").date,
-          "_arg_fingerprint": lambda *a: repr(a), "_fw": filterwin}
-    exec(compile(slice_, "<streamlit_app_v6 slice>", "exec"), ns)
-    return st, ns["_apply_filter_spec_to_state"]
+    monkeypatch.setattr(projects_restore, "st", st)
+    return st, projects_restore._apply_filter_spec_to_state
 
 
-def test_resuming_a_project_restores_both_caps_hashably():
-    st, restore = _restore_fn()
+def test_resuming_a_project_restores_both_caps_hashably(monkeypatch):
+    st, restore = _restore_fn(monkeypatch)
     pr = {}
     restore([                       # exactly what JSON hands back
         ["variant_cap", [1, 2000, [["activity_ranks", [1, 50]]]]],
@@ -293,9 +291,9 @@ def test_resuming_a_project_restores_both_caps_hashably():
     hash(st.session_state["_activity_cap"])
 
 
-def test_resuming_a_project_saved_before_the_caps_existed():
+def test_resuming_a_project_saved_before_the_caps_existed(monkeypatch):
     """Older projects carry rank ranges and no caps; they must still resume."""
-    st, restore = _restore_fn()
+    st, restore = _restore_fn(monkeypatch)
     pr = {}
     restore([["activity_ranks", [1, 50]], ["variant_ranks", [1, 2000]]],
             "fh", pr)

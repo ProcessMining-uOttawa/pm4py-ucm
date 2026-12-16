@@ -8,6 +8,7 @@ Raising one is allowed; it needs its reason in the pull request.
 They read the source with ``ast`` and import nothing of the app.
 """
 import ast
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,10 +16,11 @@ PKG = ROOT / "web" / "ucm_app"
 APP = PKG / "app.py"
 
 #: The app script's ceiling, in lines: a little above its size when this
-#: was last lowered (2,218 after Open, Save and restore left, #314), so
-#: that comments, annotations and clearer orchestration fit. Lower it after
-#: each extraction. A planning target, not a test: 500 to 1,500 lines.
-APP_LINES = 2_270
+#: was last lowered (1,629 after the start page and the cost screen and
+#: replay gate left, #315), so that comments, annotations and clearer
+#: orchestration fit. Lower it after each extraction. The planning target
+#: was 500 to 1,500 lines.
+APP_LINES = 1_680
 #: Uses of ``globals()`` in the app script: two, neither to compute a fact
 #: (#317). None elsewhere in the package.
 APP_GLOBALS = 2
@@ -38,8 +40,8 @@ LONG_FUNCTIONS = {
         "project restore: every setting the registry does not carry",
     # Moved whole out of the script (#309): cutting them up is a change of
     # its own, with the tutorial's journeys as its check.
-    ("tutorial_ui.py", "_tut_dialog"): "the Tutorial window, three tabs",
-    ("tutorial_ui.py", "_tut_strip"): "the mission strip, its two states",
+    ("tutorial_ui.py", "dialog"): "the Tutorial window, three tabs",
+    ("tutorial_ui.py", "strip"): "the mission strip, its two states",
     # Moved whole with the Filters window (#312).
     ("filterwin_ui.py", "_fw_privacy_tab"):
         "the Privacy tab: its switches, its table and the smallest group",
@@ -51,6 +53,9 @@ LONG_FUNCTIONS = {
     # statements are the script's, in the script's order.
     ("dashboards_ui.py", "_dashboards_view"):
         "the Dashboards view: one page built from one fact table",
+    ("gate_ui.py", "screen_and_gate"):
+        "the cost screen and the replay gate: script body moved whole "
+        "(#315), its statements in the script's order",
     ("rail_ui.py", "_rail"):
         "the rail: one sidebar block, moved whole; it returns what the "
         "script reads of it",
@@ -82,19 +87,6 @@ LONG_FUNCTIONS = {
 #: by every session: nothing of a session may live in one.
 MODULE_STATE = {
     ("assets.py", "_READ"): "files of the package, read once per change",
-}
-#: The test files that read the app's source rebuilt as one text
-#: (``tests/app_source.py``). No new one: a module is imported and tested
-#: directly. The list shrinks as #312 to #315 move what they cut out.
-SOURCE_SLICING = {
-    "test_bpmn_export.py", "test_bundled_csv_samples.py",
-    "test_complexity.py", "test_csv_timestamp_mapping.py",
-    "test_decomp_window.py", "test_input_edge_cases.py",
-    "test_overlay_window.py", "test_performer_candidates.py",
-    "test_quick_reductions.py", "test_registry_binding.py",
-    "test_session_param_drift.py", "test_sessions_codegen.py",
-    "test_sessions_registry.py",
-    "test_upload_edge_cases.py", "test_views.py", "test_xes_gz_upload.py",
 }
 
 _MUTATES = {"append", "add", "update", "setdefault", "pop", "clear",
@@ -303,16 +295,26 @@ def test_the_check_on_module_state_sees_what_it_should(tmp_path):
     assert _changed_module_values(bad) == {"SEEN", "ORDER", "N"}
 
 
-def test_no_new_test_reads_the_rebuilt_source():
-    using = {p.name for p in (ROOT / "tests").glob("test_*.py")
-             if "app_source" in p.read_text(encoding="utf-8")
-             and p.name != Path(__file__).name}
-    new = sorted(using - SOURCE_SLICING)
-    assert not new, (
-        f"{new} read the app's source through tests/app_source.py: import "
-        "the module that holds the code and test it directly.")
-    gone = sorted(SOURCE_SLICING - using)
-    assert not gone, f"no longer slicing: take off SOURCE_SLICING {gone}"
+def test_no_test_reads_a_rebuilt_source():
+    """The app's source was once rebuilt as one text from marker lines so
+    that tests could cut slices of it (``tests/app_source.py``, retired by
+    #315). A test imports the module that holds the code, or reads that
+    module's own file (``tests/ucm_sources.py``)."""
+    assert not (ROOT / "tests" / "app_source.py").exists()
+    marker = re.compile(r"^# \(.* — moved to ucm_app/\w+\.py\)$", re.M)
+    assert not marker.search(APP.read_text(encoding="utf-8")), (
+        "a marker line is back in app.py: nothing reads them any more")
+    mention = "app" + "_source"
+    using = sorted(p.name for p in (ROOT / "tests").glob("test_*.py")
+                   if mention in p.read_text(encoding="utf-8")
+                   and p.name != Path(__file__).name)
+    assert not using, using
+    # Nor is a definition read from the package run as text (Codex's
+    # review of #357): behaviour is tested on the imported function.
+    run_text = re.compile(r"exec\((compile\()?[^\n]*\bdefinitions?\(")
+    running = sorted(p.name for p in (ROOT / "tests").glob("test_*.py")
+                     if run_text.search(p.read_text(encoding="utf-8")))
+    assert not running, running
 
 
 def test_the_static_text_is_in_files_read_when_they_change(tmp_path,

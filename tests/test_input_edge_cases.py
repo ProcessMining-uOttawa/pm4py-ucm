@@ -34,10 +34,8 @@ from pm4py_ucm.algo.dashboards.contract import build_fact_table  # noqa: E402
 from pm4py_ucm.algo.performance import compute_performance_stats  # noqa: E402
 from sessions.codegen import generate_script  # noqa: E402
 from sessions.schema import LogRef, ProjectDoc  # noqa: E402
-from tests.app_source import APP as _APP  # noqa: E402
 from ucm_app import wide as W  # noqa: E402
 
-from .test_upload_edge_cases import _ns  # noqa: E402
 
 _CASE, _ACT, _TS = "case:concept:name", "concept:name", "time:timestamp"
 
@@ -60,18 +58,18 @@ def _traces(log):
 # Case ids are text
 # ---------------------------------------------------------------------------
 
+def _ns():
+    """The app's readers, from the ``ucm_app`` modules (they import
+    Streamlit, so only the tests that use them need it)."""
+    pytest.importorskip("streamlit")
+    from .test_upload_edge_cases import _ns as helpers
+    return helpers()
+
+
 def _app_reader():
     """The app's readers plus ``_read_log_for_scenarios``, the loader that
     reads a table with its mapping and formats it (no mining)."""
-    ns = _ns()
-    src = _APP.read_text(encoding="utf-8")
-    start = src.index("def _read_log_for_scenarios(")
-    ns.setdefault("_TABLE_KINDS", ("csv", "xlsx", "parquet"))
-    body = src[start:src.index("def _load_log_df(")]
-    body = body[:body.rindex("@st.cache_data")]     # that function's decorator
-    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
-    exec(compile(body, "<app slice>", "exec"), ns)
-    return ns
+    return _ns()   # _read_log_for_scenarios is in ucm_app.tables
 
 
 def test_csv_case_ids_differing_by_leading_zeros_stay_two_cases():

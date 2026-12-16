@@ -50,7 +50,7 @@ gathers their names, and the interface is
 2. **A fact the questions need and the run does not give yet**: add it to
    `facts()` in [`tutorial_facts.py`](../web/ucm_app/tutorial_facts.py)
    as a named argument (ranked lists go in `log_facts`, hand-over lists in
-   `handover_facts`), and gather it in `_tut_facts` in `tutorial_ui.py`
+   `handover_facts`), and gather it in `tutorial_ui.facts` in `tutorial_ui.py`
    from the session, the host or the run record (`guide.Run`), never from
    a global of the script. Add a row to the table of
    [`tests/test_tutorial_facts.py`](../tests/test_tutorial_facts.py). A

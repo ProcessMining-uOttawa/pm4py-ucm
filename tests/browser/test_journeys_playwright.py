@@ -1352,3 +1352,49 @@ def test_a_widget_saved_four_wide_fits_a_two_column_grid(page, tmp_path):
         assert max(g["cols"]) - min(g["cols"]) < 2, (width, g)
         # The table spans the whole grid, whichever the column count.
         assert g["table"] >= sum(g["cols"]) - 2, (width, g)
+
+
+def test_a_raw_log_after_a_protected_project_is_not_called_protected(
+        page, tmp_path):
+    """Codex's review of #357: opening a raw log from the Dashboards view of
+    a protected project kept the project's filters for that run, so the
+    page said "The privacy step is on" while *Export* wrote the raw names.
+    The raw log's export has its names, and the page must not promise
+    pseudonyms."""
+    from sessions import LogRef, ProjectDoc
+    from sessions.io import save_bundle
+    from test_v7_rail import _xes
+    from test_v7_projects import CSV, COLS
+
+    path = tmp_path / "a.ucmproj.zip"
+    path.write_bytes(save_bundle(ProjectDoc(
+        LogRef("upload", "a.csv", "csv", "", COLS),
+        {"active_view": "Dashboards", "filter_spec": [
+            ["pseudonymise", [["resources", True], ["cases", True]]]]}),
+        "a.csv", CSV))
+    _open_project(page, path)
+    banner = page.get_by_text("The privacy step is on: these dashboards",
+                              exact=False)
+    banner.first.wait_for(timeout=60000)
+    _idle(page)
+    upload = page.locator('[role="dialog"] input[type=file]')
+    _click_until(page, page.locator(".st-key-open_btn button:visible"),
+                 upload)
+    upload.first.set_input_files(dict(
+        name="other.xes", mimeType="application/xml",
+        buffer=_xes("resource")))
+    page.get_by_role("button", name="Open log", exact=True).click(
+        timeout=30000)
+    page.get_by_role("dialog").wait_for(state="hidden", timeout=60000)
+    page.locator(".pm-log__name").filter(has_text="other.xes").first.wait_for(
+        timeout=60000)
+    _idle(page, timeout=60000)
+    page.wait_for_timeout(1500)
+    frame = _dashboard_frame(page)
+    assert '"Amy"' in frame.locator("#pm-data").text_content()
+    with page.expect_download(timeout=15000) as dl:
+        frame.locator('button[title^="This dashboard alone"]').click()
+    assert '"resources":["Amy"]' in dl.value.path().read_text(
+        encoding="utf-8")
+    assert not banner.count(), (
+        "the export holds Amy while the page promises pseudonyms")

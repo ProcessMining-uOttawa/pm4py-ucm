@@ -44,12 +44,10 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
 - `web/streamlit_app_v7.py` runs `web/ucm_app/app.py` with `runpy` on every
   rerun. V6 was *moved* into the package: `constants`, `logio`, `tables`,
   `logdata`, `mining`, `state`, `ui` hold the helpers verbatim; `app.py` is
-  the UI script. Where a section left `app.py` there is a marker line
-  `# (<name> — moved to ucm_app/<name>.py)`; **keep those markers**.
-- `tests/app_source.py` rebuilds the app as one text by putting each
-  module back at its marker, so the tests that slice and `exec` app code
-  (they cut between two `def` names) still work. If you move a function to
-  another module, a slice that spans it may break: run the suite.
+  the UI script. (Marker lines and `tests/app_source.py`, which rebuilt the
+  source as one text for tests that cut slices of it, were retired by
+  #315: tests import the module, or read its file through
+  `tests/ucm_sources.py`.)
 - Siblings that import each other (`logio` ↔ `tables`, `mining` ↔
   `logdata`) keep those imports at the **end** of the module.
 - `ucm_app.windows` is the draft / apply pattern for every modal window:
@@ -240,8 +238,8 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
 - **Next steps** (#194): `ucm_app/guide.py` (pure: STAGES, STAGE_DONE,
   RULES, suggest, journey, log_facts, VIEW_FEATURES, LEARN); app side =
   `_guide_facts` (reads cached `_guide_log_facts` + session state),
-  `_guide_do` (sets, filter tab, `_<window>_requested` flag, `goto_view`),
-  `_guide_dialog` drawn after the Save dialog. Every window now also opens
+  `guide_ui.do` (sets, filter tab, `_<window>_requested` flag, `goto_view`),
+  `guide_ui.dialog` drawn after the Save dialog. Every window now also opens
   from a `_<name>_requested` flag (open, save, cols, filter, rename,
   overlay, split; decomp via `_decomp_open`). Session-only state:
   `_guide_views_seen`, `_guide_saved_fp`/`_guide_cfg_fp` (unsaved
@@ -250,7 +248,7 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   heat-map is on by default). `tools/guide_journey_ucm.py` generates the
   journey UCM from the table. Docs: docs/next_steps.md.
   Follow-up: `Rule.where` + `guide.contexts`/`context_cards` drive the
-  `_guide_inline(ctx, here=)` panel (end of each window body; under every
+  `guide_ui.inline(ctx, here=)` panel (end of each window body; under every
   view's title, where this run's facts are stored in `_guide_facts_last`
   for the windows of the next run). `suggest` picks distinct destinations
   first. `_context_facts` = the contextual numbers. Start page =
@@ -263,8 +261,8 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   script), the count of `globals()`, the list of functions over 150
   lines (`LONG_FUNCTIONS`, with reasons; an entry that is no longer long
   must be taken off), no module importing the script, no module changing
-  its own module-level value (`MODULE_STATE`), and the list of tests
-  that still read `tests/app_source.py` (`SOURCE_SLICING`, to shrink).
+  its own module-level value (`MODULE_STATE`), and that no test reads a
+  rebuilt source or a marker line is back (#315).
   The SVG viewer's page and the main style sheet are
   `ucm_app/assets/svg_viewer.html` and `app.css`, read by
   `assets.text(name)` on their modification time (no restart needed
@@ -292,8 +290,8 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   **Session keys are one page now, `docs/session_keys.md`**, with what
   each value is about: add a moved feature's keys there.
 - **Next steps' interface** (#312, first step): `ucm_app/guide_ui.py`
-  holds `_guide_inline`, `_guide_do`, `_guide_card`, `_guide_grid`,
-  `_guide_dialog` under their names; the script uses `inline` and
+  holds `guide_ui.inline`, `guide_ui.do`, `_guide_card`, `_guide_grid`,
+  `guide_ui.dialog` under their names; the script uses `inline` and
   `dialog`, and `do` is there for a test and for the tutorial's
   interface; `_guide_facts(run)` stays in the script (it
   calls a cached function defined there). `decomp.open_window(state,
@@ -511,31 +509,33 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     (`group._loop_counters`), only supported literals are paraphrased.
     #346: badges in stage order, the card with the logo, two share texts
     (Bluesky ≤ 300 characters; a longer one to copy).
-- **What #315 still holds** (2026-12-15; a first part is done, see the
-  changelog): (1) `tests/app_source.py` and the marker lines: 16 test
-  files still cut the rebuilt source (`SOURCE_SLICING` in
-  `tests/test_app_size.py`). Most cut a function that is now in a module
-  importable by name; the reason they cut instead of importing is that
-  the plain CI job has no Streamlit. Converting one means moving it to
-  the `v7-app` job or giving it `importorskip`. When the last is gone,
-  the three `projects_*` modules can be one, the markers can go, and
-  `_seed_csv_state` can go back beside its callers. (2) The keys no
-  extraction touched are still missing from `docs/session_keys.md`
-  (the Scenarios' `sim_*`, the overlay's per-log keys, the split, the
-  cost screen and replay gate, the tutorial bridge's own). (3) The drafts
-  and tables of the calendar and cost model windows stay in the session
-  after the window closes and after another log opens: decide whether a
-  dismissal and `_accept_log_bytes` should drop them. (4) The `_tut_*`
-  and `_guide_*` names behind public aliases; `tutorial.WHY` and
-  `tutorial.TIP_MISSIONS`. (5) The long functions: every view, the rail,
-  `_save_window`, `_cost_model_window`, the two mappers,
-  `_apply_project_config` (the list in `tests/test_app_size.py` is the
-  to-do list). (6) What the script still is, at 2,218 lines: the page
-  set-up and style tokens, the start page, the log's reading and column
-  mapping in the main area, the filters' gathering, the split, the cost
-  screen and the replay gate, the mining, the project gather, the log
-  card and the view bar, and five calls. The planning target was 500 to
-  1,500 lines.
+- **#315 done** (2026-12-16, branch `maint/315-session-keys-and-slicing`):
+  the 16 source-slicing test files import the modules or read their files
+  (`tests/ucm_sources.py`); those that need Streamlit skip without it and
+  run in CI's `v7-app` job; `tests/app_source.py` and the 27 marker lines
+  are gone. The keys page has an audit of the keys that describe a log
+  (each names its log, is dropped when another is taken, or is seeded
+  before use), and a window's drafts and working tables are now dropped
+  when another log is taken (`projects_log._forget_window_work`). The
+  aliases are gone (`tutorial_ui.facts`, `guide_ui.inline`, … are the
+  functions themselves; `tutorial.WHY`/`TIP_MISSIONS` retired). The start
+  page is `start_ui.py`, the cost screen and replay gate `gate_ui.py`
+  (`screen_and_gate(Inputs) -> Gate`). `app.py` is about 1,630 lines.
+  Codex reviewed PR #357 (`qa-reports/2026-12-16-review-357/`): three
+  older defects fixed in it, each with a test that fails on the old code
+  (`tests/test_v7_session_scope.py`, and a browser journey): the
+  previous log's filters dropped in `_accept_log_bytes` before the rail
+  and the bridge read them (the dashboards said "protected" beside a raw
+  export), plus a recheck of the dashboards key before the view; the
+  gate's identities include the mapping (`gate_ui.screen_fingerprint`,
+  `replay_fingerprint`); the family's merge option reset on another log.
+  The protected branch now drops only committed values; the working
+  copies go by `_forget_window_work`. No test runs package source as
+  text any more (`test_app_size.py` checks it).
+  Left, by choice: cutting up the long functions (the list in
+  `tests/test_app_size.py`), merging the three `projects_*` modules (no
+  longer forced apart, but each is coherent), and the log reading and
+  column mapping still in the script.
 - **One record for what a cached result depends on** is now the pattern
   in two places: `family_id.Base` (#337) and `dashboards_ui.TableKey`.
   Both exist because a cache that does not hash its big argument was
@@ -773,7 +773,7 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   The case file `case_clock` (working time) was the trial of #305's first
   checkpoint: a mission is one entry in `tutorial_catalogue.py`, a new
   observation goes in `tutorial_facts.py` (and one argument in
-  `tutorial_ui._tut_facts`), a window a button opens must be in
+  `tutorial_ui.facts`), a window a button opens must be in
   `guide.WINDOWS`, a question answers nothing on empty facts, and its
   journey goes in `ORDER`; `app.py` and the engine did not change.
   The tick runs before the view: a fact a view computes during its
@@ -789,12 +789,12 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   run a click starts must draw the dialog again for its button to be
   handled. The bridge's stale-render mark is per tab (sessionStorage),
   the progress and the reset token per browser. App side:
-  `_tut_facts` (= `_guide_facts` + cached `logdata._tutorial_log_facts`;
+  `tutorial_ui.facts` (= `_guide_facts` + cached `logdata._tutorial_log_facts`;
   since #306 it only gathers the inputs of the pure `tutorial.facts`,
   after `_tut_note_view` and `_tut_arm_dashboards` recorded what the
   run records: docs/tutorial.md, *The order of a run* and the table of
   session keys, to which every part of #305 adds its keys; since #317
-  `_guide_facts(run)` and `_tut_facts(run)` take `guide.Run`, the record
+  `_guide_facts(run)` and `tutorial_ui.facts(run)` take `guide.Run`, the record
   the script builds just before the view bar (`_run_here`, completed with
   the dashboards after it) and `guide.facts` is pure: a new fact that
   needs a script variable gets a field there, never `globals()`; the
@@ -803,17 +803,17 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   `_guide_facts_last` is about: session state that describes a log must
   say which log, filter and columns; a window drawn before the run's
   facts exist reads the facts of the run before),
-  `_tut_tick` once per run just BEFORE the view bar (so the purple button
+  `tutorial_ui.tick` once per run just BEFORE the view bar (so the purple button
   counts a mission this run completed; the dashboards count is read from
-  the session there, since the rail's gather comes later), `_tut_strip`
-  under the view's title and at the top of the start page, `_tut_dialog`
+  the session there, since the rail's gather comes later), `tutorial_ui.strip`
+  under the view's title and at the top of the start page, `tutorial_ui.dialog`
   (opened from `_tut_requested`, after the Save and Next steps windows:
   one dialog at a time; `on_dismiss="rerun"`, and a load or a reset inside
   reruns the window only, `scope="fragment"`: an app rerun closes it),
-  `_tut_invitation` on the start page. State = the plain dict `_tut` in
+  `tutorial_ui.invitation` on the start page. State = the plain dict `_tut` in
   the session, copied (as the text of a progress file) to the browser by
   `web/tutorial_bridge` (key `pm4py-ucm:tutorial:v1`; a fragment drawn at
-  the END of `_tut_tick` so it stores what the run found; it answers once
+  the END of `tutorial_ui.tick` so it stores what the run found; it answers once
   per page load and only when the browser holds unread progress, #282)
   and to the project as the top-level key `tutorial` (`ProjectDoc.extra`,
   not the config: the drift guards and the parity corpus are untouched),
@@ -823,7 +823,7 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   (`tutorial_bridge_window`): a load or reset inside is written at once.
   After the release review of 2026-12-12: a mission counts only on the
   sample itself (`_tut_sample_label` compares bytes, `_tut_wide_hash`
-  for the converted wide sample; fact `sample`); `_tut_start` never
+  for the converted wide sample; fact `sample`); `tutorial_ui.start` never
   replaces an open log (the strip warns and offers it); fit questions
   read the replay's `fit_total`/`fit_cases`, and the ranked lists leave
   out the dropped cases and are computed only while a mission with
@@ -844,7 +844,7 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
   the same ranking as its right answer; a tie for the first place asks
   nothing. The hand-over questions read the Organisation view's network,
   only once that view was opened. `TIP_MISSIONS` links start-page tips to
-  missions. The current view counts as seen in `_tut_facts`
+  missions. The current view counts as seen in `tutorial_ui.facts`
   (the guide notes it after the tick). **Check again** in the strip
   (`_tut_check`) bumps `dash_bridge_nonce`: the dashboards bridge reads
   the browser only when its arguments change, and its fragment reruns the
@@ -1298,7 +1298,7 @@ and scenario synthesis (computed on a click in their views).
 **The Save… window stays open** (2026-12-09, PR #274). `_SAVE_OPEN`
 (`_save_open`) is set by `_save_dialog` and cleared by Close, by
 `_save_dismissed` (the dialog's `on_dismiss`) and by a guide button that
-leaves the window (`_guide_inline`); the draw site reopens the window
+leaves the window (`guide_ui.inline`); the draw site reopens the window
 while it is set. If another window was already opened in that run,
 Streamlit raises on the second one: `_save_dialog(requested=False)` drops
 the flag and swallows that one error. The other windows are still drawn

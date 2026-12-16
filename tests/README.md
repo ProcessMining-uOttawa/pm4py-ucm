@@ -1,10 +1,10 @@
 # Test suite
 
-**3425 tests** in **128 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
+**3427 tests** in **129 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
 
 ## Running it
 
-Install the package with its test extra (`pip install -e ".[dev]"`) and the Graphviz `dot` binary; the tests that start the web app also need `pip install -r web/requirements.txt`. `PYTHONPATH` must hold the repository, `web` (for `ucm_app` and `sessions`) and `tests` (for `app_source`). From the repository's root, in Git Bash on Windows:
+Install the package with its test extra (`pip install -e ".[dev]"`) and the Graphviz `dot` binary; the tests that start the web app also need `pip install -r web/requirements.txt`. `PYTHONPATH` must hold the repository, `web` (for `ucm_app` and `sessions`) and `tests` (for the shared helpers such as `ucm_sources`). From the repository's root, in Git Bash on Windows:
 
 ```bash
 W=$(pwd -W); PYTHONPATH="$W;$W/web;$W/tests" python -m pytest -q tests
@@ -45,7 +45,7 @@ Most of the app lives in modules of `web/ucm_app/` that import without Streamlit
 
 The `test_v7_*.py` modules run the real app in Streamlit's test harness (`streamlit.testing.v1.AppTest` on `web/streamlit_app_v7.py`): they open a sample, click, and read what the script holds afterwards. They need the app's requirements; CI runs them in the `v7-app` job. Use this for anything that only goes wrong between two runs or two views.
 
-[`app_source.py`](app_source.py) rebuilds the app as one text, each module put back at its marker line in `app.py`, for the older tests that cut a function out of the source and run it. **No new test may use it** (`test_app_size.py`): import the module that holds the code.
+A test imports the module that holds the code it checks; a test that needs the app's own text reads the package's files through [`ucm_sources.py`](ucm_sources.py) (`definition(name)` finds a function in the module that holds it). The source is never rebuilt or cut into slices any more (#315; `test_app_size.py` keeps it so). A test that imports an app module skips without Streamlit, and is listed in CI's `v7-app` job, which has it.
 
 ## Regressions from external reviews
 
@@ -218,7 +218,8 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_release_consistency.py`](test_release_consistency.py) | Drift guards for the things a release has to keep true. | 11 |
 |  | [`test_workflows.py`](test_workflows.py) | The CI workflows name every action by commit (#270). | 1 |
 | | _Guards: code shape, docs, release subtotal_ | | **32** |
-| | **Total** | | **3425** |
+| **Other** | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 2 |
+| | **Total** | | **3427** |
 
 [`docs/metrics.md`](../docs/metrics.md) holds the metric definitions the validation tests enforce.
 

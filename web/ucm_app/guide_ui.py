@@ -24,9 +24,9 @@ from ucm_app import guide as _guide
 from ucm_app.constants import _SAVE_OPEN
 
 
-def _guide_inline(ctx: str, here: Optional[str] = None, *,
-                  advised: Optional[Tuple] = None,
-                  on_leave: Optional[Callable[[], None]] = None) -> None:
+def inline(ctx: str, here: Optional[str] = None, *,
+           advised: Optional[Tuple] = None,
+           on_leave: Optional[Callable[[], None]] = None) -> None:
     """🧭 Next steps here (#194): the cards of this view or window — those
     that apply now with their evidence and button, then the others in one
     line each — from the facts the last run computed (nothing new is
@@ -99,10 +99,10 @@ def _guide_inline(ctx: str, here: Optional[str] = None, *,
 
 def _leave_and_do(rule_id: str, facts) -> None:
     st.session_state.pop(_SAVE_OPEN, None)
-    _guide_do(rule_id, facts)
+    do(rule_id, facts)
 
 
-def _guide_do(rule_id: str, facts) -> None:
+def do(rule_id: str, facts) -> None:
     """A card's button: set what the rule sets, then ask for its view and
     window (opened on the next run, where each window has its opener)."""
     ss = st.session_state
@@ -161,7 +161,7 @@ def _guide_card(rule, status: str, text: str, facts, primary: bool,
         st.markdown(f"{icon} {text}")
         if st.button(rule.action.label, key=f"guide_go_{rule.id}",
                      type="primary" if primary else "secondary"):
-            _guide_do(rule.id, facts)
+            do(rule.id, facts)
             st.rerun()
 
 
@@ -174,7 +174,7 @@ def _guide_grid(items) -> None:
 
 
 @st.dialog("🧭 Next steps", width="large")
-def _guide_dialog(facts, view: str) -> None:
+def dialog(facts, view: str) -> None:
     ss = st.session_state
     st.html(_GUIDE_CSS)
     page = ss.get("_guide_stage") or "now"
@@ -221,6 +221,3 @@ def _guide_dialog(facts, view: str) -> None:
 
 
 # ---- what the app script uses --------------------------------------------------
-inline = _guide_inline
-dialog = _guide_dialog
-do = _guide_do

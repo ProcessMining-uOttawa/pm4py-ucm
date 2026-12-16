@@ -544,11 +544,11 @@ def test_emitted_transform_covers_all_app_filter_keys():
     nearly was). This is the §6a drift guard: the transform is inlined, so it has
     to track the app by test rather than by import."""
     # The deployed app (the one ``streamlit_app.py`` shims), not the
-    # superseded V5.
-    app = __import__("tests.app_source", fromlist=["app_source"]).app_source()
-    m = re.search(r"\ndef _apply_log_filters\(.*?(?=\ndef )", app, re.S)
-    assert m, "could not locate _apply_log_filters in the app"
-    app_keys = set(re.findall(r'spec\.get\(\s*["\']([a-z_]+)["\']', m.group(0)))
+    # superseded V5: the function now lives in web/ucm_app/logdata.py.
+    from tests.ucm_sources import definition
+    body = definition("_apply_log_filters")
+    assert body, "could not locate _apply_log_filters in the app"
+    app_keys = set(re.findall(r'spec\.get\(\s*["\']([a-z_]+)["\']', body))
     assert "duration_pct" in app_keys, "sanity: the app reads the cycle-time key"
     gen = generate_script(_doc({}))
     missing = sorted(k for k in app_keys if k not in gen)
@@ -728,19 +728,16 @@ def _lead_in_log(pd):
 
 
 def _app_apply_log_filters():
-    """``_apply_log_filters`` sliced out of the Streamlit script, which
-    cannot be imported (its module body calls Streamlit)."""
-    import pandas as pd
-    import pm4py
-    from pathlib import Path
-
-    from tests.app_source import app_source
-    app = app_source()
-    m = re.search(r"\ndef _apply_log_filters\(.*?(?=\ndef )", app, re.S)
-    ns = {"pd": pd, "pm4py": pm4py}
-    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
-    exec(compile(m.group(0), "<streamlit_app_v6 slice>", "exec"), ns)
-    return ns["_apply_log_filters"]
+    """The app's ``_apply_log_filters`` (``ucm_app.logdata``), imported; None
+    without Streamlit, which that module needs (CI's v7-app job has it)."""
+    import importlib.util
+    if importlib.util.find_spec("streamlit") is None:
+        return None
+    try:
+        from ucm_app.logdata import _apply_log_filters
+    except ImportError:          # Streamlit blocked, as in the plain jobs
+        return None
+    return _apply_log_filters
 
 
 def test_cycle_time_filter_measures_earliest_start_to_latest_completion():
@@ -754,9 +751,11 @@ def test_cycle_time_filter_measures_earliest_start_to_latest_completion():
     ns = {"__name__": "codegen_test"}
     exec(compile(generate_script(_doc({})), "gen.py", "exec"), ns)
 
-    for apply in (ns["apply_log_filters"],
-                  lambda d, spec: _app_apply_log_filters()(
-                      d, tuple(spec.items()))):
+    appliers = [ns["apply_log_filters"]]
+    app_apply = _app_apply_log_filters()
+    if app_apply is not None:     # the app's own, where Streamlit is installed
+        appliers.append(lambda d, spec: app_apply(d, tuple(spec.items())))
+    for apply in appliers:
         fastest = apply(df, {"duration_pct": (0, 25)})
         assert list(fastest["case:concept:name"].unique()) == ["c2"]
         slowest = apply(df, {"duration_pct": (75, 100)})

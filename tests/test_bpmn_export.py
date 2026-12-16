@@ -22,6 +22,7 @@ import tempfile
 import unittest
 import warnings
 import xml.etree.ElementTree as ET
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pm4py_ucm
@@ -952,15 +953,17 @@ class RoutingTests(unittest.TestCase):
 
 
 class AppDownloadTests(unittest.TestCase):
-    """The V6 app's two BPMN downloads use ``stubs="inline"``: bpmn.io drills
+    """The app's two BPMN downloads use ``stubs="inline"``: bpmn.io drills
     into collapsed sub-processes but cannot reach a call activity's process,
     so the library default (call activities) would leave the composite
-    activities dead ends there. Pinned by reading the app source, since the
-    app is not importable in tests."""
+    activities dead ends there. Pinned by reading the app's modules
+    (``web/ucm_app/*.py``; the downloads are in ``mining.py``), so this
+    test needs no Streamlit."""
 
     def test_app_bpmn_downloads_inline_stubs(self):
-        from tests.app_source import app_source
-        src = app_source()
+        pkg = Path(__file__).resolve().parent.parent / "web" / "ucm_app"
+        src = "\n".join(f.read_text(encoding="utf-8")
+                        for f in sorted(pkg.glob("*.py")))
         m = re.search(r"^_APP_BPMN_OPTIONS\s*=\s*(\{.*?\})\s*$", src, re.M)
         self.assertIsNotNone(m, "the app lost its _APP_BPMN_OPTIONS constant")
         self.assertEqual(eval(m.group(1)), {"stubs": "inline"})

@@ -3,17 +3,23 @@ from __future__ import annotations
 
 from pm4py_ucm.algo.performance import COST_METRICS, EDGE_METRICS, NODE_METRICS
 
-from tests.app_source import APP
+import sys
+import types
+from pathlib import Path
 
-_SRC = APP.read_text(encoding="utf-8")
+import pytest
+
+pytest.importorskip("streamlit")
+
+_WEB = str(Path(__file__).resolve().parent.parent / "web")
+if _WEB not in sys.path:
+    sys.path.insert(0, _WEB)
+
+from ucm_app import overlay_ui  # noqa: E402
 
 
 def _groups():
-    start = _SRC.index('_STATS = ["median"')
-    end = _SRC.index("\ndef _ovl_key(", start)
-    ns = {}
-    exec(compile(_SRC[start:end], "<overlay groups>", "exec"), ns)
-    return ns["_OVERLAY_GROUPS"]
+    return overlay_ui._OVERLAY_GROUPS
 
 
 def test_every_metric_is_offered_exactly_once():
@@ -36,20 +42,18 @@ def test_most_used_statistics_come_first():
     assert not shown & {"min_time", "std_time", "cost_min", "cost_std"}
 
 
-def _pick_logic(state):
-    """The window's pick helpers, run against a plain dict as session state."""
-    import types
-    from typing import List
-    start = _SRC.index('_STATS = ["median"')
-    end = _SRC.index("\ndef _ovl_chip_css(", start)
-    ns = {"st": types.SimpleNamespace(session_state=state), "List": List}
-    exec(compile(_SRC[start:end], "<overlay picks>", "exec"), ns)
-    return ns
+def _pick_logic(state, monkeypatch):
+    """The window's pick helpers (``web/ucm_app/overlay_ui.py``), run
+    against a plain dict as session state."""
+    monkeypatch.setattr(overlay_ui, "st",
+                        types.SimpleNamespace(session_state=state))
+    return {name: getattr(overlay_ui, name)
+            for name in ("_ovl_key", "_ovl_limit", "_ovl_chosen", "_ovl_swap")}
 
 
-def test_first_pick_is_one_and_a_third_pick_is_undone():
+def test_first_pick_is_one_and_a_third_pick_is_undone(monkeypatch):
     ss = {}
-    ns = _pick_logic(ss)
+    ns = _pick_logic(ss, monkeypatch)
     row_f = ns["_ovl_key"]("nodes", "Frequency")
     row_t = ns["_ovl_key"]("nodes", "Service time")
     ss[row_t] = ["median_time"]
