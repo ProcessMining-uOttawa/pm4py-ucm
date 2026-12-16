@@ -327,6 +327,24 @@ REGISTRY: Tuple[Param, ...] = (
               "time, cost hours) counts on its performer's calendar."))),
     Param("clock", "cost", "wall", "cfg_clock", "key", _clock, _clock,
           export=Export(literal=lambda v: repr(_clock(v)))),
+    # The authorisation check (issue #349): who may perform each activity,
+    # as {"rows": [[activity, "role" | "resource", name, permitted]],
+    # "checked": [activity]} (pm4py_ucm.algo.authorisation.
+    # Permissions.to_dict) or None.
+    Param("permissions", "performers", None, "cfg_permissions", "key",
+          _dict_or_none, _dict_or_none,
+          export=Export(literal=_py_pretty_dict_or_none, gap=True, comment=(
+              "The authorisation check: who may perform each activity. "
+              "Rows [activity,",
+              "'role' | 'resource', name, permitted]; an event is permitted "
+              "when its role,",
+              "or its resource, has a permitted row for its activity. The "
+              "activities in",
+              "'checked' are checked (with no permitted row, every event "
+              "with a role is",
+              "a violation); others are not. An event with no role (and no "
+              "resource row)",
+              "is undetermined. None = no check."))),
     # Performance overlay.
     Param("overlay_nodes", "overlay", [], export=Export(literal=_PY_LIST)),
     Param("overlay_edges", "overlay", [], export=Export(literal=_PY_LIST)),
@@ -439,6 +457,10 @@ NOT_PERSISTED: Dict[str, str] = {
                         "height), not part of the analysis",
     "family_tab": "a display choice (the Family view's open tab: Cells, "
                   "Compare or Report), not part of the analysis",
+    "org_tab": "a display choice (the Organisation view's open tab), "
+               "not part of the analysis",
+    "scn_cond_words": "a display choice (the Conditions tab's guards in "
+                      "words or as formulas, #351): not a setting",
     "scn_tab": "a display choice (the Scenarios view's open tab: "
                "Scenarios, Conditions or Simulation), not part of the "
                "analysis",

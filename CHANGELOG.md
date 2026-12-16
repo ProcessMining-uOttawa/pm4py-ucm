@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — a data-quality report when a log is opened (#348)
+
+- **Data quality, under the log's card.** What reading the log did to it,
+  one line per note with its count: rows left out for want of a case id,
+  an activity or a readable timestamp; case ids kept as text; timestamps
+  in several time zones; dates such as 03/06/2024 read month-first or
+  day-first; starts after their completion or missing; fractions of a
+  second; columns read under the standard names, and file columns of a
+  standard name that the mapping drops or replaces. Then what the log
+  holds: rows that repeat an earlier row exactly, an activity's start
+  recorded as a row of its own beside a completion of the same activity
+  in the same case (a start with no such completion is said apart, with
+  nothing offered to merge it), back-to-back repeats, overlapping
+  activities, and events without a performer when a performer attribute
+  is chosen (several attributes separated by commas, as in the
+  performer setting, so a column named `Assigned To` is one). The expander opens the first time a log is opened in the
+  session and stays available afterwards; with nothing to report it says
+  the log was read as is (requested by a user of a release candidate).
+  Where a filter is the remedy, the note has the button of the Next steps
+  card that applies it; *Keep complete cases* and *Merge near-duplicate
+  activities* follow the notes when they apply. The counts are taken
+  while the log is read, on the whole log, and cached with it.
+- **`pm4py_ucm.profile_table`, `pm4py_ucm.data_quality_report` and
+  `pm4py_ucm.format_data_quality`**: the same report in Python. The
+  exported pipeline prints it after reading the log (`read_log(...,
+  report=[...])`), and its notebook shows it under *Load the event log*.
+  Without `report` it skips the raw profile: the report costs about a
+  third more time to read a log with long, mostly unique timestamps
+  (`tools/benchmark.py --quality`, and its new `long-stamps` shape). The
+  tutorial notebook has an exercise on it.
+
+### Fixed — the exported pipeline reads timestamps as the app does
+
+- **A table whose timestamps pm4py cannot parse in one go** (time zones
+  mixed, or day-first stamps with fractions of a second) made the
+  exported pipeline stop with "the dataframe should (at least) contain a
+  column of type date", where the app read it. The pipeline now parses
+  such a column as the app does, and leaves out the rows whose time
+  cannot be read.
+- **One policy for both readers** (`pm4py_ucm.util.timestamps`), from a
+  review of the above: the pipeline dropped every stamp it could not
+  read, where the app refuses a column in which fewer than half of the
+  values read as dates, so a rerun on a changed file could quietly
+  analyse a third of its events; it now refuses the mapping, naming the
+  column, as the app does, for the start column too. The app, with
+  *Day-first dates* ticked, read **numeric** stamps (epochs, Excel serial
+  days) as text and lost them all; day-first now changes ambiguous text
+  dates only. With day-first ticked the app also kept a column where
+  most stamps did not read; it is refused like any other. Both readers
+  give the same events and notes on every pair of eight kinds of stamp
+  (`tests/test_csv_timestamp_mapping.py`).
+- **The hand-over network read a performer attribute with a space in its
+  name** (`Assigned To`) as two missing attributes and found no
+  performers. Attributes are separated by commas, as in the app's
+  performer setting; a whitespace-separated list still reads when its
+  names are columns of the log.
+
 ### Changed — a wait is never negative
 
 - **When two activities overlap in a case, the wait between them is 0.**
@@ -39,8 +96,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same time as the event before them (a row written twice, or a
   start row and an end row), which is not rework.
 
+### Added — the mined conditions in plain language (#351)
+
+- The **Conditions** tab of the Scenarios view says each guard mined per
+  OR-fork as a sentence: `Amount > 500000 && Channel == Web` reads *when
+  the Amount is above 5,000.00 and the channel is Web*. Names are the
+  log's (without `case:`), numbers are at their own scale (an amount
+  with cents is mined as a whole number a hundred times larger), values
+  are as written before they were made model identifiers; ranges, lists
+  of values and negations have phrasings of their own. A switch goes
+  back to the formula, and `condition_mining.csv` carries both (new
+  column `in_words`). A deterministic rendering, no language model.
+  A condition on the variant (`variant_id == v3`) is said not to be a
+  rule about the case's data. The sentence is not written into the
+  `.jucm`.
+
 ### Fixed
 
+- **A dashboard widget saved wider than the grid squeezed the others to
+  slivers.** On a page narrow enough for the two-column grid (the
+  dashboards frame is narrower than 900 px in a 1280 px window), a widget
+  saved four columns wide, as the suggested heatmaps are, made the grid
+  add columns and left the real ones a few pixels wide: the suggested
+  *Bottlenecks* dashboard showed three of its numbers as slivers. A
+  widget's width is now capped at the grid's columns, and follows the
+  page across the breakpoint.
+- **A saved project's cost overlay came back without its cost
+  metrics.** Opening a project draws the page once before the log is
+  read, and in that run the rail saw no cost columns and dropped the
+  cost metrics from the overlay for good. They are now judged once the
+  log is read. Found while making the 0.10.0 screenshots.
+- **A blank performer was a name in discovery and hand-over.** A role
+  or resource that is empty or only spaces is now missing everywhere, as
+  the authorisation check, the costs and the privacy step already read
+  it: the mined model no longer has a component named with spaces, the
+  hand-over network falls back to the next performer attribute, the
+  data-quality report counts the event as having no performer, and a
+  missing value in a list of traces no longer raises.
 - **A log opened after a protected one took its rates and calendar
   along.** The cost model and the business calendar belong to the
   session and name people. Opening the exported filtered log in the same
@@ -59,7 +151,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   step on, the view opens on a new set and says so; yours are kept and
   come back when the step is off. A project opened with the step on
   restores only dashboards that were saved from that same protected
-  data. Found by two rechecks of the release fixes (#353).
+  data. **A definition file loaded in the page (*Load definition*) is
+  checked the same way**: on protected data it loads only if it was
+  saved on that same protected data, and a definition from the original
+  log, an older file, or another mapping leaves the dashboard as it was
+  and says why (it reported a successful load, then selected River's
+  cases for a filter on *Resource 1*). Without the privacy step,
+  definitions load on any log as before. Found by three rechecks of the
+  release fixes (#353).
 - **A dashboard date filter missed cases before 1970 or after 2106**: a
   case's start was kept in a form that wraps around outside those years.
 - **A start a fraction of a second after its own end** (a rounding in
@@ -224,14 +323,112 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **One hand-over shown on the model** (#350, from a user's feedback on a
+  release candidate). The Organisation view's *Hand-over network* tab
+  has a picker of the pairs of performers, most hand-offs first, and a
+  button *Show on the model*: the Model view then draws the activities
+  handing over and receiving, and the arcs between them, in dark orange,
+  with the number of hand-offs on each arc, and dims the rest. A chip
+  above the diagram says what is shown, with *Clear*. On a model cut into
+  several maps each map shows its part and the stubs leading to one stay
+  in view; there is no count on the stubs. The heat-map is off while a
+  hand-over is shown. The highlight is in the on-screen SVG and its SVG
+  download; the PNG and BPMN downloads and the dashboards draw the plain
+  model. Each arc's number is the hand-offs that walk it; one walking
+  several arcs is counted on each, so the chip's total is not their sum.
+  It is dropped when another log is opened, and with a note when the pair
+  is no longer in the network after a filter change. A name is not an
+  identity (with the privacy step on, *Resource 1* is a pseudonym, and
+  the original log may hold someone so named): the selection and the
+  picker are bound to the data's identities (the log, its sheet and
+  column mapping, the privacy step's settings, the performer attribute),
+  and a change of any of them, the privacy step turned on or off
+  included, clears the hand-over with a note inviting a fresh choice;
+  ordinary filters keep it. The picker's choices are the pairs
+  themselves, so a name holding the arrow cannot merge two (Codex's
+  review). It is not saved in a project. In the library:
+  `pm4py_ucm.algo.performance.pairs_on_model` (which arcs and activities
+  some activity pairs run on) and `model_to_svg(highlight_pairs=…)`.
+
+- **Share a completed tutorial on LinkedIn or Bluesky** (#346). Once
+  every mission of the catalogue is done, *My journey* offers an image to
+  download (a PNG of 1200 × 630 pixels: the journey with every mission
+  ticked, the seven badges, the version, the day of completion in the
+  browser's time zone, the number of missions, and the addresses of the
+  hosted app and of the repository), two buttons that open Bluesky's and
+  LinkedIn's own compose pages in a new tab, and a longer text to copy
+  for LinkedIn and any other network. The image (with the app's logo)
+  says the tutorial was *completed* and carries no name. Bluesky gets a
+  short text within its 300 characters (a free, open-source process
+  mining tool; Use Case Maps or BPMN models; scenarios, costs and
+  hand-overs) and both addresses; LinkedIn takes only an address, the
+  repository's (a better preview than the hosted app's), and the longer
+  text, which lists what sets the tool apart, is pasted. Neither site
+  attaches an image from a link: the text beside the buttons says to
+  attach the downloaded one. The image is made in the browser; the app
+  posts nothing and sends nothing. A mission added in a later version
+  hides the section until it is done too.
 - **A seventh case file in the tutorial, *Working days or calendar
   days?***: put the durations on a business calendar, work out the
   working hours of a step that spans a weekend, and read what the slowest
   activity takes on the working clock. The *Detective* badge now asks for
   seven case files. A trial for the first checkpoint of #305: what adding
   a mission costs.
+- **An authorisation check: who may do what, against who did it** (#349,
+  from a user's feedback). Say which roles, or which named people, may
+  perform each activity, and every event performed by someone else is
+  flagged. The Organisation view has a new tab, *Authorisation*: how many
+  events and cases break a permission, tables per activity, role,
+  resource and case, and the violating events (with a CSV). The
+  *Authorisation…* window edits the table, a row per role or person with
+  a **Permitted** box and the read-only **share** of the activity's
+  events it performs; *Suggest* lists every pair the log holds, ticked
+  when the share reaches 5 % (or another threshold) and unticked below,
+  so the rare ones show as violations, the exceptions the table lists
+  (the preview counts them, and the activities not checked). The table
+  saves or loads as a CSV (`activity,kind,name,permitted`; a CSV without
+  `permitted` permits every row). The rules: an event is permitted when
+  its role, or its resource, has a ticked row for its activity; every
+  activity in the table is checked, ticked or not, and one with no ticked
+  row flags every event with a role; an activity not in the table is not
+  checked; an event with no role (and no ticked row for its resource) is
+  *undetermined*, not a violation, and a result with nothing judged says
+  so rather than show a success; a person with several roles is judged by
+  the role on each event; activities are compared exactly as written. The
+  permissions are saved in the project with the list of checked
+  activities. Behind the privacy step a name on a protected column is
+  translated only through the mapping, by its typed value: a permission
+  for someone the log does not hold matches no one (it cannot grant
+  whoever got that pseudonym) and is never written out; in a protected
+  bundle it is left out, its activity stays checked, and both the Save
+  window and the recipient are told. A role or resource column the step
+  is asked to hide counts as protected even when the log lacks it, and a
+  blank or space-only role or resource is missing (undetermined, no
+  pseudonym). The `permitted` column takes true/false words, 1 or 0;
+  any other number is refused with its line. The Organisation view keeps
+  its open tab, so Apply in the window comes back to *Authorisation*. The exported script carries them as
+  `PERMISSIONS` and prints the check. In the library: `Permissions`,
+  `suggest_permissions`, `performer_shares` and `check_authorisation`
+  (`docs/metrics.md` §12). Not yet: a mark on the model's activities, a
+  dashboard metric, and separation of duties.
 
 ### Added — for maintainers
+
+- **The screenshots are made by a script** (`tools/screenshots.py`,
+  `docs/screenshots.md`): twelve shots of the app at 2560 × 1600, each
+  from a bundled sample or a project the script builds, for the READMEs,
+  the start page's gallery and the docs pages. They are new for 0.10.0,
+  BPMN first, with new ones for the time-window filter, costs, Next
+  steps, the exported notebook and the tutorial. The start page's
+  gallery moved to `ucm_app/constants.py`.
+- **The documentation describes 0.10.0**: both READMEs (the view bar,
+  the rail, the windows, the directory trees), the tests' guide
+  (generated by `tests/gen_readme.py`), the session keys, a new
+  `docs/maintaining.md` (how to add a mission, an exercise, a capability,
+  a Next steps rule or tip, and how to remake the screenshots), the
+  architecture page and the GRL goal model.
+- **`web/streamlit_app.py` runs V7**, the cut-over's switch of the main
+  deployment; V6 is deprecated like the older apps.
 
 - **The curriculum covers everything** (#310): every mission and every
   notebook exercise is in a topic (17 topics), and a register,
@@ -328,6 +525,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same record, where each had its own list and each lacked an input the
   other had. A parameter added to the mining fails a test until it is in
   that record (#337).
+- The Family view is cut into one function per tab: Cells, Compare and
+  Report are each handed a record of what they read (the open log and
+  the view's settings), their code unchanged. The view itself draws the
+  title, the attribute row and the tabs. A test goes from one tab to the
+  next and back on one mined family (#337).
 - Opening and saving left the script (#314): the Open… and Save…
   windows with their steps and the export check (`projects_ui.py`),
   taking a log into the session (`projects_log.py`), and applying a

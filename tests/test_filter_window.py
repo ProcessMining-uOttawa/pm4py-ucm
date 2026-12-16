@@ -443,3 +443,18 @@ def test_protected_data_has_its_own_dashboards_key():
                              ("Ticket", "step", "end")) != protected
     assert fw.dashboards_key("h2", {"pseudonymise": step}, cols) != protected
 
+
+
+def test_a_protected_definition_carries_an_opaque_mark_of_its_data():
+    """Load definition (in the page) applies a file only on the data it
+    was made on (#353). The mark is the host's, derived from the
+    dashboards' key: the same for the same protected data, another for
+    another mapping, and naming neither the file's hash nor the step."""
+    step = fw.coerce_privacy(dict(fw.PRIVACY_DEFAULTS))
+    key = fw.dashboards_key("abcdef0123456789", {"pseudonymise": step},
+                            ("case", "step", "end"))
+    other = fw.dashboards_key("abcdef0123456789", {"pseudonymise": step},
+                              ("Ticket", "step", "end"))
+    mark = fw.definition_scope(key)
+    assert mark == fw.definition_scope(key) != fw.definition_scope(other)
+    assert mark.startswith("v1:") and "abcdef" not in mark

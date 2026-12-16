@@ -557,3 +557,55 @@ def test_another_log_opens_with_the_working_clock_and_privacy_on():
     assert "log_bytes" in at.session_state
     _run(at)
     assert _facts(at)["has_log"] is True
+
+
+# ---- sharing a completed tutorial (#346) --------------------------------------
+
+def _shared(at):
+    """The share section's parts in the drawn window."""
+    return {
+        "heading": any("Share that you completed" in m.value
+                       for m in at.markdown),
+        "text": [c.value for c in at.code],
+    }
+
+
+def _grow_catalogue(monkeypatch):
+    """The catalogue with one more case file, everywhere it is read."""
+    import dataclasses
+    from ucm_app import tutorial_catalogue, tutorial_engine
+    extra = dataclasses.replace(t.ALL[-1], id="case_new",
+                                title="A case file added later")
+    grown = t.ALL + (extra,)
+    for module in (tutorial_catalogue, tutorial_engine, t):
+        monkeypatch.setattr(module, "ALL", grown)
+    monkeypatch.setattr(tutorial_catalogue, "_BY_ID",
+                        {m.id: m for m in grown})
+    return grown
+
+
+def _complete():
+    s = t.new_state()
+    for m in t.ALL:
+        s["done"][m.id] = "2026-12-15T10:00:00+00:00"
+    return s
+
+
+def test_the_share_section_shows_only_when_everything_is_done(monkeypatch):
+    shown = _shared(_window(_complete()))
+    assert shown["heading"]
+    assert shown["text"] == [t.share_text(_complete(), long=True)]
+    # One mission left: nothing to share, no partial version.
+    s = _complete()
+    del s["done"][t.ALL[0].id]
+    assert _shared(_window(s)) == {"heading": False, "text": []}
+    # A mission added to the catalogue: gone until that one is done too.
+    n, before = len(t.ALL), _complete()
+    _grow_catalogue(monkeypatch)
+    assert _shared(_window(before)) == {"heading": False, "text": []}
+    s = _complete()
+    assert "case_new" in s["done"]
+    s["done"]["case_new"] = "2026-12-16T10:00:00+00:00"
+    shown = _shared(_window(s))
+    assert shown["heading"]
+    assert f"all {n + 1} missions" in shown["text"][0]

@@ -35,7 +35,7 @@ from typing import (Any, Callable, Dict, Iterable, List, Mapping, NamedTuple,
 from ucm_app.inputs import OpenLog
 
 __all__ = ["STAGES", "STAGE_DONE", "RULES", "Rule", "Action", "Card",
-           "suggest", "stage_cards", "contexts", "context_cards", "WINDOWS", "journey", "stage_done", "log_facts", "VIEW_FEATURES", "LEARN",
+           "suggest", "stage_cards", "contexts", "context_cards", "WINDOWS", "PANELS", "journey", "stage_done", "log_facts", "VIEW_FEATURES", "LEARN",
            "rule_by_id", "VIEW_FEATURE_IDS", "Run", "facts", "dashboards_in", "population",
            "verdict_for"]
 
@@ -617,7 +617,7 @@ RULES: Tuple[Rule, ...] = (
                                  tab="cleaning"),
          condition='1-30% of cases start or end rarely',
          done=lambda f: "Only complete cases are kept." if f.get("endpoints_on") else None,
-         where=('filter',)),
+         where=('filter', 'quality')),
     Rule("collapse_repeats", "prepare", "Collapse repeated events",
          "The same activity several times in a row shows as a self-loop "
          "and inflates frequencies and rework.",
@@ -626,13 +626,13 @@ RULES: Tuple[Rule, ...] = (
          condition='an activity repeats in a row',
          done=lambda f: "Repeated events are collapsed." if f.get("repeats_on") else None,
          # Under the Model view too: that is where the self-loop is seen.
-         where=('filter', 'Model')),
+         where=('filter', 'Model', 'quality')),
     Rule("rename", "prepare", "Merge near-duplicate activities",
          "Two names for one step split its counts and its paths.",
          _rename, Action("Rename…", window="rename"),
          condition='near-duplicate activity names',
          done=lambda f: "Activities are renamed." if f.get("renamed") else None,
-         where=('filter',)),
+         where=('filter', 'quality')),
     Rule("simplify", "prepare", "Focus on the main activities",
          "Keep the most frequent activities; the process flows around the "
          "others.",
@@ -943,6 +943,10 @@ def stage_cards(f: Facts, sid: str) -> List[Tuple[Rule, str, str]]:
 #: Every context a card can belong to: the views, then the windows.
 WINDOWS = ("open", "cols", "cm", "cal", "filter", "rename", "overlay",
            "split", "decomp", "save")
+#: Contexts that are neither a view nor a window: the *Data quality*
+#: expander under the log's card (#348), which shows the cards whose
+#: remedy is a filter beside the notes of the reader.
+PANELS = ("quality",)
 
 
 def contexts(r: Rule) -> Tuple[str, ...]:
@@ -1068,11 +1072,9 @@ def log_facts(df, case_attributes: Iterable[Tuple[str, int]] = (),
         # Successions within a case whose second event started before the
         # first one completed (the rule of the edge waits: a start after
         # its own completion is no start).
-        _end = pd.to_datetime(d["time:timestamp"], utc=True, errors="coerce")
-        _st = pd.to_datetime(d["start_timestamp"], utc=True, errors="coerce")
-        _st = _st.where(_st <= _end)
-        _next = (_st.shift(-1) < _end) & (d[case] == d[case].shift(-1))
-        f["overlap_pairs"] = int(_next.sum())
+        # Counted as the data-quality report counts them (#348).
+        from pm4py_ucm.util.data_quality import overlap_successions
+        f["overlap_pairs"] = overlap_successions(d)
     f["n_resources"] = (int(d["org:resource"].nunique())
                         if "org:resource" in d.columns else 0)
     f["case_attributes"] = [(str(a), int(n)) for a, n in case_attributes]
@@ -1370,6 +1372,7 @@ VIEW_FEATURES: Dict[str, Tuple[str, ...]] = {
         "Colour hand-offs by count, delay or cost.",
         "Click a performer to highlight its in- and out-flow.",
         "Each performer's profile: cases, activities, cost, service time.",
+        "Authorisation: who may do what, and the events that break it.",
     ),
     "Dashboards": (
         "✦ Suggest: dashboards proposed from this log, each widget with its "
@@ -1391,7 +1394,7 @@ VIEW_FEATURE_IDS: Dict[str, Tuple[str, ...]] = {
     "Scenarios": ("synthesize", "conditions", "simulate",
                   "export-non-fitting"),
     "Family": ("cells", "compare", "report"),
-    "Organisation": ("colour", "highlight", "profile"),
+    "Organisation": ("colour", "highlight", "profile", "authorisation"),
     "Dashboards": ("suggest", "widgets", "targets-metrics", "load-save"),
 }
 

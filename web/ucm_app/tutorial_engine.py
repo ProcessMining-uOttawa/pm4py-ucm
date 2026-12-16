@@ -137,6 +137,21 @@ def counts(state: Mapping[str, Any]) -> Tuple[int, int]:
     return sum(1 for m in ALL if is_done(state, m.id)), len(ALL)
 
 
+def completed(state: Mapping[str, Any]) -> bool:
+    """Every mission of the catalogue as it is now is done (#346): a
+    mission added later is not done until it is done too."""
+    done, total = counts(state)
+    return total > 0 and done == total
+
+
+def completed_at(state: Mapping[str, Any]) -> Optional[str]:
+    """When the tutorial was completed: the first completion of the last
+    mission done (an ISO time in UTC), or ``None`` while one is left."""
+    if not completed(state):
+        return None
+    return max(state["done"][m.id] for m in ALL)
+
+
 def stage_counts(state: Mapping[str, Any], stage: str) -> Tuple[int, int]:
     ms = stage_missions(stage)
     return sum(1 for m in ms if is_done(state, m.id)), len(ms)

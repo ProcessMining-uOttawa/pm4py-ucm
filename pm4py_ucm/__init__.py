@@ -61,6 +61,10 @@ from .algo.cost_model import (  # noqa: E402
     CostModel, apply_cost_model, suggest_rates, check_cost_model,
 )
 from .util.timing import BusinessCalendar, WorkingHours  # noqa: E402
+# The authorisation check (issue #349): who may do what, against who did it.
+from .algo.authorisation import (  # noqa: E402
+    Permissions, AuthorisationResult, check_authorisation, suggest_permissions,
+)
 
 # Scenario simulation. Note the neighbouring ``compute_traversal_stats``
 # above: despite the shared word, the two are unrelated. That one replays
@@ -92,6 +96,11 @@ from .util.case_filters import (  # noqa: E402
     filter_trace_length,
 )
 from .util.repeats import collapse_repeats, repeat_summary  # noqa: E402
+from .util.data_quality import (  # noqa: E402
+    data_quality_report,
+    format_data_quality,
+    profile_table,
+)
 from .util.privacy import pseudonymise, export_check  # noqa: E402
 from .util.wide import (  # noqa: E402
     wide_layout,
@@ -129,6 +138,9 @@ __all__ = [
     "filter_cases_without",
     "collapse_repeats",
     "repeat_summary",
+    "profile_table",
+    "data_quality_report",
+    "format_data_quality",
     "pseudonymise",
     "export_check",
     "wide_to_long",
@@ -156,6 +168,10 @@ __all__ = [
     "apply_cost_model",
     "suggest_rates",
     "check_cost_model",
+    "Permissions",
+    "AuthorisationResult",
+    "check_authorisation",
+    "suggest_permissions",
     "WorkingHours",
     "BusinessCalendar",
     "HandoverNetwork",

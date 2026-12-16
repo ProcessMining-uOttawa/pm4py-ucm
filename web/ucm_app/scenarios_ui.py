@@ -19,6 +19,8 @@ from typing import Any, Dict, Mapping, NamedTuple, Optional, Tuple
 import pandas as pd
 import streamlit as st
 
+from pm4py_ucm.util.names import attribute_names as _attribute_names
+
 import pm4py_ucm
 from pm4py_ucm.algo.discovery.scenarios import reports as _reports
 from pm4py_ucm.algo.discovery.scenarios import synthesis as _scenarios
@@ -112,8 +114,8 @@ def _synthesize(
     # the model-mining path does, so the UCM the scenarios attach to
     # matches the Model tab when both use the same settings.
     params: Dict[str, Any] = {"process_tree": tree}
-    attrs = [a.strip() for a in resource_attribute.replace(",", " ").split()
-             if a.strip()]
+    # Commas separate names; a column named with a space is one (#348).
+    attrs = _attribute_names(resource_attribute, getattr(log, "columns", None))
     if not attrs:
         params["resource_attribute"] = False
     elif len(attrs) == 1:
@@ -609,14 +611,31 @@ def _scenarios_view(inputs: "Inputs") -> None:
         if _scn_tabs[1].open:
             with _scn_tabs[1]:
                 if synth["condition_df"] is not None:
+                    # The guards as sentences or as formulas (#351); both
+                    # are in the exported CSV. A main-area widget, so its
+                    # state is sticky.
+                    _sticky("scn_cond_words", lambda: True)
+                    _cond_words = st.toggle(
+                        "In plain language", key="scn_cond_words",
+                        help="Each condition as a sentence on the log's "
+                             "attributes, or as the formula written into "
+                             "the model. Both are in the exported "
+                             "condition_mining.csv.")
+                    _sticky_save("scn_cond_words")
                     st.caption(
                         "Per-XOR DecisionTreeClassifier accuracy and the "
-                        "post-minimisation expression emitted on each branch. "
-                        "`skipped_reason=inside_loop` marks forks the "
+                        "post-minimisation condition on each branch"
+                        + (", in words. " if _cond_words else ". ")
+                        + "`skipped_reason=inside_loop` marks forks the "
                         "data-driven path cannot disambiguate from case-level "
                         "attributes."
                     )
-                    st.dataframe(synth["condition_df"], width="stretch")
+                    _cond_df = synth["condition_df"].fillna({"in_words": ""})
+                    if "in_words" in _cond_df.columns:
+                        _cond_df = _cond_df.drop(
+                            columns=["expression"] if _cond_words
+                            else ["in_words"])
+                    st.dataframe(_cond_df, width="stretch")
                 else:
                     st.info(
                         "Conditions are mined only with the **data-driven** "

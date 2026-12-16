@@ -11,6 +11,8 @@ and the page that carries them
 ([`algo/dashboards/view.py`](../pm4py_ucm/algo/dashboards/view.py)).
 [§10](#10-python-api) lists the Python entry points.
 
+![The Dashboards view: the Overview dashboard suggested from the claims log, with duration, rework and events-per-case tiles above a case-duration histogram](../web/PM4Py-UCM-Dashboard.png)
+
 Dashboards *proposed* from the log — which widgets, and why — are specified
 separately in [`dashboard_suggestions.md`](dashboard_suggestions.md); they are
 ordinary widget specs and add nothing to this contract.
@@ -817,6 +819,15 @@ it was built on.
   "filters": [ … dashboard filters … ]
 }
 ```
+
+**On protected data** (the privacy step on, in the web app) the file also
+carries `"dataScope"`, an opaque mark of that data, and ⬆ Load applies a
+file only on the data it was made on: a definition from the original log,
+an older unmarked file, or one made under another privacy or column
+mapping leaves the dashboard unchanged and says why, and so does a marked
+file on the original log. See [*A definition file belongs to its data
+too*](privacy.md) in the privacy page. Previously imported dashboards are
+not migrated.
 
 ⬆ Load reads such a file and *replaces* the current widgets (it does not
 merge). Widget ids are re-minted on load, so a file with blank or

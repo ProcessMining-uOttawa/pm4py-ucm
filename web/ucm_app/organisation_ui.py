@@ -1,6 +1,7 @@
 """The Organisation view (#198; the first view to leave the app script,
 #313): who does the work and who hands it to whom. The hand-over network,
-the performers at a glance, and the rates and calendar in force.
+the performers at a glance, the rates and calendar in force, and the
+authorisation check (#349, ``authorisation_ui.py``).
 
 The app script calls :func:`view` with an :class:`Inputs`: what it holds
 of the log, the model and the settings when the view is drawn. The view
@@ -17,7 +18,9 @@ import pandas as pd
 import streamlit as st
 
 from ucm_app import costwin as _costwin
+from ucm_app import handover_model as _homodel
 from ucm_app.inputs import OpenLog
+from ucm_app.state import _sticky, _sticky_save
 from ucm_app import mining as _mining
 from ucm_app.logio import _arg_fingerprint, _safe_download_name
 from ucm_app.mining import _handover_flag, _pin_target_picker
@@ -89,9 +92,14 @@ def _organisation_view(inputs: "Inputs") -> None:
                 "performers to hand work between.")
         return
 
-    _org_tabs = st.tabs([":material/hub: Hand-over network",
-                         ":material/badge: Performers",
-                         ":material/calendar_month: Rates & calendar"])
+    # Keyed and sticky, so a rerun (Apply in a window) keeps the open tab.
+    _org_labels = [":material/hub: Hand-over network",
+                   ":material/badge: Performers",
+                   ":material/calendar_month: Rates & calendar",
+                   ":material/verified_user: Authorisation"]
+    _sticky("org_tab", lambda: _org_labels[0], options=_org_labels)
+    _org_tabs = st.tabs(_org_labels, key="org_tab", on_change="rerun")
+    _sticky_save("org_tab")
 
     # ---- Hand-over network ------------------------------------------------
     with _org_tabs[0]:
@@ -180,6 +188,9 @@ def _organisation_view(inputs: "Inputs") -> None:
                "receiving event's start." if _ho_net.interval else
                " Delays run between the two events' completions.")
             + " Hover a node or an edge for its numbers.")
+        # One hand-over shown on the model (#350).
+        _homodel.picker(_ho_net,
+                        _homodel.scope_of(inputs.log, resource_attribute))
         _ho_rows = _ho_net.to_rows()
         _ho_df = pd.DataFrame(_ho_rows) if _ho_rows else None
         if _ho_df is not None:
@@ -334,6 +345,11 @@ def _organisation_view(inputs: "Inputs") -> None:
     # ---- Rates & calendar (#175 stage 1; the calendar is stage 2) -----------
     with _org_tabs[2]:
         _org_rates_tab(log_cost_columns)
+
+    # ---- Authorisation (#349) -------------------------------------------------
+    with _org_tabs[3]:
+        from ucm_app.authorisation_ui import authorisation_tab
+        authorisation_tab(inputs.log)
 
 
 def _org_rates_tab(log_cost_columns) -> None:

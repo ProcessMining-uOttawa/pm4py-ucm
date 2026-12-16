@@ -7,6 +7,8 @@ downloads in the app's Model and Family views). It describes the exporter as
 it stands and the decisions behind it; `tests/test_bpmn_export.py` holds it
 to the OMG schema. §13 lists what a later iteration could add.
 
+![The Model view showing the claims model in BPMN notation, with lanes per role and the default heat-map](../web/PM4Py-UCM-Model.png)
+
 ## 1. The feature
 
 Export a mined (or imported) UCM as a standard **BPMN 2.0 XML** file carrying

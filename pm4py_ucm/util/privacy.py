@@ -150,10 +150,19 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
                              f"{ATTRIBUTE_ACTIONS}, not {how!r}")
     df = log_df.copy()
     rows = []
+    # Which columns the step protects (an empty one included), and each
+    # original's name as a table spells it (name_key) before it is written
+    # as text: 42.0 in a numeric column is the person "42" (#349).
+    protected = [c for c, enabled in ((resource_col, resources), (role_col, roles))
+                 if enabled and c]
+    keys: Dict[str, Dict[str, str]] = {}
 
     def _apply(col, table):
         df[col] = log_df[col].map(table).where(log_df[col].notna(), None)
         rows.extend((col, str(o), p) for o, p in table.items())
+        protected.append(col)
+        from .names import name_key
+        keys[col] = {str(alias): name_key(o) for o, alias in table.items()}
 
     jitter: Dict = {}
     if (cases or case_jitter) and case_id_col in df.columns:
@@ -182,10 +191,15 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
             order = _by_start(shifted)   # numbers follow the shifted starts
         if cases:
             _apply(case_id_col, _numbered(None, "Case", order=order))
+    def _performers(col):
+        # A blank or whitespace-only role or resource is a missing one: it
+        # gets no pseudonym (and uses no number), as the checks read it.
+        s = log_df[col]
+        return s[s.astype(str).str.strip() != ""]
     if resources and resource_col in df.columns:
-        _apply(resource_col, _numbered(log_df[resource_col], "Resource"))
+        _apply(resource_col, _numbered(_performers(resource_col), "Resource"))
     if roles and role_col in df.columns:
-        _apply(role_col, _numbered(log_df[role_col], "Role"))
+        _apply(role_col, _numbered(_performers(role_col), "Role"))
 
     core = set(core_columns(log_df))
     for col, how in attributes.items():
@@ -231,6 +245,8 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
     mapping = pd.DataFrame(rows, columns=["column", "original", "pseudonym"])
     mapping.attrs["weeks"] = weeks
     mapping.attrs["case_jitter"] = case_jitter
+    mapping.attrs["protected"] = list(dict.fromkeys(protected))
+    mapping.attrs["keys_by_alias"] = keys
     return df, mapping
 
 
@@ -660,14 +676,12 @@ BusinessCalendar.to_dict`) for the log :func:`pseudonymise` returned with
         out["holidays"] = shift_holidays(out["holidays"], weeks)
     if not out.get("assign") or len(mapping) == 0:
         return out
-    table = {}
-    for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
-            index=False):
-        table.setdefault(str(col), {})[str(o)] = str(p)
+    from .names import name_key
+    table = pseudonym_lookup(mapping)
     cols = {"role": out.get("role_column") or "org:role",
             "resource": out.get("resource_column") or "org:resource"}
-    out["assign"] = [[k, table.get(cols.get(k, ""), {}).get(str(w), w), c]
-                     for k, w, c in (list(a) for a in out["assign"])]
+    out["assign"] = [[k, alias, c] for k, w, c in out["assign"]
+                     for alias in table.get(cols.get(k, ""), {}).get(name_key(w), [w])]
     return out
 
 
@@ -687,4 +701,110 @@ def shift_holidays(holidays, weeks: int):
     return out
 
 
-__all__ += ["translate_calendar", "shift_holidays"]
+_WHOLE_FLOAT = re.compile(r"[+-]?\d+\.0+")
+
+
+def protected_columns(mapping) -> List[str]:
+    """The columns :func:`pseudonymise` protected to give ``mapping``
+    (``mapping.attrs["protected"]``, an empty column included). A mapping
+    without that note (read back from a file) is taken to protect the
+    columns it names."""
+    if mapping is None:
+        return []
+    attrs = dict(getattr(mapping, "attrs", None) or {})
+    if "protected" in attrs:
+        return [str(c) for c in attrs["protected"] or ()]
+    if not len(mapping):
+        return []
+    return [str(c) for c in dict.fromkeys(mapping["column"])
+            if not str(c).startswith("(")]
+
+
+def pseudonym_lookup(mapping) -> Dict[str, Dict[str, List[str]]]:
+    """``{column: {name: [pseudonyms]}}``: each original of ``mapping`` by
+    the name a permissions or rates table would give it
+    (:func:`pm4py_ucm.util.names.name_key` of the **typed** value, which
+    ``mapping.attrs["keys_by_alias"]`` keeps: 42.0 in a numeric column is
+    "42"). Several originals with one name (42 and "42") give all their
+    pseudonyms. Without the note, a text such as "42.0" is also "42";
+    "001" and "1" stay two people either way."""
+    from .names import name_key
+    out: Dict[str, Dict[str, List[str]]] = {}
+    if mapping is None or not len(mapping):
+        return out
+    typed = dict(dict(getattr(mapping, "attrs", None) or {}).get(
+        "keys_by_alias") or {})
+    for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
+            index=False):
+        col, o, p = str(col), str(o), str(p)
+        if col.startswith("("):
+            continue
+        names = set()
+        if col in typed and p in typed[col]:
+            names.add(typed[col][p])
+        else:
+            names.add(name_key(o) or o)
+            if _WHOLE_FLOAT.fullmatch(o.strip()):
+                names.add(str(int(float(o))))
+        for n in names:
+            if n is None:
+                continue
+            got = out.setdefault(col, {}).setdefault(n, [])
+            if p not in got:
+                got.append(p)
+    return out
+
+
+def translate_permissions(permissions, mapping, role_column: str = "org:role",
+                          resource_column: str = "org:resource",
+                          left_out: Optional[List] = None):
+    """A permissions table (its dict, :meth:`~pm4py_ucm.algo.authorisation.\
+Permissions.to_dict`) for the log :func:`pseudonymise` returned with
+    ``mapping``: the permissions are typed against the real names (issue
+    #349), and the log names pseudonyms.
+
+    On a column the step **protected** a name is translated only through
+    the mapping (:func:`pseudonym_lookup`; a name shared by several
+    originals gives a row for each pseudonym). A name the mapping does not
+    hold is someone the log does not have: its row is left out (appended
+    to ``left_out`` when given), never kept under its own name, which
+    could be a pseudonym (a real ``Resource 1`` would match whoever got
+    that pseudonym) and would put an original name beside protected data.
+    Its activity **stays checked**: the dict always carries ``checked``.
+    On a column the step left alone (roles kept as they are) names pass
+    unchanged."""
+    if not permissions or mapping is None:
+        return permissions
+    from .names import name_key
+    # Plain data in, plain data out (util does not import algo): the dict
+    # of Permissions.to_dict, or anything with a to_dict giving it.
+    data = dict(permissions.to_dict() if hasattr(permissions, "to_dict")
+                and not isinstance(permissions, Mapping) else permissions)
+    protected = set(protected_columns(mapping))
+    lookup = pseudonym_lookup(mapping)
+    cols = {"role": role_column, "resource": resource_column}
+    rows, seen = [], set()
+    checked = [a for a in data.get("checked") or ()]
+    for r in data.get("rows") or ():
+        r = list(r)
+        a, k, n = r[:3]
+        ok = r[3] if len(r) > 3 else True
+        checked.append(a)
+        col = cols.get(k, "")
+        if col not in protected:
+            targets = [n]
+        else:
+            targets = lookup.get(col, {}).get(name_key(n) or n, [])
+            if not targets and left_out is not None:
+                left_out.append([a, k, n, ok])
+        for t in targets:
+            if (a, k, t) not in seen:
+                seen.add((a, k, t))
+                rows.append([a, k, t, ok])
+    data["rows"] = rows
+    data["checked"] = list(dict.fromkeys(checked))
+    return data
+
+
+__all__ += ["translate_calendar", "shift_holidays", "translate_permissions",
+            "protected_columns", "pseudonym_lookup"]

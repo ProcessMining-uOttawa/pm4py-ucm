@@ -1122,3 +1122,233 @@ def test_dashboards_of_the_original_log_are_not_shown_on_protected_data(
         "Original board" not in (page.evaluate(
             "k => localStorage.getItem(k)", k) or "")
         for k in keys if k != LOG_KEY)
+
+
+# Nine cases: six by River, three (K6–K8) by someone really named
+# Resource 1, the pseudonym the privacy step gives River (#353 recheck).
+_NAMES_LOG = ("key,Ticket,step,end,worker,start\n" + "".join(
+    f"K{i},T{i},{x},2026-03-02 {h}:30,"
+    f"{'Resource 1' if i >= 6 else 'River'},2026-03-02 {h}:00\n"
+    for i in range(9) for h, x in enumerate("AB" if i < 6 else "AX", 10))
+).encode()
+
+
+def _dashboard_frame(page):
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        for frame in page.frames:
+            try:
+                if frame.locator(
+                        'button[title^="Load a saved dashboard"]').count():
+                    return frame
+            except Exception:   # noqa: BLE001 - a rerun detached the frame
+                continue
+        page.wait_for_timeout(300)
+    raise AssertionError("no dashboard page")
+
+
+def _definition(page, frame):
+    with page.expect_download(timeout=20000) as got:
+        frame.locator('button[title^="Save this dashboard"]').first.click(
+            timeout=10000)
+    return got.value.path().read_bytes()
+
+
+def _load_definition(page, frame, name, data):
+    with page.expect_file_chooser() as chooser:
+        frame.locator('button[title^="Load a saved dashboard"]').click()
+    chooser.value.set_files(dict(name=name, mimeType="application/json",
+                                 buffer=data))
+    page.wait_for_timeout(900)
+    return frame.locator("body").inner_text()
+
+
+def test_a_definition_loads_only_on_the_data_it_was_made_on(page, tmp_path):
+    """A definition saved on the original log, loaded on the same file
+    under the privacy step, would select the cases of whoever got the
+    pseudonym *Resource 1* (the recheck of f9ccaae: 6 of 9, River's). It
+    is refused with the dashboard left as it was; so is a protected
+    definition on the original log, and on another column mapping. One
+    saved on the same protected data loads."""
+    from sessions import LogRef, ProjectDoc
+    from sessions.dashboards import wrap_registry
+    from sessions.io import save_bundle
+
+    def bundle(name, case, protect, board=None):
+        config = {"active_view": "Dashboards"}
+        if protect:
+            config["filter_spec"] = [["pseudonymise", [
+                ["cases", True], ["resources", True]]]]
+        doc = ProjectDoc(LogRef("upload", "claims.csv", "csv", "",
+                                [case, "step", "end", "", "worker", False,
+                                 "start"]), config)
+        if board:
+            doc.dashboards = wrap_registry(board)
+        path = tmp_path / f"{name}.ucmproj.zip"
+        path.write_bytes(save_bundle(doc, "claims.csv", _NAMES_LOG))
+        return path
+
+    def show(path):
+        page.reload()
+        page.wait_for_load_state("networkidle")
+        _open_project(page, path)
+        page.wait_for_timeout(2000)
+        _idle(page, timeout=240000)
+        return _dashboard_frame(page)
+
+    board = {"active": "d", "dashboards": [{
+        "id": "d", "name": "Work", "filters": [
+            {"field": "resource", "op": "is", "value": "Resource 1"}],
+        "specs": [{"id": "w", "viz": "kpi", "metric": "duration",
+                   "agg": "avg"}]}]}
+    frame = show(bundle("original", "key", False, board))
+    frame.get_by_text("3 of 9 cases", exact=False).first.wait_for(
+        timeout=60000)
+    original = _definition(page, frame)
+    assert "dataScope" not in json.loads(original)
+
+    frame = show(bundle("protected", "key", True))
+    text = _load_definition(page, frame, "original.dashboard.json", original)
+    assert "Dashboard unchanged" in text and "6 of 9" not in text, text
+    frame.locator(".pm-scrim .pm-modal__close").dispatch_event("click")
+    protected = json.loads(_definition(page, frame))
+    assert protected["filters"] == [] and protected["dataScope"]
+    # Nothing of the refused file reached the protected set's storage.
+    # (The proposed Overview is written there only once changed.)
+    stored = frame.evaluate(
+        "() => Object.entries(localStorage).filter(([k]) => "
+        "k.startsWith('pm4py-ucm:dash:') && k.includes('-p'))"
+        ".map(([k, v]) => v)")
+    assert not any("Resource 1" in v for v in stored), stored
+    text = _load_definition(page, frame, "protected.dashboard.json",
+                            json.dumps(protected).encode())
+    assert "Loaded" in text and "Dashboard unchanged" not in text, text
+
+    frame = show(bundle("original-again", "key", False))
+    text = _load_definition(page, frame, "protected.dashboard.json",
+                            json.dumps(protected).encode())
+    assert "Dashboard unchanged" in text, text
+
+    frame = show(bundle("other-mapping", "Ticket", True))
+    text = _load_definition(page, frame, "protected.dashboard.json",
+                            json.dumps(protected).encode())
+    assert "Dashboard unchanged" in text, text
+
+
+def test_a_permission_for_a_pseudonym_grants_no_one_behind_privacy(
+        page, tmp_path):
+    """#349 review (Codex's reproduction): in 37 cases River does A as a
+    Clerk; the only permission for A names a resource literally called
+    ``Resource 1``, absent from the log. Behind the privacy step River
+    becomes ``Resource 1``, and that permission must not grant her: every
+    A is a violation, as on the original log."""
+    from sessions import LogRef, ProjectDoc
+    from sessions.io import save_bundle
+
+    rows = ["case,step,end,worker,start,role"]
+    for n in range(1, 38):
+        rows.append(f"c{n:03d},A,2026-03-02 10:{30 + n % 20},River,"
+                    "2026-03-02 10:00,Clerk")
+        rows.append(f"c{n:03d},B,2026-03-02 11:{30 + n % 20},Lake,"
+                    "2026-03-02 11:00,Clerk")
+    raw = ("\n".join(rows) + "\n").encode()
+    config = {
+        "active_view": "Organisation",
+        "permissions": {"rows": [["A", "resource", "Resource 1"]]},
+        "filter_spec": [["pseudonymise", [["resources", True],
+                                          ["cases", True],
+                                          ["roles", False]]]],
+    }
+    doc = ProjectDoc(LogRef("upload", "org.csv", "csv", "",
+                            ["case", "step", "end", "role", "worker",
+                             False, "start"]), config)
+    path = tmp_path / "org.ucmproj.zip"
+    path.write_bytes(save_bundle(doc, "org.csv", raw))
+    _open_project(page, path)
+    page.get_by_role("tab", name="Authorisation").first.click(
+        timeout=120000)
+    _idle(page)
+
+    def metric(label):
+        return (page.locator("[data-testid=stMetric]")
+                .filter(has=page.get_by_text(label, exact=True))
+                .first.locator("[data-testid=stMetricValue]").inner_text())
+
+    assert metric("Checked events") == "37"
+    assert metric("Violations") == "37"
+
+    # Codex, round 3: Apply in the window comes back to this tab.
+    page.get_by_role("button", name="Edit permissions…").first.click()
+    _idle(page)
+    page.get_by_role("button", name="Suggest roles from the log").first.click()
+    _idle(page)
+    page.get_by_role("button", name="Apply", exact=True).first.click()
+    _idle(page)
+    page.wait_for_selector(
+        '[role=tab][aria-selected=true]:has-text("Authorisation")',
+        timeout=60000)
+
+
+def test_a_widget_saved_four_wide_fits_a_two_column_grid(page, tmp_path):
+    """A widget's own size is an inline grid span. A heatmap saved four
+    wide, on a page narrow enough for the two-column grid, made the grid
+    add two columns sized to their content and squeezed the real ones to
+    slivers (the suggested Bottlenecks dashboard, 2026-12-16). The span is
+    capped at the grid's columns, and follows the page across the
+    breakpoint."""
+    from sessions import LogRef, ProjectDoc
+    from sessions.dashboards import wrap_registry
+    from sessions.io import save_bundle
+
+    board = {"active": "d", "dashboards": [{
+        "id": "d", "name": "Wide", "filters": [], "specs": [
+            {"id": "k1", "viz": "kpi", "metric": "duration", "agg": "avg",
+             "params": {}, "filter": [], "segment": {}},
+            {"id": "k2", "viz": "kpi", "metric": "duration", "agg": "max",
+             "params": {}, "filter": [], "segment": {}},
+            {"id": "t", "viz": "table", "metric": "duration", "agg": "avg",
+             "params": {}, "filter": [],
+             "segment": {"rows": "activity", "cols": "resource"},
+             "size": {"w": 4, "h": 2}}]}]}
+    doc = ProjectDoc(LogRef("upload", "claims.csv", "csv", "",
+                            ["key", "step", "end", "", "worker", False,
+                             "start"]), {"active_view": "Dashboards"})
+    doc.dashboards = wrap_registry(board)
+    path = tmp_path / "wide.ucmproj.zip"
+    path.write_bytes(save_bundle(doc, "claims.csv", _NAMES_LOG))
+
+    def grid(frame):
+        return frame.evaluate("""() => {
+            const g = document.querySelector('.pm-grid');
+            const cols = getComputedStyle(g).gridTemplateColumns
+                .split(' ').map(parseFloat);
+            const t = [...g.children].find(c => c.dataset.w);
+            return {cols, inner: g.clientWidth, table: t &&
+                    t.getBoundingClientRect().width};
+        }""")
+
+    for width, ncols in ((900, 2), (1900, 4)):
+        page.set_viewport_size({"width": width, "height": 900})
+        page.reload()
+        page.wait_for_load_state("networkidle")
+        _open_project(page, path)
+        _idle(page, timeout=240000)
+        # A rerun can replace the dashboards frame after it is found
+        # ("Frame was detached", CI): find it again and read it again.
+        for attempt in range(6):
+            frame = _dashboard_frame(page)
+            try:
+                frame.locator(".pm-w[data-w]").first.wait_for(timeout=60000)
+                page.wait_for_timeout(1000)
+                g = grid(frame)
+                frame_wide = frame.evaluate("() => window.innerWidth") > 900
+                break
+            except Exception:   # noqa: BLE001 - detached: try the new one
+                if attempt == 5:
+                    raise
+                page.wait_for_timeout(2000)
+                _idle(page, timeout=120000)
+        assert len(g["cols"]) == (4 if frame_wide else 2), (width, g)
+        assert max(g["cols"]) - min(g["cols"]) < 2, (width, g)
+        # The table spans the whole grid, whichever the column count.
+        assert g["table"] >= sum(g["cols"]) - 2, (width, g)

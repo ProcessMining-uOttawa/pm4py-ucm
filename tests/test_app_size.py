@@ -54,8 +54,17 @@ LONG_FUNCTIONS = {
     ("rail_ui.py", "_rail"):
         "the rail: one sidebar block, moved whole; it returns what the "
         "script reads of it",
+    # Cut into one function per tab (#337), each moved whole.
     ("family_ui.py", "_family_view"):
-        "the Family view: the attribute row and its four tabs",
+        "the Family view: its title, the attribute row and the three tabs' "
+        "calls",
+    ("family_ui.py", "_cells_tab"):
+        "the Cells tab: its settings, the mining, the grid and the cells",
+    ("family_ui.py", "_compare_tab"):
+        "the Compare tab: the ranking, two cells, their models, activities "
+        "and choices",
+    ("family_ui.py", "_report_tab"):
+        "the Report tab: the report and every model file",
     ("family_ui.py", "_mine_family"):
         "a cached computation with its progress",
     ("model_ui.py", "_model_view"):
@@ -368,7 +377,10 @@ def test_the_shared_record_stays_the_open_log_and_its_filter():
                            ("dashboards_ui.py", "Inputs"),
                            ("scenarios_ui.py", "Inputs"),
                            ("model_ui.py", "Inputs"),
-                           ("family_ui.py", "Inputs")):
+                           ("family_ui.py", "Inputs"),
+                           ("family_ui.py", "CellsTab"),
+                           ("family_ui.py", "CompareTab"),
+                           ("family_ui.py", "ReportTab")):
         own = fields(module, record)
         assert own[0] == "log", (module, own)
         assert not set(own) & set(shared), (module, own)

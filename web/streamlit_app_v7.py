@@ -1,4 +1,5 @@
-"""PM4Py-UCM web app **V7** — entry point (in development, issue #195).
+"""PM4Py-UCM web app **V7** — entry point (the current app: the one
+``streamlit_app.py`` serves since 0.10.0; issue #195).
 
     streamlit run web/streamlit_app_v7.py
 
@@ -6,7 +7,7 @@ A thin launcher: Streamlit re-executes the main script on every rerun, so
 this file runs ``ucm_app/app.py`` as a script each time (``runpy``), while the
 helper modules of the ``ucm_app`` package are imported once and cached like
 any module. The second deployment, which follows the ``next`` branch, uses
-this file as its main file.
+this file as its main file; the primary one reaches it through the shim.
 
 Because those helpers stay cached, a ``git pull`` on Streamlit Cloud would
 otherwise pair a fresh ``app.py`` with stale helpers (``ImportError: cannot

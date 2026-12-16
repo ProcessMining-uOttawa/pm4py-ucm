@@ -6,6 +6,8 @@ the **Simulation** section of the app's Scenarios view). It describes the
 feature as it stands, the decisions behind it, and the measurements taken
 while it was built in five stages.
 
+![The Scenarios view's Simulation tab: the elements and paths the selected scenario walked, painted in green on the Use Case Map](../web/PM4Py-UCM-Simulation.png)
+
 ## The feature
 
 Run a UCM's scenarios the way jUCMNav runs them, then use the result

@@ -258,7 +258,13 @@ def test_resolve_attributes_default_for_none_true_and_blank():
     """``None``/``True``/blank mean the default priority; else as given."""
     for given in (None, True, " , "):
         assert ho._resolve_attributes(given) == ho.DEFAULT_RESOURCE_PRIORITY
-    assert ho._resolve_attributes("a, b c") == ("a", "b", "c")
+    # Commas separate, as the app's performer setting: a name may hold a
+    # space (Codex review of #348). A part with spaces that is no column
+    # of the log, while its words are, is the documented whitespace list.
+    assert ho._resolve_attributes("a, b c") == ("a", "b c")
+    assert ho._resolve_attributes("a, b c", ["a", "b", "c"]) == ("a", "b", "c")
+    assert ho._resolve_attributes("Assigned To", ["Assigned To"]) == (
+        "Assigned To",)
     assert ho._resolve_attributes(["x", "y"]) == ("x", "y")
 
 
@@ -369,3 +375,16 @@ def test_quantile_of_one_value_is_that_value():
     assert ho._quantile([7.0], 0.9) == 7.0
     assert not math.isnan(ho._quantile([1.0, 3.0], 0.5))
     assert ho._quantile([1.0, 3.0], 0.5) == 2.0
+
+
+def test_a_performer_column_with_a_space_is_one_attribute():
+    """``Assigned To`` names one column, not two missing ones."""
+    log = pd.DataFrame({
+        "case:concept:name": ["1", "1"],
+        "concept:name": ["A", "B"],
+        "time:timestamp": pd.to_datetime(
+            ["2026-01-01 10:00", "2026-01-01 11:00"], utc=True),
+        "Assigned To": ["Ann", "Bob"]})
+    net = ho.discover_handover(log, "Assigned To", mode="trace")
+    assert net.attributes == ("Assigned To",)
+    assert list(net.edges) == [("Ann", "Bob")]

@@ -94,13 +94,16 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
     if (new_hash != st.session_state.get("log_hash")
             and (st.session_state.get("flt_committed") or {}).get(
                 "pseudonymise")):
-        _had = [k for k in ("cfg_cost_model", "cfg_calendar")
+        _had = [k for k in ("cfg_cost_model", "cfg_calendar",
+                            "cfg_permissions")
                 if st.session_state.get(k)]
         for key in list(st.session_state):
             if (key in ("cfg_cost_model", "cfg_calendar", "cfg_clock",
-                        "_cm_rows", "_cm_gen", "_cal_gen")
-                    or str(key).startswith(("_cm_", "_cal_", "_draft::cm::",
-                                            "_draft::cal::"))):
+                        "cfg_permissions", "_keep::cfg_permissions",
+                        "_cm_rows", "_cm_gen", "_cal_gen", "_auth_gen")
+                    or str(key).startswith(("_cm_", "_cal_", "_auth_",
+                                            "_draft::cm::", "_draft::cal::",
+                                            "_draft::auth::"))):
                 st.session_state.pop(key, None)
         if _had:
             st.session_state["_protected_settings_dropped"] = tuple(_had)
@@ -137,6 +140,8 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
     st.session_state.pop("_fw_draft", None)
     # The next log has a different browser registry of applied pin ids.
     st.session_state.pop("pending_pin", None)
+    # ... and other performers: the hand-over shown on the model (#350).
+    st.session_state.pop("ho_on_model", None)
     # ... and the split names one of its attributes.
     st.session_state.pop("cfg_split_attr", None)
     st.session_state.pop("_keep::cfg_split_attr", None)

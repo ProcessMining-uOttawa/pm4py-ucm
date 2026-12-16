@@ -8,7 +8,7 @@
 [![docs](https://github.com/ProcessMining-uOttawa/pm4py-ucm/actions/workflows/docs.yml/badge.svg)](https://processmining-uottawa.github.io/pm4py-ucm/)
 [![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue)](https://www.python.org/)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPLv3%2B-blue.svg)](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/LICENSE)
-[![Streamlit V6](https://img.shields.io/badge/Streamlit-V6%20workspace-FF4B4B?logo=streamlit&logoColor=white)](https://pm4py-ucm.streamlit.app/)
+[![Streamlit V7](https://img.shields.io/badge/Streamlit-V7%20app-FF4B4B?logo=streamlit&logoColor=white)](https://pm4py-ucm.streamlit.app/)
 
 **Use Case Map (UCM) extension for [PM4Py](https://github.com/process-intelligence-solutions/pm4py).**
 
@@ -35,7 +35,7 @@ pm4py_ucm.write_bpmn(ucm, "running-example.bpmn")  # opens in bpmn.io, Camunda
 
 **Ways to get started:**
 
-- **The web app**, hosted at https://pm4py-ucm.streamlit.app/ — click, don't code: upload an XES, CSV, Excel or Parquet log, tune the miner, download the result. See [Web front-end](#web-front-end).
+- **The web app**, hosted at https://pm4py-ucm.streamlit.app/ — click, don't code: open an XES, CSV, Excel or Parquet log, see the model in BPMN or as a Use Case Map, filter, compare, cost and share it, with a guide and a tutorial built in. See [Web front-end](#web-front-end).
 - **Six Jupyter tutorials** in [`demo/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/README.md), on two sample logs shipped with the repository ([where to start](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/README.md#where-to-start)):
   - [`pm4py_ucm_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/pm4py_ucm_tutorial.ipynb) — discovery, UCM/BPMN rendering, `.jucm`/`.png`/`.svg` and BPMN 2.0 export, performer mining, hierarchical decomposition, `.jucm` round-trips.
   - [`scenario_synthesis_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/scenario_synthesis_tutorial.ipynb) — concurrency-aware variants, loop counters, and both OR-fork condition encodings (variant-driven and data-driven).
@@ -44,7 +44,7 @@ pm4py_ucm.write_bpmn(ucm, "running-example.bpmn")  # opens in bpmn.io, Camunda
   - [`costs_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/costs_tutorial.ipynb) — costs, cost models, business calendars and shifts, branch and scenario costs.
   - [`sessions_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/sessions_tutorial.ipynb) — saving, sharing and resuming a web-app project.
 - **[API reference](https://processmining-uottawa.github.io/pm4py-ucm/)** — every public helper and module, generated from the docstrings.
-- **[`docs/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/README.md)** — the narrative documents: metric definitions, design notes, measurements.
+- **[`docs/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/README.md)** — the narrative documents: metric definitions, guides, design notes, measurements (see [Documentation](#documentation)).
 - The rest of this README — a tour of the public API.
 
 [ucm-wiki]: https://en.wikipedia.org/wiki/Use_Case_Maps
@@ -52,152 +52,159 @@ pm4py_ucm.write_bpmn(ucm, "running-example.bpmn")  # opens in bpmn.io, Camunda
 
 ## Web front-end
 
-The [Streamlit](https://streamlit.io) front-end is the **V6** app
-([`web/streamlit_app_v6.py`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/web/streamlit_app_v6.py)),
-deployed at **https://pm4py-ucm.streamlit.app/**: a left-rail workspace over
-the views below, with a global **log filter** and **activity renaming**
-applied before mining across every view, and a **cost screen** that sizes a
-log before the miner is started. The full walkthrough is in
+The [Streamlit](https://streamlit.io) front-end, deployed at
+**https://pm4py-ucm.streamlit.app/**, does everything below without code.
+Release 0.10.0 brings **V7**, a redesigned app:
+[`web/streamlit_app_v7.py`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/web/streamlit_app_v7.py)
+with its code in the
+[`web/ucm_app/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/tree/main/web/ucm_app)
+package. The full walkthrough is in
 [`web/README.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/web/README.md).
 
-- **Model** — upload an event log (XES, CSV, Excel or Parquet, zipped or
-  not; a table with a start and a completion column loads as an interval
-  log; a **wide table** with one row per case and a timestamp column per
-  milestone is converted into an event log when it is opened, and its
-  layout can be saved as `<log>.wide.json` and loaded again), tune the inductive
-  miner / decomposition / performer settings interactively, optionally
-  **split the model by a case attribute** (one model per value, for a log
-  that mixes several processes), optionally
-  **filter the log** (range sliders over activity- and variant-frequency
-  ranks, an exclude list, a date range, a **cycle-time percentile** band
-  that keeps the fastest or slowest cases by end-to-end duration, and an
-  **attribute filter** written in the ƒ metric language — e.g.
-  `attr("Channel") == "Web" and duration() > 5`) and **rename or merge
-  activities**
-  before mining, preview the diagram in UCM or BPMN notation, see the
-  **hand-over of work** between performers (who hands work to whom, how
-  often, with what delay, counted along the model), and download
-  the rendered PNG, the `.jucm` file, a standard **BPMN 2.0** file, or the
-  **filtered log itself** as XES/CSV. The filter and rename are global — every view below (and its
-  exports) mines the same transformed log.
+![The Model view: the insurance claims model in BPMN notation, a root map and its plug-in maps, the roles as coloured lanes, activities shaded by service time and arcs thickened by the cases walking them; the toolbar (Notation, Height, Export, Pin) above it and the rail on the left](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Model.png)
 
-  ![Model view](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Model.png)
+The same model as a Use Case Map — the notation is one switch in the
+Model view's toolbar, and BPMN is the default:
 
-  The Model view also mines, on request, the **hand-over of work** between
-  performers — who passes work to whom, how often, with what delay, counted
-  along the model — and pins it to a dashboard that says which hand-over
-  holds most cases longest, what it costs, and whether it is getting slower:
+![The same claims model drawn as a Use Case Map: role components as rectangles, responsibilities as crosses, OR-forks as dots, with the same heat-map on responsibilities and paths](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Model-UCM.png)
 
-  ![Hand-over of work dashboard](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Handover.png)
+**The page.** A **view bar** at the top groups the views: *Process (UCM)*
+holds **Model**, **Scenarios**, **Family** and **Organisation**;
+*Analytics* holds **Dashboards**; *Guide* holds **🧭 Next steps** and the
+**Tutorial**. The **rail** on the left holds what applies to every view:
+the log's card with its **Data quality** notes, **Open…** and **Save…**,
+**Log columns & costs…**, **Cost model…**, **Business calendar…**,
+**Rename activities…**, **Filter the log…**, the miner settings
+(noise threshold, infrequent paths, decomposition), **Split by
+attribute…** and **Performance overlay…**. Each "…" button opens a window
+over a draft of its settings, applied only on **Apply**. Every view, every
+export, a saved project and the exported Python script work on the same
+renamed, filtered log.
 
-- **Scenarios** — concurrency-aware variant clustering + one
-  executable jUCMNav `ScenarioDef` per variant. Both variant-driven
-  and data-driven OR-fork encodings are exposed; the view surfaces
-  headline metrics (variant count, sequence variants, compression
-  ratio, fitness %, per-fork condition-mining accuracies) in tabs
-  (Scenarios · Conditions · Simulation) and, in one **Export** menu,
-  offers the downloads: the `.jucm`
-  with the synthesized scenario group, `variants.csv`,
-  `case_variant_map.csv`, and (data-driven mode) `condition_mining.csv`.
-  Runs on flat and decomposed UCMs alike.
+**Open a log.** XES, CSV, Excel or Parquet, zipped or not; a table with a
+start and a completion column loads as an interval log; a **wide table**
+(one row per case, a timestamp column per milestone) is converted into an
+event log when it is opened. A **cost screen** says before mining when a
+log will be slow, and offers the two reductions that help. The **Data
+quality** expander says what reading the log did to it
+([`docs/data_quality.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/data_quality.md)).
 
-  ![Scenarios view](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Scenarios.png)
+**Filter the log…** has one tab per kind of filter, in the order they
+apply: **Privacy** (pseudonymise case IDs, people and attributes, shift
+dates — [`docs/privacy.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/privacy.md)),
+**Cleaning** (repeated events, complete cases, trace length, cases with or
+without an activity), **Cases (ƒ)** (a predicate such as
+`attr("Channel") == "Web" and duration() > 5`), **Activities**, **Time
+window**, **Cycle time** and **Variants**, with a live summary of what the
+draft keeps.
 
-  The **Simulation** tab then *runs* those scenarios the way
-  jUCMNav does and colours the model with what they walked — either the
-  **coverage** of any subset, or an **A vs B** comparison of two — with every
-  element hoverable. The choice is saved with the project and reproduced by an
-  exported script.
+![The Filter the log window on its Time window tab: a histogram of case starts per week with the chosen window in red, the From and To dates, and the five ways a case can count as in the window](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Filter.png)
 
-  ![Scenario execution](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Simulation.png)
+**The views.**
 
-- **Family** — a **deterministic advisor** ranks the case attributes by
-  discriminative power (which one yields genuinely different processes), then
-  pick 1–2 (with per-value filters and a pre-mining coverage heatmap) and mine
-  one model per combination. A
-  single **Prepare downloads** button then builds the per-cell zip, the
-  combined `.jucm`, the dynamic-stub umbrella `.jucm`, the grid PNG, and
-  the interactive HTML statistics report — download-only artifacts built
-  on request, so browsing the grid stays fast.
+- **Model** — the mined model as a zoom / pan SVG (click a stub to open its
+  plug-in map), in **BPMN** or **UCM** notation, with how many cases it
+  explains. Its toolbar has **Notation**, **Height**, **Export** (SVG, PNG,
+  `.jucm`, BPMN 2.0) and **Pin** (to a dashboard). The **Performance
+  overlay…** puts frequencies, times and costs on activities and edges, with
+  a heat-map in a standard, a colour-deficiency safe or a greyscale palette
+  (see [Performance overlays](#performance-overlays)). With costs from the
+  log's columns or from a **cost model** of hourly rates, the same model is
+  coloured by cost:
 
-  ![Family view](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Family.png)
+  ![A BPMN model of the claims sample coloured by cost: activities and arcs on the brown cost ramp, priced by a cost model of hourly rates per role](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Costs.png)
 
-- **Compare** — rank the family members on a heat-mapped statistics
-  table and compare any two side by side (models, activity/edge
-  deltas, aligned choice shares).
+- **Scenarios** — concurrency-aware variants and one executable jUCMNav
+  `ScenarioDef` per variant, with variant-driven or data-driven OR-fork
+  conditions. Tabs: *Scenarios* (headline metrics, the variants),
+  *Conditions* (each mined guard **in plain language**, *when the Amount is
+  above 5,000.00 and the channel is Web*, with a switch back to the
+  formula) and *Simulation*, which runs the scenarios the way jUCMNav does
+  and colours the model with the **coverage** of any subset, or an **A vs
+  B** comparison of two, with what their cases cost.
 
-  ![Compare view](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Compare.png)
+  ![The Scenarios view: headline metrics of the synthesized scenarios and the table of concurrency-aware variants with their case counts](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Scenarios.png)
 
-- **Dashboards** — build widgets from a metric catalog over the same
-  filtered/renamed log: filters (including a date range), segmentation,
-  targets with a **scorecard** that drills into the segments that breached
-  them, and a **ƒ custom-formula language**. A widget is drawn as a KPI,
-  gauge, histogram, box plot, bar, line, pie/donut or heatmap table —
-  whichever the metric and segmentation support — and the grid is
-  drag-reordered and drag-resized. An **Activity** axis puts every activity
-  on one bar chart or heatmap, and the log's concurrency-aware
-  **behavioural variants** are a segment axis and filter like any case
-  attribute. **✦ Suggest** proposes whole dashboards from the log itself —
-  its bottlenecks, rework, decision points and the attributes that split
-  its cases — each widget with the number that justifies it, added one at a
-  time or all at once (**Add all** skips those already there). A log can hold
-  several named dashboards, exported one at a time or all in one
-  self-contained interactive HTML file. See
+  ![The Scenarios view's Simulation tab: the elements and paths one mined scenario walked, painted in green on the claims Use Case Map](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Simulation.png)
+
+- **Family** — one model per value of one or two case attributes, with a
+  **deterministic advisor** that ranks the attributes worth splitting on.
+  Tabs: *Cells* (the models in a grid), *Compare* (a heat-mapped statistics
+  table, and any two members side by side with a one-line verdict) and
+  *Report* (the per-cell zip, the combined and umbrella `.jucm`, BPMN, the
+  grid image and the interactive HTML statistics report). For a log that
+  mixes unrelated processes, **Split by attribute…** in the rail has a
+  split advisor and mines one model per value under one root map.
+
+  ![The Family view's Cells tab: one model per value of a case attribute, side by side in a grid, each with its case count](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Family.png)
+
+  ![The Family view's Compare tab: the claims process for the Email and the Manual channels, as two BPMN models side by side with their case counts](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Compare.png)
+
+- **Organisation** — who does the work. Tabs: *Hand-over network* (who
+  hands work to whom, how often, with what delay and cost, counted along the
+  model; one hand-over can be shown on the model), *Performers*, *Rates &
+  calendar*, and *Authorisation* (which roles or people may perform each
+  activity, checked against who did it).
+
+  ![The Organisation view's hand-over network for the Procure-to-Pay sample: roles as nodes, arrows thickened and darkened by the number of hand-offs, above the colour and threshold controls](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Handover.png)
+
+- **Dashboards** — widgets from a metric catalog over the same log:
+  filters, segmentation (by every activity, any case attribute or the
+  behavioural variants), targets with a **scorecard**, and the **ƒ
+  formula language**. **✦ Suggest** proposes whole dashboards from the log
+  itself — bottlenecks, rework, segments, costs, hand-overs — each widget
+  with the number that justifies it. Dashboards export as self-contained
+  interactive HTML. See
   [`docs/dashboards.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/dashboards.md) and
   [`docs/dashboard_suggestions.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/dashboard_suggestions.md).
 
-  ![Dashboards view](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Dashboard.png)
+  ![The Dashboards view: the Overview dashboard suggested from the claims log, with median and P90 case duration, rework rate and events per case above a case-duration histogram](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Dashboard.png)
 
-A **Performance overlay** sidebar section puts frequencies and times on
-activities and edges in every view's outputs, with an optional **heat-map**
-that colours and thickens them by value. Its default counts are
-**replay-based**: they measure how often the log walks each part of the
-model, so the numbers **conserve** — an activity's count matches the count
-on its own edges, parallel branches all carry their fork's inflow, and a
-choice's branches sum to it. (Event counts and directly-follows counts,
-still available, measure different things and disagree with each other
-wherever the model has concurrency or a silently skipped branch.) The view
-reports how much of the log the model explains alongside them. See
-[Performance overlays](#performance-overlays) and
-[`docs/metrics.md` §9](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md).
+**Costs and working time.** Costs come from the log's own cost columns, a
+**cost model** (hourly rates per role and resource, fixed costs per
+activity, rates that change from a date), or both. A **business calendar**
+(working week, holidays, a time zone, calendars per role or resource) lets
+every duration of the app be measured in working time instead of around
+the clock. See
+[Costs, business calendars and the working clock](#costs-business-calendars-and-the-working-clock).
 
-**Save, share & resume.** A configured session — log reference, column
-mapping, renaming, filters, performers, overlays, decomposition, family and
-scenario settings, the open view and your dashboards — round-trips through a
-project file: a small **settings file** (`.ucmproj.json`, configuration
-only, no event data) or a self-contained **project bundle** (`.ucmproj.zip`,
-configuration + the log). Only *inputs* are stored; the model, scenarios,
-family and reports recompute on load. See
-[`docs/sessions.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/sessions.md).
+**Save, share & resume.** **Save…** writes a small **settings file**
+(`.ucmproj.json`, configuration only, no event data) or a self-contained
+**bundle** (`.ucmproj.zip`, configuration + the log, pseudonymised when the
+privacy step is on); only *inputs* are stored, and everything recomputes on
+load ([`docs/sessions.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/sessions.md)).
+The same window exports the session as a runnable **Python script** and a
+**Jupyter notebook** over the public `pm4py_ucm` API — a deterministic
+template, no LLM — to turn an exploration into a version-controlled
+pipeline ([`docs/code_export.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/code_export.md)),
+and the filtered event log as XES or CSV.
 
-**Export the analysis as runnable Python.** The same **Project** group emits
-the session as a plain-Python **script** (`.py`, with a CLI entry point) and
-a **Jupyter notebook** (`.ipynb`) that reproduce it over the public
-`pm4py_ucm` API — log loading, rename and filters, mining, decomposition,
-performers, overlays, and optionally the scenario, family and dashboard
-pipelines. It is a deterministic template emitter, no LLM involved: a way to
-graduate a GUI exploration into a version-controllable pipeline. See
-[`docs/code_export.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/code_export.md).
+![A Jupyter notebook exported from a session and run: the end of the mining cell, its output line, and the mined BPMN model drawn inline with its heat-map](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Notebook.png)
+
+**Guidance.** **🧭 Next steps** suggests what to try next, each card with
+its evidence in the log's own numbers
+([`docs/next_steps.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/next_steps.md));
+the **Tutorial** teaches the app in 18 missions and seven case files on
+the claims sample, checked by the app, with a share card once completed
+([`docs/tutorial.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/tutorial.md)).
+
+![The Next steps window: the journey's stages across the top and the suggested cards, each with its evidence and a button](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-NextSteps.png)
+
+![The Tutorial window: progress, the next mission to start, and the missions grouped by the six stages of the journey](https://raw.githubusercontent.com/ProcessMining-uOttawa/pm4py-ucm/main/web/PM4Py-UCM-Tutorial.png)
 
 Run locally, from a checkout, with:
 
 ```bash
 pip install -r web/requirements.txt
-streamlit run web/streamlit_app_v6.py
+streamlit run web/streamlit_app_v7.py
 ```
 
-**Every app older than V6 is deprecated.** `web/streamlit_app.py`, the
-deployment's main file, is a shim that runs V6. The older apps are kept
-in the repository for the record and each says so when it starts, but they
-are no longer tested or maintained, and parts of them may stop working.
-
-| App | File | Status |
-|---|---|---|
-| **V6** | [`streamlit_app_v6.py`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/web/streamlit_app_v6.py) | **Current.** Deployed at https://pm4py-ucm.streamlit.app/ |
-| V5 | [`streamlit_app_v5.py`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/web/streamlit_app_v5.py) | Deprecated — workspace shell + Dashboards, no cost screen, no Simulation |
-| V3 | [`streamlit_app_v3.py`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/web/streamlit_app_v3.py) | Deprecated — the earlier four-tab app |
-| V2 | [`streamlit_app_v2.py`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/web/streamlit_app_v2.py) | Deprecated — model + scenarios only |
-| V4, V1 | — | Removed; they live in git history |
+`web/streamlit_app.py`, the deployment's main file, is a shim that runs
+V7. **Every older app is deprecated**: `streamlit_app_v6.py` (the 0.9
+app), `streamlit_app_v5.py`, `streamlit_app_v3.py` and
+`streamlit_app_v2.py` are kept for the record and each says so when it
+starts, but they are no longer tested or maintained, and V7 does not open
+V6 project files. V4 and V1 live in git history.
 
 ## Why UCM alongside BPMN?
 
@@ -228,8 +235,10 @@ install gives you the UCM object model, the layout engine and the jUCMNav
 and BPMN exporters, but `discover_ucm_inductive()`, `discover_scenarios()`
 and the other discovery entry points raise `ImportError` without it.
 Install the `[pm4py]` extra unless you are only building or reading models
-by hand. The core package also installs `Pillow` (multi-map images) and
-`scikit-learn` (the data-driven scenario conditions).
+by hand. The core package also installs `Pillow` (multi-map images),
+`scikit-learn` (the data-driven scenario conditions) and `holidays` (public
+holidays for the business calendar). Two more extras read other log
+formats: `[excel]` (`openpyxl`) and `[parquet]` (`pyarrow`).
 
 From a local checkout, the same extras work with an editable install:
 
@@ -483,8 +492,10 @@ pm4py_ucm.save_vis_handover(net, "handover.svg", heatmap=True)
 ```
 
 `mode="trace"` counts consecutive events instead (PM4Py's definition).
-The web app shows the same network under the Model view (V6), and in
-its own **Organisation** view in V7, the pre-release on `next`.
+When two activities overlap in a case the delay between them is 0, and
+the overlaps are counted (`HandoverNetwork.overlaps`). The web app shows
+the network in its **Organisation** view, and can draw one hand-over on
+the model.
 Definitions in
 [`docs/metrics.md` §10](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md#10-hand-over-of-work-performer-network).
 
@@ -884,8 +895,13 @@ Three CSVs alongside the `.jucm`:
   variant ID (or `noise` for non-conforming cases).
 - **`condition_mining.csv`** — data-driven mode only. One row per
   `(OR-fork, branch)` with accuracy, sample size, feature set,
-  `skipped_reason` (`inside_loop`, `no_labelled_cases`), and the
-  post-minimisation expression emitted on the arc.
+  `skipped_reason` (`inside_loop`, `no_labelled_cases`), the
+  post-minimisation expression emitted on the arc, and `in_words`, the
+  same condition as a sentence (*when the Amount is above 5,000.00 and
+  the channel is Web*), written by
+  `pm4py_ucm.algo.discovery.scenarios.plain_language.describe_condition`.
+  The sentence is a deterministic rendering, not a language model, and is
+  not written into the `.jucm`.
 
 ### Interaction with decomposition
 
@@ -1115,8 +1131,8 @@ with their **model images embedded**, delta cards, activity Δ/ratio
 tables), 100% stacked branch-share bars per choice, and a model
 gallery. Every share and time is shown next to its `n`, and metrics
 the log cannot support are omitted rather than faked. The web app's
-**Compare** view serves the same statistics interactively and
-offers the report as a download.
+Family view serves the same statistics interactively on its **Compare**
+tab and offers the report as a download on its **Report** tab.
 
 ## Performance overlays
 
@@ -1136,12 +1152,16 @@ pm4py_ucm.write_ucm(ucm, "annotated.jucm")     # per-metric metadata lines
 Activity metrics: `frequency`, `case_coverage`, `relative_frequency`,
 `repeat_frequency` (rework), and (for interval logs with a
 `start_timestamp` column) `mean/median/min/max/std/p90/p95/total_time`
-service times, plus the `sojourn_*` variants on any timestamped log.
+service times, plus the `sojourn_*` variants on any timestamped log, and
+the `cost_*` aggregates (mean, median, min, max, std, p90, p95, total)
+when the log has costs.
 Edge metrics: directly-follows `frequency`, `case_frequency`,
 `relative_frequency`, OR-fork branch `percentage`, and the
 `mean/median/min/max/std/p90/p95/total_time` waiting times — attributed
 via activity-to-activity *segments* that walk through bends, joins,
-forks, and static stubs (so decomposed models are covered too). The
+forks, and static stubs (so decomposed models are covered too); with
+costs and the replay, `cost_branch_case` / `cost_branch_total` /
+`cost_branch_share` price each branch. The
 one or two metrics selected per layer control what is drawn on the diagram, but
 **every** available metric is exported as its own `perf_<metric>`
 metadata line for jUCMNav's properties view; the family assemblies
@@ -1175,16 +1195,18 @@ that fit exactly.
 
 Beyond the text sub-line, an optional **heat-map** colours and thickens
 activities and edges by the *first* chosen metric of each layer — across the
-**Model, Family and Compare** views alike (a **time** metric reads red, any
-other blue; darker/thicker = higher). Its **scale** control offers three modes:
+**Model and Family** views alike (a **time** metric reads red, a **cost**
+metric brown, any other blue; darker/thicker = higher; two alternative
+palettes, colour-deficiency safe and greyscale, use one ramp for every
+kind, `classic.HEAT_PALETTES`). Its **scale** control offers three modes:
 **Local (per map)** (each diagram to its own min/max), **Per family member
-(across its maps)** (each Family/Compare member against its own range, pooled
+(across its maps)** (each family member against its own range, pooled
 over its decomposed maps — the whole model in the Model view), and **Global
 (across family members)** (every member against **one shared range**, so a
 colour is comparable across members). It is a render-time overlay of the same
 `perf_<metric>` values — the model and `.jucm` are unchanged — exposed by
 `model_to_svg(ucm, style, heatmap=True, node_metric=…, edge_metric=…,
-heatmap_global=…, node_span=…, edge_span=…)`; `classic.heat_span(models, …)`
+heatmap_global=…, node_span=…, edge_span=…, heat_palette=…)`; `classic.heat_span(models, …)`
 computes the shared cross-member span.
 
 **📏 [`docs/metrics.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md) is the readable, complete list
@@ -1231,66 +1253,184 @@ the suggestion rules in
 [`demo/dashboards_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/dashboards_tutorial.ipynb)
 walks through all of it.
 
+## Costs, business calendars and the working clock
+
+Costs come from the log's own cost columns (summed per event, read by
+`pm4py_ucm.algo.cost`), from a **cost model**, or from both. A cost model
+prices each event as a fixed cost plus an hourly rate times its duration,
+with rates per role and per resource (a resource's own rate wins), a
+default rate, and rates that change from a date:
+
+```python
+from pm4py_ucm import (CostModel, WorkingHours, apply_cost_model,
+                       check_cost_model, suggest_rates)
+
+rows = suggest_rates(log, ["ResourceCost"], working_hours=WorkingHours())
+model = CostModel(rows=rows, working_hours=WorkingHours(), currency="AUD")
+print(check_cost_model(log, model, ["ResourceCost"]))  # how far it agrees
+priced = apply_cost_model(log, model)                   # adds "cost:model"
+model.to_csv("rates.csv")                               # the web app reads it
+```
+
+A **business calendar** says when work happens — a working week, holidays,
+a time zone, and calendars per role or resource — and every duration can
+be measured on it instead of around the clock:
+
+```python
+from pm4py_ucm import BusinessCalendar
+from pm4py_ucm.algo.performance import compute_performance_stats
+from pm4py_ucm.util.timing import public_holidays
+
+cal = BusinessCalendar.preset("Mon–Fri 09:00–17:00",
+                              holidays=public_holidays("AU", "NSW", years=[2026]))
+stats = compute_performance_stats(log, calendar=cal)    # stats.clock == "working"
+```
+
+The same calendar drives the dashboards (`build_fact_table(log,
+calendar=cal)`), the hand-over delays and the cost model's working hours.
+Costs then appear on activities (`cost_*` metrics), on the branches of a
+choice, a parallel fork or a loop (`cost_branch_case`,
+`cost_branch_total`, `cost_branch_share`), per scenario
+(`scenario_costs`, `compare_scenario_costs`), in the family statistics
+and in the hand-over network. Definitions in
+[`docs/metrics.md` §11](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md);
+[`demo/costs_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/costs_tutorial.ipynb)
+walks through all of it.
+
+## Authorisation check
+
+Which roles, or which named people, may perform each activity — checked
+against who did it:
+
+```python
+perms = pm4py_ucm.suggest_permissions(log, threshold=0.05)  # pairs the log holds
+result = pm4py_ucm.check_authorisation(log, perms)
+print(result.counts["violations"], "events break a permission")
+print(result.by_activity)                                     # per activity
+```
+
+`Permissions` holds rows `(activity, kind, name, permitted)` with `kind`
+`"role"` or `"resource"`; an event is permitted when its role, or its
+resource, has a permitted row for its activity. An activity the table does
+not list is not checked, and an event with no role is *undetermined*, not a
+violation. The rules are in
+[`docs/metrics.md` §12](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md).
+
+## Preparing a log: data quality, cleaning and privacy
+
+**What reading the log did to it.** `profile_table` counts, on the raw
+table, the rows a reader will leave out and the values it will read
+differently; `data_quality_report` adds what the event log holds
+(duplicate rows, start and end rows, repeats, overlaps, events without a
+performer):
+
+```python
+raw = pd.read_csv("orders.csv")
+profile = pm4py_ucm.profile_table(raw, "Case ID", "Activity",
+                                  "Complete Timestamp",
+                                  start_col="Start Timestamp")
+# ... read raw as an event log `log` ...
+print(pm4py_ucm.format_data_quality(
+    pm4py_ucm.data_quality_report(log, profile, performer="org:role")))
+```
+
+Each note and its remedy is described in
+[`docs/data_quality.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/data_quality.md).
+
+**Cleaning.** `filter_endpoints` keeps the cases that start and end with
+chosen activities, `filter_trace_length` the cases of a given length,
+`filter_cases_with` / `filter_cases_without` the cases that contain (or do
+not contain) some activities, and `collapse_repeats` folds runs of the same
+activity in a case (`repeat_summary` counts them first).
+
+**Privacy.** `pseudonymise` replaces case IDs, resources, roles and chosen
+attributes by numbered names and can shift the dates, before a log is
+shared; `export_check` says what a file with event data still contains
+that could identify someone. It is pseudonymisation, not anonymisation:
+see [`docs/privacy.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/privacy.md).
+
 ## Module layout
+
+The library, from `git ls-files` (package `__init__.py` files left out);
+one line per module, from its docstring:
 
 ```
 pm4py_ucm/
-├── api.py                                 # high-level read_/write_/discover_/view_
+├── api.py                                 # high-level read_/write_/discover_/view_ (mirrors pm4py's BPMN API)
 ├── objects/ucm/
-│   ├── obj.py                             # UCM object model (URN metamodel)
+│   ├── obj.py                             # the UCM object model (URN metamodel)
 │   ├── validate.py                        # structural well-formedness (jUCMNav arity rules)
 │   ├── conversion/from_process_tree.py    # PM4Py process tree → UCM
-│   ├── conversion/decomposition.py        # hierarchical decomposition rules + presets
-│   ├── exporter/variants/jucm.py          # UCM → jUCMNav .jucm (XMI 2.0)
-│   ├── exporter/variants/bpmn.py          # UCM → BPMN 2.0 XML + BPMNDI
+│   ├── conversion/decomposition.py        # hierarchical decomposition into multi-map UCMs
+│   ├── exporter/variants/jucm.py          # UCM → jUCMNav .jucm (EMF XMI 2.0)
+│   ├── exporter/variants/bpmn.py          # UCM → BPMN 2.0 XML with BPMNDI
 │   ├── importer/variants/jucm.py          # jUCMNav .jucm → UCM
-│   ├── layout/layouter.py                 # built-in layered auto-layout
+│   ├── layout/layouter.py                 # built-in left-to-right swim-lane layout
 │   ├── layout/graphviz_layouter.py        # graphviz positions, matching the PNG
-│   └── util/                              # name wrapping, component colours
+│   └── util/                              # name_wrap.py (long names), component_colors.py
 ├── algo/
-│   ├── complexity.py                      # cost screening: profile / risk / replay estimate
-│   ├── performance.py                     # frequency/time overlays on activities + edges
-│   ├── traversal.py                       # conserving traversal counts from a replay
-│   ├── scenario_traversal.py              # jUCMNav's scenario execution, offline
-│   ├── scenario_coverage.py               # coverage + A/B comparison over a traversal
-│   ├── dashboards/                        # user-defined dashboards over a fact table
-│   │   ├── contract.py                    # widget/spec schema shared with the browser island
+│   ├── complexity.py                      # cost screening: how expensive discovery and replay will be
+│   ├── performance.py                     # frequency, time and cost metrics on activities and edges
+│   ├── traversal.py                       # replay-based traversal counts (how often the model is walked)
+│   ├── pruning.py                         # remove infrequent paths from a process tree
+│   ├── handover.py                        # hand-over of work between performers, along the replayed model
+│   ├── cost.py                            # costs the log already carries; per-scenario costs
+│   ├── cost_model.py                      # a cost model: rates per role / resource, fixed costs, working hours
+│   ├── authorisation.py                   # who may do what, against who did it
+│   ├── scenario_traversal.py              # jUCMNav's scenario traversal, offline
+│   ├── scenario_coverage.py               # what a set of scenarios covers; how two differ
+│   ├── dashboards/                        # user-defined dashboards over an event log
+│   │   ├── contract.py                    # the per-case fact table shared with the browser engine
 │   │   ├── catalog.py                     # the metric catalog
-│   │   ├── engine.py                      # fact table + metric evaluation
+│   │   ├── engine.py                      # per-case values, filters, segmentation, aggregation, targets
 │   │   ├── formula.py                     # the ƒ custom-formula language
 │   │   ├── suggest.py                     # dashboards proposed from the log itself
-│   │   └── view.py                        # self-contained interactive HTML export
+│   │   ├── view.py                        # one self-contained interactive HTML document
+│   │   └── assets/                        # the browser engine and UI (dash-*.js, dash-styles.css)
 │   └── discovery/
-│       ├── ucm/
-│       │   ├── algorithm.py               # discovery dispatcher (mirrors BPMN)
-│       │   └── variants/inductive.py      # inductive-miner-based discovery
-│       ├── resources/                     # activity → performer mining
+│       ├── ucm/algorithm.py               # discovery dispatcher (mirrors BPMN)
+│       ├── ucm/variants/inductive.py      # inductive-miner-based discovery
+│       ├── resources/                     # activity → performer mining (algorithm.py, variants/)
 │       ├── variants/                      # concurrency-aware variant clustering
-│       │   ├── choice_signature.py        # replay algorithm + signature canonicalisation
-│       │   ├── parses.py                  # the shared replay, computed once per log+tree
-│       │   └── clustering.py              # per-variant clustering + fitness / compression
+│       │   ├── choice_signature.py        # choice-signature replay on a process tree
+│       │   ├── parses.py                  # one replay pass, shared by everything that needs a parse
+│       │   └── clustering.py              # cluster a log by choice signatures; fitness / compression
 │       ├── scenarios/                     # scenario synthesis on top of a UCM + clustering
-│       │   ├── synthesis.py               # variables, ScenarioDefs, LoopEntryGuard, conditions
-│       │   ├── decision_mining.py         # data-driven strategy: sklearn tree → jUCMNav expr
-│       │   ├── expression_minimizer.py    # boolean simplifier for mined expressions
+│       │   ├── synthesis.py               # a ScenarioGroup from a ClusteringResult
+│       │   ├── decision_mining.py         # data-driven OR-fork conditions via decision trees
+│       │   ├── expression_minimizer.py    # boolean simplifier for the mined conditions
+│       │   ├── plain_language.py          # the mined conditions as sentences
 │       │   └── reports.py                 # variants.csv / case_variant_map.csv / condition_mining.csv
 │       └── families/                      # attribute-partitioned model families
-│           ├── partition.py               # case-attribute detection + log partitioning
-│           ├── advisor.py                 # which attributes are worth partitioning on
-│           ├── family.py                  # ModelFamily container + zip/dir export
-│           ├── algorithm.py               # per-cell discovery driver
-│           ├── assembly.py                # combined + skeleton-umbrella assembly
+│           ├── partition.py               # partition a log by 1–2 case attributes
+│           ├── advisor.py                 # rank attributes by discriminative power
+│           ├── split_advisor.py           # does the log mix several processes, and along what?
+│           ├── algorithm.py               # per-cell discovery
+│           ├── family.py                  # the ModelFamily container and its file export
+│           ├── assembly.py                # a family assembled into one URN model (combined, umbrella, split)
 │           ├── scenarios.py               # per-cell path scenarios on the umbrella
-│           ├── stats.py                   # FamilyStats: process/activity/choice comparison
+│           ├── stats.py                   # FamilyStats: family-wide comparative statistics
 │           └── report.py                  # self-contained interactive HTML report
-├── util/progress.py                       # progress_callback plumbing for the long loops
-└── visualization/ucm/
-    ├── visualizer.py                      # apply / view / save (mirrors BPMN)
-    ├── svg.py                             # navigable inline SVG (stub links, hover text)
-    ├── stacked.py                         # vertical multi-map composition
-    ├── family_grid.py                     # family stack/matrix rendering (adaptive DPI)
-    ├── parameters.py                      # render parameter names
-    └── variants/classic.py                # graphviz-based renderer
+├── util/
+│   ├── progress.py                        # optional progress reporting for long pipelines
+│   ├── timing.py                          # when a case starts and how long it lasts; business calendars
+│   ├── timestamps.py                      # how a table's timestamp column is read, one policy for every reader
+│   ├── data_quality.py                    # what reading a log did to it
+│   ├── case_filters.py                    # keep whole cases by start / end, length, activities
+│   ├── repeats.py                         # collapse repeated events
+│   ├── wide.py                            # wide logs: one row per case, a timestamp column per milestone
+│   ├── privacy.py                         # pseudonymise a log before sharing it; the export check
+│   └── names.py                           # one spelling of a performer name, for rates and calendars
+└── visualization/
+    ├── handover.py                        # graphviz rendering of a hand-over network
+    └── ucm/
+        ├── visualizer.py                  # apply / view / save (mirrors BPMN)
+        ├── variants/classic.py            # the graphviz-based renderer (UCM and BPMN styles, heat-map)
+        ├── svg.py                         # navigable inline SVG (stub links, hover text)
+        ├── dot.py                         # running graphviz, with a fallback for layouts dot rejects
+        ├── stacked.py                     # vertical multi-map composition
+        ├── family_grid.py                 # family grid rendering
+        └── parameters.py                  # default visualisation parameters
 ```
 
 The object model in `objects/ucm/obj.py` mirrors the [jUCMNav EMF
@@ -1298,6 +1438,38 @@ metamodel][jucmnav-meta] (`urn`, `urncore`, `ucm.map`) closely enough to
 emit XMI files that load directly in jUCMNav.
 
 [jucmnav-meta]: https://github.com/JUCMNAV/projetseg-update/tree/master/seg.jUCMNav/src/seg/jUCMNav/emf
+
+The rest of the repository:
+
+```
+web/                       # the Streamlit app; its full layout is in web/README.md
+├── streamlit_app.py       #   the deployment's main file: a shim that runs V7
+├── streamlit_app_v7.py    #   V7 launcher; the app itself is ucm_app/ (53 modules: views, windows, guide, tutorial)
+├── streamlit_app_v6.py …  #   V6, V5, V3, V2 — deprecated
+├── sessions/              #   project save / share / resume and the Python export
+├── dashboards_bridge/     #   reads the dashboards back from the browser on save
+├── recent_bridge/         #   recent projects kept in the browser
+├── tutorial_bridge/       #   the tutorial's progress kept in the browser
+├── samples/               #   bundled sample logs
+└── PM4Py-UCM-*.png        #   the screenshots in this README
+demo/                      # six tutorial notebooks, two sample logs, mine_and_export.py
+examples/                  # three short scripts: a hand-built map, inductive mining, scenario synthesis
+docs/                      # narrative documents, the architecture and goal-model pages, the class diagram
+curriculum/                # topics.toml (missions and exercises per topic), capabilities.toml (the register)
+tests/                     # the suite (tests/README.md); browser/ journeys, parity/ corpus, fixtures/
+tools/
+├── release_check.py       #   is this tree ready to cut a release?
+├── run_notebooks.py       #   execute every demo notebook against this checkout
+├── benchmark.py           #   time a whole analysis on synthetic logs of several shapes
+├── screenshots.py         #   regenerate the web app's screenshots
+├── layout_check.py        #   capture every view of a running app at three widths
+├── cache_audit.py         #   audit a Streamlit app for st.cache_data mistakes
+├── architecture_page.py   #   generate docs/architecture/index.html
+├── goals_page.py          #   generate docs/goals/index.html from the GRL model
+├── guide_journey_ucm.py   #   the Next steps journey as a Use Case Map, from the guide's tables
+├── curriculum.py          #   read and check curriculum/topics.toml
+└── make_wide_sample.py    #   generate web/samples/ClaimsWide.csv and its layout
+```
 
 ## Wide tables (one row per case)
 
@@ -1332,8 +1504,8 @@ the same choices as JSON-ready data
 (`{"format": "pm4py-ucm/wide-layout", "version": 1, "case",
 "milestones", "dayfirst", "sheet"}`) to save next to the file, and
 `wide_layout_from_dict` checks a saved one (`ValueError` when it is not
-a layout or is newer than the package). The web app's CSV mapping panel
-offers the same conversion.
+a layout or is newer than the package). The web app's **Open…** window
+offers the same conversion (*Convert a wide table*).
 
 ## Cleaning a log by variant
 
@@ -1565,31 +1737,33 @@ of jUCMNav 5.5 and later):
 
 - **Narrative documents** live in
   [`docs/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/tree/main/docs). Its
-  [index](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/README.md)
-  lists each one by the question it answers and says what kind it is — a
-  contract the tests enforce (metrics, dashboards), a design note (BPMN
-  export, scenario simulation, sessions, code export, model families), a
-  dated measurement study (miner performance) or a proposal not yet built.
+  [index](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/README.md) lists each one by the question it answers and says
+  what kind it is (contract, guide, design note, measurements, proposal,
+  overview):
+  - Metrics and dashboards — [`metrics.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md) (every metric's definition, the contract the validation suite enforces), [`dashboards.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/dashboards.md), [`dashboard_suggestions.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/dashboard_suggestions.md), [`handover_dashboard.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/handover_dashboard.md).
+  - Models — [`model_families.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/model_families.md), [`infrequent_paths.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/infrequent_paths.md), [`bpmn_export.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/bpmn_export.md), [`scenario_simulation.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/scenario_simulation.md), [`miner_performance.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/miner_performance.md) (a dated measurement study, and the benchmark).
+  - The web app — [`sessions.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/sessions.md), [`code_export.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/code_export.md), [`privacy.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/privacy.md), [`data_quality.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/data_quality.md), [`next_steps.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/next_steps.md), [`tutorial.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/tutorial.md), [`curriculum.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/curriculum.md) and [`curriculum_topics.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/curriculum_topics.md), [`session_keys.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/session_keys.md), [`deployment.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/deployment.md), [`accessibility.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/accessibility.md), [`browser_testing.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/browser_testing.md), [`maintaining.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/maintaining.md) (adding a mission, an exercise, a Next steps card or a tip; regenerating the screenshots).
+  - Proposals — [`ai_insights.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/ai_insights.md), [`goal_insights.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/goal_insights.md).
+  - The [UCM class diagram](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/ucm_class_diagram.svg) of the Python object model.
 - **Overviews** — two generated pages: the
-  [architecture](https://htmlpreview.github.io/?https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/next/docs/architecture/index.html)
+  [architecture](https://processmining-uottawa.github.io/pm4py-ucm/architecture/)
   (six diagrams of the packages, the web app and the external systems, with a
   status table) and the
-  [goal model](https://htmlpreview.github.io/?https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/next/docs/goals/index.html)
-  (who wants what from the tool, as a GRL model that jUCMNav opens). Until
-  0.10.0 is released, the two links show the pages of the `next` branch
-  through a previewer (htmlpreview.github.io); from then on both are served with
-  the API reference. They are kept in
+  [goal model](https://processmining-uottawa.github.io/pm4py-ucm/goals/)
+  (who wants what from the tool, as a GRL model that jUCMNav opens), served
+  with the API reference and kept in
   [`docs/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/tree/main/docs)
   for offline reading.
 - **API reference** — every public helper and every module, rendered from
   the docstrings by [pdoc](https://pdoc.dev):
   **<https://processmining-uottawa.github.io/pm4py-ucm/>**. It is redeployed
   on every push to `main`; the docs index explains how to build it locally.
-- **Tutorials** — the notebooks in
+- **Tutorials** — the six notebooks in
   [`demo/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/README.md),
-  and three short scripts in
+  with exercises whose answers are checked, and three short scripts in
   [`examples/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/tree/main/examples)
-  (a hand-built map, inductive mining, scenario synthesis).
+  (a hand-built map, inductive mining, scenario synthesis). The web app has
+  its own tutorial (see [Web front-end](#web-front-end)).
 - **Web app** — [`web/README.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/web/README.md).
 - **Release history** — [`CHANGELOG.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/CHANGELOG.md).
 
@@ -1612,7 +1786,8 @@ converter accepts duck-typed trees (`operator.value`, `children`, `label`),
 which the tests use to exercise every operator in isolation, and the tests
 that do need PM4Py skip themselves when it is absent. The
 `tests/test_export_import.py` suite verifies that round-trip through the
-jUCMNav XMI back-end is byte-deterministic.
+jUCMNav XMI back-end is byte-deterministic. The web app is tested through
+Streamlit's test harness (`tests/test_v7_*.py`), without a browser.
 
 The performance and family-statistics metrics are validated in
 `tests/test_metric_validation.py` against four independent oracles —
@@ -1620,6 +1795,29 @@ a hand-computed distinct-value fixture, algebraic invariants,
 metamorphic transforms, and simulation ground truth — with an optional
 differential check against pm4py's own DFG/duration functions. The
 metrics they enforce are specified in [`docs/metrics.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md).
+
+Some checks are off by default, because they are slow or need more than
+Python:
+
+- **Browser journeys** (`tests/browser`): the app driven in Chromium,
+  Firefox and WebKit through Playwright, and in the real Safari. CI runs
+  them on every pull request (job `browsers`; Safari in `safari.yml`).
+  Locally: `PM4PY_UCM_BROWSER_TESTS=1 BROWSER=chromium pytest tests/browser`
+  ([`docs/browser_testing.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/browser_testing.md)).
+- **The parity corpus** (`tests/test_parity.py`): each small project
+  computed three ways — in the app, from the bundle it saves, and by the
+  Python pipeline it exports — must give the same filtered log, model and
+  dashboard figures. Run it with
+  `PM4PY_UCM_PARITY_TESTS=1 pytest tests/test_parity.py` (about three
+  minutes); CI runs it before a release (`parity.yml`).
+- **The notebooks**: `tests/test_notebook_coverage.py` keeps the notebooks
+  in step with the public API and fails on a notebook committed without
+  its outputs; `python tools/run_notebooks.py` executes every notebook against
+  the checkout (`--check` leaves `demo/` as it is).
+- **The benchmark**: `python tools/benchmark.py --baseline
+  docs/benchmark-reference.csv` times a whole analysis, from opening a log
+  to saving a bundle, on synthetic logs of several shapes, and compares it
+  with the reference ([`docs/miner_performance.md` §7](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/miner_performance.md)).
 
 ### Security scan
 

@@ -766,6 +766,11 @@ def apply(ucm: UCM, parameters: Optional[Dict[str, Any]] = None) -> Digraph:
     # a red-for-A highlight on it would leave neither readable.
     coverage_colors = parameters.get("coverage_colors") or {}
     coverage_tooltips = parameters.get("coverage_tooltips") or {}
+    # Extra SVG classes per element and an external label per arc, keyed
+    # by ``id(element)`` (#350: a hand-over shown on the model; the SVG
+    # module dims what has no class). Absent by default: no change.
+    element_classes = parameters.get("element_classes") or {}
+    edge_xlabels = parameters.get("edge_xlabels") or {}
     if coverage_colors:
         heatmap_node = None
         heatmap_edge = None
@@ -901,6 +906,8 @@ def apply(ucm: UCM, parameters: Optional[Dict[str, Any]] = None) -> Digraph:
                           heatmap_edge=heatmap_edge,
                           coverage_colors=coverage_colors,
                           coverage_tooltips=coverage_tooltips,
+                          element_classes=element_classes,
+                          edge_xlabels=edge_xlabels,
                           node_span=node_span, edge_span=edge_span)
     else:
         if not ucm.maps:
@@ -911,6 +918,8 @@ def apply(ucm: UCM, parameters: Optional[Dict[str, Any]] = None) -> Digraph:
                   heatmap_node=heatmap_node, heatmap_edge=heatmap_edge,
                   coverage_colors=coverage_colors,
                   coverage_tooltips=coverage_tooltips,
+                  element_classes=element_classes,
+                  edge_xlabels=edge_xlabels,
                   node_span=node_span, edge_span=edge_span)
 
     return g
@@ -929,6 +938,8 @@ def _emit_map(
     edge_span: "Optional[Tuple[float, float]]" = None,
     coverage_colors: Optional[Dict[int, str]] = None,
     coverage_tooltips: Optional[Dict[int, str]] = None,
+    element_classes: Optional[Dict[int, str]] = None,
+    edge_xlabels: Optional[Dict[int, str]] = None,
 ) -> None:
     """Render a single :class:`UCM.UCMmap` into the given graphviz graph.
 
@@ -1052,6 +1063,9 @@ def _emit_map(
         cov_tip = (coverage_tooltips or {}).get(id(node))
         if cov_tip and "tooltip" not in attrs:
             attrs["tooltip"] = cov_tip
+        css = (element_classes or {}).get(id(node))
+        if css:
+            attrs["class"] = css
         g_target.node(node_id(node), **attrs)
 
     # Find root ComponentRefs (no parent), and emit clusters top-down.
@@ -1170,4 +1184,14 @@ def _emit_map(
             # An arc's hover text needs both ends set: graphviz puts the
             # edge tooltip on the line, and labeltooltip on its label.
             edge_attrs["edgetooltip"] = cov_tip
+        css = (element_classes or {}).get(id(c))
+        if css:
+            edge_attrs["class"] = css
+        xlabel = (edge_xlabels or {}).get(id(c))
+        if xlabel:
+            # Placed after the layout, so the picture keeps its shape;
+            # bold, in the arc's colour (the overlay's grey label stays).
+            edge_attrs["xlabel"] = (
+                f'<<FONT COLOR="{cov_color or "#202020"}" POINT-SIZE="12">'
+                f'<B>{_html_escape(xlabel)}</B></FONT>>')
         g.edge(node_id(c.source), node_id(c.target), **edge_attrs)

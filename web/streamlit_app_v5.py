@@ -1,13 +1,13 @@
 """PM4Py-UCM web front-end — V5 (workspace shell + user-defined
 dashboards + log filtering & activity renaming). **Deprecated** — V6
-superseded it and is what the deployment serves.
+and then V7 superseded it; V7 is what the deployment serves.
 
-.. DEPRECATED — superseded by V6 ......................................
-   ``streamlit_app_v6.py`` is the app under development and the one
-   ``streamlit_app.py`` serves. This file is kept runnable so older
-   results stay reproducible; it gets no new features, and a setting
-   added to the session registry is saved here but only *restored* by
-   V6. Point new work at V6.
+.. DEPRECATED — superseded by V7 ......................................
+   ``streamlit_app_v7.py`` is the current app and the one
+   ``streamlit_app.py`` serves (since 0.10.0). This file is kept runnable
+   so older results stay reproducible; it gets no new features, and a
+   setting added to the session registry is saved here but only
+   *restored* by V7. Point new work at V7.
 ......................................................................
 
 V5 is V4's workspace shell and Dashboards view, plus two pre-mining

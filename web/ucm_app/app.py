@@ -91,6 +91,7 @@ from ucm_app import inputs as _inputs
 from ucm_app import guide_ui as _guideui
 from ucm_app import dashboards_ui as _dashui
 from ucm_app import organisation_ui as _orgui
+from ucm_app import quality_ui as _dqui
 from ucm_app.projects_ui import (  # noqa: F401
     _close_open_window,
     _open_dialog,
@@ -126,6 +127,9 @@ from ucm_app.costmodel_ui import (  # noqa: F401
     _cm_inventory,
     _open_cost_model_window,
 )
+from ucm_app.authorisation_ui import (  # noqa: F401
+    _open_authorisation_window,
+)
 from ucm_app.columns_ui import (  # noqa: F401
     _RES_CUSTOM_DEFAULT,
     _RES_OPTS,
@@ -158,6 +162,7 @@ from ucm_app.family_ui import (  # noqa: F401
     _build_family_report,
 )
 from ucm_app import model_ui as _modelui
+from ucm_app import handover_model as _homodel
 from ucm_app.ui import (  # noqa: F401
     _HEAT_PALETTE_LABELS,
     _HEAT_PALETTE_WORDS,
@@ -206,6 +211,7 @@ from ucm_app.constants import (  # noqa: F401
     _SAMPLE_DESCRIPTIONS,
     _SAMPLE_FEATURES,
     _SAMPLES_DIR,
+    _START_GALLERY,
     _WEB_DIR,
     _SIM_MODES,
     _STABLE_APP_URL,
@@ -662,32 +668,6 @@ _START_SAMPLES = (
      "service times and hand-overs."),
 )
 
-#: The gallery: (screenshot in web/, crop box as fractions (left, top,
-#: right, bottom) — the screenshots show a whole earlier interface, the
-#: crop keeps what they are about —, title, what it shows, view).
-_START_GALLERY = (
-    ("PM4Py-UCM-Model.png", (0.19, 0.37, 0.96, 0.89),
-     "A Use Case Map, mined",
-     "Maps, stubs and responsibilities from the log; a heat-map of times or "
-     "costs; export to jUCMNav or BPMN.", "Model"),
-    ("PM4Py-UCM-Scenarios.png", (0.18, 0.02, 1.0, 0.68), "Scenarios",
-     "Executable scenarios, conditions mined on the forks, and the cases "
-     "that do not fit.", "Scenarios"),
-    ("PM4Py-UCM-Simulation.png", (0.17, 0.38, 0.96, 0.99), "Simulation",
-     "Cases replayed or simulated through the model.", "Scenarios"),
-    ("PM4Py-UCM-Family.png", (0.5, 0.0, 1.0, 1.0), "A family of models",
-     "One model per value of an attribute, side by side.", "Family"),
-    ("PM4Py-UCM-Compare.png", (0.17, 0.0, 1.0, 0.72), "Compare",
-     "What differs between two members: activities, paths, times.",
-     "Family"),
-    ("PM4Py-UCM-Handover.png", (0.0, 0.0, 0.95, 0.6), "Hand-over of work",
-     "Who hands work to whom, with what delay and cost.", "Organisation"),
-    ("PM4Py-UCM-Dashboard.png", (0.19, 0.08, 0.98, 0.95), "Dashboards",
-     "Suggested from the log, or your own charts and ƒ metrics.",
-     "Dashboards"),
-)
-
-
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
 def _thumbnail(path: str, crop=(0.0, 0.0, 1.0, 1.0),
                width: int = 720) -> bytes:
@@ -888,6 +868,7 @@ _CAL_KEY = _calwin.KEY
 
 
 # (costmodel_ui — moved to ucm_app/costmodel_ui.py)
+# (authorisation_ui — moved to ucm_app/authorisation_ui.py)
 
 
 # ---- Performance overlay… window (V7, #192) --------------------------------
@@ -941,7 +922,8 @@ if ("log_bytes" in st.session_state
 _rail_now = _railui.rail(_railui.Inputs(version=_version,
         prerelease=_PRERELEASE))
 (_cost_detected, _log_cols, _min_support_disabled, _prune_drop, _rail_card,
-        _split_slot, _transforms_slot, clock, clock_calendar_json,
+        _split_slot, _transforms_slot, _quality_slot, clock,
+        clock_calendar_json,
         cost_columns, cost_model_dict, currency, decomposition_preset,
         log_cost_columns, min_support, noise_threshold, notation,
         overlay_edges, overlay_edges_picked, overlay_heat_scope,
@@ -954,14 +936,14 @@ _dropped_settings = _ss.pop("_protected_settings_dropped", None)
 if _dropped_settings:
     _what = " and ".join(
         {"cfg_cost_model": "the cost model",
-         "cfg_calendar": "the business calendar"}[k]
+         "cfg_calendar": "the business calendar",
+         "cfg_permissions": "the permissions"}[k]
         for k in _dropped_settings)
-    st.info(
-        f"The log before this one was protected by the privacy step, so "
-        f"{_what} set for it "
-        f"{'were' if len(_dropped_settings) > 1 else 'was'} not carried "
-        "over: rates and shifts name people. Set them again for this log "
-        "if you need them.", icon=":material/shield_person:")
+    _were = len(_dropped_settings) > 1 or "cfg_permissions" in _dropped_settings
+    st.info(f"The log before this one was protected by the privacy step, so "
+            f"{_what} set for it {'were' if _were else 'was'} not carried "
+            "over: rates, shifts and permissions name people. Set them again "
+            "for this log if you need them.", icon=":material/shield_person:")
 
 
 # ---- View bar (V7, #187) ----------------------------------------------------
@@ -1233,6 +1215,8 @@ elif st.session_state.pop("_cm_requested", False):
     _open_cost_model_window()
 elif st.session_state.pop("_cal_requested", False):
     _open_calendar_window()
+elif st.session_state.pop("_auth_requested", False):
+    _open_authorisation_window()
 decomposition_spec = st.session_state["applied_decomp"]
 
 # ---- Log filters (applied before mining the model + scenarios) -------------
@@ -2138,6 +2122,8 @@ except Exception:
     # advice of an earlier run on the same log.
     st.session_state.pop("_guide_facts_last", None)
     st.session_state.pop("_guide_facts_for", None)
+# Data quality (#348), under the log's card, with this run's facts.
+_dqui.draw(_quality_slot, _log_here, resource_attribute)
 # The tutorial's mission, when one is running (#296): above the view.
 try:
     _tutui.strip(st.session_state.get("_tut_facts_last") or {}, _tut_host)
@@ -2163,7 +2149,10 @@ if _view == "Model":
         style=style, overlay_nodes=overlay_nodes, overlay_edges=overlay_edges,
         overlay_heatmap=overlay_heatmap,
         overlay_heatmap_global=overlay_heatmap_global,
-        model_heat=_model_heat_kwargs))
+        model_heat=_model_heat_kwargs,
+        handover=lambda: _homodel.network(
+            _log_here, mined, noise_threshold, prune_spec, resource_attribute,
+            cost_columns, clock_calendar_json)))
 
 
 # ===== Scenarios view =====================================================

@@ -144,6 +144,32 @@ def test_a_role_that_is_kept_keeps_its_rate():
     assert b"Resource 1" in members["project.json"]
 
 
+def test_a_protected_bundle_s_permissions_name_pseudonyms():
+    """The authorisation check's permissions (#349) name people as the
+    rates do: River's travels under the pseudonym, a permission for
+    someone the log does not hold is left out and counted, and a role
+    the step keeps keeps its name."""
+    at = _harness()
+    perms = {"rows": [["A", "resource", "River"],
+                      ["B", "resource", "AbsentPerm"],
+                      ["B", "role", "TeamOne"]]}
+    _open(at, _doc(permissions=perms, filter_spec=PROTECT), DATA)
+    members = _bundle(at)
+    assert not _nowhere(members, "River", "AbsentPerm")
+    said = [c.value for c in at.caption if "Left out of this bundle" in c.value]
+    assert len(said) == 1 and "1 stored reference " in said[0]
+    told = [c.value for c in at.caption if "permission row" in c.value]
+    assert len(told) == 1 and "activities stay checked" in told[0]
+    saved = json.loads(members["project.json"])["config"]
+    assert saved["permissions"]["rows"] == [
+        ["A", "resource", "Resource 1", True], ["B", "role", "TeamOne", True]]
+    # B keeps its coverage, and the recipient is told one row went.
+    assert saved["permissions"]["checked"] == ["A", "B"]
+    assert saved["permissions"]["left_out"] == 1
+    # The sender's own are untouched.
+    assert at.session_state["cfg_permissions"] == perms
+
+
 # ---- one project after another ---------------------------------------------------
 
 FAMILY = dict(active_view="Family", family_attrs=["team"], family_min_cases=1)

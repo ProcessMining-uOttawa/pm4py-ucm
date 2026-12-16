@@ -1,5 +1,7 @@
 # Model families and performance overlays
 
+![The Family view's Compare tab: the claims process for the Email and Manual channels, as two BPMN models side by side](../web/PM4Py-UCM-Compare.png)
+
 A user guide to comparing one process across case attributes. It
 describes the library as released; the exact definition of every number
 mentioned here is in [`metrics.md`](metrics.md). Three feature sets:

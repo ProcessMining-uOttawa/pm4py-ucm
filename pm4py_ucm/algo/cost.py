@@ -71,7 +71,10 @@ def resolve_cost_columns(log_df, cost_columns=None) -> List[str]:
     if cost_columns is None:
         return detect_cost_columns(log_df)
     if isinstance(cost_columns, str):
-        names = [c.strip() for c in cost_columns.replace(",", " ").split()]
+        # Commas separate names, so ``Total Cost`` is one column; a
+        # whitespace list of columns is still read as one.
+        from ..util.names import attribute_names
+        names = attribute_names(cost_columns, log_df.columns)
     else:
         names = [str(c) for c in cost_columns]
     have = set(str(c) for c in log_df.columns)

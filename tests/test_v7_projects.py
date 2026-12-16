@@ -554,3 +554,31 @@ def test_the_synthesis_is_handed_the_decomposition_in_force(monkeypatch,
     assert seen == [in_force]
     assert at.session_state["synth_result"]["n_maps"] >= 1
 
+
+
+def test_a_project_s_cost_overlay_survives_opening():
+    """Found making the 0.10.0 screenshots: the rail dropped the cost
+    metrics whenever it saw no cost columns, including in the run where
+    the log is not read yet, so a project saved with a cost overlay came
+    back without it."""
+    data = (b"case,step,end,worker,start,cost\n"
+            b"001,A,2026-03-02 12:00,River,2026-03-02 10:00,5\n"
+            b"001,B,2026-03-02 14:00,Lake,2026-03-02 13:00,7\n"
+            b"002,A,2026-03-03 12:00,River,2026-03-03 10:00,4\n"
+            b"002,B,2026-03-03 15:00,Lake,2026-03-03 13:00,9\n")
+    doc = ProjectDoc(LogRef("upload", "priced.csv", "csv", "", COLS), {
+        "cost_columns": ["cost"], "overlay_nodes": ["cost_median"],
+        "overlay_edges": ["traversal_frequency"]})
+    at = _harness()
+    loaded, (lname, payload) = load(save_bundle(doc, "priced.csv", data))
+    at.session_state["pending_project"] = dict(
+        config=loaded.config, log_bytes=payload, log_name=lname,
+        log_source="upload", csv_columns=loaded.log.csv_columns)
+    # The Open window's choice: the next run draws the page with the log
+    # held aside (app.py, "Opening a log, in two steps"), then it is read.
+    at.session_state["_opening"] = lname
+    at.run()
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.session_state["saved_doc"]["config"]["overlay_nodes"] == [
+        "cost_median"]

@@ -88,10 +88,9 @@ def _translate_cost_model(model, mapping) -> Any:
     they are) stay."""
     if not model or mapping is None or len(mapping) == 0:
         return model
-    table: Dict[str, Dict[str, str]] = {}
-    for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
-            index=False):
-        table.setdefault(col, {})[str(o)] = str(p)
+    from pm4py_ucm.util.privacy import pseudonym_lookup
+    from pm4py_ucm.util.names import name_key
+    table = pseudonym_lookup(mapping)
     cols = {"role": model.get("role_column") or "org:role",
             "resource": model.get("resource_column") or "org:resource"}
     out = dict(model)
@@ -99,8 +98,10 @@ def _translate_cost_model(model, mapping) -> Any:
     for r in model.get("rows") or ():
         r = list(r)
         if r[0] in cols:
-            r[1] = table.get(cols[r[0]], {}).get(str(r[1]), r[1])
-        rows.append(r)
+            for alias in table.get(cols[r[0]], {}).get(name_key(r[1]), [r[1]]):
+                rows.append([r[0], alias, *r[2:]])
+        else:
+            rows.append(r)
     out["rows"] = rows
     if out.get("working_hours"):
         # The model's own copy of the calendar names people too.
@@ -168,7 +169,8 @@ def bundle_log(doc: ProjectDoc, log_df, mapping, original_log=None):
 
 
 def _limit_people(cfg, mapping, privacy):
-    """Discard rate/shift references without a target in protected columns."""
+    """Discard rate, shift and permission references without a target in
+    protected columns."""
     options = dict(privacy)
     protected = {col for col, action in options.get("attributes", ())
                  if action != "keep"}
@@ -176,10 +178,9 @@ def _limit_people(cfg, mapping, privacy):
         protected.add("org:resource")
     if options.get("roles", False):
         protected.add("org:role")
-    known = set()
-    if mapping is not None and len(mapping):
-        known = {(str(col), str(name)) for col, name in
-                 mapping[["column", "original"]].itertuples(index=False)}
+    from pm4py_ucm.util.privacy import pseudonym_lookup
+    from pm4py_ucm.util.names import name_key
+    known = pseudonym_lookup(mapping)
 
     dropped: List[int] = []
 
@@ -190,7 +191,7 @@ def _limit_people(cfg, mapping, privacy):
             if kind not in ("role", "resource"):
                 return True
             col = out.get(kind + "_column") or "org:" + kind
-            return col not in protected or (col, str(name)) in known
+            return col not in protected or name_key(name) in known.get(col, {})
         if out.get(key):
             kept = [r for r in out[key] if keep(r)]
             dropped.append(len(out[key]) - len(kept))
@@ -203,14 +204,42 @@ def _limit_people(cfg, mapping, privacy):
         cfg["business_calendar"] = limit(cfg["business_calendar"], "assign")
     if cfg.get("cost_model"):
         cfg["cost_model"] = limit(cfg["cost_model"], "rows")
+    if cfg.get("permissions"):
+        # The authorisation check's rows (#349), by the library's own rule
+        # (translate_permissions): a row naming someone a protected column
+        # does not hold is left out, its activity stays checked, and the
+        # permissions say how many rows went, for the recipient.
+        from pm4py_ucm.algo.authorisation import Permissions
+        from pm4py_ucm.util.privacy import translate_permissions
+        perms = Permissions.coerce(cfg["permissions"])
+        gone: List = []
+        if mapping is not None:
+            mapping = mapping.copy()
+            mapping.attrs = dict(getattr(mapping, "attrs", None) or {})
+            mapping.attrs["protected"] = sorted(protected)
+            translate_permissions(perms.to_dict(), mapping, left_out=gone)
+        else:
+            gone = [list(r) for r in perms.rows
+                    if "org:" + r[1] in protected]
+        drop = {tuple(r[:3]) for r in gone}
+        kept = Permissions(
+            rows=[r for r in perms.rows if tuple(r[:3]) not in drop],
+            checked=perms.activities(),
+            left_out=perms.left_out + len(gone))
+        dropped.append(len(gone))
+        cfg["permissions"] = kept.to_dict()
+        cfg["_permissions_left_out"] = [list(r) for r in gone]
     return sum(dropped)
 
 
-def left_out(doc: ProjectDoc, mapping) -> Dict[str, int]:
+def left_out(doc: ProjectDoc, mapping) -> Dict[str, Any]:
     """What a protected bundle of ``doc`` does not carry, for the sender
     to be told before the download: the number of ``dashboards``, and the
-    number of rates and shift assignments (``people``) that name someone
-    the protected log does not hold.
+    number of rates, shift assignments and permissions (``people``) that
+    name someone the protected log does not hold; of them, the
+    ``permissions`` (rows) and ``uncovered`` (the activities left with no
+    permitted row, which the bundle still checks: every event of theirs
+    with a known role is a violation there).
 
     Dashboards are left out whole. Their filters and segments hold values
     typed against the original log (a performer's name, a case id): kept
@@ -223,7 +252,18 @@ def left_out(doc: ProjectDoc, mapping) -> Dict[str, int]:
     people = _limit_people(cfg, mapping, privacy) if privacy else 0
     registry = (doc.dashboards or {}).get("registry") or {}
     boards = registry.get("dashboards") or ()
-    return {"dashboards": len(boards), "people": int(people)}
+    gone = cfg.get("_permissions_left_out") or []
+    uncovered: List[str] = []
+    if gone:
+        from pm4py_ucm.algo.authorisation import Permissions
+        before = Permissions.coerce(doc.config.get("permissions"))
+        after = Permissions.coerce(cfg.get("permissions"))
+        had = {a for a, *_ in before.grants()}
+        has = {a for a, *_ in after.grants()}
+        uncovered = [a for a in before.activities()
+                     if a in had and a not in has]
+    return {"dashboards": len(boards), "people": int(people),
+            "permissions": len(gone), "uncovered": uncovered}
 
 
 def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
@@ -259,6 +299,7 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
     privacy = privacy_of(cfg.get("filter_spec"))
     if privacy:
         _limit_people(cfg, mapping, privacy)
+    cfg.pop("_permissions_left_out", None)
     if "filter_spec" in cfg:
         cfg["filter_spec"] = strip_privacy(cfg["filter_spec"])
     if "csv_columns" in cfg:
@@ -269,6 +310,11 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
     if cfg.get("cost_model"):
         cfg["cost_model"] = _translate_cost_model(
             cfg["cost_model"], mapping)
+    if cfg.get("permissions"):
+        # Permissions name real roles and people too (#349).
+        from pm4py_ucm.util.privacy import translate_permissions
+        cfg["permissions"] = translate_permissions(cfg["permissions"],
+                                                   mapping)
     if cfg.get("business_calendar"):
         # Calendars per role and resource name real people too (#175).
         from pm4py_ucm.util.privacy import translate_calendar

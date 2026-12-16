@@ -194,6 +194,7 @@ def _dataframe_values(log, attr_priority: Iterable[str], activity_key: str):
     attribute in priority order wins; values are stringified. Events
     with a missing activity are dropped.
     """
+    from pm4py_ucm.util.names import performer_present
     import pandas as pd
 
     if activity_key not in log.columns:
@@ -207,7 +208,7 @@ def _dataframe_values(log, attr_priority: Iterable[str], activity_key: str):
     unset = pd.Series(True, index=log.index)
     for col in present:
         s = log[col]
-        is_set = unset & s.notna() & (s.astype(str) != "")
+        is_set = unset & performer_present(s)
         resolved[is_set] = s[is_set]
         unset &= ~is_set
 
@@ -237,18 +238,12 @@ def _dataframe_buckets(
 
 def _first_set(ev: Any, attrs: Iterable[str]) -> Optional[str]:
     """Return the first attribute in ``attrs`` set on ``ev``, or None."""
+    from pm4py_ucm.util.names import name_key
     for attr in attrs:
         try:
             v = ev.get(attr) if hasattr(ev, "get") else None
         except Exception:
             v = None
-        if v is not None and v != "" and (isinstance(v, str) or not _is_nan(v)):
+        if name_key(v) is not None:
             return str(v)
     return None
-
-
-def _is_nan(v: Any) -> bool:
-    try:
-        return v != v   # NaN is the only value that is not equal to itself
-    except Exception:
-        return False

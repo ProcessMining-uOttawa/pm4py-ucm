@@ -76,6 +76,12 @@ disposition = "deferred"
 reason = "The claims sample has no overlapping activities; it needs an interval log that has, and metrics.md explains the rule."
 
 [[capability]]
+id = "data_quality"
+title = "Read what reading a log left out or changed"
+disposition = "notebook"
+topics = ["opening"]
+
+[[capability]]
 id = "rename"
 title = "Rename and merge activities"
 sources = ["rule:rename"]
@@ -260,6 +266,13 @@ title = "Read each performer's profile"
 sources = ["rule:profile", "view:Organisation/profile"]
 disposition = "web"
 topics = ["performers"]
+
+[[capability]]
+id = "authorisation"
+title = "Check who may do what against who did it"
+sources = ["view:Organisation/authorisation"]
+disposition = "notebook"
+topics = ["authorisation"]
 
 [[capability]]
 id = "performer-highlight"
@@ -448,3 +461,9 @@ title = "Set the map's height"
 sources = ["view:Model/notation"]
 disposition = "none"
 reason = "A layout setting."
+
+[[capability]]
+id = "share-completion"
+title = "Share a completed tutorial on LinkedIn or Bluesky"
+disposition = "documentation"
+doc = "docs/tutorial.md"

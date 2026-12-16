@@ -999,16 +999,10 @@ class TestOneCaseDuration:
                     == pytest.approx(shared.to_numpy(), abs=1.0))
             assert family["mean"] == pytest.approx(shared.mean())
 
-    def test_claims_sample_agrees(self):
+    def test_claims_sample_agrees(self, claims_xes):
         """The bundled interval log the difference was measured on."""
         pm4py = pytest.importorskip("pm4py")
-        from pathlib import Path
-
-        path = (Path(__file__).resolve().parent.parent
-                / "demo" / "ClaimsPaymentLog.xes")
-        if not path.is_file():
-            pytest.skip("demo/ClaimsPaymentLog.xes is not present")
-        df = pm4py.read_xes(str(path))
+        df = pm4py.read_xes(str(claims_xes))
         shared, advisor, dash, family = self._three(df)
         day = 86400.0
         assert family["mean"] / day == pytest.approx(15.07, abs=0.005)

@@ -375,18 +375,22 @@ def _as_dataframe(log):
     return pm4py.convert_to_dataframe(log)
 
 
-def _resolve_attributes(resource_attribute) -> Tuple[str, ...]:
+def _resolve_attributes(resource_attribute, columns=None) -> Tuple[str, ...]:
+    """The performer attributes, in order. A string is split on commas, as
+    the app's performer setting, so ``Assigned To`` is one column; a part
+    with spaces that is no column of the log is a whitespace-separated
+    list (:func:`pm4py_ucm.util.names.attribute_names`)."""
     if resource_attribute is None or resource_attribute is True:
         return tuple(DEFAULT_RESOURCE_PRIORITY)
-    if isinstance(resource_attribute, str):
-        parts = [a.strip() for a in resource_attribute.replace(",", " ").split()]
-        return tuple(parts) if parts else tuple(DEFAULT_RESOURCE_PRIORITY)
-    return tuple(str(a) for a in resource_attribute)
+    from ..util.names import attribute_names
+    parts = attribute_names(resource_attribute, columns)
+    return tuple(parts) if parts else tuple(DEFAULT_RESOURCE_PRIORITY)
 
 
 def _resolve_performers(frame, attributes: Sequence[str]):
     """Each event's performer: the first of ``attributes`` (present in
     ``frame``) that is set and non-empty, as a string; else ``None``."""
+    from pm4py_ucm.util.names import performer_present
     import pandas as pd
 
     resolved = pd.Series(None, index=frame.index, dtype=object)
@@ -395,7 +399,7 @@ def _resolve_performers(frame, attributes: Sequence[str]):
         if col not in frame.columns:
             continue
         s = frame[col]
-        is_set = unset & s.notna() & (s.astype(str) != "")
+        is_set = unset & performer_present(s)
         resolved[is_set] = s[is_set].astype(str)
         unset &= ~is_set
     return resolved
@@ -502,10 +506,11 @@ def discover_handover(
         A pandas DataFrame in PM4Py's column convention, or a pm4py
         ``EventLog``.
     resource_attribute
-        The event attribute naming the performer: a name, a
-        comma-separated or whitespace-separated list of names tried in
-        order, or a list. ``None`` tries ``org:resource``, ``org:role``,
-        ``org:group`` — the UCM's own order, so the network's performers
+        The event attribute naming the performer: a name (spaces
+        allowed: ``"Assigned To"``), a comma-separated list of names tried
+        in order (a whitespace-separated one still reads when its names
+        are columns of the log), or a list. ``None`` tries
+        ``org:resource``, ``org:role``, ``org:group`` — the UCM's own order, so the network's performers
         are the model's components.
     tree
         The process tree the model was mined from. Required for
@@ -534,7 +539,7 @@ def discover_handover(
     import statistics
 
     df = _as_dataframe(log)
-    attributes = _resolve_attributes(resource_attribute)
+    attributes = _resolve_attributes(resource_attribute, df.columns)
     from ..util.timing import calendar_from
     calendar = calendar_from(calendar)
     cases, interval = _case_events(

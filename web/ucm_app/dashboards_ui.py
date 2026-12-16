@@ -21,6 +21,7 @@ import streamlit as st
 
 from pm4py_ucm.algo.discovery.variants import clustering as _clustering_mod
 
+from ucm_app import filterwin as _fw
 from ucm_app import filterwin_ui as _filterui
 from ucm_app.hosting import _CACHE_TTL
 from ucm_app.inputs import OpenLog
@@ -239,7 +240,8 @@ def _dashboard_html_cached(_table, specs_json: str, name: str,
                            filter_spec: Tuple = (),
                            suggestions_json: str = "[]",
                            behaviour_noise: Optional[Tuple] = None,
-                           handover_svg: str = "") -> str:
+                           handover_svg: str = "",
+                           definition_scope: str = "") -> str:
     """The dashboard artifact.
 
     ``_table`` is underscore-prefixed so Streamlit does not try to hash a
@@ -290,6 +292,8 @@ def _dashboard_html_cached(_table, specs_json: str, name: str,
         handover_svg=handover_svg or None,
         # Dashboards the page offers behind its Suggest button.
         suggestions=_json.loads(suggestions_json),
+        # The mark of protected data, checked by Load definition (#353).
+        definition_scope=definition_scope or None,
     )
 
 
@@ -451,6 +455,10 @@ def _dashboards_view(inputs: "Inputs"):
         # The behavioural variants are relative to the pruned tree.
         (_bv_noise, prune_spec),
         handover_svg=_ho_dash_svg,
+        # Under the privacy step, the page's definitions carry this mark
+        # and it loads only those carrying the same one (#353).
+        definition_scope=(_fw.definition_scope(dashboards_key)
+                          if dashboards_key != file_hash else ""),
     )
 
     # A pin carries a fresh id per click, so it must not reach the cache

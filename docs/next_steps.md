@@ -1,5 +1,7 @@
 # 🧭 Next steps (#194)
 
+![The Next steps window on the claims sample: the journey's stages, and four suggestions, each with the number from the log behind it and a button](../web/PM4Py-UCM-NextSteps.png)
+
 An amber **Next steps** button, the view bar's **Guide** group (under the
 two view dropdowns on a narrow window), opens a window that suggests what
 to try next:
@@ -130,9 +132,9 @@ Generated from `RULES` (`python tools/guide_journey_ucm.py --docs` prints this t
 |---|---|---|---|---|
 | Open | Open a log | no log open | Open… |  |
 | Open | Map the table's columns | table log, columns not mapped | Open… |  |
-| Prepare | Keep complete cases | 1-30% of cases start or end rarely | Filter the log… › Cleaning |  |
-| Prepare | Collapse repeated events | an activity repeats in a row | Filter the log… › Cleaning | Model |
-| Prepare | Merge near-duplicate activities | near-duplicate activity names | Rename activities… | Filter the log… |
+| Prepare | Keep complete cases | 1-30% of cases start or end rarely | Filter the log… › Cleaning | Data quality |
+| Prepare | Collapse repeated events | an activity repeats in a row | Filter the log… › Cleaning | Model, Data quality |
+| Prepare | Merge near-duplicate activities | near-duplicate activity names | Rename activities… | Filter the log…, Data quality |
 | Prepare | Focus on the main activities | more than 30 activities | Filter the log… › Activities | Model |
 | Prepare | Keep the main variants | variants > 20% of cases | Filter the log… › Variants | Scenarios |
 | Prepare | Look at one period | the log spans more than 18 months | Filter the log… › Time window | Dashboards |

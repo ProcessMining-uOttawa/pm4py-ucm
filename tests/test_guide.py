@@ -120,10 +120,11 @@ def test_every_context_is_a_real_view_or_window():
     view_names = {v.name for v in views.VIEWS}
     for r in g.RULES:
         for c in g.contexts(r):
-            assert c in view_names or c in g.WINDOWS, (r.id, c)
+            assert c in view_names or c in g.WINDOWS or c in g.PANELS, (
+                r.id, c)
     # Every view and every complex window has cards of its own.
     for ctx in sorted(view_names) + ["filter", "overlay", "split", "decomp",
-                                      "cols", "save"]:
+                                      "cols", "save", *g.PANELS]:
         assert any(ctx in g.contexts(r) for r in g.RULES), ctx
 
 

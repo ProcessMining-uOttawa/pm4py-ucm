@@ -42,31 +42,13 @@ def _coerce_str_object(df):
 def _parse_stamps(raw, dayfirst=False):
     """Parse a text timestamp column to UTC datetimes; NaT where unreadable.
 
-    ISO-8601 values go through pandas' strict ISO parser first. Only what
-    that leaves unread is handed to the per-element ``mixed`` parser with
-    ``dayfirst``. The split matters: dateutil applies ``dayfirst`` to
-    ``2024-06-03`` too and returns 6 March, so a day-first log with ISO
-    stamps in it would be silently scrambled if everything went the
-    ``mixed`` way.
+    ISO-8601 values go through pandas' strict ISO parser first, and only
+    what that leaves unread through the ``mixed`` parser with ``dayfirst``
+    (dateutil would apply day-first to ``2024-06-03`` too). The policy is
+    :mod:`pm4py_ucm.util.timestamps`, shared with the exported pipeline.
     """
-    text = raw.astype(str).str.strip()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        try:
-            out = pd.to_datetime(text, format="ISO8601", errors="coerce", utc=True)
-        except (TypeError, ValueError):
-            out = pd.Series(pd.NaT, index=text.index, dtype="datetime64[ns, UTC]")
-        rest = out.isna() & raw.notna()
-        if rest.any():
-            try:
-                more = pd.to_datetime(text[rest], format="mixed", errors="coerce",
-                                      utc=True, dayfirst=dayfirst)
-            except (TypeError, ValueError):
-                more = pd.to_datetime(text[rest], errors="coerce", utc=True,
-                                      dayfirst=dayfirst)
-            out = out.astype(more.dtype) if out.dtype != more.dtype else out
-            out[rest] = more
-    return out
+    from pm4py_ucm.util.timestamps import _text
+    return _text(raw, dayfirst)
 
 
 def _format_csv_df(df, case_col, activity_col, ts_col, role_col, resource_col,
@@ -122,10 +104,16 @@ def _format_csv_df(df, case_col, activity_col, ts_col, role_col, resource_col,
         # rows through its sort and through the rows it drops.
         df = _with_start_timestamp(df, start_col, ts_col,
                                    (case_col, activity_col), dayfirst)
-    if dayfirst and ts_col in df.columns and \
-            not pd.api.types.is_datetime64_any_dtype(df[ts_col]):
+    if ts_col in df.columns and \
+            not pd.api.types.is_datetime64_any_dtype(df[ts_col]) and \
+            (dayfirst or pd.api.types.is_numeric_dtype(df[ts_col])):
+        # Day-first text, or an Excel serial / epoch column, which
+        # format_dataframe would leave as numbers: read here, by the
+        # shared policy (day-first touches ambiguous text only), refusing
+        # a column where hardly anything reads as a date.
+        from pm4py_ucm.util.timestamps import read_timestamps
         df = df.copy()
-        df[ts_col] = _parse_stamps(df[ts_col], dayfirst=True)
+        df[ts_col] = read_timestamps(df[ts_col], dayfirst, ts_col)
     # Defined here, not at module level: tests rebuild the loader from
     # slices of the app's source cut between two def names.
     def _format_keeping_ids(df, case_col, activity_col, ts_col, ids=()):
@@ -188,9 +176,6 @@ _CANONICAL = ("case:concept:name", "concept:name", "time:timestamp",
 
 
 _START_KEY = "start_timestamp"
-#: Below this a numeric stamp is an Excel serial day count, not an epoch.
-#: 300000 days is the year 2721; epoch seconds that small are January 1970.
-_EXCEL_SERIAL_MAX = 3e5
 _TABLE_LABELS = {"csv": "CSV", "xlsx": "Excel workbook", "parquet": "Parquet"}
 
 
@@ -211,18 +196,11 @@ def _with_start_timestamp(df, start_col, ts_col, keep, dayfirst=False):
             f"The column mapped as start timestamp, `{start_col}`, is not "
             "in the file.")
     raw = df[start_col]
-    parsed = (raw if pd.api.types.is_datetime64_any_dtype(raw)
-              else _stamps_from_column(raw, dayfirst))
-    n_present = int(raw.notna().sum())
-    n_parsed = int(parsed.notna().sum()) if parsed is not None else 0
-    if n_parsed == 0 or n_parsed < 0.5 * n_present:
-        sample = ", ".join(repr(v) for v in raw.dropna().astype(str).head(3))
-        raise ValueError(
-            f"The column mapped as start timestamp, `{start_col}`, does not "
-            f"contain dates or times (first values: {sample or 'empty'}). "
-            "Choose the column that holds each event's start in the "
-            "column mapping, or set it to (none), and apply the mapping "
-            "again.")
+    if pd.api.types.is_datetime64_any_dtype(raw):
+        parsed = raw
+    else:
+        from pm4py_ucm.util.timestamps import read_timestamps
+        parsed = read_timestamps(raw, dayfirst, start_col, "start timestamp")
     df = df.copy()
     if start_col != _START_KEY and start_col not in keep:
         del df[start_col]
@@ -252,31 +230,12 @@ def _check_start_timestamp(df, start_col, ts_col):
 def _stamps_from_column(raw, dayfirst=False):
     """Parse a raw column as timestamps, or ``None`` when it cannot be tried.
 
-    Text goes through :func:`_parse_stamps`; numbers are read as epochs,
-    the unit guessed from the magnitude.
+    Text goes through :func:`_parse_stamps`; numbers are Excel serials or
+    epochs, the unit guessed from the magnitude, whatever ``dayfirst`` says
+    (:func:`pm4py_ucm.util.timestamps.parse_timestamps`).
     """
-    if pd.api.types.is_numeric_dtype(raw):
-        try:
-            peak = float(pd.to_numeric(raw, errors="coerce").abs().max())
-        except (TypeError, ValueError):
-            peak = float("nan")
-        if peak != peak:  # NaN
-            return None
-        try:
-            if peak < _EXCEL_SERIAL_MAX:
-                # Excel stores a date as days since 1899-12-30 (45000 is
-                # 2023); an epoch that small would be January 1970.
-                return pd.to_datetime(raw, unit="D", origin="1899-12-30",
-                                      utc=True, errors="coerce")
-            unit = ("s" if peak < 1e11 else "ms" if peak < 1e14
-                    else "us" if peak < 1e17 else "ns")
-            return pd.to_datetime(raw, unit=unit, utc=True, errors="coerce")
-        except (TypeError, ValueError, OverflowError):
-            return None
-    try:
-        return _parse_stamps(raw, dayfirst=dayfirst)
-    except (TypeError, ValueError):
-        return None
+    from pm4py_ucm.util.timestamps import parse_timestamps
+    return parse_timestamps(raw, dayfirst)
 
 
 def _ensure_datetime_timestamp(df, ts_col, dayfirst=False):
@@ -302,26 +261,17 @@ def _ensure_datetime_timestamp(df, ts_col, dayfirst=False):
     ts_key = "time:timestamp"
     if ts_key not in df.columns or pd.api.types.is_datetime64_any_dtype(df[ts_key]):
         return df
-    raw = df[ts_key]
-    parsed = _stamps_from_column(raw, dayfirst)
     # Accept only when most of the present values read as dates: a free-text
     # column with the odd date in it is a wrong mapping, not a timestamp.
-    n_present = int(raw.notna().sum())
-    n_parsed = int(parsed.notna().sum()) if parsed is not None else 0
-    if n_parsed == 0 or n_parsed < 0.5 * n_present:
-        sample = ", ".join(repr(v) for v in raw.dropna().astype(str).head(3))
-        raise ValueError(
-            f"The column mapped as timestamp, `{ts_col}`, does not contain "
-            f"dates or times (first values: {sample or 'empty'}). Choose the "
-            "column that holds each event's date/time in the column mapping "
-            "and apply the mapping again."
-        )
+    from pm4py_ucm.util.timestamps import read_timestamps
+    parsed = read_timestamps(df[ts_key], dayfirst, ts_col)
     df = df.copy()
     df[ts_key] = parsed
     return df[df[ts_key].notna()]
 
 
-def _read_log_for_scenarios(log_bytes: bytes, log_kind: str, csv_columns):
+def _read_log_for_scenarios(log_bytes: bytes, log_kind: str, csv_columns,
+                            profile=None):
     """Materialise the log as a DataFrame / EventLog, without mining.
 
     The log-loading branch of :func:`_log_and_tree` minus the tree step,
@@ -329,6 +279,11 @@ def _read_log_for_scenarios(log_bytes: bytes, log_kind: str, csv_columns):
     partitioner's :func:`_load_log_df`. The model and scenarios paths take
     their log (and tree) from the cached :func:`_log_and_tree` instead.
     (Name kept for history; it is no longer scenarios-specific.)
+
+    ``profile``, a list, receives the raw table's
+    :class:`~pm4py_ucm.util.data_quality.TableProfile`, taken before the
+    table is formatted (which changes it): the data-quality report (#348)
+    compares it with the log as read.
     """
     if log_kind in _TABLE_KINDS:
         case_col, activity_col, ts_col, role_col, resource_col = csv_columns[:5]
@@ -337,6 +292,11 @@ def _read_log_for_scenarios(log_bytes: bytes, log_kind: str, csv_columns):
                                text_cols=(case_col,),
                                label_cols=(activity_col, role_col,
                                            resource_col))
+        if profile is not None:
+            from pm4py_ucm.util.data_quality import profile_table
+            profile.append(profile_table(
+                df, case_col, activity_col, ts_col, role_col, resource_col,
+                _csv_start_col(csv_columns), dayfirst))
         return _format_csv_df(
             df, case_col, activity_col, ts_col, role_col, resource_col,
             dayfirst, _csv_start_col(csv_columns))

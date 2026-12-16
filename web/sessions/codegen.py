@@ -134,20 +134,21 @@ def _format_keeping_ids(df, case_col, activity_col, ts_col, ids=()):
     return df
 
 
-def _numeric_stamps(raw):
-    """A numeric column as timestamps: Excel serial days below 300000
-    (the app's rule), else an epoch with the unit guessed from its size."""
-    peak = float(pd.to_numeric(raw, errors="coerce").abs().max())
-    if peak < 3e5:
-        return pd.to_datetime(raw, unit="D", origin="1899-12-30", utc=True,
-                              errors="coerce")
-    unit = ("s" if peak < 1e11 else "ms" if peak < 1e14
-            else "us" if peak < 1e17 else "ns")
-    return pd.to_datetime(raw, unit=unit, utc=True, errors="coerce")
+def _reported(log, report, profile=None):
+    """``log``, with the data-quality notes of its reading added to
+    ``report`` (a list) when one is given: what the reader left out or
+    changed, and what the log holds (the web app's *Data quality*)."""
+    if report is not None:
+        df = (log if isinstance(log, pd.DataFrame)
+              else pm4py.convert_to_dataframe(log))
+        report.extend(pm4py_ucm.data_quality_report(
+            df, profile, RESOURCE_ATTRIBUTE or None))
+    return log
 
 
-def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
-    """Read the event log as a pm4py DataFrame (mirrors the web app loader)."""
+def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS, report=None):
+    """Read the event log as a pm4py DataFrame (mirrors the web app loader).
+    ``report``, a list, receives the data-quality notes of the reading."""
     log_path = str(log_path)
     if kind in TABLE_KINDS:
         if not csv_columns:
@@ -185,39 +186,37 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
         else:
             df = _read_table(log_path, kind, sheet, case_col,
                              (activity_col, role_col, resource_col))
-        def _stamps(raw):
-            if pd.api.types.is_datetime64_any_dtype(raw):
-                return pd.to_datetime(raw, utc=True, errors="coerce")
-            if pd.api.types.is_numeric_dtype(raw):
-                return _numeric_stamps(raw)
-            # ISO stamps first (dateutil would apply day-first to those
-            # too and return 6 March for 2024-06-03), then the rest.
-            text = raw.astype(str).str.strip()
-            stamps = pd.to_datetime(text, format="ISO8601", errors="coerce", utc=True)
-            rest = stamps.isna() & raw.notna()
-            if rest.any():
-                stamps[rest] = pd.to_datetime(text[rest], format="mixed",
-                                              errors="coerce", utc=True,
-                                              dayfirst=dayfirst)
-            return stamps
+        # The raw table's profile, before it is changed: the rows the
+        # reading leaves out and the values it changes are counted on it.
+        # Taken only when the caller asks for the report.
+        profile = (pm4py_ucm.profile_table(
+            df, case_col, activity_col, ts_col, role_col, resource_col,
+            start_col, dayfirst) if report is not None else None)
+        # Timestamps are read by the web app's policy, shared with it:
+        # numbers are Excel serials or epochs, text is ISO-8601 first and
+        # then day-first or month-first, and a column where fewer than half
+        # of the values read as dates is refused, not quietly cut down.
+        from pm4py_ucm.util.timestamps import read_timestamps
 
         # The start timestamp makes this an interval log: parsed like the
         # completion and written to the column the engines read. The mapping
         # is authoritative, so an unmapped start_timestamp column is dropped.
         starts = None
         if start_col:
-            starts = _stamps(df[start_col])
+            starts = read_timestamps(df[start_col], dayfirst, start_col,
+                                     "start timestamp")
             if start_col not in (case_col, activity_col, role_col, resource_col):
                 del df[start_col]
         if "start_timestamp" in df.columns and ts_col != "start_timestamp":
             del df["start_timestamp"]
         if starts is not None:
             df["start_timestamp"] = starts
-        if ts_col in df.columns and (
+        if ts_col in df.columns and \
+                not pd.api.types.is_datetime64_any_dtype(df[ts_col]) and (
                 dayfirst or pd.api.types.is_numeric_dtype(df[ts_col])):
             # Day-first text, or an Excel serial / epoch column, which
             # pm4py's format_dataframe would leave as numbers.
-            df[ts_col] = _stamps(df[ts_col])
+            df[ts_col] = read_timestamps(df[ts_col], dayfirst, ts_col)
         # Map role/resource to org:role / org:resource BEFORE format_dataframe:
         # format_dataframe writes the canonical concept:name / case:concept:name
         # / time:timestamp by dropping any same-named column, so a source column
@@ -240,6 +239,13 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
             ts_col = renames.get(ts_col, ts_col)
         df = _format_keeping_ids(df, case_col, activity_col, ts_col,
                                  ("org:role", "org:resource"))
+        if not pd.api.types.is_datetime64_any_dtype(df["time:timestamp"]):
+            # pm4py leaves a column it cannot parse as text (time zones
+            # mixed, say): parse it here, as the app does, and leave out
+            # the rows whose time cannot be read.
+            df["time:timestamp"] = read_timestamps(df["time:timestamp"],
+                                                   dayfirst, ts_col)
+            df = df[df["time:timestamp"].notna()]
         # The mapped source columns were COPIED into the canonical ones
         # (pm4py.format_dataframe keeps its inputs). A copy of the case id
         # under its own name (Ticket) outlived the privacy step, which
@@ -267,7 +273,7 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
                 df["start_timestamp"] = df["start_timestamp"].dt.tz_localize(None)
             else:
                 df["start_timestamp"] = df["start_timestamp"].dt.tz_convert(done.dt.tz)
-        return _coerce_str_object(df)
+        return _reported(_coerce_str_object(df), report, profile)
     data = Path(log_path).read_bytes()
     if kind == "zip" or (len(data) >= 2 and data[:2] == b"PK"):
         import zipfile
@@ -288,8 +294,8 @@ def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS):
         with tempfile.TemporaryDirectory() as td:
             target = Path(td) / "log.xes"
             target.write_bytes(member)
-            return pm4py.read_xes(str(target))
-    return pm4py.read_xes(log_path)
+            return _reported(pm4py.read_xes(str(target)), report)
+    return _reported(pm4py.read_xes(log_path), report)
 
 
 def apply_rename(df, rename_map):
@@ -548,8 +554,9 @@ def cost_params():
 def resource_params():
     """Build the ``parameters`` resource keys the way the app does."""
     params = {}
-    attrs = [a.strip() for a in RESOURCE_ATTRIBUTE.replace(",", " ").split()
-             if a.strip()]
+    # Commas separate names: a column named with a space is one.
+    from pm4py_ucm.util.names import attribute_names
+    attrs = attribute_names(RESOURCE_ATTRIBUTE)
     if not attrs:
         params["resource_attribute"] = False
     elif len(attrs) == 1:
@@ -1373,6 +1380,31 @@ def _handover_fn() -> str:
     )
 
 
+_AUTHORISATION_FN = '''def run_authorisation(log):
+    """The authorisation check (#349), as the Organisation view shows it:
+    each event against PERMISSIONS (its role, or its resource, may perform
+    its activity). Writes authorisation_violations.csv (the violating
+    events) and authorisation_by_activity.csv. Returns the result, or None
+    without permissions. Behind the privacy step the permissions are
+    translated to the pseudonyms, as the log is: a permission naming
+    someone a protected column does not hold matches no one (its activity
+    stays checked), and its name is not written."""
+    perms = globals().get("PERMISSIONS")
+    if not perms or not (perms.get("rows") or perms.get("checked")):
+        print("[authorisation] skipped: no permissions")
+        return None
+    if globals().get("PRIVACY_MAPPING") is not None:
+        from pm4py_ucm.util.privacy import translate_permissions
+        perms = translate_permissions(perms, PRIVACY_MAPPING)
+    result = pm4py_ucm.check_authorisation(log, perms)
+    result.violations.to_csv(OUT_DIR / "authorisation_violations.csv",
+                             index=False)
+    result.by_activity.to_csv(OUT_DIR / "authorisation_by_activity.csv",
+                              index=False)
+    print("[authorisation] " + result.to_text())
+    return result'''
+
+
 def _run_fn(include_scenarios: bool, include_family: bool,
             include_dashboards: bool = False) -> str:
     body = [
@@ -1380,11 +1412,14 @@ def _run_fn(include_scenarios: bool, include_family: bool,
         '    """Load the log, apply the pre-mining transform, and reproduce '
         'every configured artifact into OUT_DIR."""',
         "    OUT_DIR.mkdir(parents=True, exist_ok=True)",
-        "    log = read_log(log_path)",
+        "    quality = []",
+        "    log = read_log(log_path, report=quality)",
+        "    print(pm4py_ucm.format_data_quality(quality))",
         "    log = apply_log_filters(log, FILTER_SPEC)",
         "    write_export_check(log)",
         "    ucm = run_model(log)",
         "    run_handover(log)",
+        "    run_authorisation(log)",
     ]
     if include_scenarios:
         # The simulation consumes the synthesized model AND the clustering
@@ -1491,6 +1526,7 @@ def _blocks(
         ("helpers", _HELPERS.rstrip("\n")),
         ("model", _model_fn()),
         ("handover", _handover_fn()),
+        ("authorisation", _AUTHORISATION_FN),
     ]
     if include_scenarios:
         blocks.append(("scenarios", _scenarios_fn()))
@@ -1635,9 +1671,11 @@ def generate_notebook(
         _nb_md("## 1 · Load the event log"),
         _nb_code(
             "OUT_DIR.mkdir(parents=True, exist_ok=True)\n"
-            "log = read_log(DEFAULT_LOG)\n"
+            "quality = []\n"
+            "log = read_log(DEFAULT_LOG, report=quality)\n"
             "print(f\"Loaded {log['case:concept:name'].nunique():,} cases, \"\n"
             "      f\"{len(log):,} events.\")\n"
+            "print(pm4py_ucm.format_data_quality(quality))\n"
             "log.head()"),
         _nb_md("## 2 · Apply the pre-mining transform\n\nActivity renaming and "
                "the log filters, exactly as configured (a no-op when the "
@@ -1667,6 +1705,15 @@ def generate_notebook(
         _nb_code(_handover_fn() + "\n\nhandover = run_handover(log)"),
         _nb_md("The network — hover a performer or an edge for its numbers:"),
         _nb_code('preview("handover")'),
+        _nb_md("## 3c · Authorisation check\n\nEach event against the "
+               "permissions the session set (who may perform each "
+               "activity). Writes `authorisation_violations.csv` and "
+               "`authorisation_by_activity.csv`; skipped without "
+               "permissions."),
+        _nb_code(_AUTHORISATION_FN
+                 + "\n\nauthorisation = run_authorisation(log)\n"
+                   "authorisation.by_activity if authorisation is not None "
+                   "else None"),
     ]
     if include_scenarios:
         cells += [

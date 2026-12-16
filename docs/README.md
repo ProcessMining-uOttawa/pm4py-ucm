@@ -41,9 +41,15 @@ reading. Each says which it is under its title.
 | how the app turns a session into a Python script or notebook | [`code_export.md`](code_export.md) |
 | how to share a log or project without its case IDs and people's names | [`privacy.md`](privacy.md) |
 | what to provide yourself when you install the app for a team | [`deployment.md`](deployment.md) |
+| what reading a log left out or changed, and the notes of the Data quality expander | [`data_quality.md`](data_quality.md) |
 | what 🧭 Next steps suggests, and how to change its rules | [`next_steps.md`](next_steps.md) |
 | the in-app tutorial: its missions, the progress file and the activity log | [`tutorial.md`](tutorial.md) |
 | which missions and notebook exercises teach one topic, and how to keep them in step | [`curriculum.md`](curriculum.md) |
+| how to add a mission, a notebook exercise, a capability, a Next steps card or a tip, or regenerate the screenshots | [`maintaining.md`](maintaining.md) |
+| what each screenshot shows, where it is used, how to regenerate it | [`screenshots.md`](screenshots.md) |
+| what the web app keeps in the session, key by key | [`session_keys.md`](session_keys.md) |
+| how the app is tested in Chromium, Firefox, WebKit and Safari | [`browser_testing.md`](browser_testing.md) |
+| how the test suite is organised and run | [`tests/README.md`](../tests/README.md) |
 | how the Python object model fits together | [the class diagram](#the-ucm-class-diagram) |
 | how the packages, the web app and the external systems fit together, and where the design drifts | [`architecture/`](architecture/index.html) |
 | what the project is for, who wants what, and how each feature helps or hurts those goals | [`goals/`](goals/index.html) |
@@ -58,8 +64,7 @@ reading. Each says which it is under its title.
 | [`metrics.md`](metrics.md) | Contract | Every activity, edge, process, replay and traversal metric, and the hand-over of work between performers: its definition, its denominator, the order of aggregation, and the semantics decisions (what counts as rework, how concurrency is treated, how a hand-off is counted along the model). | [`test_metric_validation.py`](../tests/test_metric_validation.py), with hand-computed expectations; [`test_handover.py`](../tests/test_handover.py) for §10 |
 | [`dashboards.md`](dashboards.md) | Contract | The per-case fact table, the metric catalog and the ƒ formula language, segmentation (including the Activity axis and behavioural variants), chart types and their guards, targets, and the widget spec a dashboard file is made of. | [`test_dashboards.py`](../tests/test_dashboards.py), including Python–JavaScript engine parity |
 | [`dashboard_suggestions.md`](dashboard_suggestions.md) | Design note + proposal | How whole dashboards are proposed from the log alone (tier 1, built), and the designs for having an external LLM write a dashboard definition (tier 2) and deriving one from a goal model (tier 3). | [`test_dashboard_suggestions.py`](../tests/test_dashboard_suggestions.py) for tier 1 |
-
-| [`handover_dashboard.md`](handover_dashboard.md) | Design note (built, unreleased) | The hand-over of work on a dashboard: the six per-case metrics and their columns, when the network is mined for the dashboards, the proposed Hand-over of work dashboard, and the `dashboard` target of a pin. | [`test_dashboards.py`](../tests/test_dashboards.py) (`TestHandoverColumns`) |
+| [`handover_dashboard.md`](handover_dashboard.md) | Design note (built in 0.9.5) | The hand-over of work on a dashboard: the six per-case metrics and their columns, when the network is mined for the dashboards, the proposed Hand-over of work dashboard, and the `dashboard` target of a pin. | [`test_dashboards.py`](../tests/test_dashboards.py) (`TestHandoverColumns`) |
 
 Notebook: [`dashboards_tutorial.ipynb`](../demo/dashboards_tutorial.ipynb).
 
@@ -71,7 +76,8 @@ Notebook: [`dashboards_tutorial.ipynb`](../demo/dashboards_tutorial.ipynb).
 | [`infrequent_paths.md`](infrequent_paths.md) | Design note (built in 0.9.4) | Removing the branches few cases take from the mined process tree, by a minimum number of cases and a minimum local share: what counts as a decision point, why parallel branches are only removed indirectly, the clean-up that makes forks and joins disappear, keeping or dropping the cases concerned, families and split models, and what the web app does with it. | [`test_pruning.py`](../tests/test_pruning.py) |
 | [`bpmn_export.md`](bpmn_export.md) | Design note (built in 0.8.5) | The UCM → BPMN 2.0 element mapping, components as one pool with nested lanes, how the layout is carried over, performance annotations, families, and the decisions taken (call activities, inclusive gateways, no task typing). | [`test_bpmn_export.py`](../tests/test_bpmn_export.py), against the OMG schema |
 | [`scenario_simulation.md`](scenario_simulation.md) | Design note (built in 0.8.0) | Running a UCM's scenarios the way jUCMNav does, highlighting what a scenario covers, comparing two scenarios, and exporting the log for the selected variants; the simulator's API, the decisions, and the measurements taken while it was built. | [`test_scenario_traversal.py`](../tests/test_scenario_traversal.py), [`test_scenario_coverage.py`](../tests/test_scenario_coverage.py) |
-| [`miner_performance.md`](miner_performance.md) | Measurements (2026-08-15) | What mining and replay cost across twelve logs, why there is no faster path that preserves the model, why `multi_processing=True` does not help, how to estimate a run before committing to it, and what the package and the app adopted from it. | [`test_complexity.py`](../tests/test_complexity.py), for the screening code only |
+| [`miner_performance.md`](miner_performance.md) | Measurements (2026-08-15) | What mining and replay cost across twelve logs, why there is no faster path that preserves the model, why `multi_processing=True` does not help, how to estimate a run before committing to it, and what the package and the app adopted from it. §7: timing a whole task with `tools/benchmark.py`. | [`test_complexity.py`](../tests/test_complexity.py), for the screening code only |
+| [`benchmark-reference.csv`](benchmark-reference.csv) | Measurements (2026-12-09, 0.10.0rc4) | The reference run of `tools/benchmark.py` on the maintainer's machine, for `--baseline`. | [`test_benchmark_tool.py`](../tests/test_benchmark_tool.py), for the tool only |
 
 Notebooks: [`pm4py_ucm_tutorial.ipynb`](../demo/pm4py_ucm_tutorial.ipynb),
 [`model_families_tutorial.ipynb`](../demo/model_families_tutorial.ipynb),
@@ -85,11 +91,15 @@ Notebooks: [`pm4py_ucm_tutorial.ipynb`](../demo/pm4py_ucm_tutorial.ipynb),
 | [`privacy.md`](privacy.md) | Guide (V7, #186) | Pseudonymising case IDs, resources, roles and attributes, and shifting dates, before sharing: what is numbered how, the order it applies in, what a bundle ships, why it is not anonymisation. | [`test_privacy.py`](../tests/test_privacy.py), [`test_privacy_leaks.py`](../tests/test_privacy_leaks.py) |
 | [`deployment.md`](deployment.md) | Guide (V7, #271) | Running the web app on a server of your own: what it does not provide (sign-in, separation between users, TLS, quotas, an audit log), what it keeps and where (the session, the shared cache, the browser), the settings an operator has (cache expiry, upload size), and what is the operator's to decide. | None: a statement of limits, checked by reading `web/ucm_app/hosting.py` and `.streamlit/config.toml` |
 | [`accessibility.md`](accessibility.md) | Audit and statement (V7) | The web app against WCAG 2.1 AA: what an axe-core scan and a keyboard pass found, what is ours and what is Streamlit's, a comparison with commercial tools, the first fixes, and a draft statement. | [`test_v7_smoke.py`](../tests/test_v7_smoke.py) (the rail's link) |
+| [`data_quality.md`](data_quality.md) | Guide (V7, #348) | The Data quality expander under the log's card and `pm4py_ucm.data_quality_report`: each note, what it counts, its remedy, and how the counts are taken while the log is read. | [`test_data_quality.py`](../tests/test_data_quality.py), [`test_v7_data_quality.py`](../tests/test_v7_data_quality.py) |
 | [`next_steps.md`](next_steps.md) | Guide (V7, #194) | The 🧭 Next steps window: the journey, the rule table (stages, conditions, evidence, actions), how to change order, wording, thresholds and granularity, and the journey drawn as a Use Case Map from the same table. | [`test_guide.py`](../tests/test_guide.py) |
-| [`tutorial.md`](tutorial.md) | Tutorial (V7, #293) | The in-app tutorial: missions and case files on the claims sample, the purple strip, My journey, the progress file, the summary and the activity log as an event log; how to add a mission. | [`test_tutorial.py`](../tests/test_tutorial.py) |
-| [`curriculum.md`](curriculum.md) | Guide (#307, #310) | The curriculum: topics that link the in-app missions and the notebook exercises, the register of capabilities with a teaching disposition each, the three kinds of check, and what to do when a mission, an exercise or a feature changes. |
-| [`curriculum_topics.md`](curriculum_topics.md) | Index (generated) | The topics with what teaches each, and the capabilities by how they are taught, those not taught yet included. Written by `python tools/curriculum.py --docs`. |
-| [`session_keys.md`](session_keys.md) | Reference (#305) | What the web app keeps in the session, key by key: owner, readers, lifetime, what resets it, and what each value is about. Grows with every extraction from the app script. |
+| [`tutorial.md`](tutorial.md) | Tutorial (V7, #293) | The in-app tutorial: missions and case files on the claims sample, the purple strip, My journey, the badges, the card and texts to share a completed tutorial, the progress file, the summary and the activity log as an event log; how the code is organised. | [`test_tutorial.py`](../tests/test_tutorial.py), [`test_tutorial_facts.py`](../tests/test_tutorial_facts.py), [`test_v7_tutorial.py`](../tests/test_v7_tutorial.py) |
+| [`curriculum.md`](curriculum.md) | Guide (#307, #310) | The curriculum: topics that link the in-app missions and the notebook exercises, the register of capabilities with a teaching disposition each, the shape of an exercise, the three kinds of check, and what to do when a mission, an exercise or a feature changes. | [`test_curriculum.py`](../tests/test_curriculum.py), [`test_notebook_coverage.py`](../tests/test_notebook_coverage.py) |
+| [`curriculum_topics.md`](curriculum_topics.md) | Index (generated) | The topics with what teaches each, and the capabilities by how they are taught, those not taught yet included. Written by `python tools/curriculum.py --docs`; never edited by hand. | [`test_curriculum.py`](../tests/test_curriculum.py) fails when it is stale |
+| [`maintaining.md`](maintaining.md) | Guide (0.10.0) | Step by step: adding a mission or a case file, a notebook exercise, a capability or a topic, a Next steps card or a tip; regenerating the screenshots; the share card's logo. | The tests each step names |
+| [`screenshots.md`](screenshots.md) | Guide (0.10.0) | What each screenshot in `web/PM4Py-UCM-*.png` shows, where it is used, and how to regenerate it with `tools/screenshots.py`. | None |
+| [`browser_testing.md`](browser_testing.md) | Guide (V7) | The browser journeys (`tests/browser`): what they do, how to run them locally, the CI jobs for Chromium, Firefox, WebKit and the real Safari, and the checks before a release. | The journeys themselves |
+| [`session_keys.md`](session_keys.md) | Reference (#305) | What the web app keeps in the session, key by key: owner, readers, lifetime, what resets it, and what each value is about; the families of keys (`cfg_*`, `_keep::`, `_draft::`, window requests). Checked against the code for 0.10.0. | None: kept up to date by the pull request that adds a key |
 | [`code_export.md`](code_export.md) | Design note (built in 0.7.3; the optional LLM comment pass is not) | Exporting a session as a runnable Python script or notebook: the registry → code mapping and the property that the script reproduces what the app showed. | [`test_sessions_codegen.py`](../tests/test_sessions_codegen.py) |
 
 Notebook: [`sessions_tutorial.ipynb`](../demo/sessions_tutorial.ipynb). The
@@ -109,10 +119,6 @@ files. GitHub shows their source in a tree view; read them from the
 published site (<https://processmining-uottawa.github.io/pm4py-ucm/architecture/>
 and <https://processmining-uottawa.github.io/pm4py-ucm/goals/>, rebuilt
 with the API reference on each push to `main`) or open the files locally.
-Until 0.10.0 reaches `main` those two addresses do not exist yet: the
-pages of the `next` branch are shown by a previewer, at
-<https://htmlpreview.github.io/?https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/next/docs/architecture/index.html> and
-<https://htmlpreview.github.io/?https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/next/docs/goals/index.html>.
 
 | Page | Source | What it covers | Held to by |
 |---|---|---|---|

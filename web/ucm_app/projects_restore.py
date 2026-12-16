@@ -61,6 +61,8 @@ def _apply_project_config(cfg, fh, csv_columns=None):
     ss = st.session_state
     # Restoring even the same bytes starts with the project's dashboards.
     ss.pop("pending_pin", None)
+    # A hand-over shown on the model is not part of a project (#350).
+    ss.pop("ho_on_model", None)
     # The restored project may define a different family on the same log.
     # Only show it after its own Cells tab has mined it.
     for key in ("family_result", "family_fp", "family_attrs_mined"):

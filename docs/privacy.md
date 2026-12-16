@@ -143,6 +143,17 @@ were saved from that same protected data; otherwise they are left out and
 the project's notes say so. A value you type yourself into a dashboard
 made on protected data (a title, a note) is of course written as typed.
 
+**A definition file belongs to its data too.** *Save definition* on
+protected data writes a mark of that data into the file (opaque: it names
+neither the file nor the privacy settings). *Load definition* applies a
+file only on the data it was made on: a definition saved on the original
+log, an older file without a mark, or one made under another privacy
+mapping or column mapping leaves the dashboard as it was and says why;
+so does a protected definition loaded on the original log. Build the
+dashboard again on the data in front of you. Without the privacy step,
+definitions stay portable from one log to another, as before. The mark
+guards against a mix-up; it proves nothing about who made the file.
+
 A **cost model and business calendar** in the bundle name the pseudonyms
 too: the rates, the calendars per role and resource, and the model's own
 copy of the calendar. When the step **shifts the dates**, the model's
@@ -153,6 +164,31 @@ changes, and the same event would cost something else. The recipient sees
 the rates, and the **Cost model…** window shows the shipped total; Apply
 without a change keeps those prices, and a change re-prices the shared log
 on its shifted dates (the window says so, with both totals).
+
+The **permissions** of the authorisation check name the pseudonyms the
+same way (roles too when the step hides them). On a protected column a
+name is translated **only through the mapping**, by its typed value (a
+numeric `42.0` is the person `42`): a permission for someone the
+protected log does not hold is left out, never written under its own name
+and never taken for a pseudonym (a real `Resource 1` would otherwise
+grant whoever got that pseudonym). Its activity **stays checked**, so the
+recipient's check can find more violations than the sender's: the Save
+window counts those rows (with the rates and shifts) and names the
+activities left with no one permitted, and the shipped permissions carry
+the count (`left_out`), which the recipient's *Authorisation* tab and
+window state. The Organisation tab and the exported pipeline follow the
+same rule (`metrics.md` §12.4); the pipeline's
+`authorisation_by_activity.csv` lists only the pseudonyms. A role or
+resource column the privacy step is asked to hide counts as protected even
+when the log lacks it (another column mapping, say), so a permission
+naming someone in it is left out as well. A blank or space-only role or
+resource is a missing one: it gets no pseudonym, and its events are
+undetermined rather than violations.
+
+The typed value is known while the session holds the mapping. A mapping
+read back from its CSV file has only text, so a column holding both the
+number `42.0` and the text `"42.0"` reads both as the person `42`; the
+app never reads the file back, and a log read from CSV has only text.
 
 The **exported Python pipeline** is for whoever holds the original log: it
 reads that log and pseudonymises it itself, and it prices the events first,

@@ -19,7 +19,10 @@ from typing import Any, Callable, Mapping, NamedTuple, Optional, Tuple
 import pandas as pd
 import streamlit as st
 
+from pm4py_ucm.util.names import attribute_names as _attribute_names
+
 from ucm_app import costwin as _costwin
+from ucm_app import handover_model as _homodel
 from ucm_app.calwin import KEY as _CAL_KEY
 from ucm_app.constants import _DISPLAY_WIDTH_PX, _TABLE_KINDS
 from ucm_app.inputs import OpenLog
@@ -69,6 +72,9 @@ class Inputs(NamedTuple):
     overlay_heatmap_global: Any
     #: The heat-map a model is drawn with, read when the diagram is.
     model_heat: Callable[[], Mapping[str, Any]]
+    #: The Organisation view's hand-over network, read only when a
+    #: hand-over is to be shown on the model (#350).
+    handover: Callable[[], Any]
 
 
 def _model_view(inputs: "Inputs") -> None:
@@ -81,7 +87,7 @@ def _model_view(inputs: "Inputs") -> None:
      split_attribute, cost_columns, currency, clock, prune_spec,
      prune_spec_wanted, replay_enabled, decomposition_preset, notation,
      style, overlay_nodes, overlay_edges, overlay_heatmap,
-     overlay_heatmap_global, _model_heat_kwargs) = inputs
+     overlay_heatmap_global, _model_heat_kwargs, _handover) = inputs
     # Activities / cases / events read "selected / total" when a log filter
     # is active (so the effect of a filter is visible at a glance), and just
     # the count otherwise. Notation and decomposition are in the diagram
@@ -128,7 +134,7 @@ def _model_view(inputs: "Inputs") -> None:
     # The cost picture from the log's own cost columns: what each performer
     # (component) costs, beside the overlay's per-activity cost_* metrics.
     if cost_columns and resource_attribute.strip() and not split_attribute:
-        _cost_attr = (resource_attribute.replace(",", " ").split() or [""])[0]
+        _cost_attr = (_attribute_names(resource_attribute) or [""])[0]
         try:
             _cost_rows = _cost_by_performer(
                 log_bytes, log_kind, csv_columns, filter_spec, file_hash,
@@ -232,6 +238,12 @@ def _model_view(inputs: "Inputs") -> None:
     # the PNG so all three agree. Only drives anything when the checkbox is on
     # and the relevant overlay layer has a metric.
     _heat_kwargs = _model_heat_kwargs()
+    # One hand-over shown on the model (#350): its chip, and what the
+    # renderer highlights.
+    _ho_hl = _homodel.chip(_handover, mined["jucm"], split_attribute,
+                           _homodel.scope_of(inputs.log, resource_attribute))
+    _hl_kwargs = ({"highlight_pairs": _ho_hl[0], "highlight_title": _ho_hl[1]}
+                  if _ho_hl else {})
     _heat_tag = (
         f"h{int(bool(overlay_heatmap))}g{int(bool(overlay_heatmap_global))}"
         f"{_heat_kwargs['node_metric'] or ''}{_heat_kwargs['edge_metric'] or ''}"
@@ -239,7 +251,7 @@ def _model_view(inputs: "Inputs") -> None:
     try:
         with st.spinner(f"Rendering {notation} diagram..."):
             _svg = _render_svg_cached(mined["jucm"], style, currency=currency,
-                                      **_heat_kwargs)
+                                      **_heat_kwargs, **_hl_kwargs)
         _svg_err = None
     except Exception as _exc:
         _svg = None
@@ -253,7 +265,8 @@ def _model_view(inputs: "Inputs") -> None:
                            f"{mined['n_maps']} map"
                            f"{'s' if mined['n_maps'] != 1 else ''}"))
         _heat_caption = ""
-        if overlay_heatmap and (overlay_nodes or overlay_edges):
+        if overlay_heatmap and (overlay_nodes or overlay_edges) \
+                and not _ho_hl:
             _heat_bits = []
             if overlay_nodes:
                 _heat_bits.append(f"activities by **{overlay_nodes[0]}**")

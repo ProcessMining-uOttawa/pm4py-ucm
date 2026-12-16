@@ -15,6 +15,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 import streamlit as st
 
+from pm4py_ucm.util.names import attribute_names as _attribute_names
+
 
 import pm4py
 import pm4py_ucm
@@ -473,8 +475,8 @@ def _mine(
     )
 
     params: Dict[str, Any] = {"process_tree": tree}
-    attrs = [a.strip() for a in resource_attribute.replace(",", " ").split()
-             if a.strip()]
+    # Commas separate names; a column named with a space is one (#348).
+    attrs = _attribute_names(resource_attribute, getattr(log, "columns", None))
     if not attrs:
         params["resource_attribute"] = False
     elif len(attrs) == 1:
@@ -884,8 +886,8 @@ def _mine_split(
     df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
                           _file_hash)
     params: Dict[str, Any] = {}
-    attrs = [a.strip() for a in resource_attribute.replace(",", " ").split()
-             if a.strip()]
+    # Commas separate names; a column named with a space is one (#348).
+    attrs = _attribute_names(resource_attribute, df.columns)
     if not attrs:
         params["resource_attribute"] = False
     elif len(attrs) == 1:
@@ -1048,9 +1050,11 @@ def _render_svg_cached(jucm_bytes: bytes, style: str,
                        edge_metric: Optional[str] = None,
                        heatmap_global: bool = False,
                        currency: str = "",
-                       heat_palette: str = "standard") -> str:
+                       heat_palette: str = "standard",
+                       highlight_pairs: Tuple = (),
+                       highlight_title: str = "") -> str:
     """The model as one inline SVG string (cached per ``jucm`` + notation
-    + heat-map settings + currency label).
+    + heat-map settings + currency label + highlight).
 
     SVG zooms and pans crisply where a raster does not, and its text is
     selectable. Decomposed models stack their maps and hyperlink each
@@ -1059,6 +1063,10 @@ def _render_svg_cached(jucm_bytes: bytes, style: str,
     ``heatmap`` colours/thickens activities and edges by the first overlay
     metric, per diagram (``node_metric`` / ``edge_metric`` name the driving
     metrics — the overlay's ``perf_<metric>`` metadata must be present).
+
+    ``highlight_pairs`` (``((activity, activity), count)`` items, #350)
+    shows where one hand-over runs, the rest dimmed; it turns the heat-map
+    off (see :func:`pm4py_ucm.visualization.ucm.svg.model_to_svg`).
     """
     with tempfile.TemporaryDirectory() as td:
         jucm_path = Path(td) / "model.jucm"
@@ -1068,7 +1076,27 @@ def _render_svg_cached(jucm_bytes: bytes, style: str,
             ucm, style, heatmap=heatmap,
             node_metric=node_metric, edge_metric=edge_metric,
             heatmap_global=heatmap_global, currency=currency,
-            heat_palette=heat_palette)
+            heat_palette=heat_palette,
+            highlight_pairs=dict(highlight_pairs) or None,
+            highlight_title=highlight_title)
+
+
+@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
+def _pairs_on_model(jucm_bytes: bytes, pairs: Tuple) -> Dict[str, Any]:
+    """Where the activity pairs ``pairs`` (``((activity, activity),
+    count)`` items) run on the model (#350), for the Model view's chip:
+    the hand-offs placed and their edges, the hand-offs the picture
+    cannot show, the names of the maps they are on."""
+    from pm4py_ucm.algo.performance import pairs_on_model
+    with tempfile.TemporaryDirectory() as td:
+        jucm_path = Path(td) / "model.jucm"
+        jucm_path.write_bytes(jucm_bytes)
+        ucm = pm4py_ucm.read_ucm(str(jucm_path))
+    where = pairs_on_model(ucm, dict(pairs))
+    return {"count": where.count, "edges": len(where.placed),
+            "unplaced": sum(where.unplaced.values()),
+            "maps": [ucm.maps[i].name or f"Map{i}" for i in where.maps],
+            "n_maps": len(ucm.maps)}
 
 
 def _render_png(ucm, style: str, out_path: str,

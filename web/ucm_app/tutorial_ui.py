@@ -15,6 +15,7 @@ the session keys are listed in ``docs/tutorial.md``.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import hashlib
 import html
 import time
@@ -33,6 +34,7 @@ from ucm_app import views as _views
 from ucm_app.constants import _BRIDGES_INLINE
 from ucm_app.logio import _arg_fingerprint
 from ucm_app.mining import _handover_flag
+from ucm_app.ui import _embed_html
 
 
 class Host(NamedTuple):
@@ -607,6 +609,70 @@ def _tut_mission_button(m, s, host: "Host") -> None:
         st.rerun()
 
 
+def _tut_browser_tz() -> Optional[_dt.tzinfo]:
+    """The learner's time zone, as the browser gives it to Streamlit: its
+    name, else its offset now, else ``None`` (UTC)."""
+    try:
+        name = getattr(st.context, "timezone", None)
+        if name:
+            from zoneinfo import ZoneInfo
+            return ZoneInfo(str(name))
+    except Exception:
+        pass
+    try:
+        offset = getattr(st.context, "timezone_offset", None)
+        if offset is not None:
+            # The browser's getTimezoneOffset: minutes *behind* UTC.
+            return _dt.timezone(-_dt.timedelta(minutes=int(offset)))
+    except Exception:
+        pass
+    return None
+
+
+def _tut_share(s: Mapping[str, Any], host: "Host") -> None:
+    """Say on LinkedIn or Bluesky that the tutorial is completed (#346):
+    shown only when every mission of the catalogue is done. The app posts
+    nothing and sends nothing; it draws a card and builds two links."""
+    import pm4py_ucm
+    total = _tut.counts(s)[1]
+    with st.container(key="tut_share"):
+        st.markdown('<span class="pm-tut-k">Share that you completed the '
+                    "tutorial</span>", unsafe_allow_html=True)
+        card = _tut.share_card_svg(
+            s, getattr(pm4py_ucm, "__version__", ""),
+            _tut.completion_date(s, _tut_browser_tz()))
+        text = _tut.share_text(s, long=True)
+        links = _tut.share_links(_tut.share_text(s))
+        left, right = st.columns([3, 2])
+        with left:
+            host.picture(card, alt=f"A card for a post: PM4Py-UCM tutorial "
+                                   f"completed, {total} missions, with the "
+                                   "journey, the seven badges, the version, "
+                                   "the date and the two addresses.")
+            _embed_html(_tut.share_png_island(card), height=46)
+        with right:
+            st.caption("Neither site takes a picture from a link: download "
+                       "the image, then attach it to your post. Bluesky "
+                       "opens with a short text (its posts are 300 "
+                       "characters at most). LinkedIn takes only an "
+                       "address (the repository, which gives the better "
+                       "preview): paste the longer text below into the post. The app "
+                       "posts nothing, and the image carries no name.")
+            st.link_button("Share on Bluesky", links["bluesky"],
+                           key="tut_go_bluesky",
+                           icon=":material/open_in_new:", width="stretch",
+                           help="Opens Bluesky's own compose page in a new "
+                                "tab, with the text filled in.")
+            st.link_button("Share on LinkedIn", links["linkedin"],
+                           key="tut_go_linkedin",
+                           icon=":material/open_in_new:", width="stretch",
+                           help="Opens LinkedIn's own share page in a new "
+                                "tab, with the repository's address.")
+        st.caption("The text, for any other network (the button at its top "
+                   "right copies it):")
+        st.code(text, language=None, wrap_lines=True)
+
+
 # Closing the window runs the app again: what was loaded, reset or named
 # inside shows on the Tutorial button and reaches the browser's copy.
 @st.dialog("Tutorial", width="large", on_dismiss="rerun")
@@ -690,6 +756,8 @@ def _tut_dialog(host: "Host") -> None:
         got = [b[1] for b in _tut.BADGES if b[0] in _tut.earned(s)]
         host.picture(_tut.badges_svg(s, host.theme),
                alt="Badges. Earned: " + (", ".join(got) or "none yet") + ".")
+        if _tut.completed(s):
+            _tut_share(s, host)
         st.markdown('<span class="pm-tut-k">Keep and share your progress'
                     "</span>", unsafe_allow_html=True)
         st.caption("Progress is kept in this browser. A saved project "

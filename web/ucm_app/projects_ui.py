@@ -705,11 +705,29 @@ def _save_window(doc, dash_snapshot, _save_ctx):
                 # the cost model repeats the project's assignments.
                 _parts.append(
                     f"{_n} stored reference{'s' if _n != 1 else ''} (a "
-                    "rate or a shift assignment) to someone who is not in "
+                    "rate, a shift assignment or a permission) to someone "
+                    "who is not in "
                     "the log")
             if _parts:
                 st.caption(":material/visibility_off: Left out of this "
                            "bundle: " + "; ".join(_parts) + ".")
+            if _out.get("permissions"):
+                # The authorisation check keeps its coverage (#349): say
+                # what the recipient's check loses.
+                _np = _out["permissions"]
+                _bare = _out.get("uncovered") or []
+                _msg = (f"{_np} permission row{'s' if _np != 1 else ''} "
+                        f"{'name' if _np != 1 else 'names'} someone the "
+                        "protected log does not hold: left out, their "
+                        "activities stay checked, so the recipient's check "
+                        "can show more violations than yours")
+                if _bare:
+                    _msg += ("; with no one permitted at all: "
+                             + ", ".join(f"`{a}`" for a in _bare[:8])
+                             + (f" and {len(_bare) - 8} more"
+                                if len(_bare) > 8 else ""))
+                st.caption(":material/rule: " + _msg + ". The recipient "
+                           "is told how many rows went.")
             st.caption(
                 ":material/info: The privacy step protects the log this "
                 "bundle carries and the settings that name its people. It "

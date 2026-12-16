@@ -1,5 +1,7 @@
 """PM4Py-UCM web front-end — V6 (V5 plus cost screening before expensive
-work). **Not deployed:** ``streamlit_app.py`` still shims V5.
+work). **Deprecated** — superseded by V7 (``streamlit_app_v7.py``),
+which ``streamlit_app.py`` serves since 0.10.0. Kept runnable so older
+results stay reproducible; it gets no new features.
 
 V6 is V5 with one addition: the app tells you what a log will cost
 *before* it spends your time on it, and offers the only remedy that

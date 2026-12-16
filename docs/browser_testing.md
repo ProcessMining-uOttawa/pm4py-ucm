@@ -8,26 +8,38 @@ storage rules matter most.
 
 ## The journeys
 
-`tests/browser` drives the real app (started on a free local port) through
-two journeys:
+`tests/browser` drives the real app (started on a free local port) in
+three files:
 
-1. **The model viewer from the keyboard**: open the claims sample; the
-   model is an SVG with an accessible name, its region takes focus, `+`
-   enlarges it and `0` restores it.
-2. **Two projects through storage, a reload, an upload and a download**:
-   open project A (its dashboards reach `localStorage`), Save, reload the
-   page (they are still there), open project B on the same log, Save: the
-   downloaded settings carry B's dashboard, not A's.
+- [`test_journeys_playwright.py`](../tests/browser/test_journeys_playwright.py),
+  about twenty journeys in Playwright's engines. The first two were the
+  model viewer from the keyboard (the model is an SVG with an accessible
+  name, its region takes focus, `+` enlarges it and `0` restores it) and
+  two projects through storage, a reload, an upload and a download (open
+  project A, Save, reload, open project B on the same log, Save: the
+  settings carry B's dashboard, not A's). The others each hold a defect
+  that only a browser showed: one click opening a sample with no bridge
+  rerunning the app, toolbar buttons at every width, the tutorial (a
+  mission started and completed, a question answered wrong then right, a
+  progress file with a reload and a reset, a load and a reset kept while
+  the window is open, a mission that leaves an open log alone, progress in
+  a project only when its box is ticked, resets across tabs, two learners
+  at once), Next steps cards inside windows, a log opened again keeping
+  its performer and costs, and the privacy step (dashboards of the
+  original log not shown on protected data, a dashboard definition loading
+  only on its own data, a permission given to a pseudonym).
+- [`test_journeys_safari.py`](../tests/browser/test_journeys_safari.py),
+  the first two journeys in the real Safari, through Selenium.
+- [`test_tutorial_missions_playwright.py`](../tests/browser/test_tutorial_missions_playwright.py),
+  which plays **every mission and case file** of the tutorial in one
+  browser session, one test per mission ([`tutorial.md`](tutorial.md)). A
+  test holds its list, `ORDER`, to the catalogue: a new mission fails
+  until its steps are added there ([`maintaining.md`](maintaining.md)).
+  `PM4PY_UCM_TUT_FROM=<mission id>` plays from one mission on, for working
+  on a single journey.
 
-The tutorial has its own (`docs/tutorial.md`): five short ones in the
-same file (a mission started from the start page, a question answered
-wrong then right, a progress file with a reload and a reset, a load and a
-reset kept while the window is still open, a mission that leaves another
-open log alone), and
-`test_tutorial_missions_playwright.py`, which plays **every mission and
-case file** in one browser session, one test per mission. A test holds its
-list to the catalogue. `PM4PY_UCM_TUT_FROM=<mission id>` plays from one
-mission on, for working on a single journey.
+A failing journey leaves a screenshot and the server's log in
+`browser-artifacts/` (or `BROWSER_ARTIFACTS`); CI uploads that folder.
 
 **Selectors.** Find Streamlit's widgets by role (`get_by_role("tab")`,
 `"radio"`, `"slider"`) and by the app's own keys (`.st-key-…`), not by
@@ -36,16 +48,26 @@ allow, and between 1.57 and 1.68 tabs, radios and sliders stopped being
 Base Web elements (`data-baseweb` selectors then found nothing, in CI
 only).
 
-They are off by default. To run them:
+They are off by default. To run them, with the suite's `PYTHONPATH`
+([`tests/README.md`](../tests/README.md)) and the app's requirements
+(`pip install -r web/requirements.txt playwright`), in Git Bash:
+
+```bash
+PM4PY_UCM_BROWSER_TESTS=1 BROWSER=chromium BROWSER_CHANNEL=msedge python -m pytest tests/browser -v
+```
+
+or in PowerShell:
 
 ```powershell
 $env:PM4PY_UCM_BROWSER_TESTS = "1"; $env:BROWSER = "chromium"; $env:BROWSER_CHANNEL = "msedge"; python -m pytest tests/browser -v
 ```
 
 `BROWSER` is `chromium`, `firefox` or `webkit` (Playwright's builds,
-`python -m playwright install <engine>`) or `safari`. `BROWSER_CHANNEL`
-(`msedge`, `chrome`) uses an installed browser instead of Playwright's
-Chromium.
+`python -m playwright install <engine>`) or `safari` (macOS only, with
+`pip install selenium` and `sudo safaridriver --enable` once).
+`BROWSER_CHANNEL` (`msedge`, `chrome`) uses an installed browser instead of
+Playwright's Chromium; on the maintainer's machine Playwright's Chromium is
+not installed, so `msedge` is the one to use.
 
 ## In CI
 

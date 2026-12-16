@@ -922,3 +922,108 @@ shows both: a line per scenario in *Coverage*, A against B in *Compare*;
 the exported script writes them as `scenario_costs.csv` and, comparing
 two scenarios, `simulation_compare_costs.csv`.
 Checked by hand in `tests/test_cost_along_model.py`.
+
+## 12. Authorisation (who may do what, against who did it)
+
+Issue #349. `pm4py_ucm.algo.authorisation` checks every event against a
+table of **permissions**: rows `(activity, kind, name, permitted)`, with
+`kind` `role` or `resource` and `permitted` the row's box, and the list of
+the activities the table **checks**. As plain data (the project's
+`permissions`): `{"rows": [[activity, kind, name, permitted], …],
+"checked": [activity, …]}`. `checked` holds every activity in the table,
+ticked or not, and stays when the last row of an activity goes; a dict
+written before it existed checks the activities of its rows, and a row of
+three elements is permitted. The table travels as a CSV with the columns
+`activity,kind,name,permitted` (a CSV without `permitted` permits every
+row; a line with an activity and neither kind nor name checks it with no
+one permitted). Held to the code by
+[`test_authorisation.py`](../tests/test_authorisation.py).
+
+### 12.1 The status of an event
+
+| Status | When |
+|---|---|
+| **permitted** | its role (`org:role`) has a ticked row for its activity, **or** its resource (`org:resource`) has one: a resource row *adds* a permission beside the roles |
+| **unchecked** | its activity is not in the table (or it has no activity): it is not checked, never a violation |
+| **undetermined** | its activity is checked, it has no role, and its resource has no ticked row for the activity: counted on its own, not a violation |
+| **violation** | otherwise: it has a role, and neither that role nor its resource is permitted |
+
+An **unticked** row grants nothing: it lists a role or a resource as not
+permitted and keeps its activity checked. Another ticked row can still
+permit one of its events (the event's resource beside its role); the
+violations among its events are counted again as `exceptions` (the
+exceptions the table names). An
+activity checked with no ticked row at all makes every event of it with a
+role a violation.
+
+A resource seen with several roles is judged **event by event**, by the
+role recorded on that event. On a log without a role column every event
+is judged by its resource alone (and is undetermined when its resource
+has no ticked row); the result's `notes` say so. Names are compared as
+the cost model's are (`util.names.name_key`: `42`, `42.0` and `"42"` are
+one person, `"001"` and `"1"` two); activities **exactly as written**,
+after any rename (`" Approve "` and `"Approve"` are two activities, in
+the table, the CSV and the log alike).
+
+### 12.2 What is reported
+
+`check_authorisation(log, permissions)` returns an `AuthorisationResult`:
+every event with its status (`events`), the violating ones
+(`violations`), and the summaries over the **checked** events (those not
+unchecked): `by_activity` (events, violations, undetermined, share =
+violations ÷ events, the permitted roles and resources), `by_role`,
+`by_resource` (a missing value is `(none)`), and `by_case` (the cases
+with at least one violation, with their events and the activities
+concerned). `counts` holds `events`, `checked`, `permitted`,
+`violations`, `exceptions`, `undetermined`, `unchecked`, `cases` and
+`cases_with_violation`; `violation_share` = violations ÷ checked events,
+`case_share` = cases with a violation ÷ cases. `determinate` is false
+when no event could be judged (nothing checked, or every checked event
+undetermined): no violation then says nothing, and the app shows a
+warning, not a success.
+
+### 12.3 Suggested permissions
+
+`suggest_permissions(log, threshold=0.05)` lists, for each activity,
+**every** role (or, with `kind="resource"`, every resource) that performs
+it, and ticks those that perform at least `threshold` of its events, the
+events without a value included in the denominator
+(`performer_shares` gives the shares). Below the threshold a pair is
+listed unticked: an exception, whose events the check reports as
+violations. 5 % ticks every role that does the work as a matter of course
+and leaves the odd exception unticked, which is what the check is there
+to show. A log therefore does **not** pass its own suggestion in general:
+20 Clerk events and one Manager event of an activity give the Manager
+1/21 < 5 %, an unticked row and one violation.
+
+### 12.4 Behind the privacy step
+
+The permissions are typed against the real names; the log behind the
+privacy step names pseudonyms. `util.privacy.translate_permissions`
+translates a name on a **protected** column (the columns
+`pseudonymise` protected, `mapping.attrs["protected"]`, an empty one
+included) **only** through the mapping: a name the mapping does not hold
+is someone the log does not have, and its row is left out, never kept
+under its own name (a real `Resource 1` would otherwise grant whoever got
+that pseudonym, and an original name would be written beside protected
+data). Its activity stays checked. The lookup uses each original's name
+as typed (`mapping.attrs["name_keys"]`: 42.0 in a numeric column is
+`"42"`); a name several originals share (42 and `"42"`) grants all their
+pseudonyms; without that note (a mapping read back from a file) the text
+`"42.0"` is also `"42"`. Names on a column the step left alone pass
+unchanged. The same rule makes the Organisation tab, the exported script
+and the protected bundle agree; the bundle also records how many rows it
+left out (`left_out`), which its recipient is told.
+
+### 12.5 Where it shows
+
+The Organisation view's *Authorisation* tab (on the log the views show:
+after the filters, and behind the privacy step with the permissions
+translated to the pseudonyms), the *Authorisation…* window (the table
+with its *Permitted* box and the read-only *Share* of each row, *Suggest*,
+a CSV, and a preview on the whole log counting the violations, the listed
+exceptions and the activities not checked), the project (`permissions`),
+and the exported script (`PERMISSIONS`, `run_authorisation`). Not built
+yet: a mark on the model's activities, a dashboard metric, and
+**separation of duties** (two activities of one case that one person must
+not both perform), the natural next rule.

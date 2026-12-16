@@ -5,6 +5,8 @@ The web app (V7) has a tutorial of its own: short **missions** and longer
 app. It is for a newcomer who does not want to start with Python and the
 notebooks. Umbrella issue: #293.
 
+![The tutorial window: missions grouped by the six stages of the journey, with the next one to start at the top](../web/PM4Py-UCM-Tutorial.png)
+
 It is separate from 🧭 Next steps. Next steps suggests what to do on *your*
 log; the tutorial teaches on *one* log, the claims sample (and its wide
 version, `ClaimsWide`, for the table conversion). It has its own button
@@ -37,6 +39,9 @@ python -m streamlit run web/streamlit_app_v7.py
 - **My journey** (second tab of the window): the tutorial drawn as a Use
   Case Map, seven badges (one per stage, one for the case files), and
   the files below.
+- **Share that you completed it** (in *My journey*, once every mission is
+  done): an image for a post, two buttons for Bluesky and LinkedIn, and
+  the text to copy. See *Sharing a completed tutorial* below.
 
 With no log open, starting a mission opens the claims sample. A log that
 is open is **never replaced by itself**, whichever way the mission starts
@@ -99,6 +104,47 @@ The progress file is lightly scrambled (compressed, then base64) so that it
 is not edited by accident. This is **not** a security feature: nothing is
 signed or verified.
 
+### Sharing a completed tutorial
+
+When every mission of the catalogue is done, *My journey* shows a section
+to say so on LinkedIn, Bluesky or any other network (#346). "Every
+mission" is the catalogue as it is at that moment, not a fixed number: a
+mission added in a later version hides the section until it is done too.
+There is no partial version.
+
+- **The image** (PNG, 1200 × 630 pixels, the size of a link preview): the
+  tool's logo (`web/assets/logo-240.png`, a committed small copy, so that
+  drawing the card needs no Pillow), the journey with every mission
+  ticked, the seven badges, the tool's name,
+  the version that ran, the day of completion, the number of missions and
+  the two addresses (the hosted app and the GitHub repository). It says
+  the tutorial was *completed*, nothing more, and carries no name: who did
+  it is said by the person who posts it. The day is that of the last
+  mission's first completion, in the browser's time zone.
+- **Share on Bluesky** opens Bluesky's own compose page in a new tab,
+  with a short text filled in (`https://bsky.app/intent/compose?text=…`):
+  the tutorial completed, what the tool is (a free, open-source process
+  mining tool; Use Case Maps or BPMN models; scenarios, costs and
+  hand-overs) and both addresses, within Bluesky's 300 characters.
+- **Share on LinkedIn** opens LinkedIn's own share page in a new tab
+  (`https://www.linkedin.com/sharing/share-offsite/?url=…`). It takes one
+  address, and builds the preview from that page's title, description
+  and picture. It is given the repository's address: its preview is a
+  picture chosen for it, while the hosted app's is a screenshot taken by
+  the host, of a page that may be asleep. LinkedIn takes no text from a
+  link: paste the longer text into the post.
+- **The longer text**, under the buttons, with a button to copy it, for
+  LinkedIn and any other network: the same, with what sets the tool
+  apart (mined decision rules and simulation, families of models, costs
+  on a business calendar, hand-overs, offline dashboards, a Python
+  script that repeats the analysis, the privacy step). Both texts are
+  `share_text(state)` and `share_text(state, long=True)`.
+
+Neither site attaches an image given in a link: download the image, then
+attach it to the post. The app posts nothing and sends nothing: it draws
+the image in the browser (the card is an SVG, made a PNG on a canvas) and
+builds two links. No account, token or API.
+
 ### The activity log as an event log
 
 Columns: `learner`, `mission`, `stage`, `event`, `timestamp`, `detail`.
@@ -143,7 +189,7 @@ modules, each importing only from those before it:
 | [`tutorial_facts.py`](../web/ucm_app/tutorial_facts.py) | The facts they read: the ranked lists, and what a run observed. |
 | [`tutorial_engine.py`](../web/ucm_app/tutorial_engine.py) | The learner's state and its events: start, answer, skip, leave, completion. |
 | [`tutorial_progress.py`](../web/ucm_app/tutorial_progress.py) | The progress file, merging, and adoption from a project or the browser. |
-| [`tutorial_present.py`](../web/ucm_app/tutorial_present.py) | The activity log, the summary, the badges and the two pictures. |
+| [`tutorial_present.py`](../web/ucm_app/tutorial_present.py) | The activity log, the summary, the badges, the two pictures, and the card and links to share a completed tutorial. |
 
 [`tutorial.py`](../web/ucm_app/tutorial.py) gathers their names. The app
 calls everything through it, so a test that replaces a function on
@@ -203,7 +249,9 @@ test holds both ends of a link to what exists.
 
 To add a mission, add one entry to `MISSIONS` or `CASE_FILES` in
 `tutorial_catalogue.py`: everything about it is in that entry (its badge
-follows from its stage).
+follows from its stage). The full checklist, with the facts, the
+curriculum, the browser journey and the documents, is in
+[maintaining.md](maintaining.md#add-a-mission-or-a-case-file).
 [`tests/test_tutorial.py`](../tests/test_tutorial.py) then checks, on the
 bundled sample, that its state can be reached, that each question has
 exactly one right answer among two to four options, and that its button
@@ -314,7 +362,9 @@ The keys of the session the tutorial touches, with their owners, are in
 The tutorial is for learning, not for marking. The progress file is not
 signed, the checks can be satisfied in more than one way, and nothing
 stops a learner from trying every answer. The summary and the activity
-log say what was done; they are not evidence of who did it. A mission
+log say what was done; they are not evidence of who did it, and the
+image to share says the tutorial was *completed*, not that anyone was
+assessed. A mission
 that leaves the catalogue is dropped from the files that hold it
 (*Keep the complete cases*, in previews of 0.10 only, gave way to *Keep
 the main variants*).

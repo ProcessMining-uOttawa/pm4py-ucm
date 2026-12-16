@@ -12,10 +12,12 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 
 - Open an event log and read its three numbers: cases, events and activities.
 - Say what a case, an event and an activity are in the log at hand.
+- Read what reading a log left out or changed before trusting its numbers.
 
 | Where | What | Relationship |
 | --- | --- | --- |
 | In the app | Open the claims sample (`open_sample`) | |
+| Notebook | `ex-main-quality-q` in [pm4py_ucm_tutorial.ipynb](../demo/pm4py_ucm_tutorial.ipynb) | extension |
 
 ### Tables that are not event logs
 
@@ -172,6 +174,18 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 | In the app | Who waits for whom? (`case_handover`) | |
 | Notebook | `ex-main-6-q` in [pm4py_ucm_tutorial.ipynb](../demo/pm4py_ucm_tutorial.ipynb) | complementary |
 
+### Who may do what
+
+`authorisation` · after `performers`
+
+- Write a permissions table: for each activity, the roles or people permitted, and those listed as not permitted.
+- Tell a violation from an undetermined event and from an activity that is not checked.
+- Explain why a log need not pass the permissions suggested from it: a role below the threshold is listed as an exception.
+
+| Where | What | Relationship |
+| --- | --- | --- |
+| Notebook | `ex-main-8-q` in [pm4py_ucm_tutorial.ipynb](../demo/pm4py_ucm_tutorial.ipynb) | environment-specific |
+
 ### One process or several
 
 `families` · after `reading-a-model`
@@ -268,24 +282,27 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 - **Ask the split advisor** `split_advisor` (`families`)
 - **Split the model by an attribute** `split_by` (`families`)
 
-### In a notebook only (8)
+### In a notebook only (10)
 
 - **Keep the complete cases** `complete_cases` (`filtering`)
+- **Read what reading a log left out or changed** `data_quality` (`opening`)
 - **Tell removing events from removing cases** `filter-events-or-cases` (`filtering`)
 - **Prune infrequent paths** `drop_infrequent` (`fit-and-noise`)
 - **Price work with hourly rates** `price_work` (`costs`)
+- **Check who may do what against who did it** `authorisation` (`authorisation`)
 - **Add a widget and choose its aggregation** `add_widget` (`dashboards`)
 - **Set a target on a widget** `targets` (`dashboards`)
 - **Read the export check** `export-check` (`privacy`)
 - **Send a project with its log** `bundle` (`projects`)
 
-### Explained in a document, not exercised (5)
+### Explained in a document, not exercised (6)
 
 - **Define a metric of your own** `custom_metric`: [dashboards.md](../docs/dashboards.md)
 - **Carry dashboards with a project** `dashboards-travel`: [sessions.md](../docs/sessions.md)
 - **Share a family as a report** `family_report`: [model_families.md](../docs/model_families.md)
 - **Export the model as BPMN 2.0** `export-bpmn`: [bpmn_export.md](../docs/bpmn_export.md)
 - **Redo the analysis in Python** `pipeline`: [code_export.md](../docs/code_export.md)
+- **Share a completed tutorial on LinkedIn or Bluesky** `share-completion`: [tutorial.md](../docs/tutorial.md)
 
 ### Worth teaching, not taught yet (11)
 
