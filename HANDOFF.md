@@ -25,6 +25,11 @@ and its address is published nowhere. The README's
 Overviews links point at the published site again (github.io), which the
 docs workflow rebuilds from `main`.
 
+**Streamlit 1.68 is the floor** (2026-12-16, the maintainer's decision):
+`web/requirements.txt` says `streamlit>=1.68,<2`, and the maintainer's
+machine runs 1.68 too. The traps below that mention AppTest 1.57 are
+history; do not add code for 1.57.
+
 **Remaking the screenshots:** `python tools/screenshots.py`
 (docs/screenshots.md); never edit `web/` or `pm4py_ucm/` while it runs.
 

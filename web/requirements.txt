@@ -1,11 +1,13 @@
-# Floor: the islands embed through st.iframe (added in Streamlit 1.57),
-# which replaced the deprecated st.components.v1.html — see _embed_html.
+# Floor: the version CI and the release's constraints file test (1.68,
+# December 2026). The islands need st.iframe (1.57 and later); 1.57 itself
+# is no longer supported, since its markup and its test harness differ
+# from 1.68's and nothing tested them.
 # Upper bound: cap the major. The original reason (a rebuild dropping the
 # deprecated API) is gone now that we use st.iframe, but a Streamlit 2.0
 # is an untested major for a carefully theme/sidebar-tuned app, and Cloud
 # auto-rebuilds; the cap keeps the deployed app on validated 1.x. Relax
 # to <3 once 2.x is verified against this app.
-streamlit>=1.57,<2
+streamlit>=1.68,<2
 
 # pm4py stays listed because it is an *optional* extra of pm4py-ucm, not a
 # core dependency, so `-e .` alone would not pull it in. scikit-learn used

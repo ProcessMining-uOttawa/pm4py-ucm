@@ -5,7 +5,7 @@ name: constraints
 #
 #     pip install -c constraints-<version>.txt -r web/requirements.txt
 #
-# web/requirements.txt admits ranges (streamlit>=1.57,<2, pm4py>=2.7), and
+# web/requirements.txt admits ranges (streamlit>=1.68,<2, pm4py>=2.7), and
 # a deployment rebuilt a year on would resolve them differently. This job
 # installs what the deployment installs, runs the app's start-up tests on
 # that set, and attaches `pip freeze` to the release, headed by the Python

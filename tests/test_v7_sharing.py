@@ -332,9 +332,7 @@ def test_another_mapping_is_not_offered_the_files_of_the_first():
                              for d in at.get("download_button")))
 
     def prepared(at):
-        return [k for k in at.session_state.filtered_state
-                if k.startswith("logexp::")] if hasattr(
-            at.session_state, "filtered_state") else None
+        return [k for k in at.session_state if k.startswith("logexp::")]
 
     at = _harness()
     _open(at, project("key"), data)
@@ -346,7 +344,7 @@ def test_another_mapping_is_not_offered_the_files_of_the_first():
     # A second project on the same bytes, in a session that holds the
     # first one's files (a new harness session: this one keeps a copy of
     # the window it could not rerun).
-    held = {k: at.session_state[k] for k in (prepared(at) or [])}
+    held = {k: at.session_state[k] for k in prepared(at)}
     again = _harness()
     for key, value in held.items():
         again.session_state[key] = value
@@ -354,8 +352,7 @@ def test_another_mapping_is_not_offered_the_files_of_the_first():
     again.button(key="save_btn").click().run()
     assert not again.exception, [e.value for e in again.exception]
     assert kept(again) == ["logexp_prepare"]
-    if prepared(at) is not None:
-        assert len(held) == 1
+    assert len(held) == 1
 
 
 # ---- after a protected log (the recheck of 15 December 2026) ---------------------

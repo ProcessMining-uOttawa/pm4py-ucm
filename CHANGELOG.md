@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — the web app needs Streamlit 1.68 or later
+
+- **`web/requirements.txt` asks for `streamlit>=1.68,<2`** (it was 1.57).
+  1.68 is what CI and the release's constraints file test, and what a
+  fresh install or the deployment gets. 1.57 drew the view bar and parts
+  of the page with other markup, and its test harness behaved
+  differently; nothing tested it, and keeping it cost workarounds. The
+  view bar's 1.57 selectors are gone, and a sharing test that skipped its
+  check on 1.68 now runs it.
+
 ### Changed — inside the web app, nothing visible (#315)
 
 - **No test cuts slices out of a rebuilt app source any more.** The
