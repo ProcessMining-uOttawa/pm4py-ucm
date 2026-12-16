@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import gzip
 import io
+import sys
 import zipfile
 from pathlib import Path
 
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
-from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package, #196)
+sys.path.insert(0, str(_ROOT / "web"))
 
 _XES = b"""<?xml version="1.0" encoding="UTF-8"?>
 <log xes.version="1.0"><trace><string key="concept:name" value="c1"/>
@@ -26,12 +27,10 @@ _XES = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 
 def _helper():
-    src = _APP.read_text(encoding="utf-8")
-    sl = src[src.index("def _extract_xes_from_zip("):
-             src.index("def _autopick_column(")]
-    ns = {"zipfile": zipfile, "io": io, "Path": Path}
-    exec(compile(sl, "<streamlit_app_v6 slice>", "exec"), ns)
-    return ns["_plain_xes_bytes"]
+    """``ucm_app.logio._plain_xes_bytes`` (the module imports Streamlit)."""
+    pytest.importorskip("streamlit")
+    from ucm_app.logio import _plain_xes_bytes
+    return _plain_xes_bytes
 
 
 def _zip_with(name: str, payload: bytes) -> bytes:

@@ -544,11 +544,11 @@ def test_emitted_transform_covers_all_app_filter_keys():
     nearly was). This is the §6a drift guard: the transform is inlined, so it has
     to track the app by test rather than by import."""
     # The deployed app (the one ``streamlit_app.py`` shims), not the
-    # superseded V5.
-    app = __import__("tests.app_source", fromlist=["app_source"]).app_source()
-    m = re.search(r"\ndef _apply_log_filters\(.*?(?=\ndef )", app, re.S)
-    assert m, "could not locate _apply_log_filters in the app"
-    app_keys = set(re.findall(r'spec\.get\(\s*["\']([a-z_]+)["\']', m.group(0)))
+    # superseded V5: the function now lives in web/ucm_app/logdata.py.
+    from tests.ucm_sources import definition
+    body = definition("_apply_log_filters")
+    assert body, "could not locate _apply_log_filters in the app"
+    app_keys = set(re.findall(r'spec\.get\(\s*["\']([a-z_]+)["\']', body))
     assert "duration_pct" in app_keys, "sanity: the app reads the cycle-time key"
     gen = generate_script(_doc({}))
     missing = sorted(k for k in app_keys if k not in gen)
@@ -728,18 +728,17 @@ def _lead_in_log(pd):
 
 
 def _app_apply_log_filters():
-    """``_apply_log_filters`` sliced out of the Streamlit script, which
-    cannot be imported (its module body calls Streamlit)."""
+    """``_apply_log_filters`` taken out of ``web/ucm_app/logdata.py`` and run
+    on its own: that module imports Streamlit, which this file must not
+    need. The definition is read with ``ast`` (decorators left out)."""
     import pandas as pd
     import pm4py
-    from pathlib import Path
 
-    from tests.app_source import app_source
-    app = app_source()
-    m = re.search(r"\ndef _apply_log_filters\(.*?(?=\ndef )", app, re.S)
+    from tests.ucm_sources import definition
     ns = {"pd": pd, "pm4py": pm4py}
     ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
-    exec(compile(m.group(0), "<streamlit_app_v6 slice>", "exec"), ns)
+    exec(compile(definition("_apply_log_filters"),  # noqa: S102
+                 "<ucm_app/logdata.py _apply_log_filters>", "exec"), ns)
     return ns["_apply_log_filters"]
 
 

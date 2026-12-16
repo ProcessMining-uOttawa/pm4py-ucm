@@ -11,11 +11,18 @@ if str(_WEB) not in sys.path:
 
 from ucm_app import decomp as d  # noqa: E402
 from ucm_app import windows as w  # noqa: E402
-from tests.app_source import APP as _APP  # noqa: E402
 
 from pm4py_ucm.objects.ucm.conversion import decomposition as lib  # noqa: E402
 
 ALL_ON = {k: True for k in d.OPS}
+
+
+def _app_text() -> str:
+    """Every module of the web app (``web/ucm_app/*.py``) as one text: what
+    the app holds, wherever a piece of it lives."""
+    pkg = Path(__file__).resolve().parent.parent / "web" / "ucm_app"
+    return "\n".join(f.read_text(encoding="utf-8")
+                     for f in sorted(pkg.glob("*.py")))
 
 
 def test_constants_match_the_library():
@@ -116,7 +123,7 @@ def test_outline_svg_escapes_and_falls_back_when_wide():
 def test_operator_checkboxes_left_the_app():
     """No widget edits the four rules or the old expander any more; the
     window is reached from the Decomposition box."""
-    src = _APP.read_text(encoding="utf-8")
+    src = _app_text()
     assert '"Advanced decomposition"' not in src
     assert 'key=f"decomp_{key}"' not in src
     assert "on_change=_decomp_choice_changed" in src

@@ -180,7 +180,7 @@ _TUT_CSS = """
 </style>"""
 
 
-def _tut_state(create: bool = True):
+def state(create: bool = True):
     """The learner's progress: a plain dict in the session."""
     ss = st.session_state
     if "_tut" not in ss and create:
@@ -188,8 +188,8 @@ def _tut_state(create: bool = True):
     return ss.get("_tut")
 
 
-def _tut_facts(host: "Host", run: Optional[_guide.Run] = None
-               ) -> Dict[str, Any]:
+def facts(host: "Host", run: Optional[_guide.Run] = None
+          ) -> Dict[str, Any]:
     """The facts the missions read, for this run: those of 🧭 Next steps
     and the tutorial's own (``tutorial.facts``, which is pure). Here: what
     the script holds at this point of the run (``run``; none on the start
@@ -207,15 +207,15 @@ def _tut_facts(host: "Host", run: Optional[_guide.Run] = None
     spec = dict(run.log.filter_spec or ())
     m = run.mined or {}
     fit = m.get("fit") or {}
-    state = _tut_state(create=False) or {}
+    progress = state(create=False) or {}
     view = _views.current(ss)
     seen = _tut_note_view(file_hash, view)
     # Read before the view bar, where this run has not gathered the
     # dashboards yet: the bridge's last snapshot is in the session.
     stored = _guide.dashboards_in(ss.get("dashboards_snapshot"))
     before = _tut_arm_dashboards(
-        state, file_hash, _tut.dashboards_count(guide_facts, stored), view)
-    lists, handover = _tut_lists(state, run, view)
+        progress, file_hash, _tut.dashboards_count(guide_facts, stored), view)
+    lists, handover = _tut_lists(progress, run, view)
     return _tut.facts(
         guide_facts, log_hash=file_hash, log_name=ss.get("log_name"),
         sample=host.sample_label(),
@@ -311,9 +311,9 @@ def _tut_ask() -> None:
     st.session_state["_tut_requested"] = True
 
 
-def _tut_button(layout: str) -> None:
+def button(layout: str) -> None:
     """The purple Tutorial button, beside 🧭 Next steps (#295)."""
-    s = _tut_state(create=False)
+    s = state(create=False)
     done, total = _tut.counts(s or {})
     label = f"Tutorial · {done} of {total}" if done else "Tutorial"
     st.button(label, icon=":material/school:", key=f"tut_btn_{layout}",
@@ -323,7 +323,7 @@ def _tut_button(layout: str) -> None:
                    "checked by the app. Separate from Next steps.")
 
 
-def _tut_start(mission_id: str, host: "Host") -> None:
+def start(mission_id: str, host: "Host") -> None:
     """Start a mission: it shows above the view. With no log open, every
     mission but the three that are about opening one opens its sample. A
     log that is open is never replaced here: the strip says so and offers
@@ -332,7 +332,7 @@ def _tut_start(mission_id: str, host: "Host") -> None:
     m = _tut.by_id(mission_id)
     if m is None:
         return
-    s = _tut_state()
+    s = state()
     if s.get("active") and s["active"] != mission_id:
         _tut.leave(s)
     _tut.start(s, mission_id)
@@ -358,18 +358,18 @@ def _tut_go(mission_id: str) -> None:
         ss[f"_{act.window}_requested"] = True
     if act.view and "log_bytes" in ss:
         ss["goto_view"] = act.view
-    _tut.record(_tut_state(), m.id, "show_me", act.label)
+    _tut.record(state(), m.id, "show_me", act.label)
 
 
 def _tut_answer(index: int, choice: str) -> None:
-    _tut.answer(_tut_state(), st.session_state.get("_tut_facts_last") or {},
+    _tut.answer(state(), st.session_state.get("_tut_facts_last") or {},
                 index, choice)
 
 
 def _tut_skip(host: "Host") -> None:
-    nxt = _tut.skip(_tut_state())
+    nxt = _tut.skip(state())
     if nxt:
-        _tut_start(nxt, host)
+        start(nxt, host)
 
 
 def _tut_check() -> None:
@@ -382,7 +382,7 @@ def _tut_check() -> None:
 
 
 def _tut_leave() -> None:
-    _tut.leave(_tut_state())
+    _tut.leave(state())
     st.session_state.pop("_tut_just_done", None)
 
 
@@ -391,7 +391,7 @@ def _tut_position(m) -> str:
     return (f"{_tut.stage_label(m.stage)} {ms.index(m) + 1} of {len(ms)}")
 
 
-def _tut_tick(facts) -> None:
+def tick(facts) -> None:
     """Once per run, before anything of the tutorial is drawn: keep this
     run's facts for the answer buttons, note what the app detects, and
     complete the running mission when its state holds and its questions
@@ -402,10 +402,10 @@ def _tut_tick(facts) -> None:
     pending = ss.pop(_TUT_PENDING, None)
     if pending:
         try:
-            _tut.adopt(_tut_state(), _tut.load(pending.encode("ascii")))
+            _tut.adopt(state(), _tut.load(pending.encode("ascii")))
         except (ValueError, UnicodeError):
             pass                        # not ours to report: the project opened
-    s = _tut_state(create=False)
+    s = state(create=False)
     checking = ss.pop("_tut_check", False)
     ss.pop(_TUT_RECHECK, None)
     if s:
@@ -439,11 +439,11 @@ def _tut_tick(facts) -> None:
             ss.pop(_BRIDGES_INLINE, None)
 
 
-def _tut_strip(facts, host: "Host") -> None:
+def strip(facts, host: "Host") -> None:
     """The running mission (#296): a purple strip in the page's flow, above
     the view. An ordinary container: no overlay, no component."""
     ss = st.session_state
-    s = _tut_state(create=False)
+    s = state(create=False)
     if not s:
         return
     just = _tut.by_id(ss.get("_tut_just_done") or "")
@@ -495,7 +495,7 @@ def _tut_strip(facts, host: "Host") -> None:
                 if nxt is not None:
                     st.button(f"Next: {nxt.title}", key="tut_main_next",
                               icon=":material/arrow_forward:",
-                              on_click=_tut_start, args=(nxt.id, host))
+                              on_click=start, args=(nxt.id, host))
                 st.button("All missions", key="tut_small_all",
                           on_click=_tut_ask)
                 st.button("Close", key="tut_small_close",
@@ -605,7 +605,7 @@ def _tut_mission_button(m, s, host: "Host") -> None:
                  type="tertiary", width="stretch",
                  help=f"About {m.minutes} min"
                       + (" · done" if done else "")):
-        _tut_start(m.id, host)
+        start(m.id, host)
         st.rerun()
 
 
@@ -676,9 +676,9 @@ def _tut_share(s: Mapping[str, Any], host: "Host") -> None:
 # Closing the window runs the app again: what was loaded, reset or named
 # inside shows on the Tutorial button and reaches the browser's copy.
 @st.dialog("Tutorial", width="large", on_dismiss="rerun")
-def _tut_dialog(host: "Host") -> None:
+def dialog(host: "Host") -> None:
     ss = st.session_state
-    s = _tut_state()
+    s = state()
     st.html(_TUT_CSS)
     done, total = _tut.counts(s)
     st.caption("Short missions on one log: the insurance claims sample, and "
@@ -720,7 +720,7 @@ def _tut_dialog(host: "Host") -> None:
                         # attempt. The tick checks the answers as always.
                         ss["_tut_collapsed"] = False
                     else:
-                        _tut_start(cur.id, host)
+                        start(cur.id, host)
                     st.rerun()
         stages = list(_guide.STAGES)
         for row in range(0, len(stages), 3):
@@ -860,9 +860,9 @@ def _tut_dialog(host: "Host") -> None:
             st.rerun(scope="fragment")
 
 
-def _tut_invitation() -> None:
+def invitation() -> None:
     """The start page's card (#297): an invitation, not a gate."""
-    s = _tut_state(create=False)
+    s = state(create=False)
     done, total = _tut.counts(s or {})
     st.html(_TUT_CSS)
     with st.container(key="tut_invite"):
@@ -883,11 +883,3 @@ def _tut_invitation() -> None:
 # ---- what the app script uses --------------------------------------------------
 PENDING = _TUT_PENDING
 RECHECK = _TUT_RECHECK
-state = _tut_state
-facts = _tut_facts
-tick = _tut_tick
-button = _tut_button
-strip = _tut_strip
-dialog = _tut_dialog
-invitation = _tut_invitation
-start = _tut_start

@@ -8,8 +8,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
 
 _WEB = Path(__file__).resolve().parent.parent / "web"
 #: The app the drift guards parse — the one ``streamlit_app.py`` shims, i.e.
-#: the one actually deployed. The older apps are deprecated and unguarded.
-from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package, #196)
+#: the one actually deployed: the ``web/ucm_app`` modules, read one by one.
+#: The older apps are deprecated and unguarded.
+from tests import ucm_sources as _ucm  # noqa: E402  (the ucm_app modules, #315)
 
 from sessions import (  # noqa: E402
     LogRef,
@@ -138,10 +139,9 @@ def test_app_gather_matches_registry():
 
     from sessions.registry import bound
 
-    app = _APP.read_text(encoding="utf-8")
-    tree = ast.parse(app)
+    app = _ucm.all_text()
     keys = None
-    for node in ast.walk(tree):
+    for node in _ucm.walk_all():
         if (isinstance(node, ast.Assign)
                 and any(isinstance(t, ast.Name) and t.id == "_proj_values"
                         for t in node.targets)
@@ -159,15 +159,14 @@ def test_app_gather_matches_registry():
 
 
 def _app_func_sources(*names):
-    """Source text of the named top-level functions in the app (static)."""
+    """Source text of the named functions in the app's modules (static)."""
     import ast
 
-    app = _APP.read_text(encoding="utf-8")
-    tree = ast.parse(app)
     out = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name in names:
-            out[node.name] = ast.get_source_segment(app, node) or ""
+    for _mod, (text, tree) in _ucm.module_trees().items():
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name in names:
+                out[node.name] = ast.get_source_segment(text, node) or ""
     return out
 
 
@@ -294,9 +293,9 @@ def test_simulation_mode_is_persisted_as_an_identifier_not_a_label():
     import ast
     import re
 
-    src = _APP.read_text(encoding="utf-8")
+    src = _ucm.all_text()
     modes = None
-    for node in ast.walk(ast.parse(src)):
+    for node in _ucm.walk_all():
         if (isinstance(node, ast.Assign)
                 and any(isinstance(t, ast.Name) and t.id == "_SIM_MODES"
                         for t in node.targets)):
@@ -415,12 +414,14 @@ def test_progress_callbacks_into_cached_functions_only_update_labels():
     """
     import ast
 
-    src = _APP.read_text(encoding="utf-8")
-    tree = ast.parse(src)
+    # Every ucm_app module is walked: a cached function and the callback
+    # handed to it may sit in different modules.
+    def _all_nodes():
+        return _ucm.walk_all()
 
     # Names of the @st.cache_data functions that accept a progress handle.
     cached = set()
-    for node in ast.walk(tree):
+    for node in _all_nodes():
         if (isinstance(node, ast.FunctionDef)
                 and any("cache_data" in ast.unparse(d)
                         for d in node.decorator_list)):
@@ -432,7 +433,7 @@ def test_progress_callbacks_into_cached_functions_only_update_labels():
 
     # Callback names passed to those functions as _progress=/_status=.
     passed = set()
-    for node in ast.walk(tree):
+    for node in _all_nodes():
         if not (isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Name)
                 and node.func.id in cached):
@@ -444,7 +445,7 @@ def test_progress_callbacks_into_cached_functions_only_update_labels():
     # Every locally-defined callback among them may only call `.update(...)`.
     ALLOWED = {"update"}
     offenders = []
-    for node in ast.walk(tree):
+    for node in _all_nodes():
         if not (isinstance(node, ast.FunctionDef) and node.name in passed):
             continue
         for call in ast.walk(node):
@@ -483,7 +484,7 @@ def test_cache_audit_finds_nothing_in_the_deployed_app():
 
     root = Path(__file__).resolve().parent.parent
     proc = subprocess.run(
-        [sys.executable, str(root / "tools" / "cache_audit.py"), str(_APP)],
+        [sys.executable, str(root / "tools" / "cache_audit.py"), str(_ucm.PKG)],
         capture_output=True, text=True, cwd=str(root))
     assert proc.returncode == 0, (
         "tools/cache_audit.py reported a cache hazard:\n" + proc.stdout

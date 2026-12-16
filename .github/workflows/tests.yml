@@ -88,6 +88,10 @@ jobs:
           tests/test_v7_family.py tests/test_v7_rail.py tests/test_v7_sharing.py tests/test_v7_handover_on_model.py
           tests/test_sessions_codegen.py::test_the_app_reader_keeps_case_ids_that_look_missing
           tests/test_v7_data_quality.py tests/test_data_quality.py
+          tests/test_v7_window_work.py tests/test_upload_edge_cases.py tests/test_input_edge_cases.py
+          tests/test_xes_gz_upload.py tests/test_bundled_csv_samples.py tests/test_csv_timestamp_mapping.py
+          tests/test_performer_candidates.py tests/test_overlay_window.py tests/test_quick_reductions.py
+          tests/test_complexity.py
 
   browsers:
     # The app in three browser engines through Playwright (tests/browser):

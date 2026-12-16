@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed — inside the web app, nothing visible (#315)
+
+- **No test cuts slices out of a rebuilt app source any more.** The
+  sixteen test files that did import the module holding the code, or read
+  its file through `tests/ucm_sources.py`; those that need Streamlit skip
+  without it and run in CI's `v7-app` job. `tests/app_source.py` and the
+  marker lines it needed in `app.py` are gone, and a guard keeps it so.
+- **The app script is about 1,630 lines** (2,245 before): the start page
+  is `ucm_app/start_ui.py`, the cost screen and the replay gate
+  `ucm_app/gate_ui.py`.
+- **No aliases left**: the tutorial's and the guide's functions are
+  called by their own names (`tutorial_ui.facts`, `guide_ui.inline`, …),
+  and `tutorial.WHY` and `tutorial.TIP_MISSIONS` are retired (the
+  missions carry both).
+- **The session keys that describe a log were audited**
+  (`docs/session_keys.md`): each names its log, is dropped when another
+  log is taken, or is seeded again before use.
+
+### Fixed
+
+- **A window's draft outlived its log.** The drafts and working tables of
+  the cost model, calendar and permissions windows (and every other
+  window's draft) stayed in the session after another log was opened.
+  They were seeded again at the next opening, so nothing showed, but the
+  session kept the previous log's rates and names. They are now dropped
+  when another log is taken; the committed settings follow as before.
+
 ## [0.10.0] — 2026-12-16
 
 **The release of web app V7.** 0.10.0 is everything since 0.9.7: this

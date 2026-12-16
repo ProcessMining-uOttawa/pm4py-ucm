@@ -307,7 +307,7 @@ The facts are a pure function, `tutorial.facts`: it takes what a run
 observed as named arguments and returns the mapping the missions read.
 It reads no session and no script variable, so it is imported and tested
 on its own ([`tests/test_tutorial_facts.py`](../tests/test_tutorial_facts.py)).
-`_tut_facts(host, run)` in `tutorial_ui.py` gathers its arguments: from
+`tutorial_ui.facts(host, run)` in `tutorial_ui.py` gathers its arguments: from
 the session, from the host (the sample, the Next steps facts) and from
 `run`, the record in which the script says what it holds at that
 point (`guide.Run`; see [next_steps.md](next_steps.md), *Where the facts
@@ -316,7 +316,7 @@ goes in this order, written `_tutui.tick(_tutui.facts(...))` in the script,
 once on the start page (no log, no record) and once just before the view
 bar:
 
-1. **The facts.** `_tut_facts` returns `{"has_log": False}` with no log,
+1. **The facts.** `tutorial_ui.facts` returns `{"has_log": False}` with no log,
    and two facts only when Next steps' facts cannot be read; in both cases
    nothing is recorded. Otherwise it:
    1. records the view this run shows (`_tut_note_view`), so that a
@@ -328,7 +328,7 @@ bar:
       conditions, only when `tutorial.wants_lists` says a mission with
       questions is running (`_tut_lists`; both are cached);
    4. calls `tutorial.facts`.
-2. **The tick.** `_tut_tick` keeps the facts for the strip and the answer
+2. **The tick.** `tutorial_ui.tick` keeps the facts for the strip and the answer
    buttons, then takes in the progress an opened project carried
    (`tutorial.adopt`), evaluates the running mission (`tutorial.refresh`),
    and writes the browser's copy.

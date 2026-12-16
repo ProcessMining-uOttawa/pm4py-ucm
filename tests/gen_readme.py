@@ -323,7 +323,8 @@ HEAD_SECTIONS = [
     "and the Graphviz `dot` binary; the tests that start the web app also "
     "need `pip install -r web/requirements.txt`. `PYTHONPATH` must hold "
     "the repository, `web` (for `ucm_app` and `sessions`) and `tests` (for "
-    "`app_source`). From the repository's root, in Git Bash on Windows:",
+    "the shared helpers such as `ucm_sources`). From the repository's "
+    "root, in Git Bash on Windows:",
     "",
     "```bash",
     "W=$(pwd -W); PYTHONPATH=\"$W;$W/web;$W/tests\" python -m pytest -q tests",
@@ -436,10 +437,13 @@ HEAD_SECTIONS = [
     "Use this for anything that only goes wrong between two runs or two "
     "views.",
     "",
-    "[`app_source.py`](app_source.py) rebuilds the app as one text, each "
-    "module put back at its marker line in `app.py`, for the older tests "
-    "that cut a function out of the source and run it. **No new test may "
-    "use it** (`test_app_size.py`): import the module that holds the code.",
+    "A test imports the module that holds the code it checks; a test that "
+    "needs the app's own text reads the package's files through "
+    "[`ucm_sources.py`](ucm_sources.py) (`definition(name)` finds a "
+    "function in the module that holds it). The source is never rebuilt "
+    "or cut into slices any more (#315; `test_app_size.py` keeps it so). "
+    "A test that imports an app module skips without Streamlit, and is "
+    "listed in CI's `v7-app` job, which has it.",
     "",
     "## Regressions from external reviews",
     "",

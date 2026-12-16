@@ -22,6 +22,25 @@ from ucm_app.logio import _table_kind_of
 from ucm_app.logio import _zip_table_member
 
 
+#: The windows' own working tables (the data editors of the cost model,
+#: the calendar and the permissions), besides their ``_draft::`` keys; the
+#: generation counters stay, so the next opening gets fresh editor keys,
+#: and so do the requests to open a window.
+_WINDOW_WORK = ("_cm_", "_cal_", "_auth_")
+_WINDOW_KEEP = ("_cm_gen", "_cal_gen", "_auth_gen", "_cm_requested",
+                "_cal_requested", "_auth_requested")
+
+
+def _forget_window_work(state) -> None:
+    """Drop every window's draft and working tables (not its committed
+    value, not its generation counter)."""
+    for key in list(state):
+        k = str(key)
+        if k.startswith("_draft::") or (
+                k.startswith(_WINDOW_WORK) and k not in _WINDOW_KEEP):
+            state.pop(key, None)
+
+
 def _accept_log_bytes(name: str, payload: bytes) -> None:
     new_hash = hashlib.sha256(payload).hexdigest()[:16]
     if (new_hash == st.session_state.get("log_hash")
@@ -107,6 +126,10 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
                 st.session_state.pop(key, None)
         if _had:
             st.session_state["_protected_settings_dropped"] = tuple(_had)
+    # A window's draft and its tables are working copies made when it was
+    # opened, seeded again at every opening: none outlives the log it was
+    # made on (#315). The committed settings are not touched here.
+    _forget_window_work(st.session_state)
     st.session_state["log_bytes"] = payload
     st.session_state["log_name"] = name
     st.session_state["log_hash"] = new_hash

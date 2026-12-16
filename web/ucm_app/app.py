@@ -178,6 +178,8 @@ from ucm_app import wide as _wide
 from ucm_app import tips as _tips
 from ucm_app import tutorial as _tut
 from ucm_app import tutorial_ui as _tutui
+from ucm_app import start_ui as _startui
+from ucm_app import gate_ui as _gateui
 from ucm_app import costwin as _costwin
 from ucm_app import calwin as _calwin
 from ucm_app import compare as _compare
@@ -318,28 +320,21 @@ from ucm_app.logdata import (  # noqa: F401
 )
 
 
-# (ui — moved to ucm_app/ui.py)
 
-# (constants — moved to ucm_app/constants.py)
 
-# (logio — moved to ucm_app/logio.py)
 
-# (mining — moved to ucm_app/mining.py)
 
 # ---------------------------------------------------------------------------
 # Scenario synthesis (cached)
 # ---------------------------------------------------------------------------
 
-# (tables — moved to ucm_app/tables.py)
 
 
 # ---------------------------------------------------------------------------
 # Model families (cached)
 # ---------------------------------------------------------------------------
 
-# (logdata — moved to ucm_app/logdata.py)
 
-# (dashboards_ui — moved to ucm_app/dashboards_ui.py)
 
 
 def _view_heat_args():
@@ -514,12 +509,9 @@ from ucm_app.bridges import (  # noqa: E402,F401
 # (`_BRIDGES_INLINE`, in ucm_app/constants.py)
 
 
-# (projects_log — moved to ucm_app/projects_log.py)
 
 
-# (state helpers — moved to ucm_app/state.py)
 
-# (projects_restore — moved to ucm_app/projects_restore.py)
 
 
 # Settings the Open window's column step chose for sidebar widgets (cost
@@ -591,7 +583,6 @@ if "pending_project" in st.session_state:
 # (and self-hosted) runs get the full 1 GB.
 
 
-# (projects_ui — moved to ucm_app/projects_ui.py)
 
 
 # ---- Save… window (V7, #189) -----------------------------------------------
@@ -611,7 +602,6 @@ if "pending_project" in st.session_state:
 # the cards' buttons are ucm_app/guide_ui.py (#312); here, the facts they
 # read (all already computed by this run, or cached: nothing costly happens
 # when the window opens).
-# (guide_ui — moved to ucm_app/guide_ui.py)
 
 def _guide_facts(run: "_guide.Run") -> Dict[str, Any]:
     """The facts for the rules (``guide.facts``, which is pure): the
@@ -649,191 +639,23 @@ def _guide_facts(run: "_guide.Run") -> Dict[str, Any]:
         config_fingerprint=ss.get("_guide_cfg_fp"))
 
 
-# ---- The start page (#194 follow-up): what the tool can do, before a log ----
-
-#: The samples the start page offers, in order: the question each one
-#: answers (#262), then what it shows off.
-_START_SAMPLES = (
-    ("ClaimsPaymentLog", "Insurance claims",
-     "Where do claims wait, and what does each path cost?",
-     "5,600 claims with roles, performers, costs and start times: every "
-     "view has something to show."),
-    ("RefundProcess", "Customer refunds",
-     "Do the three channels handle a refund the same way?",
-     "Three channels and back-to-back repeats: cleaning, then a family of "
-     "models per channel."),
-    ("Procure-to-Pay", "Procure to pay",
-     "How long is the work itself, and who hands over to whom?",
-     "Purchasing with start and complete times, roles and resources: "
-     "service times and hand-overs."),
-)
-
-@st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
-def _thumbnail(path: str, crop=(0.0, 0.0, 1.0, 1.0),
-               width: int = 720) -> bytes:
-    """A screenshot cropped to its subject and scaled down for the gallery
-    (the originals are up to 2560 px wide)."""
-    from PIL import Image
-    im = Image.open(path)
-    l, t, r, b = crop
-    im = im.crop((round(l * im.width), round(t * im.height),
-                  round(r * im.width), round(b * im.height)))
-    # One shape for every card (16:9): keep the top of a tall crop, the
-    # middle of a wide one.
-    h = round(im.width * 9 / 16)
-    if im.height > h:
-        im = im.crop((0, 0, im.width, h))
-    else:
-        w = round(im.height * 16 / 9)
-        x = (im.width - w) // 2
-        im = im.crop((x, 0, x + w, im.height))
-    if im.width > width:
-        im = im.resize((width, round(im.height * width / im.width)),
-                       Image.LANCZOS)
-    buf = io.BytesIO()
-    im.convert("RGB").save(buf, format="JPEG", quality=85)
-    return buf.getvalue()
-
+# ---- The start page (#194 follow-up) ------------------------------------------
+# ucm_app/start_ui.py (#315): the samples, the "Did you know?" line, the
+# gallery and the journey strip.
 
 # ---- The tutorial (#293) -------------------------------------------------------
 # Its interface is ucm_app/tutorial_ui.py (#309): the facts the missions
 # read, the purple button, the window, the mission strip above the view and
 # the start page's invitation. Here: what it asks of the app (`_tut_host`).
-# (tutorial_ui — moved to ucm_app/tutorial_ui.py)
-
-def _tut_sample_label() -> str:
-    """The bundled sample the open log IS ("" for any other log): same
-    name and same bytes, as the project's own test, or the event log the
-    wide sample was converted to in this session. A log that only shares
-    a sample's name is not the sample."""
-    ss = st.session_state
-    if "log_bytes" not in ss:
-        return ""
-    name, fh = ss.get("log_name"), ss.get("log_hash")
-    if fh and ss.get("_tut_wide_hash") == fh:
-        return _tut.WIDE
-    for label, path in _sample_paths().items():
-        try:
-            if path.name == name and _sample_fingerprint(
-                    str(path), path.stat().st_mtime) == fh:
-                return label
-        except OSError:
-            continue
-    return ""
-
-
-def _start_open_sample(label: str) -> None:
-    """A sample card's button: an event log opens at once; a table goes to
-    the Open window's column step."""
-    path = _sample_paths().get(label)
-    if path is None:
-        return
-    name, data = path.name, path.read_bytes()
-    ss = st.session_state
-    if _sample_has_layout(name):
-        _go_wide(name, data)
-        ss["_open_requested"] = True
-    elif _normalise_log(name, data)[2] in _TABLE_KINDS:
-        ss["_open_log"] = {"name": name, "data": data}
-        ss["_open_step"] = "columns"
-        ss["_open_requested"] = True
-    else:
-        _accept_log_bytes(name, data)
-        _close_open_window(name)
-
 
 #: What the tutorial's interface asks of this script (`tutorial_ui.Host`).
 _tut_host = _tutui.Host(
-    open_sample=_start_open_sample, sample_label=_tut_sample_label,
+    open_sample=_startui.open_sample, sample_label=_startui.sample_label,
     guide_facts=_guide_facts, picture=_image, theme=_theme)
 
 
-def _did_you_know() -> None:
-    """One feature, at random: drawn once per session (not at every rerun),
-    from the guide's own catalogue (ucm_app.tips)."""
-    ss = st.session_state
-    if ss.get("_tip") not in _tips.all_tips():
-        ss["_tip"] = _tips.pick()
-    # Inline colour, not a callout box: highlighted, no taller than a line.
-    # The label is in the page's ink: Streamlit's orange text on its orange
-    # background reads 3 : 1.
-    st.markdown(f":orange-background[:material/lightbulb: "
-                f"**Did you know?** {ss['_tip']}]")
-    # A tip whose feature has a mission links to it (#297).
-    m = _tut.mission_for_tip(ss["_tip"])
-    if m is not None and not _tut.is_done(
-            _tutui.state(create=False) or {}, m.id):
-        st.button(f"Try it in the tutorial: {m.title}", key="tut_go_tip",
-                  icon=":material/school:", type="tertiary",
-                  on_click=_tutui.start, args=(m.id, _tut_host),
-                  help=f"A mission of about {m.minutes} min on the claims "
-                       "sample, checked by the app.")
-
-
 def _start_page() -> None:
-    _tutui.tick(_tutui.facts(_tut_host))
-    _tutui.strip(st.session_state.get("_tut_facts_last") or {}, _tut_host)
-    st.markdown("## See how your process really runs")
-    st.markdown(
-        "PM4Py-UCM mines a **Use Case Map** from an event log: who does "
-        "what, in which order, with which alternatives — then explains it "
-        "with times, costs, scenarios, families of models and dashboards, "
-        "and exports it to jUCMNav, BPMN or a Python pipeline.")
-    _did_you_know()
-    available = _sample_paths()
-    st.markdown("#### Try a sample")
-    cols = st.columns(len(_START_SAMPLES))
-    for i, (col, (label, title, question, blurb)) in enumerate(
-            zip(cols, _START_SAMPLES)):
-        with col.container(border=True, height="stretch"):
-            st.markdown(f"**{title}**")
-            st.markdown(f"*{question}*")
-            st.caption(blurb)
-            tags = _SAMPLE_FEATURES.get(label) or ()
-            if tags:
-                st.markdown(" ".join(f":gray-badge[{t}]" for t in tags))
-            st.button("Open", key=f"start_open_{label}",
-                      icon=":material/play_arrow:",
-                      type="primary" if i == 0 else "secondary",
-                      disabled=label not in available,
-                      on_click=_start_open_sample, args=(label,))
-    c_own, _gap = st.columns([1, 3])
-    if c_own.button("Open your own log…", icon=":material/folder_open:",
-                    key="open_btn_main", width="stretch",
-                    help="XES, CSV, Excel or Parquet, or a saved project."):
-        _open_dialog()
-    _tutui.invitation()
-
-    st.markdown("#### What you can do")
-    shots = [g for g in _START_GALLERY if (_WEB_DIR / g[0]).exists()]
-    for row in range(0, len(shots), 3):
-        cols = st.columns(3)
-        for col, (fname, crop, title, blurb, view) in zip(
-                cols, shots[row:row + 3]):
-            with col.container(border=True, height="stretch"):
-                # Decorative: the title and the line below describe it.
-                _image(_thumbnail(str(_WEB_DIR / fname), crop))
-                st.markdown(f"**{title}** :gray-badge[{view}]")
-                st.caption(blurb)
-
-    st.markdown("#### The journey")
-    st.caption("The **🧭 Next steps** button suggests what to do next at "
-               "every stage, from your log's own numbers.")
-    # The stage names only, as a strip that wraps on a narrow window (six
-    # columns of text did not fit a phone); each one's line on hover.
-    chips = " <i>›</i> ".join(
-        f'<span title="{_html_escape_min(_guide.STAGE_BLURB.get(sid, ""))}">'
-        f"{_html_escape_min(label)}</span>" for sid, label in _guide.STAGES)
-    st.html(
-        "<style>.pm-start-journey{display:flex;flex-wrap:wrap;gap:8px;"
-        "align-items:center}.pm-start-journey span{padding:4px 14px;"
-        "border-radius:14px;border:1px solid var(--pm-view-bd,#2e8b57);"
-        "color:var(--pm-view-fg,#1e6b3a);font-weight:600;cursor:help}"
-        ".pm-start-journey i{font-style:normal;"
-        "color:var(--pm-muted,#999)}</style>"
-        f'<div class="pm-start-journey">{chips}</div>')
-    if st.session_state.pop("_tut_requested", False):
-        _tutui.dialog(_tut_host)
+    _startui.page(_tut_host)
 
 
 # (What the log export needs from the run that opens the window, the
@@ -841,38 +663,12 @@ def _start_page() -> None:
 # handed to it: ``_save_dialog(..., ctx=...)``.)
 
 
-# ---- Log columns, performers & costs… window (V7, #191) --------------------
-# (columns_ui — moved to ucm_app/columns_ui.py)
-
-
-# ---- Business calendar… window (#175 stage 2) ------------------------------
-# Working ranges per weekday, holidays and a time zone. The committed
-# calendar is a plain dict in ``cfg_calendar`` (registry
-# ``business_calendar``); the app-wide clock switch ``cfg_clock`` (rail)
-# says whether durations are measured in its working time. Widgets are
-# keyed ``cal_*_<gen>``; a preset or a CSV load re-seeds them under a new
-# generation.
+# ---- The rail's windows -------------------------------------------------------
+# Each is a module: columns_ui (Log columns, performers & costs…, #191),
+# calendar_ui (Business calendar…, #175), costmodel_ui (Cost model…, #175),
+# overlay_ui (Performance overlay…, #192). They are drawn where the script
+# calls them, below; their committed values are plain dicts in the session.
 _CAL_KEY = _calwin.KEY
-
-
-# (calendar_ui — moved to ucm_app/calendar_ui.py)
-
-
-# ---- Cost model… window (#175 stage 1) ------------------------------------
-# Hourly rates per role and resource, fixed costs and working times per
-# activity, and how hours count (24/7 or a working-hours preset). The
-# committed model is a plain dict in ``cfg_cost_model`` (the registry's
-# ``cost_model``); the window keeps its draft in ``cm_*`` widget keys,
-# re-keyed by a generation counter whenever Suggest or a CSV load replaces
-# the tables.
-
-
-# (costmodel_ui — moved to ucm_app/costmodel_ui.py)
-# (authorisation_ui — moved to ucm_app/authorisation_ui.py)
-
-
-# ---- Performance overlay… window (V7, #192) --------------------------------
-# (overlay_ui — moved to ucm_app/overlay_ui.py)
 
 
 # ---- Custom decomposition window (#193) -----------------------------------
@@ -882,7 +678,6 @@ _CAL_KEY = _calwin.KEY
 # drafts AND applies the spec (the window is the apply step for Custom);
 # Cancel, or closing the window, puts back the choice the box had before.
 
-# (decomp_ui — moved to ucm_app/decomp_ui.py)
 
 
 # ---- Opening a log, in two steps ---------------------------------------------
@@ -917,7 +712,6 @@ if ("log_bytes" in st.session_state
 
 # The rail is ucm_app/rail_ui.py (#313); here, what the script hands it
 # and, under the names the script's code uses, what it settled.
-# (rail_ui — moved to ucm_app/rail_ui.py)
 
 _rail_now = _railui.rail(_railui.Inputs(version=_version,
         prerelease=_PRERELEASE))
@@ -1234,13 +1028,11 @@ filter_spec: Tuple = ()
 _filter_totals = None
 
 
-# (rename_ui — moved to ucm_app/rename_ui.py)
 
 
 # ---- Filter the log… (V7, #190) --------------------------------------------
 # The window is ucm_app/filterwin_ui.py (#312), beside its logic in
 # ucm_app/filterwin.py; the script opens it with what it knows of the log.
-# (filterwin_ui — moved to ucm_app/filterwin_ui.py)
 
 with _transforms_slot:
     # ---- Activity rename (a pre-mining transform; edited in a modal) ------
@@ -1336,7 +1128,6 @@ split_attribute: Optional[str] = (
     None if _split_pick == _NONE_OPT else _split_pick)
 
 
-# (split_ui — moved to ucm_app/split_ui.py)
 
 
 _split_label = (f"Split by: {_split_pick} ({_split_choices[_split_pick]} values)"
@@ -1381,420 +1172,17 @@ if _split_slot.button(_split_label, width="stretch", key="open_split",
                      seed={"cfg_split_attr": _seed})
     _split_dialog(_split_choices, _seed, _split_rows, _split_about)
 
-# ---- Cost screen: do not spend minutes on a log without asking -------------
-# Runs before mining because that is the only moment the choice is still
-# open. On a log with a large alphabet or near-unique cases the miner can
-# run for minutes, or not finish: one 543k-event log with 274 activities
-# did not complete in 900s. The screen is a single pass and its verdict is
-# a *reason*, not an ETA — the statistics that rank logs correctly cannot
-# time them (docs/miner_performance.md).
-try:
-    _profile, _risk = _screen_log(log_bytes, log_kind, csv_columns,
-                                  filter_spec, file_hash)
-except Exception as _read_exc:
-    # This is the FIRST full parse of the upload. Anything the readers
-    # cannot digest — an encoding, a delimiter, a mis-mapped column, a
-    # damaged archive, an XES that is not one — surfaced here as a raw
-    # traceback (redacted on Streamlit Cloud). Say what went wrong and
-    # where to look, and stop before the views try the same parse again.
-    _hints = {
-        "csv": "Check the **CSV columns** mapping above (case, activity and "
-               "timestamp), and that the file is a delimited text table. "
-               "Comma, semicolon, tab and pipe delimiters and UTF-8 / "
-               "UTF-16 / Windows-1252 encodings are detected automatically.",
-        "xlsx": "Check the **Excel workbook columns** mapping above (case, "
-                "activity and timestamp) and the worksheet. The sheet must "
-                "be a table with one header row; dates may be Excel dates, "
-                "text or serial numbers.",
-        "parquet": "Check the **Parquet columns** mapping above (case, "
-                   "activity and timestamp). The file must be a flat table "
-                   "readable by pyarrow.",
-        "zip": "The zip must hold one `.xes` or `.xes.gz` file (folders and "
-               "Mac `__MACOSX` entries are ignored).",
-        "xes": "The file must be an XES event log — plain `.xes`, `.xes.gz` "
-               "or zipped. A CSV renamed `.xes`, or a truncated download, "
-               "cannot be read.",
-    }
-    st.error(
-        f"**Could not read `{_html_escape_min(log_name)}`.** "
-        f"{type(_read_exc).__name__}: {_read_exc}\n\n"
-        f"{_hints.get(log_kind, '')}",
-        icon=":material/error:")
-    with st.expander("Show technical details"):
-        st.code(traceback.format_exc(), language="text")
-    st.stop()
-# Consent is keyed to the log and the filters — the two things the screen
-# actually measures. The noise threshold is deliberately NOT part of it:
-# it changes the mined tree, not the log's size or alphabet, so re-asking
-# after every threshold nudge would send an already-consented user back to
-# the gate instead of re-mining the log they already approved.
-# The split attribute is part of it too: a split model is screened per
-# value (#167), which is a different question with a different answer.
-_screen_fp = _arg_fingerprint(file_hash, filter_spec, split_attribute or "")
-
-# Under a split each value is mined on its own, so each value is screened
-# on its own: a log of 55 unrelated services trips the whole-log screen on
-# its alphabet although no service does. The whole-log profile still
-# feeds the counts and the mapping check below.
-_split_screen = None
-if split_attribute:
-    try:
-        _split_screen = _screen_split(log_bytes, log_kind, csv_columns,
-                                      filter_spec, split_attribute, file_hash)
-    except Exception:
-        _split_screen = None        # screened as a whole log instead
-_gate_risk = _split_screen.risk if _split_screen is not None else _risk
-
-# activities == cases == variants means every case is one distinct symbol:
-# the tell-tale of an activity column pointing at the case id. Checked here
-# rather than inside the gate below, because the gate is skipped once the
-# user has consented to mine this log — which is exactly when a mis-mapped
-# log would otherwise sail through showing plausible, wrong counts and no
-# warning at all. The column selectors are seeded once per file hash, so a
-# wrong choice is sticky for that file and re-loading it will not reset it.
-_degenerate = (_profile.cases > 1
-               and _profile.activities == _profile.cases
-               == _profile.seq_variants)
-if _degenerate:
-    _cols_txt = ""
-    if log_kind in _TABLE_KINDS and csv_columns:
-        _cols_txt = (f" Currently reading case from `{csv_columns[0]}`, "
-                     f"activity from `{csv_columns[1]}`.")
-    st.error(
-        f"**All three of activities, cases and sequences are "
-        f"{_profile.cases:,}.** That almost always means the *activity "
-        f"column is mapped to the case id* — each case then looks like a "
-        f"unique one-step sequence, and every count below is wrong."
-        f"{_cols_txt} Fix it in **Log columns & costs…** in the rail.",
-        icon=":material/error:",
-    )
-
-if _gate_risk.high and st.session_state.get("mine_ok_fp") != _screen_fp:
-    st.subheader("Mine a Use Case Map model")
-    _full = _profile
-    if filter_spec:
-        _full, _ = _screen_log(log_bytes, log_kind, csv_columns, (),
-                               file_hash)
-
-    def _of_total(now: int, total: int) -> str:
-        if not filter_spec or total == now:
-            return f"{now:,}"
-        return f"{now:,} / {total:,}"
-
-    g1, g2, g3, g4, g5, g6 = st.columns(6)
-    g1.metric("Activities", _of_total(_profile.activities, _full.activities),
-              help="Kept / original when a log filter is active.")
-    g2.metric("Cases", _of_total(_profile.cases, _full.cases))
-    g3.metric("Events", _of_total(_profile.events, _full.events))
-    g4.metric("Variants",
-              _of_total(_profile.seq_variants, _full.seq_variants),
-              help="Distinct activity sequences — what drives mining cost.")
-    # Nothing is mined yet, so these two have no value to report.
-    g5.metric("Maps", "—")
-    g6.metric("Nodes", "—")
-
-    if filter_spec:
-        st.caption(
-            f"Filtered log keeps {_profile.cases / max(_full.cases, 1):.0%} "
-            f"of cases and "
-            f"{_profile.activities / max(_full.activities, 1):.0%} of "
-            "activities.")
-
-    # Which columns these counts were read from. Shown because every number
-    # on this panel is only as good as the mapping, and a wrong mapping is
-    # otherwise invisible -- it produces plausible-looking counts.
-    if log_kind in _TABLE_KINDS and csv_columns:
-        st.caption(
-            f"Read from — case: `{csv_columns[0]}` · "
-            f"activity: `{csv_columns[1]}` · timestamp: `{csv_columns[2]}`"
-            f"{_csv_start_caption(csv_columns, _late)}. "
-            "Change these in **Log columns & costs…** in the rail."
-        )
-
-    # (The degenerate-mapping check runs above, outside this gate, so it is
-    # not silenced once the user has consented to mine this log.)
-    st.warning(_gate_risk.reason, icon=":material/hourglass_top:")
-    if _split_screen is not None:
-        # Which values, and how large: the counts above are the whole
-        # log's, and the reductions below work on the whole log too.
-        _big = _split_screen.high_values
-        st.dataframe(
-            pd.DataFrame([
-                {split_attribute: v,
-                 "Cases": _split_screen.profiles[v].cases,
-                 "Activities": _split_screen.profiles[v].activities,
-                 "Variants": _split_screen.profiles[v].seq_variants}
-                for v in sorted(
-                    _big, key=lambda v: -_split_screen.profiles[v].activities)
-            ]), hide_index=True, width="stretch",
-            height=min(38 + 35 * len(_big), 250))
-        st.caption(
-            f"The model is split by `{split_attribute}`: one model per "
-            f"value, so each value is checked on its own. "
-            f"{len(_big):,} of {len(_split_screen.profiles):,} values are "
-            "over the limits"
-            + ("." if len(_big) == len(_split_screen.profiles)
-               else "; the others mine quickly."))
-    st.markdown(
-        "**Reducing the log is the only remedy that keeps the model "
-        "usable.** Faster miner settings exist, but on logs like this one "
-        "they return a model with every activity and no control flow, "
-        "which leaves nothing to cluster or synthesize scenarios from. "
-        "Use **Filter the log…** in the sidebar:\n\n"
-        "* **Activities by frequency rank** — drops rare activities. They "
-        "disappear from the model entirely, and the alphabet shrinks.\n"
-        "* **Trace variants by frequency rank** — keeps every activity but "
-        "drops rare behaviour. This is usually the bigger win, because the "
-        "number of distinct sequences is what drives the cost.\n\n"
-        "The counts above update as you filter, so you can see what a "
-        "reduction buys before committing to it."
-    )
-
-    # One-click reductions for the two conditions that trip the screen. They
-    # write into the log filters (shown in the Filter the log… window) rather than a private
-    # setting, so the choice is visible where filters live, survives a
-    # refresh, and travels with an exported project.
-    def _quick_filter(**spec) -> None:
-        # Merge onto the filters already in force, never replace them. Two
-        # reasons, and the second is not obvious: the variant slider's key
-        # embeds a fingerprint of the *upstream* filters, so seeding it from
-        # a spec that omits an active activity filter writes the value under
-        # a key the live widget never reads — the variant reduction silently
-        # does nothing, and the activity one is dropped from the spec that
-        # gets re-seeded. Applying "keep 50 activities" then "keep 2000
-        # variants" is exactly that case, and it reverted the alphabet.
-        merged = {k: v for k, v in (tuple(p) for p in (filter_spec or ()))}
-        merged.update(spec)
-        pr: Dict[str, Any] = {}
-        # ONE RULE FOR BOTH REDUCTIONS, and every bug in this gate came from
-        # breaking it: a one-click reduction records *what it selected* in a
-        # plain session entry, and never lives in a widget.
-        #
-        # Two independent reasons, each of which bit once:
-        #   * a rank range is relative to a population, and any other filter
-        #     moves that population — re-reading "the top 2,000 variants"
-        #     after an activity reduction selected every remaining variant,
-        #     so the cases it had dropped came back;
-        #   * Streamlit owns widget state and may discard it on a rerun that
-        #     changes nothing — answering the replay prompt was enough to
-        #     reset the activity slider to its full range, which put the
-        #     whole alphabet back.
-        # Session entries we own are immune to the second, and naming the
-        # selection is immune to the first.
-        if "variant_ranks" in spec:
-            _lo, _hi = spec["variant_ranks"]
-            # ``base`` is this click's other filters, minus the rename
-            # (already applied before it) and minus any earlier cap (so it
-            # cannot nest).
-            _base = tuple(sorted(
-                (k, v) for k, v in merged.items()
-                if k not in ("variant_ranks", "variant_cap", "rename_map")))
-            st.session_state["_variant_cap"] = (int(_lo), int(_hi), _base)
-        if "activity_ranks" in spec:
-            _lo, _hi = spec["activity_ranks"]
-            # Ranked on the log the gate is quoting — i.e. with the filters
-            # already in force, including a variant reduction applied a
-            # moment ago ("the 50 most frequent activities of 224").
-            _ranked = _ranked_activities(
-                log_bytes, log_kind, csv_columns,
-                tuple(sorted(
-                    (k, v) for k, v in merged.items()
-                    if k != "activity_ranks")),
-                file_hash)
-            st.session_state["_activity_cap"] = tuple(_ranked[_lo - 1:_hi])
-        # The click's own rank range became a cap above; every other filter
-        # already in force stays committed as it was (an activity rank range
-        # survives a variant reduction, and the other way round).
-        for _done in spec:
-            merged.pop(_done, None)
-        _seed = {k: v for k, v in merged.items()
-                 if k not in ("variant_cap", "activity_cap")}
-        _apply_filter_spec_to_state(tuple(sorted(_seed.items())), file_hash,
-                                    pr)
-        # Deliberately NOT consenting to mine here. The re-run re-screens the
-        # reduced log: if it now passes both thresholds the gate does not
-        # appear and mining just proceeds, and if the *other* condition is
-        # still tripped the gate returns to offer that one too.
-        st.rerun()
-
-    _quick: List = []
-    if _profile.seq_variants > 2500:
-        _quick.append((
-            f"Keep the 2,000 most frequent variants "
-            f"(of {_profile.seq_variants:,})",
-            dict(variant_ranks=(1, 2000)),
-        ))
-    if _profile.activities > 60:
-        _quick.append((
-            f"Keep the 50 most frequent activities "
-            f"(of {_profile.activities:,})",
-            dict(activity_ranks=(1, 50)),
-        ))
-    st.checkbox(
-        "Skip replay-based metrics for this log",
-        key="auto_metrics_off",
-        help="Coverage and traversal counts require replaying the log "
-             "against the mined model, which is a second cost on top of "
-             "mining. Leave this on for a first look; the metrics can be "
-             "turned back on afterwards.",
-    )
-
-    # Every way forward on one row, all weighted the same: the reductions
-    # are not lesser options than mining as-is, and on a log this size they
-    # are usually the better one. A grey secondary button beside a primary
-    # would say the opposite.
-    _acts = _quick + [(("Mine using my filters"), None)]
-    _cols = st.columns(len(_acts))
-    for _i, (_label, _spec) in enumerate(_acts):
-        _help = ("Apply this to the log filters (Filter the log… in the "
-                 "sidebar), then re-check the log." if _spec else
-                 "Mine the log as currently filtered — open Filter the log… "
-                 "in the sidebar first if you want to reduce it further.")
-        # Key on what the button *does*, never on its position. The row's
-        # membership changes between renders — once a reduction is applied
-        # its button drops out — so an index key silently re-points at a
-        # different action, and the click that follows is attributed to
-        # whatever now occupies that slot rather than to the button pressed.
-        _key = ("gate_mine" if _spec is None
-                else "gate_quick_" + "_".join(sorted(_spec)))
-        if _cols[_i].button(_label, key=_key, type="primary",
-                            width="stretch", help=_help):
-            if _spec is None:
-                st.session_state["mine_ok_fp"] = _screen_fp
-                st.rerun()
-            _quick_filter(**_spec)
-
-    if len(_quick) > 1:
-        st.caption(
-            "Both reductions apply here. Either one re-checks the log "
-            "afterwards, so you can apply the second as well before mining.")
-    elif _quick:
-        st.caption(
-            "The reduction appears in **Filter the log…** (sidebar), and "
-            "mining starts once the log is under the thresholds.")
-    st.stop()
-
-# ---- Replay gate: metrics cost a second pass over the log ------------------
-# The model itself is cheap once mined; the replay-based metrics (coverage,
-# traversal counts) are a separate pass that on a big log dominates
-# everything. Unlike mining, its cost *can* be measured — replay is close
-# to linear in cases — so this probes rather than guesses, and only asks
-# when the answer is "this will take a while". Most logs finish inside the
-# 5s probe and are never interrupted.
-# Removing infrequent paths needs the same replay (of the unpruned tree) to
-# know how often each branch is walked, so it goes through the same gate. The
-# estimate below times that unpruned tree, which is the costly one.
-_metrics_wanted = _wants_traversal(overlay_nodes, overlay_edges)
-_replay_wanted = _metrics_wanted or bool(prune_spec_wanted)
-# What the replay is for, named in the prompts below so a user who only
-# asked to remove infrequent paths is not told about "metrics".
-_replay_needs = []
-if _metrics_wanted:
-    _replay_needs.append("the replay-based metrics (coverage, traversal "
-                         "counts)")
-if prune_spec_wanted:
-    _replay_needs.append("the removal of infrequent paths")
-_replay_what = " and ".join(_replay_needs)
-_replay_what_single = (len(_replay_needs) == 1 and not _metrics_wanted)
-_replay_fp = _arg_fingerprint(file_hash, filter_spec, noise_threshold,
-                              split_attribute or "")
-
-
-def _replay_cost() -> Dict[str, Any]:
-    """The replay's measured cost: on the whole-log model, or, for a
-    split model, per value on that value's own model (#167)."""
-    if split_attribute:
-        return _replay_estimate_split(
-            log_bytes, log_kind, csv_columns, noise_threshold, filter_spec,
-            split_attribute, file_hash)
-    return _replay_estimate(log_bytes, log_kind, csv_columns,
-                            noise_threshold, filter_spec, file_hash)
-
-
-_replay_state = st.session_state.get("replay_choice")
-_replay_choice = (_replay_state.get("choice")
-                  if isinstance(_replay_state, dict)
-                  and _replay_state.get("fp") == _replay_fp else None)
-# The pre-mining screen's opt-out is a standing "no" until revisited here.
-if _replay_choice is None and st.session_state.get("auto_metrics_off"):
-    _replay_choice = "drop"
-_replay_ok = False
-
-if _replay_wanted:
-    if _replay_choice == "go":
-        _replay_ok = True
-    elif _replay_choice in ("drop", "postpone"):
-        # (C) Metrics were switched off, and a metric now needs them. Remind
-        # with the estimate rather than silently showing empty counts.
-        _est = _replay_cost()
-        _c1, _c2 = st.columns([3, 2])
-        _c1.info(
-            f"{_replay_what[0].upper() + _replay_what[1:]} "
-            f"{'is' if _replay_what_single else 'are'} off for this log: "
-            f"{'it needs' if _replay_what_single else 'they need'} a replay "
-            "of the log on the model, which should take about "
-            f"**{_est['estimated_total_s']:.0f}s**.",
-            icon=":material/query_stats:")
-        if _c2.button("Run the replay now", key="replay_now",
-                      width="stretch"):
-            st.session_state["replay_choice"] = {"fp": _replay_fp,
-                                                 "choice": "go"}
-            st.session_state["auto_metrics_off"] = False
-            st.rerun()
-        if _c2.button("Leave it off", key="replay_leave_off",
-                      width="stretch"):
-            st.session_state["replay_choice"] = {"fp": _replay_fp,
-                                                 "choice": "drop"}
-            st.rerun()
-    else:
-        # (B) Undecided: measure before asking. A completed probe means the
-        # real run is about as quick, so it proceeds without interrupting.
-        _est = _replay_cost()
-        if _est["complete"]:
-            _replay_ok = True
-            st.session_state["replay_choice"] = {"fp": _replay_fp,
-                                                 "choice": "go"}
-        else:
-            _mins = _est["estimated_total_s"] / 60.0
-            _pretty = (f"{_est['estimated_total_s']:.0f} seconds"
-                       if _mins < 1.5 else f"about {_mins:.0f} minutes")
-            st.warning(
-                f"Replaying this log on "
-                f"{'the models of the split' if split_attribute else 'the model'}"
-                f" is estimated to take **{_pretty}** "
-                f"(measured on {_est['sampled_cases']:,} of "
-                f"{_est['total_cases']:,} cases). Roughly "
-                f"{_est['noise_rate'] * 100:.0f}% of the sampled cases did "
-                "not fit the model. The model below is already mined — the "
-                f"replay is only needed for {_replay_what}. Time metrics "
-                "such as sojourn are read straight from the log and are "
-                "computed either way.",
-                icon=":material/timer:")
-            _b1, _b2, _b3 = st.columns(3)
-            if _b1.button("Run the replay", width="stretch",
-                          key="replay_go"):
-                st.session_state["replay_choice"] = {"fp": _replay_fp,
-                                                     "choice": "go"}
-                st.rerun()
-            if _b2.button("Skip the replay", width="stretch",
-                          key="replay_drop",
-                          help="Leave out what needs it (the replay-based "
-                               "metrics, the removal of infrequent paths). "
-                               "The model, scenarios and exports all still "
-                               "work."):
-                st.session_state["replay_choice"] = {"fp": _replay_fp,
-                                                     "choice": "drop"}
-                st.rerun()
-            if _b3.button("Not now", width="stretch", key="replay_later",
-                          help="Skip for the moment. You will be asked "
-                               "again when something needs the replay."):
-                st.session_state["replay_choice"] = {"fp": _replay_fp,
-                                                     "choice": "postpone"}
-                st.rerun()
-
-# The pruning actually in force: it needs the replay. A split model and the
-# Family / Compare models are pruned too, each from its own cases.
-prune_spec: Tuple = prune_spec_wanted if _replay_ok else ()
+# ---- Cost screen and replay gate ------------------------------------------------
+# ucm_app/gate_ui.py (#315): the screen asks before a log that would take
+# minutes to mine, the gate before the second pass that replays it.
+_gate = _gateui.screen_and_gate(_gateui.Inputs(
+    log_bytes=log_bytes, log_kind=log_kind, log_name=log_name,
+    csv_columns=csv_columns, filter_spec=filter_spec, file_hash=file_hash,
+    split_attribute=split_attribute, noise_threshold=noise_threshold,
+    overlay_nodes=overlay_nodes, overlay_edges=overlay_edges,
+    prune_spec_wanted=prune_spec_wanted, late=_late))
+prune_spec, _replay_ok = _gate.prune_spec, _gate.replay_ok
+_metrics_wanted, _replay_fp = _gate.metrics_wanted, _gate.replay_fp
 
 # ---- Custom decomposition window (#193) --------------------------------------
 # Drawn here, before mining, so a mining failure cannot keep it shut; its
@@ -2135,7 +1523,6 @@ _guideui.inline(_view, here=_view)
 # The mined model: its counts, the toolbar, the diagram and the downloads.
 # The view is ucm_app/model_ui.py (#313); here, what the script hands it.
 # The mining itself stays above: every view reads its result.
-# (model_ui — moved to ucm_app/model_ui.py)
 
 if _view == "Model":
     _modelui.view(_modelui.Inputs(
@@ -2159,7 +1546,6 @@ if _view == "Model":
 # Scenarios synthesized from the variants, their conditions and their
 # simulation. The view, the synthesis and the simulation are
 # ucm_app/scenarios_ui.py (#313); here, what the script hands it.
-# (scenarios_ui — moved to ucm_app/scenarios_ui.py)
 
 if _view == "Scenarios":
     _scnui.view(_scnui.Inputs(
@@ -2176,7 +1562,6 @@ if _view == "Scenarios":
 # One model per value of one or two case attributes: the cells, a
 # comparison of two, the report. The view, the family's mining and its
 # renderings are ucm_app/family_ui.py (#313); here, what the script hands it.
-# (family_ui — moved to ucm_app/family_ui.py)
 
 if _view == "Family":
     _famui.view(_famui.Inputs(
@@ -2195,7 +1580,6 @@ if _view == "Family":
 # Who does the work and who hands it to whom. The view is
 # ucm_app/organisation_ui.py (#313, the first view to leave the script);
 # here, what the script hands it.
-# (organisation_ui — moved to ucm_app/organisation_ui.py)
 
 if _view == "Organisation":
     _orgui.view(_orgui.Inputs(

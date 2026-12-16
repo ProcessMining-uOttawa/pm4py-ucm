@@ -8,10 +8,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
 
 from sessions.registry import defaults  # noqa: E402
-from tests.app_source import APP  # noqa: E402
 from ucm_app import views  # noqa: E402
 
-_SRC = APP.read_text(encoding="utf-8")
+def _app_text() -> str:
+    """Every module of the web app (``web/ucm_app/*.py``) as one text: what
+    the app holds, wherever a piece of it lives."""
+    pkg = Path(__file__).resolve().parent.parent / "web" / "ucm_app"
+    return "\n".join(f.read_text(encoding="utf-8")
+                     for f in sorted(pkg.glob("*.py")))
+
+
+_SRC = _app_text()
 
 
 def test_names_are_unique_and_every_view_has_a_known_group():
