@@ -1,24 +1,29 @@
-# Handoff — 0.10.0 released: web app V7 is the main app
+# Handoff — 0.10.1 released: web app V7 is the main app
 
-## State on arrival (2026-12-16)
+## State on arrival (end of 2026-12-16)
 
-**0.10.1 is cut** the same day (release PR from `release/0.10.1`, tag
-`v0.10.1` on `main`): #357 (#315, and Codex's session-scope fixes: the
-dashboards' wrong privacy message after switching from a protected
-project, the gate's identity without the mapping, the family's merge
-option following a raw log) and #358 (Streamlit 1.68 as the floor). The
-PyPI upload waits at the gate for the maintainer's approval.
+**Released and on PyPI: 0.10.1** (tag `v0.10.1` on `main`, 5d29c6e;
+verified with `pip install pm4py-ucm==0.10.1 --dry-run --no-cache-dir`;
+`constraints-0.10.1.txt` attached). 0.10.0 (the V7 cut-over) went out
+earlier the same day. **`main` is now 5d42493**, one PR past the tag, **not
+released**: #360 (ruff and mypy in the release check; the library passes
+both; mypy found one bug, `case_durations(df, calendar={})` raising, now
+the wall clock). No PR open, no branch left.
 
-**Earlier the same day, 0.10.0:**
-
-**0.10.0 is cut** from `next` into `main` (release PR from
-`release/0.10.0`; the tag `v0.10.0`, `--target main`). The PyPI upload
-waits at the `pypi` environment gate for the maintainer's approval; check
-`pip index versions pm4py-ucm` before assuming it is live.
-`web/streamlit_app.py` runs **V7**, so the main deployment
-(https://pm4py-ucm.streamlit.app/, which follows `main`) serves V7 once it
-redeploys; V6, V5, V3 and V2 are deprecated files. Issues #337, #346,
-#348–#351, #353 and the umbrella #195 close with the release PR.
+- **Open issues: feature ideas only** (#158, #159, #163, #164, #166).
+  Everything of the maintainability plan (#305, #315) and of the
+  tutorial (#293–#302) is closed.
+- **0.10.1 contained** #357 (#315, and Codex's session-scope fixes: the
+  dashboards said "the privacy step is on" for a raw log opened from a
+  protected project; the gate's consent ignored the column mapping; the
+  family's merge option followed a raw log; window drafts outlived their
+  log) and #358 (Streamlit 1.68 as the floor).
+- **A reply to the user who tested an RC** waits for the maintainer to
+  send it: `qa-reports/2026-12-16-reply-to-user-0.10.0.md` (written for
+  0.10.0; add a line on 0.10.1 if sent now). Untracked, like all of
+  `qa-reports/`.
+- The deployed app picks up a release when Streamlit Cloud redeploys from
+  `main` (the maintainer handles deployments).
 
 **From here on there is one line again.** Work branches from `main`; the
 "two lines" text below is history. **`next` was deleted** after the
