@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] — 2026-12-16
+
+A patch release: a correction to the dashboards' privacy message, three
+other fixes to what a session keeps when another log is opened, and
+maintenance inside the web app.
+
+**Before upgrading:**
+
+- **The web app needs Streamlit 1.68 or later** (it accepted 1.57).
+  `pip install --upgrade pm4py-ucm` and the deployed app are unaffected:
+  they already used the newest 1.x. Only an environment pinned to
+  Streamlit 1.57–1.67 must upgrade it.
+- **If you exported dashboards with 0.10.0 right after switching from a
+  protected project to another log, check the file before sharing it.**
+  The page could say "The privacy step is on" while the export, correctly
+  for that log, held its original names (first fix below).
+
 ### Changed — the web app needs Streamlit 1.68 or later
 
 - **`web/requirements.txt` asks for `streamlit>=1.68,<2`** (it was 1.57).

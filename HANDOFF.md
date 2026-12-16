@@ -2,6 +2,15 @@
 
 ## State on arrival (2026-12-16)
 
+**0.10.1 is cut** the same day (release PR from `release/0.10.1`, tag
+`v0.10.1` on `main`): #357 (#315, and Codex's session-scope fixes: the
+dashboards' wrong privacy message after switching from a protected
+project, the gate's identity without the mapping, the family's merge
+option following a raw log) and #358 (Streamlit 1.68 as the floor). The
+PyPI upload waits at the gate for the maintainer's approval.
+
+**Earlier the same day, 0.10.0:**
+
 **0.10.0 is cut** from `next` into `main` (release PR from
 `release/0.10.0`; the tag `v0.10.0`, `--target main`). The PyPI upload
 waits at the `pypi` environment gate for the maintainer's approval; check
