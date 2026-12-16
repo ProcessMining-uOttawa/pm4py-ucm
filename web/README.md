@@ -52,7 +52,7 @@ streamlit run web/streamlit_app_v7.py
 Streamlit opens `http://localhost:8501`.
 
 `web/requirements.txt` holds what the app needs beyond the package:
-`streamlit` (1.57 or later, below 2), `pm4py` (an optional extra of the
+`streamlit` (1.68 or later, below 2), `pm4py` (an optional extra of the
 package, so it is listed explicitly), `openpyxl` and `pyarrow` (the Excel
 and Parquet readers) and `-e .`, the package itself with its core
 dependencies. `-e .` resolves against pip's working directory — the repo
