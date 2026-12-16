@@ -88,10 +88,9 @@ def _translate_cost_model(model, mapping) -> Any:
     they are) stay."""
     if not model or mapping is None or len(mapping) == 0:
         return model
-    table: Dict[str, Dict[str, str]] = {}
-    for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
-            index=False):
-        table.setdefault(col, {})[str(o)] = str(p)
+    from pm4py_ucm.util.privacy import pseudonym_lookup
+    from pm4py_ucm.util.names import name_key
+    table = pseudonym_lookup(mapping)
     cols = {"role": model.get("role_column") or "org:role",
             "resource": model.get("resource_column") or "org:resource"}
     out = dict(model)
@@ -99,8 +98,10 @@ def _translate_cost_model(model, mapping) -> Any:
     for r in model.get("rows") or ():
         r = list(r)
         if r[0] in cols:
-            r[1] = table.get(cols[r[0]], {}).get(str(r[1]), r[1])
-        rows.append(r)
+            for alias in table.get(cols[r[0]], {}).get(name_key(r[1]), [r[1]]):
+                rows.append([r[0], alias, *r[2:]])
+        else:
+            rows.append(r)
     out["rows"] = rows
     if out.get("working_hours"):
         # The model's own copy of the calendar names people too.
@@ -177,10 +178,9 @@ def _limit_people(cfg, mapping, privacy):
         protected.add("org:resource")
     if options.get("roles", False):
         protected.add("org:role")
-    known = set()
-    if mapping is not None and len(mapping):
-        known = {(str(col), str(name)) for col, name in
-                 mapping[["column", "original"]].itertuples(index=False)}
+    from pm4py_ucm.util.privacy import pseudonym_lookup
+    from pm4py_ucm.util.names import name_key
+    known = pseudonym_lookup(mapping)
 
     dropped: List[int] = []
 
@@ -191,7 +191,7 @@ def _limit_people(cfg, mapping, privacy):
             if kind not in ("role", "resource"):
                 return True
             col = out.get(kind + "_column") or "org:" + kind
-            return col not in protected or (col, str(name)) in known
+            return col not in protected or name_key(name) in known.get(col, {})
         if out.get(key):
             kept = [r for r in out[key] if keep(r)]
             dropped.append(len(out[key]) - len(kept))

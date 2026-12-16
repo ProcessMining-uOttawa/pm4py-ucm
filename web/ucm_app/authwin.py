@@ -98,14 +98,15 @@ def frame(perms: Optional[Mapping[str, Any]], shares=None):
     p = _perms(perms)
     shares = shares or {}
     recs = []
-    with_rows = {r[0] for r in p.rows}
+    by_act: dict = {}
+    for r in p.rows:                  # one pass, rows kept in their order
+        by_act.setdefault(r[0], []).append(r)
     for act in p.activities():
-        for a, k, n, ok in p.rows:
-            if a == act:
-                recs.append({"Activity": a, "Kind": k, "Name": n,
-                             "Permitted": bool(ok),
-                             "Share": shares.get((a, k, n))})
-        if act not in with_rows:
+        for a, k, n, ok in by_act.get(act, ()):
+            recs.append({"Activity": a, "Kind": k, "Name": n,
+                         "Permitted": bool(ok),
+                         "Share": shares.get((a, k, n))})
+        if act not in by_act:
             recs.append({"Activity": act, "Kind": None, "Name": None,
                          "Permitted": False, "Share": None})
     out = pd.DataFrame(recs, columns=list(COLUMNS))

@@ -430,9 +430,15 @@ Cloud app (branch `next`, main file `web/streamlit_app_v7.py`).
     determinate event is a violation); the window has a *Permitted* tick
     and a *Share* column (the maintainer's bug: he ticked the delete
     boxes); a protected column's names are translated only through the
-    mapping (`mapping.attrs["protected"]`, typed keys in
-    `attrs["name_keys"]`), an unmatched name is dropped, never matched to
-    a pseudonym; sharing drops grant rows of absent people but keeps
+    mapping (`mapping.attrs["protected"]`, which since Codex's review of
+    a2435fc names the role/resource columns asked for even when the log
+    lacks them; typed keys by column and pseudonym in
+    `attrs["keys_by_alias"]`, so 42.0 and "42.0" stay two people in
+    memory, not through a mapping CSV), an unmatched name is dropped,
+    never matched to a pseudonym; a blank or space-only role/resource is
+    missing (`names.name_key` gives `None`); rates and shifts in a
+    protected bundle use the same typed lookup; the Organisation tabs are
+    keyed (`org_tab`) so Apply returns to *Authorisation*; sharing drops grant rows of absent people but keeps
     coverage; labels are kept exactly; a result with nothing judged is
     not a pass. Window `authorisation_ui.py` + `authwin.py`, committed
     `cfg_permissions` (param `permissions`), Organisation tab

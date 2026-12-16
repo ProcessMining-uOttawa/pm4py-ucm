@@ -949,8 +949,10 @@ one permitted). Held to the code by
 | **violation** | otherwise: it has a role, and neither that role nor its resource is permitted |
 
 An **unticked** row grants nothing: it lists a role or a resource as not
-permitted, keeps its activity checked, and its events are violations
-counted again as `exceptions` (the exceptions the table names). An
+permitted and keeps its activity checked. Another ticked row can still
+permit one of its events (the event's resource beside its role); the
+violations among its events are counted again as `exceptions` (the
+exceptions the table names). An
 activity checked with no ticked row at all makes every event of it with a
 role a violation.
 

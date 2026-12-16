@@ -214,7 +214,7 @@ def _lifecycle_starts(log_df) -> Tuple[int, int]:
         return 0, 0
     t = log_df[col].astype(str).str.strip().str.lower()
     is_start, is_done = t == "start", t == "complete"
-    if not is_done.any() or not is_start.any():
+    if not is_start.any():
         return 0, 0
     starts = int(is_start.sum())
     if not {_CASE, _ACT} <= set(log_df.columns):

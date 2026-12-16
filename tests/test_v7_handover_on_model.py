@@ -197,8 +197,8 @@ def test_an_arrow_in_a_name_does_not_merge_two_pairs():
     at.session_state["goto_view"] = "Organisation"
     _clean(at.run())
     options = at.selectbox(key=hm.PICK).options
-    assert "A → B → C · 1 hand-off" in options
-    assert "A → B → C · 2 hand-offs" in options
+    assert '"A → B" → "C" · 1 hand-off' in options
+    assert '"A" → "B → C" · 2 hand-offs' in options
     _show(at, ("A → B", "C"))
     assert at.session_state[hm.KEY] == {"from": "A → B", "to": "C"}
     assert "1 hand-off on" in _chip(at)[0]
@@ -222,3 +222,23 @@ def test_the_scope_is_the_data_s_identities():
         {"resources": True, "cases": False})}, cols, "org:resource") != \
         hm.scope("h1", _PRIVACY, cols, "org:resource")
     assert hm.scope("h1", {}, cols, "org:role") != base
+
+
+def test_equal_counts_with_arrows_stay_two_choices():
+    """Codex, round 3: ("A", "B → C") and ("A → B", "C"), one hand-off
+    each, read differently and each can be picked."""
+    extra = (
+        "y1,D,2026-03-02 12:30,A → B,2026-03-02 12:00\n"
+        "y1,E,2026-03-02 13:30,C,2026-03-02 13:00\n"
+        "y2,D,2026-03-02 12:30,A,2026-03-02 12:00\n"
+        "y2,E,2026-03-02 13:30,B → C,2026-03-02 13:00\n"
+    ).encode()
+    at = _open(_app(), data=_csv() + extra)
+    for pair in [("A", "B → C"), ("A → B", "C")]:
+        at.session_state["goto_view"] = "Organisation"
+        _clean(at.run())
+        labels = at.selectbox(key=hm.PICK).options
+        _show(at, pair)
+        assert at.session_state[hm.KEY] == {"from": pair[0], "to": pair[1]}
+        assert '"' in _chip(at)[0]
+    assert len(labels) == len(set(labels))

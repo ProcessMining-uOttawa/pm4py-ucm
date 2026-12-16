@@ -1276,3 +1276,14 @@ def test_a_permission_for_a_pseudonym_grants_no_one_behind_privacy(
 
     assert metric("Checked events") == "37"
     assert metric("Violations") == "37"
+
+    # Codex, round 3: Apply in the window comes back to this tab.
+    page.get_by_role("button", name="Edit permissions…").first.click()
+    _idle(page)
+    page.get_by_role("button", name="Suggest roles from the log").first.click()
+    _idle(page)
+    page.get_by_role("button", name="Apply", exact=True).first.click()
+    _idle(page)
+    page.wait_for_selector(
+        '[role=tab][aria-selected=true]:has-text("Authorisation")',
+        timeout=60000)

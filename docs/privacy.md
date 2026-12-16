@@ -178,7 +178,17 @@ activities left with no one permitted, and the shipped permissions carry
 the count (`left_out`), which the recipient's *Authorisation* tab and
 window state. The Organisation tab and the exported pipeline follow the
 same rule (`metrics.md` §12.4); the pipeline's
-`authorisation_by_activity.csv` lists only the pseudonyms.
+`authorisation_by_activity.csv` lists only the pseudonyms. A role or
+resource column the privacy step is asked to hide counts as protected even
+when the log lacks it (another column mapping, say), so a permission
+naming someone in it is left out as well. A blank or space-only role or
+resource is a missing one: it gets no pseudonym, and its events are
+undetermined rather than violations.
+
+The typed value is known while the session holds the mapping. A mapping
+read back from its CSV file has only text, so a column holding both the
+number `42.0` and the text `"42.0"` reads both as the person `42`; the
+app never reads the file back, and a log read from CSV has only text.
 
 The **exported Python pipeline** is for whoever holds the original log: it
 reads that log and pseudonymises it itself, and it prices the events first,

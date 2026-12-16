@@ -17,7 +17,8 @@ from typing import Any, Optional
 
 def name_key(value: Any) -> Optional[str]:
     """The text a table row would use for ``value``, or ``None`` when it is
-    missing (``None``, ``NaN``, ``NaT``, ``pd.NA``).
+    missing (``None``, ``NaN``, ``NaT``, ``pd.NA``, or text that is empty
+    or only spaces).
 
     Integers, and floats that hold a whole number (a numeric column with a
     gap is read as float), become their digits: 42, ``np.int64(42)`` and
@@ -33,14 +34,14 @@ def name_key(value: Any) -> Optional[str]:
     except (TypeError, ValueError):  # list-likes are not names, but be safe
         pass
     if isinstance(value, str):
-        return value.strip()
+        return value.strip() or None
     if isinstance(value, bool):
         return str(value)
     if isinstance(value, numbers.Integral):
         return str(int(value))
     if isinstance(value, numbers.Real) and float(value).is_integer():
         return str(int(value))
-    return str(value).strip()
+    return str(value).strip() or None
 
 
 def name_keys(values):

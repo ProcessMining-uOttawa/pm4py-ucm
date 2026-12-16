@@ -153,7 +153,8 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
     # Which columns the step protects (an empty one included), and each
     # original's name as a table spells it (name_key) before it is written
     # as text: 42.0 in a numeric column is the person "42" (#349).
-    protected: List[str] = []
+    protected = [c for c, enabled in ((resource_col, resources), (role_col, roles))
+                 if enabled and c]
     keys: Dict[str, Dict[str, str]] = {}
 
     def _apply(col, table):
@@ -161,7 +162,7 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
         rows.extend((col, str(o), p) for o, p in table.items())
         protected.append(col)
         from .names import name_key
-        keys[col] = {str(o): name_key(o) for o in table}
+        keys[col] = {str(alias): name_key(o) for o, alias in table.items()}
 
     jitter: Dict = {}
     if (cases or case_jitter) and case_id_col in df.columns:
@@ -190,10 +191,15 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
             order = _by_start(shifted)   # numbers follow the shifted starts
         if cases:
             _apply(case_id_col, _numbered(None, "Case", order=order))
+    def _performers(col):
+        # A blank or whitespace-only role or resource is a missing one: it
+        # gets no pseudonym (and uses no number), as the checks read it.
+        s = log_df[col]
+        return s[s.astype(str).str.strip() != ""]
     if resources and resource_col in df.columns:
-        _apply(resource_col, _numbered(log_df[resource_col], "Resource"))
+        _apply(resource_col, _numbered(_performers(resource_col), "Resource"))
     if roles and role_col in df.columns:
-        _apply(role_col, _numbered(log_df[role_col], "Role"))
+        _apply(role_col, _numbered(_performers(role_col), "Role"))
 
     core = set(core_columns(log_df))
     for col, how in attributes.items():
@@ -240,7 +246,7 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
     mapping.attrs["weeks"] = weeks
     mapping.attrs["case_jitter"] = case_jitter
     mapping.attrs["protected"] = list(dict.fromkeys(protected))
-    mapping.attrs["name_keys"] = keys
+    mapping.attrs["keys_by_alias"] = keys
     return df, mapping
 
 
@@ -670,14 +676,12 @@ BusinessCalendar.to_dict`) for the log :func:`pseudonymise` returned with
         out["holidays"] = shift_holidays(out["holidays"], weeks)
     if not out.get("assign") or len(mapping) == 0:
         return out
-    table = {}
-    for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
-            index=False):
-        table.setdefault(str(col), {})[str(o)] = str(p)
+    from .names import name_key
+    table = pseudonym_lookup(mapping)
     cols = {"role": out.get("role_column") or "org:role",
             "resource": out.get("resource_column") or "org:resource"}
-    out["assign"] = [[k, table.get(cols.get(k, ""), {}).get(str(w), w), c]
-                     for k, w, c in (list(a) for a in out["assign"])]
+    out["assign"] = [[k, alias, c] for k, w, c in out["assign"]
+                     for alias in table.get(cols.get(k, ""), {}).get(name_key(w), [w])]
     return out
 
 
@@ -720,7 +724,7 @@ def pseudonym_lookup(mapping) -> Dict[str, Dict[str, List[str]]]:
     """``{column: {name: [pseudonyms]}}``: each original of ``mapping`` by
     the name a permissions or rates table would give it
     (:func:`pm4py_ucm.util.names.name_key` of the **typed** value, which
-    ``mapping.attrs["name_keys"]`` keeps: 42.0 in a numeric column is
+    ``mapping.attrs["keys_by_alias"]`` keeps: 42.0 in a numeric column is
     "42"). Several originals with one name (42 and "42") give all their
     pseudonyms. Without the note, a text such as "42.0" is also "42";
     "001" and "1" stay two people either way."""
@@ -729,15 +733,15 @@ def pseudonym_lookup(mapping) -> Dict[str, Dict[str, List[str]]]:
     if mapping is None or not len(mapping):
         return out
     typed = dict(dict(getattr(mapping, "attrs", None) or {}).get(
-        "name_keys") or {})
+        "keys_by_alias") or {})
     for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
             index=False):
         col, o, p = str(col), str(o), str(p)
         if col.startswith("("):
             continue
         names = set()
-        if col in typed and o in typed[col]:
-            names.add(typed[col][o])
+        if col in typed and p in typed[col]:
+            names.add(typed[col][p])
         else:
             names.add(name_key(o) or o)
             if _WHOLE_FLOAT.fullmatch(o.strip()):

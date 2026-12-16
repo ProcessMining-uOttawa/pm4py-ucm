@@ -107,6 +107,12 @@ def network(log: OpenLog, mined, noise_threshold: float, prune_spec: Tuple,
 
 
 def _pair_text(source: str, target: str) -> str:
+    """``A → B``; both names quoted when either holds an arrow, so
+    ("A", "B → C") and ("A → B", "C") read differently."""
+    if "→" in str(source) or "→" in str(target):
+        import json
+        return (f"{json.dumps(source, ensure_ascii=False)} → "
+                f"{json.dumps(target, ensure_ascii=False)}")
     return f"{source} → {target}"
 
 

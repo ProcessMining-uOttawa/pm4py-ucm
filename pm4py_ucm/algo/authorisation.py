@@ -131,7 +131,10 @@ def _flag(v) -> bool:
     if t in _FALSE:
         return False
     try:
-        return float(t) != 0.0
+        number = float(t)
+        if number not in (0.0, 1.0):
+            raise ValueError
+        return bool(number)
     except ValueError:
         raise ValueError(f"permitted must be true or false, not {v!r}") \
             from None
@@ -247,13 +250,13 @@ class Permissions:
         buf = io.StringIO()
         w = csv.writer(buf, lineterminator="\n")
         w.writerow(CSV_FIELDS)
-        with_rows = {r[0] for r in self.rows}
+        by_act: Dict[str, list] = {}
+        for r in self.rows:           # one pass, rows kept in their order
+            by_act.setdefault(r[0], []).append(r)
         for a in self.checked:
-            for r in self.rows:
-                if r[0] == a:
-                    w.writerow([r[0], r[1], r[2],
-                                "true" if r[3] else "false"])
-            if a not in with_rows:
+            for r in by_act.get(a, ()):
+                w.writerow([r[0], r[1], r[2], "true" if r[3] else "false"])
+            if a not in by_act:
                 w.writerow([a, "", "", ""])
         return buf.getvalue()
 

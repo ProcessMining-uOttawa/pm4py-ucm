@@ -457,6 +457,8 @@ NOT_PERSISTED: Dict[str, str] = {
                         "height), not part of the analysis",
     "family_tab": "a display choice (the Family view's open tab: Cells, "
                   "Compare or Report), not part of the analysis",
+    "org_tab": "a display choice (the Organisation view's open tab), "
+               "not part of the analysis",
     "scn_cond_words": "a display choice (the Conditions tab's guards in "
                       "words or as formulas, #351): not a setting",
     "scn_tab": "a display choice (the Scenarios view's open tab: "

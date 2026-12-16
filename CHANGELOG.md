@@ -381,7 +381,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for someone the log does not hold matches no one (it cannot grant
   whoever got that pseudonym) and is never written out; in a protected
   bundle it is left out, its activity stays checked, and both the Save
-  window and the recipient are told. The exported script carries them as
+  window and the recipient are told. A role or resource column the step
+  is asked to hide counts as protected even when the log lacks it, and a
+  blank or space-only role or resource is missing (undetermined, no
+  pseudonym). The `permitted` column takes true/false words, 1 or 0;
+  any other number is refused with its line. The Organisation view keeps
+  its open tab, so Apply in the window comes back to *Authorisation*. The exported script carries them as
   `PERMISSIONS` and prints the check. In the library: `Permissions`,
   `suggest_permissions`, `performer_shares` and `check_authorisation`
   (`docs/metrics.md` §12). Not yet: a mark on the model's activities, a

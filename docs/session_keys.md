@@ -101,7 +101,7 @@ logic in `filterwin.py`.
 
 ## The Organisation view
 
-[`organisation_ui.py`](../web/ucm_app/organisation_ui.py) (#313). The view's two sticky widgets (`ho_colour`, what colours the hand-offs; `ho_min`, the smallest hand-over drawn) are kept by `state._sticky` under those keys, across views.
+[`organisation_ui.py`](../web/ucm_app/organisation_ui.py) (#313). The view's three sticky widgets (`ho_colour`, what colours the hand-offs; `ho_min`, the smallest hand-over drawn; `org_tab`, the open tab, so Apply in a window comes back to it) are kept by `state._sticky` under those keys, across views.
 
 | Key | About | Holds | Written by | Read by | Lifetime, and what resets it |
 | --- | --- | --- | --- | --- | --- |

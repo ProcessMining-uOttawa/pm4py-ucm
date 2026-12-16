@@ -140,8 +140,8 @@ def _auth_table(inv: Dict[str, Any], seeded: Dict[str, Any], g: int) -> None:
             "Permitted": st.column_config.CheckboxColumn(
                 default=True, width="small",
                 help="Ticked: this role or resource may perform the "
-                     "activity. Unticked: it may not, and its events are "
-                     "violations."),
+                     "activity. Unticked: this row grants no permission; "
+                     "another matching row may still permit the event."),
             "Share": st.column_config.NumberColumn(
                 format="percent", width="small",
                 help="The share of the activity's events this role or "

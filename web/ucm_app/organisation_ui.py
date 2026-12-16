@@ -20,6 +20,7 @@ import streamlit as st
 from ucm_app import costwin as _costwin
 from ucm_app import handover_model as _homodel
 from ucm_app.inputs import OpenLog
+from ucm_app.state import _sticky, _sticky_save
 from ucm_app import mining as _mining
 from ucm_app.logio import _arg_fingerprint, _safe_download_name
 from ucm_app.mining import _handover_flag, _pin_target_picker
@@ -91,10 +92,14 @@ def _organisation_view(inputs: "Inputs") -> None:
                 "performers to hand work between.")
         return
 
-    _org_tabs = st.tabs([":material/hub: Hand-over network",
-                         ":material/badge: Performers",
-                         ":material/calendar_month: Rates & calendar",
-                         ":material/verified_user: Authorisation"])
+    # Keyed and sticky, so a rerun (Apply in a window) keeps the open tab.
+    _org_labels = [":material/hub: Hand-over network",
+                   ":material/badge: Performers",
+                   ":material/calendar_month: Rates & calendar",
+                   ":material/verified_user: Authorisation"]
+    _sticky("org_tab", lambda: _org_labels[0], options=_org_labels)
+    _org_tabs = st.tabs(_org_labels, key="org_tab", on_change="rerun")
+    _sticky_save("org_tab")
 
     # ---- Hand-over network ------------------------------------------------
     with _org_tabs[0]:
