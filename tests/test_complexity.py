@@ -259,14 +259,16 @@ def test_the_app_drops_replay_metrics_from_a_split_when_replay_is_declined():
     replays whenever a replay-based metric is asked for, so declining the
     replay has to take them out of what is asked."""
     from pm4py_ucm.algo.performance import TRAVERSAL_METRICS
-    from tests.app_source import APP
+    pytest.importorskip("streamlit")
+    import sys
+    from pathlib import Path
+    web = str(Path(__file__).resolve().parent.parent / "web")
+    if web not in sys.path:
+        sys.path.insert(0, web)
+    from ucm_app.mining import _without_traversal
 
-    src = APP.read_text(encoding="utf-8")
-    ns = {}
-    exec(src[src.index("def _without_traversal("):
-             src.index("def _fit_note(")], ns)           # noqa: S102
     replay = sorted(TRAVERSAL_METRICS)[0]
-    nodes, edges = ns["_without_traversal"](
+    nodes, edges = _without_traversal(
         ["frequency", replay], (replay, "sojourn_mean_time"))
     assert nodes == ("frequency",) and edges == ("sojourn_mean_time",)
-    assert ns["_without_traversal"](None, []) == ((), ())
+    assert _without_traversal(None, []) == ((), ())

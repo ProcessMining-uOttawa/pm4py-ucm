@@ -7,7 +7,6 @@ dicts standing in for ``st.session_state``.
 """
 from __future__ import annotations
 
-import ast
 import sys
 from pathlib import Path
 
@@ -20,19 +19,15 @@ from sessions.registry import (  # noqa: E402
     NONE_OPT, REGISTRY, Param, bound, defaults, gather_bound, param_ids,
     restore_bound,
 )
-from tests.app_source import APP  # noqa: E402
+from tests.ucm_sources import literal as _ucm_literal  # noqa: E402
 from tests.test_sessions_registry import FULL_VALUES  # noqa: E402
 
 _BOUND = {p.id for p in bound()}
 
 
 def _app_literal(name):
-    for node in ast.walk(ast.parse(APP.read_text(encoding="utf-8"))):
-        if (isinstance(node, ast.Assign)
-                and any(isinstance(t, ast.Name) and t.id == name
-                        for t in node.targets)):
-            return ast.literal_eval(node.value)
-    raise AssertionError(f"{name} not found in the app")
+    # The app's constants live in web/ucm_app (constants.py), read statically.
+    return _ucm_literal(name)
 
 
 def test_registry_constants_match_the_app():

@@ -1,25 +1,30 @@
 """The performer recommendation of the Log columns window (V7, #191)."""
 from __future__ import annotations
 
-import types
-from typing import Dict, List
+import sys
+from pathlib import Path
 
 import pandas as pd
+import pytest
 
-from tests.app_source import APP
+pytest.importorskip("streamlit")
 
-_SRC = APP.read_text(encoding="utf-8")
+_WEB = str(Path(__file__).resolve().parent.parent / "web")
+if _WEB not in sys.path:
+    sys.path.insert(0, _WEB)
+
+from ucm_app import logdata  # noqa: E402
 
 
 def _ranker(df):
-    start = _SRC.index("#: Columns of the event table that are never performers.")
-    end = _SRC.index("    return rows\n", start) + len("    return rows\n")
-    st = types.SimpleNamespace(cache_data=lambda **_k: (lambda f: f))
-    ns = {"st": st, "pd": pd, "Dict": Dict, "List": List,
-          "_load_log_df": lambda *_a: df}
-    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
-    exec(compile(_SRC[start:end], "<performer slice>", "exec"), ns)
-    return ns["_performer_candidates"](b"", "csv", None, "fh")
+    """``_performer_candidates`` (``web/ucm_app/logdata.py``) on ``df``,
+    uncached, with the log reader stubbed to hand ``df`` back."""
+    mp = pytest.MonkeyPatch()
+    try:
+        mp.setattr(logdata, "_load_log_df", lambda *_a: df)
+        return logdata._performer_candidates.__wrapped__(b"", "csv", None, "fh")
+    finally:
+        mp.undo()
 
 
 def _log():

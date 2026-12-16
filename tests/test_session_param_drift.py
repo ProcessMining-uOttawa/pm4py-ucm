@@ -16,35 +16,30 @@ two tests look from the other side:
   any parameter that leaves no trace in session state (its widget key,
   its sticky mirror, or the restore slot).
 
-The app cannot be imported, so the restore function is sliced out of the
-source and run against stubs, as the other app-slice tests do; names the
-slice does not define resolve to a permissive stub.
+The app cannot be imported without Streamlit, so the restore function and
+the helpers it calls are read out of their ``web/ucm_app`` modules with
+``ast`` and run against stubs; names they do not define resolve to a
+permissive stub.
 """
 from __future__ import annotations
 
-import builtins
 import re
 import sys
-import types
 from pathlib import Path
-from unittest.mock import MagicMock
 
 import pytest
 
 _ROOT = Path(__file__).resolve().parent.parent
-from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package, #196)
+from tests import ucm_sources as _ucm  # noqa: E402  (the ucm_app modules, #315)
 sys.path.insert(0, str(_ROOT / "web"))
 
-import sessions as _sessions_pkg  # noqa: E402
-from ucm_app import decomp as _decomp_mod  # noqa: E402  (no streamlit)
-from ucm_app import windows as _win_mod  # noqa: E402  (no streamlit)
-from ucm_app import filterwin as _fw_mod  # noqa: E402  (no streamlit)
 from sessions.registry import (  # noqa: E402
     NOT_PERSISTED, WIDGET_PARAMS, bound, param_ids,
 )
 from tests.test_sessions_registry import FULL_VALUES  # noqa: E402
 
-_SRC = _APP.read_text(encoding="utf-8")
+#: Every ``web/ucm_app`` module's text (#196 split the app into them).
+_SRC = _ucm.all_text()
 
 
 # ---- the widget guard --------------------------------------------------------
@@ -82,7 +77,7 @@ def test_the_widget_map_is_current():
     # A bound widget may use any key (``cond_strategy``), so a mapped key
     # counts as current when the app names it in any key=. The open view is
     # the plain key ``view``, owned by the view bar (ucm_app/views.py, #187).
-    _bar = (Path(str(_APP)) / "views.py").read_text(encoding="utf-8")
+    _bar = (_ucm.PKG / "views.py").read_text(encoding="utf-8")
     keys = (_settings_keys_in_app()
             | set(re.findall(r'key="([a-z_]+)"', _SRC))
             | set(re.findall(r'\["([a-z_]+)"\] = ', _bar)))
@@ -96,52 +91,20 @@ def test_the_widget_map_is_current():
 
 # ---- the restore guard --------------------------------------------------------
 
-class _Globals(dict):
-    """Globals for the sliced restore: a name the slice does not define
-    resolves to a permissive stub rather than a NameError, so the test
-    stays about *which keys the restore writes*, not about the app's
-    module-level wiring."""
-
-    def __missing__(self, name):
-        # A KeyError lets the lookup fall through to the real builtins
-        # (``tuple``, ``str``, ``max`` …); only app-level names are stubbed.
-        if hasattr(builtins, name):
-            raise KeyError(name)
-        return MagicMock(name=name)
-
-
 def _restore(cfg, fh="fh"):
-    """Run the app's ``_apply_project_config`` on ``cfg``; return
-    ``(session_state, restore_slot)``."""
-    def cut(start, end):
-        return _SRC[_SRC.index(start):_SRC.index(end)]
-
-    code = "\n\n".join([
-        cut("_CSV_AUTOPICK = [", "# -----"),
-        cut("def _csv_mapping_tuple(", "def _csv_read_options("),
-        cut("def _rv(", "def _sticky("),
-        cut("def _sticky_seed(", "def _stash_pending_dashboards("),
-        cut("def _handover_flag(", "def _handover_wanted("),
-    ])
-    st = types.SimpleNamespace(session_state={})
-    ns = _Globals({
-        "st": st, "_NONE_OPT": "(none)", "_NEWER_PROJECT_NOTE": "newer",
-        # The real package: the restore hands bound parameters to it (#174).
-        "_sessions": _sessions_pkg,
-        "_decomp": _decomp_mod, "_win": _win_mod, "_fw": _fw_mod,
-        "Optional": object, "List": list, "Dict": dict, "Tuple": tuple,
-        "__builtins__": __builtins__,
-    })
-    # The slice's own definitions of _SIM_MODES etc. are not in it; take
-    # the app's literal values where the restore compares against them.
-    for const in ("_SIM_MODES", "_RES_BUILTIN"):
-        m = re.search(rf"^{const} = (.*)$", _SRC, flags=re.M)
-        if m:
-            ns[const] = eval(m.group(1))  # noqa: S307 - the app's own literal
-    exec(compile(code, "<streamlit_app_v6 restore slice>", "exec"), ns)
-    ns["_apply_project_config"](dict(cfg), fh, None)
-    ss = st.session_state
-    return ss, ss.get("_project_restore", {})
+    """Run the app's ``_apply_project_config`` (``ucm_app.projects_restore``)
+    on ``cfg`` against an empty session; return ``(session_state,
+    restore_slot)``. It is the real function, imported: the app modules
+    need Streamlit, so these tests skip without it (CI's v7-app job has
+    it)."""
+    pytest.importorskip("streamlit")
+    import streamlit as st
+    from ucm_app import projects_restore
+    state = {}
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(st, "session_state", state)
+        projects_restore._apply_project_config(dict(cfg), fh, None)
+    return state, state.get("_project_restore", {})
 
 
 #: Where each custom parameter must leave a trace on restore: keys looked

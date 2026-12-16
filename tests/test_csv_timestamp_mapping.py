@@ -9,13 +9,13 @@ Cloud (seen on the bundled devlog.csv). The app's ``_format_csv_df`` now
 guarantees the datetime dtype itself, and names the offending column when
 nothing in it parses.
 
-The Streamlit script cannot be imported (its module body calls Streamlit),
-so the two functions are sliced out of the source and executed headlessly,
-the same way test_quick_reductions covers the resume path.
+``_format_csv_df`` is imported from ``ucm_app.tables``; that package imports
+Streamlit, so the tests that use it skip without it (#315).
 """
 from __future__ import annotations
 
 import io
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -24,18 +24,14 @@ import pytest
 pm4py = pytest.importorskip("pm4py")
 
 _ROOT = Path(__file__).resolve().parents[1]
-from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package, #196)
+sys.path.insert(0, str(_ROOT / "web"))
 _DEVLOG = _ROOT / "web" / "samples" / "devlog.csv"
 
 
 def _sliced():
-    src = _APP.read_text(encoding="utf-8")
-    start = src.index("def _coerce_str_object(")
-    end = src.index("def _read_log_for_scenarios(")
-    import warnings
-    ns = {"pd": pd, "pm4py": pm4py, "Dict": dict, "warnings": warnings}
-    exec(compile(src[start:end], "<streamlit_app_v6 slice>", "exec"), ns)
-    return ns
+    pytest.importorskip("streamlit")
+    from ucm_app.tables import _format_csv_df
+    return {"pm4py": pm4py, "_format_csv_df": _format_csv_df}
 
 
 def _fmt(ns, df, ts="ts"):

@@ -8,6 +8,7 @@ auto-detection knows — so the positional fallback mapped the timestamp to
 the *employee* column. The bundled copy carries standard headers and ISO
 dates instead.
 """
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -15,7 +16,7 @@ import pm4py
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
-from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package, #196)
+sys.path.insert(0, str(_ROOT / "web"))
 _SAMPLES = _ROOT / "web" / "samples"
 
 # name -> (cases, events, activities,
@@ -30,19 +31,15 @@ _EXPECTED = {
 }
 
 
-def _slice(start, end, ns):
-    src = _APP.read_text(encoding="utf-8")
-    exec(compile(src[src.index(start):src.index(end)], "<streamlit_app_v6 slice>", "exec"), ns)
-    return ns
-
-
 def _app():
-    import warnings
-    ns = {"pd": pd, "pm4py": pm4py, "Dict": dict, "warnings": warnings, "_NONE_OPT": "(none)"}
-    _slice("_CSV_AUTOPICK = [", "# -----", ns)
-    _slice("def _autopick_column(", "def _seed_csv_selectors(", ns)
-    _slice("def _coerce_str_object(", "def _read_log_for_scenarios(", ns)
-    return ns
+    """The auto-detection and the CSV formatter, from the ``ucm_app``
+    modules that hold them (``logio`` and ``tables`` import Streamlit)."""
+    pytest.importorskip("streamlit")
+    from ucm_app.constants import _CSV_AUTOPICK
+    from ucm_app.logio import _autopick_column
+    from ucm_app.tables import _format_csv_df
+    return {"_CSV_AUTOPICK": _CSV_AUTOPICK, "_autopick_column": _autopick_column,
+            "_format_csv_df": _format_csv_df}
 
 
 def _autodetect(ns, columns):

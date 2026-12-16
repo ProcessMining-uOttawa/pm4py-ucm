@@ -10,28 +10,33 @@ audit turned up:
 * a Finder zip's ``__MACOSX/._log.xes`` twin was picked instead of the log;
 * ``03/06/2024`` read month-first with no warning.
 
-The Streamlit script cannot be imported (its module body calls Streamlit),
-so the helpers are sliced out of the source and run against stubs, as the
-other app-slice tests do.
+The helpers are imported from the ``ucm_app`` modules that hold them; the
+session state they read and write is a plain dict put in place of
+``streamlit.session_state`` for each test (#315).
 """
 from __future__ import annotations
 
 import gzip
-import hashlib
 import io
+import sys
 import types
-import warnings
 import zipfile
 from pathlib import Path
-from typing import Dict, List, Optional
 
 import pandas as pd
 import pytest
 
 pm4py = pytest.importorskip("pm4py")
+streamlit = pytest.importorskip("streamlit")
 
 _ROOT = Path(__file__).resolve().parents[1]
-from tests.app_source import APP as _APP  # noqa: E402  (V7: the ucm_app package, #196)
+sys.path.insert(0, str(_ROOT / "web"))
+
+from ucm_app import constants as _constants  # noqa: E402
+from ucm_app import logdata as _logdata  # noqa: E402
+from ucm_app import logio as _logio  # noqa: E402
+from ucm_app import projects_log as _projects_log  # noqa: E402
+from ucm_app import tables as _tables  # noqa: E402
 
 _BASE = ("case,activity,timestamp\n"
          "1,A,2024-06-03 10:00:00\n"
@@ -44,34 +49,34 @@ _XES = (b'<?xml version="1.0"?><log xes.version="1.0"><trace>'
         b'</event></trace></log>')
 
 
-def _passthrough_cache(*_a, **_k):
-    def deco(fn):
-        return fn
-    if _a and callable(_a[0]) and not _k:
-        return _a[0]
-    return deco
+@pytest.fixture(autouse=True)
+def _fresh_session_state(monkeypatch):
+    """A fresh dict as the session state, and empty caches, for each test:
+    what the old stub ``st`` (no caching, an empty ``session_state``) gave."""
+    monkeypatch.setattr(streamlit, "session_state", {})
+    streamlit.cache_data.clear()
+    yield
+    streamlit.cache_data.clear()
+
+
+#: The modules the helpers below live in, searched in this order.
+_MODULES = (_constants, _logio, _tables, _logdata, _projects_log)
+
+
+class _Helpers(dict):
+    """The reader helpers and the log-accept function by name, taken from
+    the modules that hold them; ``st`` gives the current session state."""
+
+    def __missing__(self, name):
+        for mod in _MODULES:
+            if hasattr(mod, name):
+                return getattr(mod, name)
+        raise KeyError(name)
 
 
 def _ns():
-    """Slice the reader helpers + the log-accept function out of the app."""
-    src = _APP.read_text(encoding="utf-8")
-
-    def cut(start, end):
-        return src[src.index(start):src.index(end)]
-
-    code = "\n\n".join([
-        cut("_CSV_AUTOPICK = [", "# -----"),
-        cut("def _extract_xes_from_zip(", "def _html_escape_min("),
-        cut("def _coerce_str_object(", "def _read_log_for_scenarios("),
-        cut("def _accept_log_bytes(", "# ---- Resume a saved project"),
-    ])
-    st = types.SimpleNamespace(session_state={}, cache_data=_passthrough_cache)
-    ns = {"st": st, "pd": pd, "pm4py": pm4py, "io": io, "zipfile": zipfile,
-          "Path": Path, "hashlib": hashlib, "warnings": warnings,
-          "Dict": Dict, "List": List, "Optional": Optional,
-          "_NONE_OPT": "(none)"}
-    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
-    exec(compile(code, "<streamlit_app_v6 slice>", "exec"), ns)
+    ns = _Helpers()
+    ns["st"] = types.SimpleNamespace(session_state=streamlit.session_state)
     return ns
 
 
@@ -211,16 +216,7 @@ def test_dayfirst_flag_changes_the_reading():
 
 def test_six_element_mapping_flows_through_the_loader():
     """The optional sixth element rides the existing csv_columns plumbing."""
-    ns = _ns()
-    src = _APP.read_text(encoding="utf-8")
-    code = src[src.index("def _read_log_for_scenarios("):
-               src.index("def _load_log_df(")]
-    code = code[:code.rindex("@st.cache_data")]   # drop the next def's decorator
-    ns2 = dict(ns)
-    import tempfile
-    ns2["tempfile"] = tempfile
-    ns2.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
-    exec(compile(code, "<slice>", "exec"), ns2)
+    ns2 = _ns()
     out = ns2["_read_log_for_scenarios"](
         _AMBIG, "csv", ("case", "activity", "timestamp", "", "", True))
     assert out["time:timestamp"].iloc[0] == pd.Timestamp("2024-06-03 10:00", tz="UTC")
@@ -369,11 +365,6 @@ def test_mapping_tuple_keeps_older_projects_equal():
 
 def test_csv_is_an_interval_log_exactly_when_a_start_is_mapped():
     ns = _ns()
-    src = _APP.read_text(encoding="utf-8")
-    code = src[src.index("def _log_is_interval("):]
-    code = code[:code.index("\n# -----")]
-    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
-    exec(compile(code, "<slice>", "exec"), ns)
     is_interval = ns["_log_is_interval"]
     assert is_interval(_INTERVAL, "csv", ("case", "activity", "end", "", "",
                                           False, "start"), "fh") is True
@@ -388,14 +379,6 @@ def test_csv_is_an_interval_log_exactly_when_a_start_is_mapped():
 
 def test_seven_element_mapping_flows_through_the_loader():
     ns = _ns()
-    src = _APP.read_text(encoding="utf-8")
-    code = src[src.index("def _read_log_for_scenarios("):
-               src.index("def _load_log_df(")]
-    code = code[:code.rindex("@st.cache_data")]
-    import tempfile
-    ns["tempfile"] = tempfile
-    ns.setdefault("_CACHE_TTL", None)   # the caches' shared expiry
-    exec(compile(code, "<slice>", "exec"), ns)
     out = ns["_read_log_for_scenarios"](
         _INTERVAL, "csv", ("case", "activity", "end", "", "", False, "start"))
     assert out["start_timestamp"].notna().all()

@@ -22,6 +22,25 @@ from ucm_app.logio import _table_kind_of
 from ucm_app.logio import _zip_table_member
 
 
+#: The windows' own working tables (the data editors of the cost model,
+#: the calendar and the permissions), besides their ``_draft::`` keys; the
+#: generation counters stay, so the next opening gets fresh editor keys,
+#: and so do the requests to open a window.
+_WINDOW_WORK = ("_cm_", "_cal_", "_auth_")
+_WINDOW_KEEP = ("_cm_gen", "_cal_gen", "_auth_gen", "_cm_requested",
+                "_cal_requested", "_auth_requested")
+
+
+def _forget_window_work(state) -> None:
+    """Drop every window's draft and working tables (not its committed
+    value, not its generation counter)."""
+    for key in list(state):
+        k = str(key)
+        if k.startswith("_draft::") or (
+                k.startswith(_WINDOW_WORK) and k not in _WINDOW_KEEP):
+            state.pop(key, None)
+
+
 def _accept_log_bytes(name: str, payload: bytes) -> None:
     new_hash = hashlib.sha256(payload).hexdigest()[:16]
     if (new_hash == st.session_state.get("log_hash")
@@ -97,16 +116,26 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
         _had = [k for k in ("cfg_cost_model", "cfg_calendar",
                             "cfg_permissions")
                 if st.session_state.get(k)]
-        for key in list(st.session_state):
-            if (key in ("cfg_cost_model", "cfg_calendar", "cfg_clock",
-                        "cfg_permissions", "_keep::cfg_permissions",
-                        "_cm_rows", "_cm_gen", "_cal_gen", "_auth_gen")
-                    or str(key).startswith(("_cm_", "_cal_", "_auth_",
-                                            "_draft::cm::", "_draft::cal::",
-                                            "_draft::auth::"))):
-                st.session_state.pop(key, None)
+        # The committed values here; their windows' drafts and tables go
+        # with every other window's just below (_forget_window_work), which
+        # keeps the generation counters and the open requests: one policy.
+        for key in ("cfg_cost_model", "cfg_calendar", "cfg_clock",
+                    "cfg_permissions", "_keep::cfg_cost_model",
+                    "_keep::cfg_calendar", "_keep::cfg_clock",
+                    "_keep::cfg_permissions"):
+            st.session_state.pop(key, None)
         if _had:
             st.session_state["_protected_settings_dropped"] = tuple(_had)
+    # A window's draft and its tables are working copies made when it was
+    # opened, seeded again at every opening: none outlives the log it was
+    # made on (#315). The committed settings are not touched here.
+    _forget_window_work(st.session_state)
+    # The bridge and the rail run before the filter panel. Invalidate the
+    # old log's filters now, after the protected-settings cleanup above.
+    # A pending project's restore installs its own filters afterwards.
+    if new_hash != st.session_state.get("log_hash"):
+        st.session_state.pop("flt_committed", None)
+        st.session_state.pop("_filter_log_fh", None)
     st.session_state["log_bytes"] = payload
     st.session_state["log_name"] = name
     st.session_state["log_hash"] = new_hash
@@ -124,7 +153,8 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
                 or key.startswith(("family_values_", "_keep::family_values_"))):
             st.session_state.pop(key, None)
     for key in ("cfg_family_attrs", "cfg_family_include_values",
-                "family_attrs_mined", "_family_auto_mine"):
+                "family_attrs_mined", "_family_auto_mine",
+                "cfg_family_dedup", "_pending_family_dedup"):
         st.session_state.pop(key, None)
     st.session_state.pop("family_fp", None)
     st.session_state.pop("family_result", None)
