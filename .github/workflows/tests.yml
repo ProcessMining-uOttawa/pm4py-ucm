@@ -54,6 +54,37 @@ jobs:
       - name: Run pytest
         run: pytest -v --tb=short
 
+  fast-miner:
+    # The optional fast inductive miner runs only on the PM4Py releases it
+    # was checked on (TESTED_PM4PY_VERSIONS); on any other its parity tests
+    # skip themselves. The matrix above installs the newest PM4Py, so a new
+    # PM4Py release would quietly turn them into skips. This job pins the
+    # checked release and sets PM4PY_UCM_REQUIRE_FAST_MINER, which makes a
+    # skip fail: keep the pin in step with TESTED_PM4PY_VERSIONS.
+    name: Fast miner parity (PM4Py 2.7.23.17)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package with dev extras and the checked PM4Py
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" "pm4py==2.7.23.17" polars
+
+      - name: Run the parity tests
+        env:
+          PM4PY_UCM_REQUIRE_FAST_MINER: "1"
+        run: >-
+          pytest -v --tb=short tests/test_fast_inductive.py
+          tests/test_fast_inductive_pm4py_ports.py tests/test_miner_selection.py
+
   v7-app:
     # The matrix above installs the dev extras, which do not include
     # Streamlit: it never executes the web app. This job installs what the

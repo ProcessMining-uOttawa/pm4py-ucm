@@ -7,6 +7,58 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An optional fast inductive miner** (`pm4py_ucm.algo.discovery.inductive_fast`).
+  It matched PM4Py's ordered process trees in the IM and IMf comparisons.
+  At zero noise, discovery on the full BPI Challenge 2017 log took 57.4 s
+  with PM4Py and 4.0 s with the fast miner in one Linux run. Gains vary
+  with the log and settings. Small logs can take about the same time.
+  - **It is off by default.** Turn it on with `parameters={"discovery_parameters": {"miner": "fast"}}`,
+    with `pm4py_ucm.algo.discovery.miner.set_tree_miner("fast")`, or for a
+    deployment with the environment variable `PM4PY_UCM_MINER=fast` (a
+    Streamlit secret). The web app's footer says when it is on.
+  - **It extends PM4Py's own classes** (its documented extension point) and
+    does not modify PM4Py: a direct call to
+    `pm4py.discover_process_tree_inductive` still runs PM4Py's miner.
+  - **It runs only on checked PM4Py releases** (2.7.23.17 for now). On any
+    other release it falls back to PM4Py's miner with a warning. It also
+    falls back for a directly-follows graph and for PM4Py's multiprocessing.
+  - **Checks:** identical ordered trees on random logs for IM and IMf with
+    PM4Py's switches, and on the bundled samples; identical `.jucm` after ignoring
+    export timestamps on two samples;
+    PM4Py's own XOR tie test. `tools/fast_miner_check.py` compares the two
+    miners on PM4Py's test logs and the BPI Challenges, under several hash
+    seeds.
+
+### Changed — licensing
+
+- **The package's licence is now `GPL-3.0-or-later AND AGPL-3.0-or-later`.**
+  pm4py-ucm stays GPL-3.0-or-later; the fast inductive miner's files that
+  adapt PM4Py code stay under PM4Py's AGPL-3.0-or-later, as their headers
+  say. `THIRD_PARTY_NOTICES.md` lists them with the upstream commit,
+  notices, modification dates and what was changed, and credits the
+  algorithms and the Rust implementation (Promenade) whose ideas informed
+  the design; no Promenade code is included. The complete GPLv3 and AGPLv3
+  texts are in `LICENSES/`, and the wheel and source distribution carry
+  them (PEP 639 metadata; building now needs setuptools 77 or later).
+- **The web app's footer links to "Source code and licences"** and to the
+  licence of the same revision (`web/ucm_app/source_offer.py`). The link is
+  the checkout's commit, with a caveat when a tracked or untracked source
+  file differs from it or when no remote branch has it; the release tag,
+  flagged as unverified, when there is no git; or the deployment's own
+  `PM4PY_UCM_SOURCE_URL`. Before publishing a deployment, run
+  `python tools/check_source_offer.py --open --compare` to verify that the
+  link supplies the corresponding source of the deployed build.
+
+### Added — for maintainers
+
+- **A CI job pins PM4Py 2.7.23.17** for the fast miner's parity tests and
+  sets `PM4PY_UCM_REQUIRE_FAST_MINER`, so that a PM4Py update cannot quietly
+  turn them into skips. The parity tests skip themselves on an unchecked
+  PM4Py before importing its private classes; the selection tests
+  (`tests/test_miner_selection.py`) run on any release.
+
 ### Fixed
 
 - **`case_durations(..., calendar={})` raised** (or `calendar=""`): an

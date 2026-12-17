@@ -25,6 +25,65 @@ the wall clock). No PR open, no branch left.
 - The deployed app picks up a release when Streamlit Cloud redeploys from
   `main` (the maintainer handles deployments).
 
+**In progress: the optional fast inductive miner** (branch
+`feat/fast-miner`, from `main` after #360). It is a pm4py-ucm-owned miner
+that matched the ordered PM4Py trees tested. Full BPI 2012 and 2017
+discovery ran about 10–15× faster in one Linux comparison at noise 0
+and 0.2. Small logs may see little benefit.
+- **Code:** `pm4py_ucm/algo/discovery/inductive_fast/` (laid out and
+  written in PM4Py's style, so its changes can be offered upstream) and
+  `algo/discovery/miner.py`, the selection. The five call sites (UCM,
+  `api.py`, families, complexity, `web/ucm_app/mining.py`) go through
+  `miner.discover_process_tree`.
+- **Stock is the default.** `PM4PY_UCM_MINER=fast` (a Streamlit secret on
+  the staging app), `set_tree_miner`, or `parameters={"discovery_parameters": {"miner": "fast"}}`
+  turn the fast miner on; the footer then says "with the fast inductive
+  miner". Treat the web choice as deployment-wide. Restart the app
+  and clear cached results when switching for a controlled comparison.
+  Do not use the process-wide setter as a per-session preference.
+- **Gated** to the PM4Py releases in `TESTED_PM4PY_VERSIONS` (2.7.23.17);
+  on any other it falls back to stock with a warning. The app's
+  `pm4py>=2.7` resolves to the newest release, so a new PM4Py release turns
+  the fast miner off until it is checked and added.
+- **Checks:** `tests/test_fast_inductive.py`, and the opt-in
+  `tools/fast_miner_check.py --pm4py-tests <pm4py checkout>/tests --seeds 0 5`
+  (PM4Py's own test logs and its receipt hash-seed test).
+- **Background and the maintainer's decisions** (both miners coexist;
+  results go to the PM4Py team as suggestions; a paper is possible):
+  `qa-reports/im-performance-2026-12-16/README.md` (untracked).
+- **Codex's review rounds are applied unchanged:** the follow-up
+  (`after-claude.patch`, NaN labels, checker validation, native enum,
+  lazy loading) and the Python delta (`python-only.patch`, SHA-256
+  8600e676…: loop forced-body predicate, direct sequence projection on
+  ordered full graphs, full-graph reuse). After them the package was
+  black-formatted at 79 columns (PM4Py's style) and the three new helpers got
+  reST docstrings. The upstream check: `tests/test_fast_inductive_pm4py_ports.py`
+  plus Codex's harness (71 of PM4Py's tests pass with the miner routed to
+  the fast one; it needs `pulp[cbc]`, POT and pyemd).
+- **Licensing (the maintainer accepted Codex's recommendations):** the
+  four files that adapt PM4Py code (`inductive_fast/algorithm.py`,
+  `cuts.py`, `fall_through.py`, `variants.py`) are AGPL-3.0-or-later with
+  PM4Py's notice and a dated modification notice. `dfg.py`, `__init__.py`
+  and `miner.py` are GPL-3.0-or-later. The ported PM4Py test and
+  `tools/fast_miner_check.py` are AGPL-3.0-only (PM4Py's tests carry no
+  "or later" grant). `THIRD_PARTY_NOTICES.md` is the provenance record;
+  `LICENSES/` holds the full texts; pyproject uses the PEP 639 expression
+  `GPL-3.0-or-later AND AGPL-3.0-or-later` with `license-files`
+  (setuptools ≥ 77; the GPL classifier is gone, as PEP 639 requires). The
+  rail footer's source link comes from `web/ucm_app/source_offer.py`
+  (states published / local-changes / unpublished / unknown, or the
+  deployment's `PM4PY_UCM_SOURCE_URL`; tested in `tests/test_source_offer.py`).
+  Before pointing the staging app at a branch, push it and run
+  `python tools/check_source_offer.py --open --compare` in a clean checkout
+  of it. The CI job `fast-miner` pins PM4Py 2.7.23.17 with
+  `PM4PY_UCM_REQUIRE_FAST_MINER=1`; bump it with `TESTED_PM4PY_VERSIONS`.
+  **Open rights questions for the maintainer:** see the analysis README,
+  round 4.
+- **Not done:** no notebook cell yet (the miner choice is not a top-level
+  name, so the coverage test does not require one); the app-side reuse of
+  the prepared log across noise levels is a separate PR still to do; PM4Py's
+  CLA (needed before any upstream contribution) is neither read nor signed.
+
 **From here on there is one line again.** Work branches from `main`; the
 "two lines" text below is history. **`next` was deleted** after the
 release (its last tip, 3a9826d, is in `main`).

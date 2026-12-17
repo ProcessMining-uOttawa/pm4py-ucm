@@ -435,6 +435,11 @@ _version_text = (
     "(https://github.com/ProcessMining-uOttawa/pm4py-ucm/releases/tag/"
     f"v{_version})"
 )
+# The fast inductive miner is chosen per deployment (PM4PY_UCM_MINER, a
+# Streamlit secret on the staging app): say so where the version is said.
+from pm4py_ucm.algo.discovery import miner as _miner  # noqa: E402
+if _miner.fast_miner_active():
+    _version_text += " with the fast inductive miner"
 
 #: Said among a project's notes when its dashboards were left out.
 _DASH_NOT_RESTORED = (

@@ -47,13 +47,14 @@ def _normalise_log(log):
 def _default_tree_miner(noise_threshold: float):
     def mine(cell_df):
         try:
-            import pm4py
+            import pm4py  # noqa: F401
         except ImportError as exc:  # pragma: no cover - depends on env
             raise ImportError(
                 "discover_ucm_family requires pm4py for process-tree "
                 "mining; install it with `pip install pm4py`."
             ) from exc
-        return pm4py.discover_process_tree_inductive(
+        from .. import miner as _miner
+        return _miner.discover_process_tree(
             cell_df, noise_threshold=noise_threshold,
         )
     return mine

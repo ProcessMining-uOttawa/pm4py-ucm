@@ -406,8 +406,8 @@ def estimate_replay_split(
     for cell in part.cells:
         tree = (trees or {}).get(cell.label)
         if tree is None:
-            import pm4py
-            tree = pm4py.discover_process_tree_inductive(
+            from .discovery import miner as _miner
+            tree = _miner.discover_process_tree(
                 cell.df, noise_threshold=float(noise_threshold),
                 case_id_key=case_id_key)
         est = estimate_replay(

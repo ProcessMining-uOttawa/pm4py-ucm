@@ -16,6 +16,7 @@ rerun that closes it).
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -67,9 +68,15 @@ def test_the_rail_ends_with_the_as_is_line_and_its_links(app):
     foot = [m.value for m in app.sidebar.markdown if "pm-foot" in m.value]
     assert len(foot) == 1
     assert "provided as is, without warranty" in foot[0]
-    assert 'blob/main/LICENSE" target="_blank" rel="noopener">GPL-3.0</a>'         in foot[0]
+    # the licence of the running revision (or of its release tag)
+    assert re.search(r'pm4py-ucm/blob/([0-9a-f]{40}|v[^"/]+)/LICENSE" '
+                     r'target="_blank" rel="noopener">GPL-3.0</a>', foot[0])
     assert "docs/privacy.md" in foot[0]
     assert "docs/accessibility.md" in foot[0]
+    # the corresponding source of the running revision (AGPL section 13,
+    # for the code adapted from PM4Py): a commit, not a moving branch
+    assert re.search(r'pm4py-ucm/tree/([0-9a-f]{40}|v[^"]+)" target="_blank" '
+                     r'rel="noopener">Source code and licences</a>', foot[0])
 
 
 def test_a_second_run_reuses_the_modules(app):
