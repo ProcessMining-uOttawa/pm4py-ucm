@@ -1841,12 +1841,54 @@ before parsing (`_forbid_dtd`) so untrusted `.jucm` input cannot trigger
 XML entity-expansion ("billion laughs") — a zero-dependency alternative
 to `defusedxml`. Event-log (XES) parsing is delegated to PM4Py.
 
+## Optional fast inductive miner
+
+pm4py-ucm can discover its process trees with a faster inductive miner that
+returns the same trees as PM4Py's. It is **off by default**. Turn it on with
+`parameters={"discovery_parameters": {"miner": "fast"}}`, with
+`pm4py_ucm.algo.discovery.miner.set_tree_miner("fast")`, or for a whole
+deployment with the environment variable `PM4PY_UCM_MINER=fast`. It runs only
+on the PM4Py releases it was checked against; on any other it falls back to
+PM4Py's miner with a warning. On the full BPI Challenge 2017 log, discovery
+at zero noise took 57 s with PM4Py and 4 s with the fast miner in one
+comparison. Gains vary with the log and the settings, and small logs gain
+little.
+
+Where each improvement comes from:
+
+| Improvement | Source |
+|---|---|
+| One-pass directly-follows graph of each sub-log | Profiling of PM4Py's miner (Claude and Codex, independently) |
+| Exclusive-choice components by union-find | Claude |
+| Exclusive-choice projection through an activity→group map, counting only the groups a trace touches | Codex |
+| Sequence groups from strongly connected components and reachability bit sets | Codex's design; iterative Tarjan by Claude |
+| Concurrency groups as components of the complement, found by a linear search | Claude |
+| Activity-concurrent fall-through tested on derived graphs (run bridges indexed once) | Codex |
+| Single-pass sequence, concurrency and loop projections | Claude |
+| Loop cut by forced-body propagation; direct sequence projection on ordered full graphs; reuse of full graphs | Codex, informed by experiments with [Promenade's Rust inductive miner](https://github.com/promenade-pi/plugins/tree/349ed8bca5a0825e73eaf23a1b696a8303d4d93c/inductive-miner-rs) (ideas only, no code) |
+| The cuts, fall-throughs and control flow being reproduced | PM4Py (adapted, AGPL-3.0-or-later), after Leemans et al.'s IM and IMf |
+
+[`THIRD_PARTY_NOTICES.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/THIRD_PARTY_NOTICES.md) records the files that
+adapt PM4Py code and what was changed.
+
 ## License
 
-GPL-3.0-or-later. [PM4Py][pm4py-gpl], an optional dependency, is
-distributed by its authors under AGPL-3.0. The jUCMNav metamodel reproduced
-(in spirit) here is itself distributed under EPL-2.0; this package only
-re-implements the metamodel in Python and does not bundle any jUCMNav
+GPL-3.0-or-later. The fast inductive miner
+(`pm4py_ucm/algo/discovery/inductive_fast/`) includes adaptations of PM4Py
+2.7.23.17, which stay under PM4Py's AGPL-3.0-or-later. The package's licence
+expression is therefore `GPL-3.0-or-later AND AGPL-3.0-or-later`.
+[`THIRD_PARTY_NOTICES.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/THIRD_PARTY_NOTICES.md) lists, by file, the
+upstream notices, the modification dates and the terms; `LICENSES/` holds
+both licence texts. Independently written pm4py-ucm components remain
+available under GPL-3.0-or-later. Network deployments must offer the
+corresponding source to remote users: before publishing, verify the footer
+link against the deployed build with
+`python tools/check_source_offer.py --open --compare`.
+
+[PM4Py][pm4py-gpl], an optional dependency, is distributed by its authors
+under AGPL-3.0 and installed from its own distribution. The jUCMNav metamodel
+reproduced (in spirit) here is itself distributed under EPL-2.0; this package
+only re-implements the metamodel in Python and does not bundle any jUCMNav
 source.
 
 [pm4py-gpl]: https://github.com/process-intelligence-solutions/pm4py/blob/release/LICENSE

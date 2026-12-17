@@ -40,9 +40,9 @@ strategies are offered through ``repair``:
     systematically under-report.
 
 ``repair=True`` (default)
-    Additionally align each non-fitting case to its nearest path through
-    the model and count that path. Coverage reaches the whole log, at
-    the cost of counting a *repaired* path rather than an observed one:
+    Attempt to align each non-fitting case and count its repaired path.
+    Coverage depends on the repair limits and the aligner. These counts
+    can include model moves that were never observed. For example,
     for an activity the model treats as mandatory, alignment inserts the
     missing execution, so the traversal count can exceed the number of
     observed events. That gap is meaningful — it is the amount by which
@@ -136,8 +136,7 @@ class TraversalStats:
     #: ``{activity_sequence: repaired path}`` for every non-fitting
     #: sequence that was counted along an aligned path. Reusable as
     #: ``repair_hints`` on a tree whose language is a subset of this
-    #: one's (a pruned copy), where a path that still replays is still a
-    #: nearest one.
+    #: one's (a pruned copy), provided the repaired path still replays.
     repaired_paths: Dict[Tuple[str, ...], Tuple[str, ...]] = field(
         default_factory=dict)
 
@@ -305,7 +304,8 @@ def _aligned_paths_tree(
     difference is not marginal: measured on an 11-model split of a
     10,000-case log, the net-based search aligned 2 to 18 sequences per
     model before a 10 s budget ran out, and this one aligned all of them
-    at 30 to 95 ms each. The result is an optimal alignment either way.
+    at 30 to 95 ms each. The tree aligner can return a
+    non-minimal alignment. See test_alignment_snapshot_pm4py_ports.py.
 
     Returns ``None`` when it cannot be used at all (PM4Py without this
     aligner, or a tree that is not a PM4Py ``ProcessTree``), so the
@@ -326,13 +326,41 @@ def _aligned_paths_tree(
     except Exception:
         return None
 
+    # Scope all cached hashes to this call. Outside the tested release,
+    # retain the stock tree and the original frozenset of leaf tuples, and
+    # PM4Py's own aligner. On it, the port of that aligner in
+    # tree_alignment_fast returns the same alignments, faster on large trees.
+    from . import tree_alignment_fast
+    if tree_alignment_fast.available():
+        from ._alignment_snapshot import prepare
+        snapshot, ordered = prepare(tree, leaves)
+        if snapshot is not tree:
+            from .tree_alignment_fast import search, semantics
+            try:
+                return _run_tree_alignments(
+                    search, snapshot, ordered, sequences,
+                    seconds_per_sequence, seconds_total, ticker)
+            finally:
+                semantics.clear_tree()
+    return _run_tree_alignments(_sg, tree, leaves, sequences,
+                                seconds_per_sequence, seconds_total, ticker)
+
+
+def _run_tree_alignments(
+    aligner: Any, tree, leaves, sequences: List[Tuple[str, ...]],
+    seconds_per_sequence: Optional[float],
+    seconds_total: Optional[float],
+    ticker=None,
+) -> Dict[Tuple[str, ...], Tuple[str, ...]]:
+    """Run one batch using the selected aligner and its own deadline guard."""
+
     # The per-sequence limit needs the deadline-aware heap (see
     # _HeapqWithDeadline). If PM4Py's loop ever stops using ``heapq`` the
     # limit is simply not enforced; the overall budget below still is,
     # between sequences.
-    guard = getattr(_sg, "heapq", None)
+    guard = getattr(aligner, "heapq", None)
     if guard is not None and not isinstance(guard, _HeapqWithDeadline):
-        guard = _sg.heapq = _HeapqWithDeadline(guard)
+        guard = aligner.heapq = _HeapqWithDeadline(guard)
 
     out: Dict[Tuple[str, ...], Tuple[str, ...]] = {}
     started = _time.perf_counter()
@@ -348,7 +376,7 @@ def _aligned_paths_tree(
             guard.set_deadline(None if seconds_per_sequence is None
                                else now + float(seconds_per_sequence))
         try:
-            result = _sg.align_variant(seq, leaves, tree)
+            result = aligner.align_variant(seq, leaves, tree)
         except _AlignTimeout:
             continue
         except Exception:
@@ -380,8 +408,8 @@ def _aligned_paths(
     seconds_total: Optional[float] = 10.0,
     ticker=None,
 ) -> Dict[Tuple[str, ...], Tuple[str, ...]]:
-    """Align each non-fitting sequence to its nearest path through the
-    model, returning ``{original_sequence: repaired_sequence}``.
+    """Attempt to align each non-fitting sequence to a model path,
+    returning ``{original_sequence: repaired_sequence}``.
 
     Searches the process tree directly (:func:`_aligned_paths_tree`) and
     falls back to the Petri-net search (:func:`_aligned_paths_petri`)
@@ -583,9 +611,9 @@ def compute_traversal_stats(
         :func:`pm4py_ucm.algo.discovery.variants.clustering._normalise_log`
         accepts (DataFrame, pm4py ``EventLog``, or a list of traces).
     repair
-        When ``True`` (default) non-fitting cases are aligned to their
-        nearest model path and counted, giving full coverage of the log;
-        when ``False`` they are left out and reported as unexplained.
+        When ``True`` (default), count non-fitting cases along repaired
+        paths where available. The aligner can return a non-minimal path.
+        When ``False``, report non-fitting cases as unexplained.
         See the module docstring for the trade-off.
     max_repair_sequences
         Safety valve: skip repair when the number of *distinct*
@@ -621,9 +649,8 @@ def compute_traversal_stats(
         (:attr:`TraversalStats.repaired_paths`) on a tree **whose language
         contains this tree's** — the tree this one was pruned from. A
         non-fitting sequence whose hinted path still replays here is
-        counted along it without being aligned again: a nearest path of
-        the larger model that the smaller one still allows is a nearest
-        path of the smaller one too. Hints that no longer replay are
+        counted along it without being aligned again. A valid hinted
+        path may differ from a fresh alignment. Hints that no longer replay are
         ignored and the sequence is aligned as usual. Do not pass hints
         from an unrelated tree.
 

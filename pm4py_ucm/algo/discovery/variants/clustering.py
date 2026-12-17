@@ -203,8 +203,19 @@ def _normalise_dataframe(df) -> List[Tuple[str, List[str]]]:
     work = df[[case_col, act_col] + ([ts_col] if ts_col else [])].copy()
     if ts_col:
         work = work.sort_values([case_col, ts_col], kind="stable")
+    # For ordinary string ids the group positions are sufficient.
+    # Keep pandas' group iteration for categorical and other id types
+    # whose unused groups or string representation can differ.
+    import pandas as pd
+    grouped = work.groupby(case_col, sort=False)
+    ids = work[case_col]
+    if (not isinstance(ids.dtype, pd.CategoricalDtype)
+            and pd.api.types.infer_dtype(ids, skipna=True) == "string"):
+        activities = work[act_col].tolist()
+        return [(str(cid), [str(activities[i]) for i in positions])
+                for cid, positions in grouped.indices.items()]
     out: List[Tuple[str, List[str]]] = []
-    for cid, group in work.groupby(case_col, sort=False):
+    for cid, group in grouped:
         out.append((str(cid), [str(a) for a in group[act_col].tolist()]))
     return out
 

@@ -14,13 +14,9 @@ trace makes* when replayed on a process tree:
   ``coarsen_loops=True``, or the full per-iteration signature when
   ``coarsen_loops=False``.
 
-Traces that don't replay cleanly on the tree return ``NOFIT``. This
-typically means the discovered tree is an over-approximation of the log
-(or the log contains rare behaviour the miner filtered out).
-
-The algorithm relies on **alphabet disjointness** at every operator's
-children: two sibling subtrees should not share any non-``tau`` activity
-label. This holds for trees produced by the Inductive Miner family.
+A NOFIT result can reflect either a mismatch or an exhausted search
+budget. For ambiguous choices the first fitting branch wins. Parallel
+projection assigns each event to the first child containing its label.
 
 Public entry points
 -------------------
@@ -154,6 +150,23 @@ def _alphabet(tree, cache: Dict[int, frozenset]) -> frozenset:
 DEFAULT_MAX_REPLAY_STATES = 200_000
 
 
+class _ReplayCache(dict):
+    """Alphabets and read-only facts for one tree, ID map and signature mode.
+
+    Scoped to one replay or a single replay_sequences batch. Never store
+    this on a process tree or in a global cache. The tree stays fixed.
+    """
+    def __init__(self) -> None:
+        super().__init__()
+        self.nodes: Dict[int, Tuple[Any, List[Any]]] = {}
+        self.choices: Dict[int, Dict[str, List[int]]] = {}
+        self.routes: Dict[int, Dict[str, int]] = {}
+        self.projections: Dict[Tuple[int, tuple], Optional[_Parse]] = {}
+        self.last_child: Dict[int, Dict[str, int]] = {}
+        self.capacity = 100_000
+        self.remaining = self.capacity
+
+
 def replay(
     tree,
     trace: Sequence[str],
@@ -164,6 +177,7 @@ def replay(
     max_replay_states: int = DEFAULT_MAX_REPLAY_STATES,
     loop_total_counts: Optional[Dict[int, int]] = None,
     stats: Optional[Dict[str, Any]] = None,
+    *, _cache: Optional[_ReplayCache] = None,
 ) -> Union[tuple, str]:
     """Replay ``trace`` on ``tree`` and return its canonical signature.
 
@@ -262,7 +276,12 @@ def replay(
     """
     if node_ids is None:
         node_ids = assign_node_ids(tree)
-    alpha_cache: Dict[int, frozenset] = {}
+    alpha_cache = _ReplayCache() if _cache is None else _cache
+    # Share tree indexes, but start every variant with the same projection
+    # allowance. Free hits from earlier variants would change which traces
+    # exhaust their state budget when case order or batch membership changes.
+    alpha_cache.projections.clear()
+    alpha_cache.remaining = alpha_cache.capacity
     if loop_iter_counts is None:
         loop_iter_counts = {}
     if xor_branch_counts is None:
@@ -279,7 +298,7 @@ def replay(
     # Index-based memo: keyed on (tree python id, start, end). O(1) hash
     # lookup vs O(N) hashing of a fresh tuple(window) each call, which
     # was dominating replay time on real-world logs like BPI 2012.
-    memo: Dict[Tuple[int, int, int], Optional[_Parse]] = {}
+    memo: _Memo = {}
     parse = _replay(
         trace_list, 0, len(trace_list), tree, node_ids, alpha_cache,
         coarsen_loops, budget, memo,
@@ -368,7 +387,11 @@ def _merge_xor(
     return out
 
 
-_MemoKey = Tuple[int, int, int]
+#: ``(id(subtree), s, e)`` for :func:`_replay`'s parses. The backtrackers
+#: record their failures beside them under keys that cannot collide:
+#: ``(-1 - nid, child_index, pos, e)`` for :func:`_seq_split_first` and
+#: ``(-1 - nid, pos, e)`` for :func:`_loop_continue`.
+_MemoKey = Tuple[int, ...]
 _Memo = Dict[_MemoKey, Optional[_Parse]]
 
 
@@ -378,7 +401,7 @@ def _replay(
     e: int,
     tree,
     node_ids: Dict[int, int],
-    alpha_cache: Dict[int, frozenset],
+    alpha_cache: _ReplayCache,
     coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
@@ -397,7 +420,7 @@ def _replay(
     if budget[0] <= 0:
         return None
     # Charge the budget on EVERY entry, before the memo lookup — memo hits
-    # included. The unmemoised sequence/loop backtrackers (_seq_split_first /
+    # included. The sequence and loop backtrackers (_seq_split_first /
     # _loop_continue) can revisit the same memoised (tree, s, e) subproblem
     # exponentially many times while exploring peel splits; if hits were free
     # the budget — the sole termination guarantee — would never deplete, so a
@@ -410,9 +433,12 @@ def _replay(
     key = (id(tree), s, e)
     if key in memo:
         return memo[key]
-    op = _op_value(tree)
-    nid = node_ids[id(tree)]
-    children = _children(tree)
+    info = alpha_cache.nodes.get(key[0])
+    if info is None:
+        info = (_op_value(tree), _children(tree))
+        alpha_cache.nodes[key[0]] = info
+    op, children = info
+    nid = node_ids[key[0]]
 
     if op is None:
         result = _replay_leaf(trace, s, e, tree)
@@ -467,7 +493,7 @@ def _replay_sequence(
     children: List[Any],
     nid: int,
     node_ids: Dict[int, int],
-    alpha_cache: Dict[int, frozenset],
+    alpha_cache: _ReplayCache,
     coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
@@ -475,7 +501,7 @@ def _replay_sequence(
     if not children:
         return (("SEQ", nid, ()), {}, {}) if s == e else None
     result = _seq_split_first(
-        trace, s, e, s, 0, children, node_ids, alpha_cache,
+        trace, nid, e, s, 0, children, node_ids, alpha_cache,
         coarsen_loops, budget, memo,
     )
     if result is None:
@@ -486,21 +512,23 @@ def _replay_sequence(
 
 def _seq_split_first(
     trace: List[str],
-    s: int,
+    nid: int,
     e: int,
     pos: int,
     ch_idx: int,
     children: List[Any],
     node_ids: Dict[int, int],
-    alpha_cache: Dict[int, frozenset],
+    alpha_cache: _ReplayCache,
     coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
 ) -> Optional[Tuple[Tuple[tuple, ...], _LoopDelta, Dict[int, Dict[int, int]]]]:
-    """Consume ``children[ch_idx:]`` over ``trace[pos:e]``.
+    """Consume ``children[ch_idx:]`` of sequence node ``nid`` over
+    ``trace[pos:e]``.
 
     Peel lengths greedy-first (longest alphabet-compatible prefix),
-    then progressively shorter down to zero.
+    then progressively shorter, down to the shortest one that leaves the
+    later children only events they can produce.
     """
     if ch_idx == len(children):
         if pos == e:
@@ -517,11 +545,35 @@ def _seq_split_first(
             return None
         frag, loop_d, xor_d = r
         return ((frag,), loop_d, xor_d)
+    # Whether children[ch_idx:] fit trace[pos:e] depends on nothing else,
+    # so a failure found once (with budget to spare) is final; without
+    # this, every way of reaching ``pos`` searched the same tail again.
+    failed = (-1 - nid, ch_idx, pos, e)
+    if failed in memo:
+        return None
     child_alpha = _alphabet(child, alpha_cache)
     max_end = pos
     while max_end < e and trace[max_end] in child_alpha:
         max_end += 1
-    for end in range(max_end, pos - 1, -1):
+    # The later children produce only their own labels, so every event
+    # after this child's peel must be one of theirs. A shorter peel that
+    # leaves them an event outside that alphabet is bound to fail, and on
+    # a trace that does not fit, trying each of them (and backtracking
+    # inside each) was nearly all the replay's work: about 2 s per
+    # non-fitting journey on a 400-leaf tree, most of them ending as an
+    # exhausted budget rather than an answer. Skipping them never changes
+    # which parse is found first; it only spends less of the budget.
+    # A label belongs to the suffix iff its last child is after ch_idx.
+    # One index avoids a recursive walk and a set per sequence suffix.
+    last = alpha_cache.last_child.get(nid)
+    if last is None:
+        last = {label: i for i, c in enumerate(children)
+                for label in _alphabet(c, alpha_cache)}
+        alpha_cache.last_child[nid] = last
+    min_end = e
+    while min_end > pos and last.get(trace[min_end - 1], -1) > ch_idx:
+        min_end -= 1
+    for end in range(max_end, min_end - 1, -1):
         if budget[0] <= 0:
             return None
         r = _replay(
@@ -532,7 +584,7 @@ def _seq_split_first(
             continue
         frag, loop_d, xor_d = r
         tail = _seq_split_first(
-            trace, s, e, end, ch_idx + 1, children, node_ids, alpha_cache,
+            trace, nid, e, end, ch_idx + 1, children, node_ids, alpha_cache,
             coarsen_loops, budget, memo,
         )
         if tail is None:
@@ -543,6 +595,8 @@ def _seq_split_first(
             _merge_loop(loop_d, tail_loop_d),
             _merge_xor(xor_d, tail_xor_d),
         )
+    if budget[0] > 0:
+        memo[failed] = None
     return None
 
 
@@ -553,7 +607,7 @@ def _replay_xor(
     children: List[Any],
     nid: int,
     node_ids: Dict[int, int],
-    alpha_cache: Dict[int, frozenset],
+    alpha_cache: _ReplayCache,
     coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
@@ -586,10 +640,23 @@ def _replay_xor(
                 )
         return None
 
-    window_set = frozenset(trace[s:e])
-    for i, c in enumerate(children):
-        calpha = _alphabet(c, alpha_cache)
-        if not window_set.issubset(calpha):
+    # Only branches that contain the first label can match. Keep *all*
+    # such branches, in tree order, including overlapping alphabets.
+    # Empty windows above must still try every branch in order.
+    by_label = alpha_cache.choices.get(id(children))
+    if by_label is None:
+        by_label = {}
+        for i, c in enumerate(children):
+            for label in _alphabet(c, alpha_cache):
+                by_label.setdefault(label, []).append(i)
+        alpha_cache.choices[id(children)] = by_label
+    candidates = by_label.get(trace[s])
+    if not candidates:
+        return None
+    window_set = frozenset(trace[s:e]) if e > s + 1 else None
+    for i in candidates:
+        c = children[i]
+        if window_set is not None and not window_set.issubset(alpha_cache[id(c)]):
             continue
         r = _replay(
             trace, s, e, c, node_ids, alpha_cache,
@@ -618,7 +685,7 @@ def _replay_parallel(
     children: List[Any],
     nid: int,
     node_ids: Dict[int, int],
-    alpha_cache: Dict[int, frozenset],
+    alpha_cache: _ReplayCache,
     coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
@@ -631,40 +698,41 @@ def _replay_parallel(
             coarsen_loops, budget, memo,
         )
 
-    # Project the window onto each child's alphabet. Materialise each
-    # projection as its own list so per-child replays can share the memo
-    # via ``id()`` on the sub-list (see below note).
+    # Preserve first-child precedence even for overlapping alphabets.
+    route = alpha_cache.routes.get(id(children))
+    if route is None:
+        route = {}
+        for i, c in enumerate(children):
+            for label in _alphabet(c, alpha_cache):
+                route.setdefault(label, i)
+        # The nodes table retains each children list for the whole batch.
+        alpha_cache.routes[id(children)] = route
     projections: List[List[str]] = [[] for _ in children]
     for j in range(s, e):
         ev = trace[j]
-        placed = False
-        for i, c in enumerate(children):
-            if ev in _alphabet(c, alpha_cache):
-                projections[i].append(ev)
-                placed = True
-                break
-        if not placed:
+        branch = route.get(ev)
+        if branch is None:
             return None
+        projections[branch].append(ev)
 
     sub_fragments: List[tuple] = []
     merged_loop: _LoopDelta = {}
     merged_xor: Dict[int, Dict[int, int]] = {}
     for c, proj in zip(children, projections):
-        # Each projection is a FRESH list, so its positions live in their
-        # own coordinate space — window [0, 2) on a projection is not the
-        # same window as [0, 2) on the enclosing trace. The memo key is
-        # (id(subtree), start, end) with no list identity in it, so
-        # sharing the caller's memo across that boundary lets a parse of
-        # one window be returned for a completely different one, which
-        # silently yields a wrong parse (observed: a parallel block
-        # reporting one branch taken twice and its sibling never, on a
-        # trace containing one event of each). Each projection therefore
-        # gets its own memo. Projections are typically small, and a
-        # correct parse is not negotiable.
-        r = _replay(
-            proj, 0, len(proj), c, node_ids, alpha_cache,
-            coarsen_loops, budget, {},
-        )
+        # Backtracking revisits projections within one trace. Each
+        # projection has its own window memo. Only reuse completed searches.
+        key = (id(c), tuple(proj))
+        if key in alpha_cache.projections:
+            r = alpha_cache.projections[key]
+        else:
+            r = _replay(
+                proj, 0, len(proj), c, node_ids, alpha_cache,
+                coarsen_loops, budget, {},
+            )
+            weight = 1 + len(proj)
+            if budget[0] > 0 and weight <= alpha_cache.remaining:
+                alpha_cache.projections[key] = r
+                alpha_cache.remaining -= weight
         if r is None:
             return None
         frag, loop_d, xor_d = r
@@ -683,7 +751,7 @@ def _replay_loop(
     children: List[Any],
     nid: int,
     node_ids: Dict[int, int],
-    alpha_cache: Dict[int, frozenset],
+    alpha_cache: _ReplayCache,
     coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
@@ -725,7 +793,7 @@ def _replay_loop(
             continue
         do_frag, do_loop_d, do_xor_d = r_do
         cont = _loop_continue(
-            trace, s, e, do_end, redo_tree, do_tree, redo_alpha, do_alpha,
+            trace, nid, e, do_end, redo_tree, do_tree, redo_alpha, do_alpha,
             node_ids, alpha_cache, coarsen_loops, budget, memo,
             iter_count=1, iter_frags=[do_frag],
             loop_d=do_loop_d, xor_d=do_xor_d,
@@ -753,7 +821,7 @@ def _replay_loop(
 
 def _loop_continue(
     trace: List[str],
-    s: int,
+    nid: int,
     e: int,
     pos: int,
     redo_tree,
@@ -761,7 +829,7 @@ def _loop_continue(
     redo_alpha: frozenset,
     do_alpha: frozenset,
     node_ids: Dict[int, int],
-    alpha_cache: Dict[int, frozenset],
+    alpha_cache: _ReplayCache,
     coarsen_loops: Union[bool, str],
     budget: List[int],
     memo: _Memo,
@@ -778,6 +846,14 @@ def _loop_continue(
     if pos == e:
         return (iter_count, iter_frags, loop_d, xor_d)
     if budget[0] <= 0:
+        return None
+    # The counts and fragments carried in only ride along to the result:
+    # whether ``(redo do)*`` of loop ``nid`` covers trace[pos:e] depends
+    # on ``pos`` and ``e`` alone. A failure found once (with budget to
+    # spare) is final, where every earlier split of the loop that reached
+    # ``pos`` searched the same remainder again.
+    failed = (-1 - nid, pos, e)
+    if failed in memo:
         return None
     max_redo = pos
     while max_redo < e and trace[max_redo] in redo_alpha:
@@ -811,7 +887,7 @@ def _loop_continue(
             new_loop = _merge_loop(_merge_loop(loop_d, redo_loop_d), do_loop_d)
             new_xor = _merge_xor(_merge_xor(xor_d, redo_xor_d), do_xor_d)
             result = _loop_continue(
-                trace, s, e, do_end, redo_tree, do_tree, redo_alpha, do_alpha,
+                trace, nid, e, do_end, redo_tree, do_tree, redo_alpha, do_alpha,
                 node_ids, alpha_cache, coarsen_loops, budget, memo,
                 iter_count=iter_count + 1,
                 iter_frags=iter_frags + (
@@ -821,6 +897,8 @@ def _loop_continue(
             )
             if result is not None:
                 return result
+    if budget[0] > 0:
+        memo[failed] = None
     return None
 
 
