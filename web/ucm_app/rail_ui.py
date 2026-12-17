@@ -172,6 +172,16 @@ def _rail(inputs: "Inputs") -> "Rail":
                 f'title="A {_PRERELEASE} of the next version: features and '
                 f'saved projects may still change.">Pre-release · '
                 f'{_PRERELEASE}</span></div>', unsafe_allow_html=True)
+        # The deployment's inductive miner, when it is the fast one (chosen
+        # once by ucm_app/miner_choice.py before the rail is drawn): said
+        # under the version, where a visitor of the staging app looks.
+        from pm4py_ucm.algo.discovery import miner as _miner
+        if _miner.fast_miner_active():
+            st.markdown(
+                '<div style="text-align:center"><span class="pm-pre" '
+                'title="This deployment mines with pm4py-ucm\'s fast inductive '
+                'miner, which returns the same process trees as PM4Py\'s.">'
+                'Fast inductive miner</span></div>', unsafe_allow_html=True)
         # The log card (V7, #187): what is open. Filled in further down, once
         # the log is read and mined; until then it says no log is open.
         _rail_card = st.empty()

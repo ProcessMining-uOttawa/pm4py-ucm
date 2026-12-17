@@ -62,6 +62,27 @@ def test_the_rail_names_the_version_that_is_running(app):
     assert f">v{v}</a>." in _texts(app)
 
 
+def test_the_rail_says_when_the_fast_miner_is_on(app, monkeypatch):
+    """The staging app mines with the fast inductive miner; the rail says so
+    under the version (the Model view's help text alone went unseen). Off
+    by default; the badge follows the deployment's choice."""
+    from pm4py_ucm.algo.discovery import miner
+    from pm4py_ucm.algo.discovery.inductive_fast import TESTED_PM4PY_VERSIONS
+    import pm4py
+    miner.set_tree_miner(None)
+    monkeypatch.delenv(miner.MINER_ENV_VAR, raising=False)
+    app.run()
+    assert "Fast inductive miner" not in _texts(app)
+    monkeypatch.setenv(miner.MINER_ENV_VAR, "fast")
+    app.run()
+    assert not app.exception, [str(e.value) for e in app.exception]
+    shown = "Fast inductive miner" in _texts(app)
+    assert shown == (pm4py.__version__ in TESTED_PM4PY_VERSIONS)
+    monkeypatch.delenv(miner.MINER_ENV_VAR)
+    app.run()
+    assert "Fast inductive miner" not in _texts(app)
+
+
 def test_the_rail_ends_with_the_as_is_line_and_its_links(app):
     """Before a log is open too: what the tool is offered as, with the
     licence, the privacy page and the accessibility page one click away."""
