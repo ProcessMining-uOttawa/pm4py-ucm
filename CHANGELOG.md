@@ -16,8 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the log and settings. Small logs can take about the same time.
   - **It is off by default.** Turn it on with `parameters={"discovery_parameters": {"miner": "fast"}}`,
     with `pm4py_ucm.algo.discovery.miner.set_tree_miner("fast")`, or for a
-    deployment with the environment variable `PM4PY_UCM_MINER=fast` (a
-    Streamlit secret). The web app's footer says when it is on.
+    deployment with the environment variable `PM4PY_UCM_MINER=fast`. The web
+    app also reads it from its Streamlit secrets, and on Streamlit Cloud a
+    deployment of a branch other than `main` (the staging app) uses the fast
+    miner unless the variable says `stock`. The main app keeps PM4Py's miner.
+    The web app's footer says when the fast miner is on.
   - **It extends PM4Py's own classes** (its documented extension point) and
     does not modify PM4Py: a direct call to
     `pm4py.discover_process_tree_inductive` still runs PM4Py's miner.

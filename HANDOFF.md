@@ -35,10 +35,15 @@ and 0.2. Small logs may see little benefit.
   `algo/discovery/miner.py`, the selection. The five call sites (UCM,
   `api.py`, families, complexity, `web/ucm_app/mining.py`) go through
   `miner.discover_process_tree`.
-- **Stock is the default.** `PM4PY_UCM_MINER=fast` (a Streamlit secret on
-  the staging app), `set_tree_miner`, or `parameters={"discovery_parameters": {"miner": "fast"}}`
-  turn the fast miner on; the footer then says "with the fast inductive
-  miner". Treat the web choice as deployment-wide. Restart the app
+- **Stock is the default** in the library and on the main app.
+  `PM4PY_UCM_MINER=fast` (environment), `set_tree_miner`, or
+  `parameters={"discovery_parameters": {"miner": "fast"}}` turn the fast
+  miner on. The web app also reads `PM4PY_UCM_MINER` from its Streamlit
+  secrets (their export to the environment is not documented), and **on
+  Streamlit Cloud a deployment of a branch other than `main` uses the fast
+  miner by default** (`web/ucm_app/miner_choice.py`), so the staging app has
+  it with no setting; `PM4PY_UCM_MINER=stock` turns it off there. The footer
+  then says "with the fast inductive miner". Treat the web choice as deployment-wide. Restart the app
   and clear cached results when switching for a controlled comparison.
   Do not use the process-wide setter as a per-session preference.
 - **Gated** to the PM4Py releases in `TESTED_PM4PY_VERSIONS` (2.7.23.17);
@@ -91,10 +96,14 @@ release (its last tip, 3a9826d, is in `main`).
 **The second Streamlit Cloud app is a staging copy** (the maintainer's
 decision, 2026-12-16). It used to follow `next`; it is kept only to preview
 a coming release before it reaches the main app. When there is such work,
-put it on a branch, push it, and ask the maintainer to point the staging
-app at that branch (main file `web/streamlit_app_v7.py`); he changes the
-Streamlit Cloud settings himself. Between releases it has nothing to show,
-and its address is published nowhere. The README's
+put it on a branch, push it, and ask the maintainer to deploy the staging
+app from that branch. **Streamlit Community Cloud cannot change an app's
+branch any more** (it identifies an app by repository, branch and main
+file): he deletes the staging app (⋮ → Delete) and creates it again (Create
+app → repository, branch, main file `web/streamlit_app_v7.py`, App URL
+`pm4py-ucm-next`, which is free again at once). He does this himself.
+Between releases it has nothing to show, and its address is published
+nowhere. The README's
 Overviews links point at the published site again (github.io), which the
 docs workflow rebuilds from `main`.
 

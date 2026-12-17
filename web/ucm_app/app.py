@@ -435,9 +435,16 @@ _version_text = (
     "(https://github.com/ProcessMining-uOttawa/pm4py-ucm/releases/tag/"
     f"v{_version})"
 )
-# The fast inductive miner is chosen per deployment (PM4PY_UCM_MINER, a
-# Streamlit secret on the staging app): say so where the version is said.
+# The inductive miner is chosen per deployment (ucm_app/miner_choice.py:
+# PM4PY_UCM_MINER in the environment or the app's secrets, else the fast one
+# on a hosted deployment of a branch other than main, the staging app), once,
+# before anything is mined; say so where the version is said.
 from pm4py_ucm.algo.discovery import miner as _miner  # noqa: E402
+from ucm_app import miner_choice as _miner_choice  # noqa: E402
+_hosted = _running_on_streamlit_cloud()
+import os as _os  # noqa: E402
+_miner_choice.apply(_os.environ, st.secrets, _hosted,
+                    _miner_choice.deployed_branch() if _hosted else None)
 if _miner.fast_miner_active():
     _version_text += " with the fast inductive miner"
 
