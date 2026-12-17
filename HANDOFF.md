@@ -25,8 +25,8 @@ the wall clock). No PR open, no branch left.
 - The deployed app picks up a release when Streamlit Cloud redeploys from
   `main` (the maintainer handles deployments).
 
-**In progress: the optional fast inductive miner** (branch
-`feat/fast-miner`, from `main` after #360). It is a pm4py-ucm-owned miner
+**In progress: the optional fast inductive miner, plus faster replay and
+repair** (branch `feat/fast-miner`, PR #362, from `main` after #360). It is a pm4py-ucm-owned miner
 that matched the ordered PM4Py trees tested. Full BPI 2012 and 2017
 discovery ran about 10–15× faster in one Linux comparison at noise 0
 and 0.2. Small logs may see little benefit.
@@ -85,6 +85,33 @@ and 0.2. Small logs may see little benefit.
   `PM4PY_UCM_REQUIRE_FAST_MINER=1`; bump it with `TESTED_PM4PY_VERSIONS`.
   **Open rights questions for the maintainer:** see the analysis README,
   round 4.
+- **Also on the branch since 2026-12-17 (cba6bc3, PR #362): faster replay
+  and alignment repair** (CHANGELOG "Changed — replay and repair").
+  - Replay: pm4py-ucm's own `choice_signature` backtracker. A suffix-alphabet
+    bound, failure memos, a label index on wide XORs and a per-sequence
+    projection cache. The budget counts work done, so a cache hit is free.
+    **The maintainer accepted the work-based budget; do not go back to
+    exact charging.** Searches that used to run out now finish. On the
+    MITOS journeys, 564 of 675 "non-fitting" variants fit (each checked
+    against PM4Py's aligner).
+  - Repair: `pm4py_ucm/algo/_alignment_snapshot.py` is a read-only tree
+    snapshot with cached hashes. `pm4py_ucm/algo/tree_alignment_fast/` is
+    an AGPL port of PM4Py's process-tree aligner with in-place state
+    updates and indexed open and closed sets. It is gated on PM4Py
+    2.7.23.17. A tree the snapshot refuses goes to PM4Py's aligner, and
+    the thread-local index is released after each batch. The port matches
+    PM4Py move for move, including PM4Py's known non-optimal case: 20,400
+    random cases, a further 1,200 deep ones, and Codex's audit of 180,210
+    lookups. It is about 8× faster. On the 548-leaf MITOS model, 54
+    journeys are repaired instead of 2.
+  - Evidence (untracked): `qa-reports/2026-12-17-tree-aligner/README.md`.
+    Full suite on cba6bc3: 3,359 passed; PR CI green.
+  - **Open, the maintainer's call (Codex advised against both):** raise
+    `REPAIR_BUDGET_MAX`, or rewrite the aligner state with integer keys
+    (about 2× more, at a guess).
+  - **Staging was not yet serving cba6bc3 on 2026-12-17, 13:15.** Its
+    source link still named b54a68d. It needs a reboot (⋮ → Reboot app)
+    to pull the branch tip. Check the source link's commit afterwards.
 - **Not done:** no notebook cell yet (the miner choice is not a top-level
   name, so the coverage test does not require one); the app-side reuse of
   the prepared log across noise levels is a separate PR still to do; PM4Py's
