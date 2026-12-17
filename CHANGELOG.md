@@ -34,6 +34,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     miners on PM4Py's test logs and the BPI Challenges, under several hash
     seeds.
 
+### Changed — replay and repair
+
+- **The replay is much faster on large models, and finds fits it used to
+  miss.** The backtracking replay behind fitness, scenarios and the
+  traversal counts no longer tries a sequence split that leaves the later
+  children an activity none of them can produce. It remembers a failed
+  remainder of a sequence or a loop instead of searching it again, keeps a
+  parallel branch's parse of a projection while it replays one sequence,
+  and finds a choice's candidate branches through an index by activity.
+  Each of these skips only searches that are bound to fail or repeat, so a
+  search that finishes returns the same first fit as before; it now spends
+  less of its 200,000-state budget. Each distinct sequence is replayed on
+  its own allowance, so its result does not depend on which other
+  sequences the log holds or in which order. **A search that used to run
+  out of budget may now finish**, with a fit or with a definite misfit. On
+  a journey log split by region, a 258-variant model had 83 non-fitting
+  variants, 80 of them truncated searches: 72 of those 80 now fit. On the
+  whole log (1,559 variants), 675 searches were truncated and 40 were
+  definite misfits; now 564 of the 675 fit, 13 remain truncated and 138
+  variants are definite misfits. Those 564 had been sent to alignment
+  repair instead; fitness and the counts on such models rise accordingly.
+  A sample of the recovered fits aligns at cost 0 with PM4Py's own
+  aligner. Replaying the 258-variant model in both signature modes took 21
+  minutes before and 14 s now. On models whose replay never ran out of
+  budget the results are identical (checked on the bundled samples at
+  noise 0 and 0.2: up to 8 times faster on the larger ones, level on the
+  smallest). A budget cut short is still reported as such, never as a
+  misfit.
+- **Alignment repair is 3 to 6 times faster.** PM4Py's tree aligner hashes
+  a node's whole subtree on every state lookup. The repair now aligns on a
+  read-only snapshot of the tree that computes those hashes once, keeping
+  PM4Py's candidate order, so the alignments are move for move the same.
+  Only on the checked PM4Py release (2.7.23.17), and only on plain trees;
+  anything else uses PM4Py's aligner as is. Within the same time budget,
+  fewer cases are left unaligned.
+- **Alignment repair is practical on large models.** On those trees the
+  repair now runs a port of PM4Py's tree aligner (AGPL, in
+  `pm4py_ucm/algo/tree_alignment_fast/`) that updates the model state in
+  place instead of copying all of it at every step, and finds a search
+  state seen before through an index instead of comparing it with every
+  open and closed one. The alignments are PM4Py's, move for move: zero
+  differences among completed pairs on PM4Py's own cases, random trees and
+  the non-fitting journeys below, including the case where PM4Py's
+  alignment is not optimal. A tree the snapshot refuses goes to PM4Py's
+  aligner. On the 548-leaf
+  model of a 1,559-variant journey log, aligning its 151 non-fitting
+  journeys took 11 minutes (6 stopped at 20 s) and now takes 93 s (none
+  stopped); a journey is 8 times faster at the median. Within the automatic
+  repair budget, 54 of those journeys are now repaired instead of 2. Region
+  models of that log: 5 to 7 times faster. Same release and tree conditions as the
+  snapshot above.
+- **Reading a log for the replay** groups a DataFrame by position when the
+  case IDs are strings, instead of building a sub-frame per case.
+
 ### Changed — licensing
 
 - **The package's licence is now `GPL-3.0-or-later AND AGPL-3.0-or-later`.**

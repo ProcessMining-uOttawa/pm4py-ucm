@@ -58,10 +58,45 @@ DFG fallback and one exercised the parser. Separate comparisons checked
 ordered trees on PM4Py's test logs. They are evidence of technical
 compatibility only; they say nothing about copyright.
 
+## PM4Py — the process-tree aligner
+
+- **Upstream:** the same PM4Py release and commit as above, files
+  `pm4py/algo/conformance/alignments/process_tree/util/search_graph_pt_replay_semantics.py`
+  and `pm4py/algo/conformance/alignments/process_tree/variants/search_graph_pt.py`.
+- **Rights holder:** Process Intelligence Solutions GmbH, as above; both
+  files carry the AGPL-3.0-or-later notice reproduced in each adapted file.
+- **Adapted on 2026-12-17** for pm4py-ucm, on branch `feat/fast-miner`. PM4Py
+  itself is not modified. The alignment repair uses this port only on the
+  PM4Py releases it was checked on, and PM4Py's aligner on any other.
+
+| pm4py-ucm file | Licence | Adapted from (PM4Py) | What is PM4Py's, what was changed |
+|---|---|---|---|
+| `pm4py_ucm/algo/tree_alignment_fast/semantics.py` | AGPL-3.0-or-later | `util/search_graph_pt_replay_semantics.py` | PM4Py's: every function, its control flow, its paths and its results. Changed: the functions update the model state they are given in place instead of copying it (`transform_tree` copied it at every level of its recursion, now an explicit pre-order walk); the choice between the branches of an XOR or OR gives each branch its own copy. |
+| `pm4py_ucm/algo/tree_alignment_fast/search.py` | AGPL-3.0-or-later | `variants/search_graph_pt.py` (`SGASearchState`, `align_variant` and its helpers) | PM4Py's: the search state and its ordering, the search loop and its heap operations, the update of a state found again, the log-move test and the result. New: the open and closed states indexed by (index, model state), with PM4Py's scans as the fallback; the candidate leaves by label and the choice nodes listed once per alignment. |
+| `pm4py_ucm/algo/tree_alignment_fast/__init__.py` | GPL-3.0-or-later | — | pm4py-ucm's package description and version gate. |
+| `tests/test_tree_alignment_fast.py` (not in the wheel) | GPL-3.0-or-later | — | Written independently. It compares the port with PM4Py's aligner, which it imports, on random trees and a mined tree. |
+
+## PM4Py — test cases of the process-tree aligner
+
+- **Upstream:** the same PM4Py release and commit as above, files
+  `tests/additional_coverage_test.py` (`test_process_tree_alignment_variants`)
+  and `tests/remaining_algorithms_coverage_test.py`
+  (`test_process_tree_alignment_entry_points_and_boundaries`).
+- **Ported on 2026-12-16** to `tests/test_alignment_snapshot_pm4py_ports.py`
+  (not in the wheel; AGPL-3.0-only, for the reason given in the table
+  above). PM4Py's: the process trees and traces of those two tests. New:
+  aligning each case on pm4py-ucm's read-only snapshot
+  (`pm4py_ucm/algo/_alignment_snapshot.py`, GPL-3.0-or-later, written
+  independently: it subclasses PM4Py's `ProcessTree` and copies no PM4Py
+  code), the exhaustive short traces, and the language-distance optimum
+  both aligners are held to. Since 2026-12-17 each case is also
+  aligned by the port of the aligner above, on the snapshot and on PM4Py's
+  tree.
+
 ## Ideas, not code
 
-These works informed the fast miner's design. No Promenade implementation
-or test fixtures are included in the fast miner.
+These works informed the fast miner's and the replay's design. No
+Promenade implementation or test fixtures are included in pm4py-ucm.
 
 - **Promenade's inductive miner in Rust**
   ([inductive-miner-rs](https://github.com/promenade-pi/plugins/tree/349ed8bca5a0825e73eaf23a1b696a8303d4d93c/inductive-miner-rs),
@@ -73,6 +108,14 @@ or test fixtures are included in the fast miner.
   through adjacency lists, where Promenade merges components, and the
   ordered-sequence shortcut has no counterpart there. Credit is given here
   as a courtesy; no Promenade Rust code is bundled in this Python package.
+- **Promenade's alignment and replay in Rust**
+  ([alignment-rs](https://github.com/promenade-pi/plugins/blob/349ed8bca5a0825e73eaf23a1b696a8303d4d93c/alignment-rs/src/lib.rs),
+  MIT licence, Copyright (c) 2026 Promenade Team). Its index of model
+  elements by activity, its grouped scan of cases and its tracking of
+  repeated search states informed the replay's choice index, the grouped
+  log reading and the failure memos (2026-12-16). No Rust code is ported:
+  it aligns on Petri nets and replays tokens, and pm4py-ucm keeps PM4Py's
+  tree aligner and its own choice-signature replay.
 - **The inductive miner algorithms themselves:** S. J. J. Leemans, D.
   Fahland, W. M. P. van der Aalst, "Discovering Block-Structured Process
   Models from Event Logs — A Constructive Approach", *Petri Nets 2013*,
