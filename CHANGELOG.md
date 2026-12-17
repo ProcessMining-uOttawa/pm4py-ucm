@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     app also reads it from its Streamlit secrets, and on Streamlit Cloud a
     deployment of a branch other than `main` (the staging app) uses the fast
     miner unless the variable says `stock`. The main app keeps PM4Py's miner.
-    The web app's footer says when the fast miner is on.
+    The web app's rail shows a "Fast inductive miner" badge when it is on.
   - **It extends PM4Py's own classes** (its documented extension point) and
     does not modify PM4Py: a direct call to
     `pm4py.discover_process_tree_inductive` still runs PM4Py's miner.

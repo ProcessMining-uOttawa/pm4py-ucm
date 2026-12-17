@@ -42,8 +42,9 @@ and 0.2. Small logs may see little benefit.
   secrets (their export to the environment is not documented), and **on
   Streamlit Cloud a deployment of a branch other than `main` uses the fast
   miner by default** (`web/ucm_app/miner_choice.py`), so the staging app has
-  it with no setting; `PM4PY_UCM_MINER=stock` turns it off there. The footer
-  then says "with the fast inductive miner". Treat the web choice as deployment-wide. Restart the app
+  it with no setting; `PM4PY_UCM_MINER=stock` turns it off there. The rail
+  then shows a "Fast inductive miner" badge under the version (confirmed on
+  pm4py-ucm-next, 2026-12-16). Treat the web choice as deployment-wide. Restart the app
   and clear cached results when switching for a controlled comparison.
   Do not use the process-wide setter as a per-session preference.
 - **Gated** to the PM4Py releases in `TESTED_PM4PY_VERSIONS` (2.7.23.17);
