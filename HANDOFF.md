@@ -1,29 +1,122 @@
-# Handoff — 0.10.1 released: web app V7 is the main app
+# Handoff — 0.10.2: fast miner (optional), faster replay and repair
 
-## State on arrival (end of 2026-12-16)
+## State on arrival (2026-12-23)
 
-**Released and on PyPI: 0.10.1** (tag `v0.10.1` on `main`, 5d29c6e;
-verified with `pip install pm4py-ucm==0.10.1 --dry-run --no-cache-dir`;
-`constraints-0.10.1.txt` attached). 0.10.0 (the V7 cut-over) went out
-earlier the same day. **`main` is now 5d42493**, one PR past the tag, **not
-released**: #360 (ruff and mypy in the release check; the library passes
-both; mypy found one bug, `case_durations(df, calendar={})` raising, now
-the wall clock). No PR open, no branch left.
+**0.10.2 is being released** (release branch `release/0.10.2`, which carries
+PR #362). Before relying on it, check PyPI (`pip index versions pm4py-ucm`)
+and the `publish.yml` run, which waits at the `pypi` gate for the maintainer.
+It contains #360 (static checks at release; the `case_durations` calendar
+fix) and #362 (below). It is a patch release at the maintainer's choice
+although fitness and counts can rise on large models: the changelog opens
+with that note.
 
 - **Open issues: feature ideas only** (#158, #159, #163, #164, #166).
-  Everything of the maintainability plan (#305, #315) and of the
-  tutorial (#293–#302) is closed.
-- **0.10.1 contained** #357 (#315, and Codex's session-scope fixes: the
-  dashboards said "the privacy step is on" for a raw log opened from a
-  protected project; the gate's consent ignored the column mapping; the
-  family's merge option followed a raw log; window drafts outlived their
-  log) and #358 (Streamlit 1.68 as the floor).
+- **A new PM4Py release turns the fast miner and the fast aligner off**
+  until it is checked. To add one: read the upstream diff, install it with
+  `pip install --no-deps --target DIR pm4py==X`, put DIR first on
+  `PYTHONPATH`, add X to both `TESTED_PM4PY_VERSIONS` tuples and to the
+  `fast-miner` matrix in `tests.yml`, then run its five test files and
+  `tools/fast_miner_check.py --pm4py-tests`. Done for 2.7.23.18
+  (2026-12-23), whose diff leaves the miner and the tree aligner alone.
+- **Upstream:** process-intelligence-solutions/pm4py#581 waits for the
+  maintainer to start PM4Py's CLA process.
 - **A reply to the user who tested an RC** waits for the maintainer to
-  send it: `qa-reports/2026-12-16-reply-to-user-0.10.0.md` (written for
-  0.10.0; add a line on 0.10.1 if sent now). Untracked, like all of
-  `qa-reports/`.
+  send it: `qa-reports/2026-12-16-reply-to-user-0.10.0.md` (untracked, like
+  all of `qa-reports/`).
 - The deployed app picks up a release when Streamlit Cloud redeploys from
   `main` (the maintainer handles deployments).
+
+**In 0.10.2: the optional fast inductive miner, plus faster replay and
+repair** (PR #362, branch `feat/fast-miner`). It is a pm4py-ucm-owned miner
+that matched the ordered PM4Py trees tested. Full BPI 2012 and 2017
+discovery ran about 10–15× faster in one Linux comparison at noise 0
+and 0.2. Small logs may see little benefit.
+- **Code:** `pm4py_ucm/algo/discovery/inductive_fast/` (laid out and
+  written in PM4Py's style, so its changes can be offered upstream) and
+  `algo/discovery/miner.py`, the selection. The five call sites (UCM,
+  `api.py`, families, complexity, `web/ucm_app/mining.py`) go through
+  `miner.discover_process_tree`.
+- **Stock is the default** in the library and on the main app.
+  `PM4PY_UCM_MINER=fast` (environment), `set_tree_miner`, or
+  `parameters={"discovery_parameters": {"miner": "fast"}}` turn the fast
+  miner on. The web app also reads `PM4PY_UCM_MINER` from its Streamlit
+  secrets (their export to the environment is not documented), and **on
+  Streamlit Cloud a deployment of a branch other than `main` uses the fast
+  miner by default** (`web/ucm_app/miner_choice.py`), so the staging app has
+  it with no setting; `PM4PY_UCM_MINER=stock` turns it off there. The rail
+  then shows a "Fast inductive miner" badge under the version (confirmed on
+  pm4py-ucm-next, 2026-12-16). Treat the web choice as deployment-wide. Restart the app
+  and clear cached results when switching for a controlled comparison.
+  Do not use the process-wide setter as a per-session preference.
+- **Gated** to the PM4Py releases in `TESTED_PM4PY_VERSIONS` (2.7.23.17 and 2.7.23.18);
+  on any other it falls back to stock with a warning. The app's
+  `pm4py>=2.7` resolves to the newest release, so a new PM4Py release turns
+  the fast miner off until it is checked and added.
+- **Checks:** `tests/test_fast_inductive.py`, and the opt-in
+  `tools/fast_miner_check.py --pm4py-tests <pm4py checkout>/tests --seeds 0 5`
+  (PM4Py's own test logs and its receipt hash-seed test).
+- **Background and the maintainer's decisions** (both miners coexist;
+  results go to the PM4Py team as suggestions; a paper is possible):
+  `qa-reports/im-performance-2026-12-16/README.md` (untracked).
+- **Codex's review rounds are applied unchanged:** the follow-up
+  (`after-claude.patch`, NaN labels, checker validation, native enum,
+  lazy loading) and the Python delta (`python-only.patch`, SHA-256
+  8600e676…: loop forced-body predicate, direct sequence projection on
+  ordered full graphs, full-graph reuse). After them the package was
+  black-formatted at 79 columns (PM4Py's style) and the three new helpers got
+  reST docstrings. The upstream check: `tests/test_fast_inductive_pm4py_ports.py`
+  plus Codex's harness (71 of PM4Py's tests pass with the miner routed to
+  the fast one; it needs `pulp[cbc]`, POT and pyemd).
+- **Licensing (the maintainer accepted Codex's recommendations):** the
+  four files that adapt PM4Py code (`inductive_fast/algorithm.py`,
+  `cuts.py`, `fall_through.py`, `variants.py`) are AGPL-3.0-or-later with
+  PM4Py's notice and a dated modification notice. `dfg.py`, `__init__.py`
+  and `miner.py` are GPL-3.0-or-later. The ported PM4Py test and
+  `tools/fast_miner_check.py` are AGPL-3.0-only (PM4Py's tests carry no
+  "or later" grant). `THIRD_PARTY_NOTICES.md` is the provenance record;
+  `LICENSES/` holds the full texts; pyproject uses the PEP 639 expression
+  `GPL-3.0-or-later AND AGPL-3.0-or-later` with `license-files`
+  (setuptools ≥ 77; the GPL classifier is gone, as PEP 639 requires). The
+  rail footer's source link comes from `web/ucm_app/source_offer.py`
+  (states published / local-changes / unpublished / unknown, or the
+  deployment's `PM4PY_UCM_SOURCE_URL`; tested in `tests/test_source_offer.py`).
+  Before pointing the staging app at a branch, push it and run
+  `python tools/check_source_offer.py --open --compare` in a clean checkout
+  of it. The CI job `fast-miner` pins PM4Py 2.7.23.17 and 2.7.23.18 with
+  `PM4PY_UCM_REQUIRE_FAST_MINER=1`; bump it with `TESTED_PM4PY_VERSIONS`.
+  **Open rights questions for the maintainer:** see the analysis README,
+  round 4.
+- **Also in PR #362 (cba6bc3): faster replay
+  and alignment repair** (CHANGELOG "Changed — replay and repair").
+  - Replay: pm4py-ucm's own `choice_signature` backtracker. A suffix-alphabet
+    bound, failure memos, a label index on wide XORs and a per-sequence
+    projection cache. The budget counts work done, so a cache hit is free.
+    **The maintainer accepted the work-based budget; do not go back to
+    exact charging.** Searches that used to run out now finish. On the
+    MITOS journeys, 564 of 675 "non-fitting" variants fit (each checked
+    against PM4Py's aligner).
+  - Repair: `pm4py_ucm/algo/_alignment_snapshot.py` is a read-only tree
+    snapshot with cached hashes. `pm4py_ucm/algo/tree_alignment_fast/` is
+    an AGPL port of PM4Py's process-tree aligner with in-place state
+    updates and indexed open and closed sets. It is gated on PM4Py
+    2.7.23.17 and 2.7.23.18. A tree the snapshot refuses goes to PM4Py's aligner, and
+    the thread-local index is released after each batch. The port matches
+    PM4Py move for move, including PM4Py's known non-optimal case: 20,400
+    random cases, a further 1,200 deep ones, and Codex's audit of 180,210
+    lookups. It is about 8× faster. On the 548-leaf MITOS model, 54
+    journeys are repaired instead of 2.
+  - Evidence (untracked): `qa-reports/2026-12-17-tree-aligner/README.md`.
+    Full suite on cba6bc3: 3,359 passed; PR CI green.
+  - **Open, the maintainer's call (Codex advised against both):** raise
+    `REPAIR_BUDGET_MAX`, or rewrite the aligner state with integer keys
+    (about 2× more, at a guess).
+  - **Staging was not yet serving cba6bc3 on 2026-12-17, 13:15.** Its
+    source link still named b54a68d. It needs a reboot (⋮ → Reboot app)
+    to pull the branch tip. Check the source link's commit afterwards.
+- **Not done:** no notebook cell yet (the miner choice is not a top-level
+  name, so the coverage test does not require one); the app-side reuse of
+  the prepared log across noise levels is a separate PR still to do; PM4Py's
+  CLA (needed before any upstream contribution) is neither read nor signed.
 
 **From here on there is one line again.** Work branches from `main`; the
 "two lines" text below is history. **`next` was deleted** after the
@@ -32,10 +125,14 @@ release (its last tip, 3a9826d, is in `main`).
 **The second Streamlit Cloud app is a staging copy** (the maintainer's
 decision, 2026-12-16). It used to follow `next`; it is kept only to preview
 a coming release before it reaches the main app. When there is such work,
-put it on a branch, push it, and ask the maintainer to point the staging
-app at that branch (main file `web/streamlit_app_v7.py`); he changes the
-Streamlit Cloud settings himself. Between releases it has nothing to show,
-and its address is published nowhere. The README's
+put it on a branch, push it, and ask the maintainer to deploy the staging
+app from that branch. **Streamlit Community Cloud cannot change an app's
+branch any more** (it identifies an app by repository, branch and main
+file): he deletes the staging app (⋮ → Delete) and creates it again (Create
+app → repository, branch, main file `web/streamlit_app_v7.py`, App URL
+`pm4py-ucm-next`, which is free again at once). He does this himself.
+Between releases it has nothing to show, and its address is published
+nowhere. The README's
 Overviews links point at the published site again (github.io), which the
 docs workflow rebuilds from `main`.
 

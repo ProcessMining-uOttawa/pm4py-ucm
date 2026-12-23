@@ -91,7 +91,13 @@ def _pm4py_seq(*labels):
 
 
 def _search_graph():
+    """The tree aligner ``_aligned_paths_tree`` uses: pm4py-ucm's port on a
+    PM4Py release it was checked on, PM4Py's own otherwise."""
     pytest.importorskip("pm4py")
+    from pm4py_ucm.algo import tree_alignment_fast
+    if tree_alignment_fast.available():
+        from pm4py_ucm.algo.tree_alignment_fast import search
+        return search
     from pm4py.algo.conformance.alignments.process_tree.variants import (
         search_graph_pt,
     )

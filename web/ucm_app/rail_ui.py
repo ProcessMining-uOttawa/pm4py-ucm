@@ -105,18 +105,33 @@ _DOCS_NEXT_URL = ("https://github.com/ProcessMining-uOttawa/pm4py-ucm/"
                   "blob/next/docs")
 
 
-_LICENSE_URL = ("https://github.com/ProcessMining-uOttawa/pm4py-ucm/"
-                "blob/main/LICENSE")
+# The footer's offer of the corresponding source (AGPL section 13, for the
+# code adapted from PM4Py): ucm_app/source_offer.py decides where it points
+# and how sure it is; the licence link follows the same revision.
+from ucm_app import source_offer as _source_offer  # noqa: E402
+
+_SOURCE = _source_offer.find()
 
 
-_RAIL_FOOTER_HTML = (
-    '<div class="pm-foot">Research software, provided as is, without '
-    f'warranty (<a href="{_LICENSE_URL}" target="_blank" rel="noopener">'
-    'GPL-3.0</a>).<br>'
-    f'<a href="{_DOCS_NEXT_URL}/privacy.md" target="_blank" rel="noopener">'
-    'Privacy</a> · '
-    f'<a href="{_DOCS_NEXT_URL}/accessibility.md" target="_blank" '
-    'rel="noopener">Accessibility</a></div>')
+def _footer_html(offer: "_source_offer.SourceOffer") -> str:
+    """The foot of the rail for a source offer: the as-is line with the
+    licence of that revision, the privacy and accessibility pages, and the
+    source link with its caveat when the offer is not fully verified."""
+    from html import escape
+    note = f" ({escape(offer.note)})" if offer.note else ""
+    return (
+        '<div class="pm-foot">Research software, provided as is, without '
+        f'warranty (<a href="{escape(offer.licence_url, quote=True)}" '
+        'target="_blank" rel="noopener">GPL-3.0</a>).<br>'
+        f'<a href="{_DOCS_NEXT_URL}/privacy.md" target="_blank" '
+        'rel="noopener">Privacy</a> · '
+        f'<a href="{_DOCS_NEXT_URL}/accessibility.md" target="_blank" '
+        'rel="noopener">Accessibility</a> · '
+        f'<a href="{escape(offer.url, quote=True)}" target="_blank" '
+        f'rel="noopener">Source code and licences</a>{note}</div>')
+
+
+_RAIL_FOOTER_HTML = _footer_html(_SOURCE)
 
 
 def _rail(inputs: "Inputs") -> "Rail":
@@ -157,6 +172,16 @@ def _rail(inputs: "Inputs") -> "Rail":
                 f'title="A {_PRERELEASE} of the next version: features and '
                 f'saved projects may still change.">Pre-release · '
                 f'{_PRERELEASE}</span></div>', unsafe_allow_html=True)
+        # The deployment's inductive miner, when it is the fast one (chosen
+        # once by ucm_app/miner_choice.py before the rail is drawn): said
+        # under the version, where a visitor of the staging app looks.
+        from pm4py_ucm.algo.discovery import miner as _miner
+        if _miner.fast_miner_active():
+            st.markdown(
+                '<div style="text-align:center"><span class="pm-pre" '
+                'title="This deployment mines with pm4py-ucm\'s fast inductive '
+                'miner, which returns the same process trees as PM4Py\'s.">'
+                'Fast inductive miner</span></div>', unsafe_allow_html=True)
         # The log card (V7, #187): what is open. Filled in further down, once
         # the log is read and mined; until then it says no log is open.
         _rail_card = st.empty()

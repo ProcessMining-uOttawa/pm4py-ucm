@@ -20,6 +20,7 @@ from pm4py_ucm.util.names import attribute_names as _attribute_names
 
 import pm4py
 import pm4py_ucm
+from pm4py_ucm.algo.discovery import miner as _miner
 from pm4py_ucm.visualization.ucm import visualizer as _visualizer
 from pm4py_ucm.visualization.ucm import stacked as _stacked
 from pm4py_ucm.visualization.ucm import dot as _dotmod
@@ -109,7 +110,7 @@ def _log_and_tree(
             "Discovering process tree "
             f"(noise threshold {noise_threshold:.2f})..."
         )
-        tree = pm4py.discover_process_tree_inductive(
+        tree = _miner.discover_process_tree(
             log, noise_threshold=float(noise_threshold),
         )
         return log, tree

@@ -1,14 +1,19 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+# 77: PEP 639 licence expression and license-files (the wheel carries
+# GPL-3.0-or-later and AGPL-3.0-or-later files, see THIRD_PARTY_NOTICES.md)
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "pm4py-ucm"
-version = "0.10.1"
+version = "0.10.2"
 description = "Use Case Map (URN/UCM) extension for PM4Py — process mining → jUCMNav"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "GPL-3.0-or-later" }
+# pm4py-ucm is GPL-3.0-or-later; the fast inductive miner adapts PM4Py code,
+# which stays AGPL-3.0-or-later (THIRD_PARTY_NOTICES.md). Both apply: AND.
+license = "GPL-3.0-or-later AND AGPL-3.0-or-later"
+license-files = ["LICENSE", "LICENSES/*.txt", "THIRD_PARTY_NOTICES.md"]
 authors = [
     { name = "pm4py-ucm contributors" },
 ]
@@ -25,7 +30,6 @@ classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",

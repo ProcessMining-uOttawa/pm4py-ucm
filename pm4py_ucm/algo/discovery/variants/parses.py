@@ -1,9 +1,9 @@
 """One replay pass, shared by everything that needs a parse.
 
-Replaying a log on a process tree is the most expensive step in the
-package — on BPI Challenge 2012 at ``noise_threshold=0.0`` it is ~23
-minutes for 4 366 distinct sequences, dwarfing the 39 seconds the miner
-itself takes. Two consumers need exactly the same parses:
+One batch shares a fixed tree, its stable node IDs, and the loop
+signature mode. Tree indexes are shared within the batch. Completed parallel
+projections are cached within one distinct sequence. Two consumers need
+exactly the same parses:
 
 * :func:`~pm4py_ucm.algo.discovery.variants.clustering.cluster` groups
   cases by concurrency-aware signature for scenario synthesis;
@@ -16,11 +16,9 @@ holds the single pass they now share: replay each **distinct activity
 sequence** once, keep everything either consumer could want, and hand
 the table to both.
 
-The table is keyed by sequence rather than by case because a trace's
-parse is a function of its activity sequence alone — and because the
-saving is largest on exactly the sequences that cost the most, since a
-``NOFIT`` verdict is only reached after the backtracking search
-exhausts its state budget.
+The table is keyed by activity sequence. Distinguish a completed
+search that found no match from a search truncated at its state limit
+via SequenceParse.budget_exhausted.
 """
 
 from __future__ import annotations
@@ -181,6 +179,7 @@ def replay_sequences(
 
     table = ParseTable(node_ids=node_ids, coarsen_loops=coarsen_loops)
     ticker = Ticker(progress_callback, stage, len(distinct))
+    cache = _cs._ReplayCache()
     for key in distinct:
         xor_counts: Dict[int, Dict[int, int]] = {}
         loop_max: Dict[int, int] = {}
@@ -193,7 +192,7 @@ def replay_sequences(
             loop_iter_counts=loop_max,
             loop_total_counts=loop_totals,
             max_replay_states=max_replay_states,
-            stats=stats,
+            stats=stats, _cache=cache,
         )
         table.parses[key] = SequenceParse(
             signature=signature,
