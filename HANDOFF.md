@@ -2,14 +2,19 @@
 
 ## State on arrival (2026-12-23)
 
-**0.10.2 is being released** (release branch `release/0.10.2`, which carries
-PR #362). Before relying on it, check PyPI (`pip index versions pm4py-ucm`)
-and the `publish.yml` run, which waits at the `pypi` gate for the maintainer.
-It contains #360 (static checks at release; the `case_durations` calendar
-fix) and #362 (below). It is a patch release at the maintainer's choice
-although fitness and counts can rise on large models: the changelog opens
-with that note.
+**Released and on PyPI: 0.10.2** (tag `v0.10.2` on `main`, 849ef67; a
+clean install from PyPI checked with PM4Py 2.7.23.17 and 2.7.23.18;
+`constraints-0.10.2.txt` attached). It contains #360 (static checks at
+release; the `case_durations` calendar fix) and #362 (below), merged through
+#363. It is a patch release at the maintainer's choice although fitness and
+counts can rise on large models: the changelog opens with that note.
 
+- **The Safari journey `test_projects_keep_their_dashboards_through_storage_and_reload`
+  fails now and then** ("no Open project button" after the upload is
+  accepted): on the release runs of 0.10.0, 0.10.1 and 0.10.2, and on #363
+  it passed and failed on the same commit. The cause is not known.
+- **Run the demo notebooks one after another.** Two of them empty
+  `demo/output` when they start, which breaks another that is running.
 - **Open issues: feature ideas only** (#158, #159, #163, #164, #166).
 - **A new PM4Py release turns the fast miner and the fast aligner off**
   until it is checked. To add one: read the upstream diff, install it with
