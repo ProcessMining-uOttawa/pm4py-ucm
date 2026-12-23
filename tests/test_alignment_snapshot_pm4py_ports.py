@@ -26,7 +26,9 @@ import itertools
 import pytest
 
 pm4py = pytest.importorskip("pm4py")
-if pm4py.__version__ != "2.7.23.17":
+from pm4py_ucm.algo import tree_alignment_fast  # noqa: E402
+
+if not tree_alignment_fast.available():
     pytest.skip(f"snapshot not checked on PM4Py {pm4py.__version__}",
                 allow_module_level=True)
 

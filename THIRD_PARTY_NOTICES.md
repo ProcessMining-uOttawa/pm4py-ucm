@@ -38,6 +38,7 @@ provenance record, not legal advice.
   Solutions GmbH"). The source files carry the AGPL-3.0-or-later notice
   reproduced in each adapted file below.
 - **Adapted on 2026-12-16** for pm4py-ucm, on branch `feat/fast-miner`.
+  Also checked against PM4Py 2.7.23.18, whose miner is unchanged.
   These files are new in pm4py-ucm; PM4Py itself is not modified, and
   pm4py-ucm still uses PM4Py's own miner unless the fast one is chosen.
 

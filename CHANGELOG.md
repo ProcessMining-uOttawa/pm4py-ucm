@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.2] — 2026-12-23
+
+**Before you upgrade: fitness and traversal counts can rise on large
+models.** Replays that used to stop at the search budget can now finish, and
+many of them turn out to fit. Models whose replay never ran out of budget
+give the same results as before. There is no switch back to the old budget
+accounting; pin `pm4py-ucm==0.10.1` to reproduce earlier figures. Details
+are under "Changed — replay and repair". Discovered models do not change:
+the fast miner is optional and off by default.
+
 ### Added
 
 - **An optional fast inductive miner** (`pm4py_ucm.algo.discovery.inductive_fast`).
@@ -24,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **It extends PM4Py's own classes** (its documented extension point) and
     does not modify PM4Py: a direct call to
     `pm4py.discover_process_tree_inductive` still runs PM4Py's miner.
-  - **It runs only on checked PM4Py releases** (2.7.23.17 for now). On any
+  - **It runs only on checked PM4Py releases** (2.7.23.17 and 2.7.23.18 for now). On any
     other release it falls back to PM4Py's miner with a warning. It also
     falls back for a directly-follows graph and for PM4Py's multiprocessing.
   - **Checks:** identical ordered trees on random logs for IM and IMf with
@@ -66,7 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a node's whole subtree on every state lookup. The repair now aligns on a
   read-only snapshot of the tree that computes those hashes once, keeping
   PM4Py's candidate order, so the alignments are move for move the same.
-  Only on the checked PM4Py release (2.7.23.17), and only on plain trees;
+  Only on the checked PM4Py releases (2.7.23.17 and 2.7.23.18), and only on plain trees;
   anything else uses PM4Py's aligner as is. Within the same time budget,
   fewer cases are left unaligned.
 - **Alignment repair is practical on large models.** On those trees the
@@ -110,20 +120,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added — for maintainers
 
-- **A CI job pins PM4Py 2.7.23.17** for the fast miner's parity tests and
-  sets `PM4PY_UCM_REQUIRE_FAST_MINER`, so that a PM4Py update cannot quietly
+- **A CI job pins PM4Py 2.7.23.17 and 2.7.23.18** for the parity tests of
+  the fast miner and the tree aligner, and sets
+  `PM4PY_UCM_REQUIRE_FAST_MINER`, so that a PM4Py update cannot quietly
   turn them into skips. The parity tests skip themselves on an unchecked
   PM4Py before importing its private classes; the selection tests
   (`tests/test_miner_selection.py`) run on any release.
-
-### Fixed
-
-- **`case_durations(..., calendar={})` raised** (or `calendar=""`): an
-  empty calendar, which `calendar_from` reads as no calendar, now means
-  the wall clock instead of an `AttributeError`. Found by mypy.
-
-### Added — for maintainers
-
 - **ruff and mypy in the release check.** `tools/release_check.py` runs
   `ruff check .` (pyflakes and syntax errors; `[tool.ruff]` in
   pyproject.toml) and `mypy` on the library (`[tool.mypy]`) beside Bandit;
@@ -133,6 +135,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unused per-call computation in the dashboards' formula engine) and 162
   mypy errors fixed by correcting annotations, with no `# type: ignore`
   added.
+
+### Fixed
+
+- **`case_durations(..., calendar={})` raised** (or `calendar=""`): an
+  empty calendar, which `calendar_from` reads as no calendar, now means
+  the wall clock instead of an `AttributeError`. Found by mypy.
 
 ## [0.10.1] — 2026-12-16
 

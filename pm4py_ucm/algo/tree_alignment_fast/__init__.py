@@ -24,7 +24,7 @@ It is meant to run on the read-only tree of
 """
 
 #: The PM4Py releases on which the port was checked against PM4Py's aligner.
-TESTED_PM4PY_VERSIONS = ("2.7.23.17",)
+TESTED_PM4PY_VERSIONS = ("2.7.23.17", "2.7.23.18")
 
 
 def available() -> bool:

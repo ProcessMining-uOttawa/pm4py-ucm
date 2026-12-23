@@ -1,32 +1,33 @@
-# Handoff — 0.10.1 released: web app V7 is the main app
+# Handoff — 0.10.2: fast miner (optional), faster replay and repair
 
-## State on arrival (end of 2026-12-16)
+## State on arrival (2026-12-23)
 
-**Released and on PyPI: 0.10.1** (tag `v0.10.1` on `main`, 5d29c6e;
-verified with `pip install pm4py-ucm==0.10.1 --dry-run --no-cache-dir`;
-`constraints-0.10.1.txt` attached). 0.10.0 (the V7 cut-over) went out
-earlier the same day. **`main` is now 5d42493**, one PR past the tag, **not
-released**: #360 (ruff and mypy in the release check; the library passes
-both; mypy found one bug, `case_durations(df, calendar={})` raising, now
-the wall clock). No PR open, no branch left.
+**0.10.2 is being released** (release branch `release/0.10.2`, which carries
+PR #362). Before relying on it, check PyPI (`pip index versions pm4py-ucm`)
+and the `publish.yml` run, which waits at the `pypi` gate for the maintainer.
+It contains #360 (static checks at release; the `case_durations` calendar
+fix) and #362 (below). It is a patch release at the maintainer's choice
+although fitness and counts can rise on large models: the changelog opens
+with that note.
 
 - **Open issues: feature ideas only** (#158, #159, #163, #164, #166).
-  Everything of the maintainability plan (#305, #315) and of the
-  tutorial (#293–#302) is closed.
-- **0.10.1 contained** #357 (#315, and Codex's session-scope fixes: the
-  dashboards said "the privacy step is on" for a raw log opened from a
-  protected project; the gate's consent ignored the column mapping; the
-  family's merge option followed a raw log; window drafts outlived their
-  log) and #358 (Streamlit 1.68 as the floor).
+- **A new PM4Py release turns the fast miner and the fast aligner off**
+  until it is checked. To add one: read the upstream diff, install it with
+  `pip install --no-deps --target DIR pm4py==X`, put DIR first on
+  `PYTHONPATH`, add X to both `TESTED_PM4PY_VERSIONS` tuples and to the
+  `fast-miner` matrix in `tests.yml`, then run its five test files and
+  `tools/fast_miner_check.py --pm4py-tests`. Done for 2.7.23.18
+  (2026-12-23), whose diff leaves the miner and the tree aligner alone.
+- **Upstream:** process-intelligence-solutions/pm4py#581 waits for the
+  maintainer to start PM4Py's CLA process.
 - **A reply to the user who tested an RC** waits for the maintainer to
-  send it: `qa-reports/2026-12-16-reply-to-user-0.10.0.md` (written for
-  0.10.0; add a line on 0.10.1 if sent now). Untracked, like all of
-  `qa-reports/`.
+  send it: `qa-reports/2026-12-16-reply-to-user-0.10.0.md` (untracked, like
+  all of `qa-reports/`).
 - The deployed app picks up a release when Streamlit Cloud redeploys from
   `main` (the maintainer handles deployments).
 
-**In progress: the optional fast inductive miner, plus faster replay and
-repair** (branch `feat/fast-miner`, PR #362, from `main` after #360). It is a pm4py-ucm-owned miner
+**In 0.10.2: the optional fast inductive miner, plus faster replay and
+repair** (PR #362, branch `feat/fast-miner`). It is a pm4py-ucm-owned miner
 that matched the ordered PM4Py trees tested. Full BPI 2012 and 2017
 discovery ran about 10–15× faster in one Linux comparison at noise 0
 and 0.2. Small logs may see little benefit.
@@ -47,7 +48,7 @@ and 0.2. Small logs may see little benefit.
   pm4py-ucm-next, 2026-12-16). Treat the web choice as deployment-wide. Restart the app
   and clear cached results when switching for a controlled comparison.
   Do not use the process-wide setter as a per-session preference.
-- **Gated** to the PM4Py releases in `TESTED_PM4PY_VERSIONS` (2.7.23.17);
+- **Gated** to the PM4Py releases in `TESTED_PM4PY_VERSIONS` (2.7.23.17 and 2.7.23.18);
   on any other it falls back to stock with a warning. The app's
   `pm4py>=2.7` resolves to the newest release, so a new PM4Py release turns
   the fast miner off until it is checked and added.
@@ -81,11 +82,11 @@ and 0.2. Small logs may see little benefit.
   deployment's `PM4PY_UCM_SOURCE_URL`; tested in `tests/test_source_offer.py`).
   Before pointing the staging app at a branch, push it and run
   `python tools/check_source_offer.py --open --compare` in a clean checkout
-  of it. The CI job `fast-miner` pins PM4Py 2.7.23.17 with
+  of it. The CI job `fast-miner` pins PM4Py 2.7.23.17 and 2.7.23.18 with
   `PM4PY_UCM_REQUIRE_FAST_MINER=1`; bump it with `TESTED_PM4PY_VERSIONS`.
   **Open rights questions for the maintainer:** see the analysis README,
   round 4.
-- **Also on the branch since 2026-12-17 (cba6bc3, PR #362): faster replay
+- **Also in PR #362 (cba6bc3): faster replay
   and alignment repair** (CHANGELOG "Changed — replay and repair").
   - Replay: pm4py-ucm's own `choice_signature` backtracker. A suffix-alphabet
     bound, failure memos, a label index on wide XORs and a per-sequence
@@ -98,7 +99,7 @@ and 0.2. Small logs may see little benefit.
     snapshot with cached hashes. `pm4py_ucm/algo/tree_alignment_fast/` is
     an AGPL port of PM4Py's process-tree aligner with in-place state
     updates and indexed open and closed sets. It is gated on PM4Py
-    2.7.23.17. A tree the snapshot refuses goes to PM4Py's aligner, and
+    2.7.23.17 and 2.7.23.18. A tree the snapshot refuses goes to PM4Py's aligner, and
     the thread-local index is released after each batch. The port matches
     PM4Py move for move, including PM4Py's known non-optimal case: 20,400
     random cases, a further 1,200 deep ones, and Codex's audit of 180,210

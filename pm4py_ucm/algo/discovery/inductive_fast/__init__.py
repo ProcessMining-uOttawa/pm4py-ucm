@@ -24,4 +24,4 @@ offered to the PM4Py project.
 # Load the fast subclasses only after checking the PM4Py version.
 #: The PM4Py releases on which the fast miner was checked to return the same
 #: trees as PM4Py's miner. On any other release it falls back to PM4Py.
-TESTED_PM4PY_VERSIONS = ("2.7.23.17",)
+TESTED_PM4PY_VERSIONS = ("2.7.23.17", "2.7.23.18")
