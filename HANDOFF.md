@@ -12,7 +12,11 @@ counts can rise on large models: the changelog opens with that note.
 - **The Safari journey `test_projects_keep_their_dashboards_through_storage_and_reload`
   fails now and then** ("no Open project button" after the upload is
   accepted): on the release runs of 0.10.0, 0.10.1 and 0.10.2, and on #363
-  it passed and failed on the same commit. The cause is not known.
+  it passed and failed on the same commit. PR #364 (open on 2026-12-23,
+  not in 0.10.2) traces it to the app: `st.stop()` drops a rerun that waits
+  for the start page to finish drawing, so a file dropped too early is
+  uploaded but never read. Reproduced in Edge on a slowed page; not yet
+  confirmed in repeated Safari runs.
 - **Run the demo notebooks one after another.** Two of them empty
   `demo/output` when they start, which breaks another that is running.
 - **Open issues: feature ideas only** (#158, #159, #163, #164, #166).
