@@ -13,8 +13,6 @@ a language model never sources a number), [`deployment.md`](deployment.md).
 
 ## Using what is built
 
-Needs Python 3.11 or later:
-
 ```bash
 pip install "pm4py-ucm[mcp]"
 pm4py-ucm-mcp --workdir C:/Users/me/process-mining
@@ -305,7 +303,7 @@ ordinary argument.
   comparisons can share the same settings. So each computation gets a **result
   ID** and never changes. It records the project and its revision, the log's
   hash, the effective settings, what was asked, and the versions of PM4Py-UCM,
-  PM4Py and the miner used.
+  PM4Py and the other packages that computed it, and the miner used.
 - **Scenarios are named within a result.** After mining again, the same name
   may mean other cases. A comparison takes the result ID and two scenarios
   of it.
@@ -401,14 +399,14 @@ jUCMNav*. They are shortcuts: everything also works by asking in plain words.
 }
 ```
 
-- **The extra.** `mcp = ["mcp>=2.4,<3; python_version >= '3.11'",
-  "pm4py>=2.7"]`. The SDK needs Python 3.11, while the package supports 3.10.
-  The command checks the Python version before importing the SDK, and on 3.10
-  explains and stops. The rest of the package is unaffected.
+- **The extra.** `mcp = ["mcp>=2.4,<3", "pm4py>=2.7"]`. Without it the command
+  says what to install and stops. The rest of the package is unaffected.
 - **SDK version 2.** Version 1 is in maintenance, and its server class was
   renamed. There is no reason to start on it.
 - **Miner.** The fast inductive miner is used if the user has turned it on, as
-  elsewhere. Nothing here depends on it, and each result names the miner used.
+  elsewhere. Nothing here depends on it. The manifest names the miner asked
+  for, the one that ran, and why they differ if they do, beside the versions
+  of the packages that computed the result.
 - **Graphviz.** Pictures need the `dot` program, which neither route
   installs. The `.jucm` and BPMN exports work without it (checked). The
   server looks for it at start-up, says so in `open_log`, and refuses only
@@ -547,7 +545,7 @@ resources, the `.mcpb` bundle, and very large logs.
 
 - **Installed wheel**, in a clean environment without the repository: the
   server starts, lists its tools, and exports a `.jucm` with neither Streamlit
-  nor Graphviz. Also with Python 3.10, and with a path containing spaces.
+  nor Graphviz. Also with a path containing spaces.
 - **In process**, for speed: every tool, its errors and its limits, with the
   SDK's client connected directly to the server.
 - **Over stdio**, a few: the claims demonstration, and a library that prints.

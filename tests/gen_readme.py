@@ -472,7 +472,8 @@ HEAD_SECTIONS = [
     "| --- | --- | --- | --- |",
     "| [`tests.yml`](../.github/workflows/tests.yml) | `test` | Every push "
     "and pull request to `main` and `next` | The whole suite on Python "
-    "3.10 to 3.14, with `pip install -e \".[dev]\"` (no Streamlit: the "
+    "3.11 to 3.14, and on 3.11 with pandas 2, with "
+    "`pip install -e \".[dev]\"` (no Streamlit: the "
     "harness modules skip there) |",
     "| | `v7-app` | The same | The `test_v7_*.py` modules and a few others, "
     "with `web/requirements.txt` |",

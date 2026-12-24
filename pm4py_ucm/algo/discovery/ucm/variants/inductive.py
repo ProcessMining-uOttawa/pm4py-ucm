@@ -23,6 +23,7 @@ from typing import Any, Dict, Optional
 from .....objects.ucm.obj import UCM
 from .....objects.ucm.conversion import from_process_tree as _converter
 from ...resources import algorithm as _resources
+from ... import miner as _miner
 
 
 def apply(log, parameters: Optional[Dict[str, Any]] = None) -> UCM:
@@ -63,6 +64,11 @@ def apply(log, parameters: Optional[Dict[str, Any]] = None) -> UCM:
                 For logs whose columns are not named ``concept:name``,
                 ``time:timestamp`` and ``case:concept:name``, so they no
                 longer have to be renamed before discovery.
+            ``miner``
+                ``"stock"`` (PM4Py's miner) or ``"fast"`` (pm4py-ucm's,
+                same trees, much faster on logs with many variants); by
+                default the process-wide choice, see
+                :mod:`pm4py_ucm.algo.discovery.miner`.
 
             Two of PM4Py's other parameters look like performance knobs
             and are not: ``disable_fallthroughs=True`` returns a flower
@@ -115,7 +121,7 @@ def apply(log, parameters: Optional[Dict[str, Any]] = None) -> UCM:
     # Allow the caller to either pass a pre-built tree or a log.
     tree = parameters.pop("process_tree", None)
     if tree is None:
-        tree = pm4py.discover_process_tree_inductive(log, **disc_params)
+        tree = _miner.discover_process_tree(log, **disc_params)
     elif disc_params:
         warnings.warn(
             "discovery_parameters is ignored when process_tree is supplied: "

@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **A first MCP server for AI assistants** (#164, stage 1): the command
-  `pm4py-ucm-mcp --workdir FOLDER`, with the extra `[mcp]` and Python 3.11 or
-  later. Four tools: open an XES log, find its scenarios, compare two (cases,
+  `pm4py-ucm-mcp --workdir FOLDER`, with the extra `[mcp]`.
+  Four tools: open an XES log, find its scenarios, compare two (cases,
   median durations, the activities only one performs) and export the `.jucm`
   with a manifest. It reads and writes only in the folders named when it
   starts, never replaces a file, and returns no case ID and no person's name.
@@ -29,15 +29,129 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The project document is in the library**, as `pm4py_ucm.project` (schema,
   migrations, XES reading). The web app uses it from there; `sessions.schema`
   and `sessions.migrate` still work, and project files do not change.
+- **Python 3.11 or later is required.** Python 3.10 reached end of life in
+  October 2026. On 3.10, pip keeps installing 0.10.2, the last version that
+  supports it. pandas 2 is still supported and tested.
 
-### Fixed
+## [0.10.2] — 2026-12-23
 
-- **`case_durations(..., calendar={})` raised** (or `calendar=""`): an
-  empty calendar, which `calendar_from` reads as no calendar, now means
-  the wall clock instead of an `AttributeError`. Found by mypy.
+**Before you upgrade: fitness and traversal counts can rise on large
+models.** Replays that used to stop at the search budget can now finish, and
+many of them turn out to fit. Models whose replay never ran out of budget
+give the same results as before. There is no switch back to the old budget
+accounting; pin `pm4py-ucm==0.10.1` to reproduce earlier figures. Details
+are under "Changed — replay and repair". Discovered models do not change:
+the fast miner is optional and off by default.
+
+### Added
+
+- **An optional fast inductive miner** (`pm4py_ucm.algo.discovery.inductive_fast`).
+  It matched PM4Py's ordered process trees in the IM and IMf comparisons.
+  At zero noise, discovery on the full BPI Challenge 2017 log took 57.4 s
+  with PM4Py and 4.0 s with the fast miner in one Linux run. Gains vary
+  with the log and settings. Small logs can take about the same time.
+  - **It is off by default.** Turn it on with `parameters={"discovery_parameters": {"miner": "fast"}}`,
+    with `pm4py_ucm.algo.discovery.miner.set_tree_miner("fast")`, or for a
+    deployment with the environment variable `PM4PY_UCM_MINER=fast`. The web
+    app also reads it from its Streamlit secrets, and on Streamlit Cloud a
+    deployment of a branch other than `main` (the staging app) uses the fast
+    miner unless the variable says `stock`. The main app keeps PM4Py's miner.
+    The web app's rail shows a "Fast inductive miner" badge when it is on.
+  - **It extends PM4Py's own classes** (its documented extension point) and
+    does not modify PM4Py: a direct call to
+    `pm4py.discover_process_tree_inductive` still runs PM4Py's miner.
+  - **It runs only on checked PM4Py releases** (2.7.23.17 and 2.7.23.18 for now). On any
+    other release it falls back to PM4Py's miner with a warning. It also
+    falls back for a directly-follows graph and for PM4Py's multiprocessing.
+  - **Checks:** identical ordered trees on random logs for IM and IMf with
+    PM4Py's switches, and on the bundled samples; identical `.jucm` after ignoring
+    export timestamps on two samples;
+    PM4Py's own XOR tie test. `tools/fast_miner_check.py` compares the two
+    miners on PM4Py's test logs and the BPI Challenges, under several hash
+    seeds.
+
+### Changed — replay and repair
+
+- **The replay is much faster on large models, and finds fits it used to
+  miss.** The backtracking replay behind fitness, scenarios and the
+  traversal counts no longer tries a sequence split that leaves the later
+  children an activity none of them can produce. It remembers a failed
+  remainder of a sequence or a loop instead of searching it again, keeps a
+  parallel branch's parse of a projection while it replays one sequence,
+  and finds a choice's candidate branches through an index by activity.
+  Each of these skips only searches that are bound to fail or repeat, so a
+  search that finishes returns the same first fit as before; it now spends
+  less of its 200,000-state budget. Each distinct sequence is replayed on
+  its own allowance, so its result does not depend on which other
+  sequences the log holds or in which order. **A search that used to run
+  out of budget may now finish**, with a fit or with a definite misfit. On
+  a journey log split by region, a 258-variant model had 83 non-fitting
+  variants, 80 of them truncated searches: 72 of those 80 now fit. On the
+  whole log (1,559 variants), 675 searches were truncated and 40 were
+  definite misfits; now 564 of the 675 fit, 13 remain truncated and 138
+  variants are definite misfits. Those 564 had been sent to alignment
+  repair instead; fitness and the counts on such models rise accordingly.
+  A sample of the recovered fits aligns at cost 0 with PM4Py's own
+  aligner. Replaying the 258-variant model in both signature modes took 21
+  minutes before and 14 s now. On models whose replay never ran out of
+  budget the results are identical (checked on the bundled samples at
+  noise 0 and 0.2: up to 8 times faster on the larger ones, level on the
+  smallest). A budget cut short is still reported as such, never as a
+  misfit.
+- **Alignment repair is 3 to 6 times faster.** PM4Py's tree aligner hashes
+  a node's whole subtree on every state lookup. The repair now aligns on a
+  read-only snapshot of the tree that computes those hashes once, keeping
+  PM4Py's candidate order, so the alignments are move for move the same.
+  Only on the checked PM4Py releases (2.7.23.17 and 2.7.23.18), and only on plain trees;
+  anything else uses PM4Py's aligner as is. Within the same time budget,
+  fewer cases are left unaligned.
+- **Alignment repair is practical on large models.** On those trees the
+  repair now runs a port of PM4Py's tree aligner (AGPL, in
+  `pm4py_ucm/algo/tree_alignment_fast/`) that updates the model state in
+  place instead of copying all of it at every step, and finds a search
+  state seen before through an index instead of comparing it with every
+  open and closed one. The alignments are PM4Py's, move for move: zero
+  differences among completed pairs on PM4Py's own cases, random trees and
+  the non-fitting journeys below, including the case where PM4Py's
+  alignment is not optimal. A tree the snapshot refuses goes to PM4Py's
+  aligner. On the 548-leaf
+  model of a 1,559-variant journey log, aligning its 151 non-fitting
+  journeys took 11 minutes (6 stopped at 20 s) and now takes 93 s (none
+  stopped); a journey is 8 times faster at the median. Within the automatic
+  repair budget, 54 of those journeys are now repaired instead of 2. Region
+  models of that log: 5 to 7 times faster. Same release and tree conditions as the
+  snapshot above.
+- **Reading a log for the replay** groups a DataFrame by position when the
+  case IDs are strings, instead of building a sub-frame per case.
+
+### Changed — licensing
+
+- **The package's licence is now `GPL-3.0-or-later AND AGPL-3.0-or-later`.**
+  pm4py-ucm stays GPL-3.0-or-later; the fast inductive miner's files that
+  adapt PM4Py code stay under PM4Py's AGPL-3.0-or-later, as their headers
+  say. `THIRD_PARTY_NOTICES.md` lists them with the upstream commit,
+  notices, modification dates and what was changed, and credits the
+  algorithms and the Rust implementation (Promenade) whose ideas informed
+  the design; no Promenade code is included. The complete GPLv3 and AGPLv3
+  texts are in `LICENSES/`, and the wheel and source distribution carry
+  them (PEP 639 metadata; building now needs setuptools 77 or later).
+- **The web app's footer links to "Source code and licences"** and to the
+  licence of the same revision (`web/ucm_app/source_offer.py`). The link is
+  the checkout's commit, with a caveat when a tracked or untracked source
+  file differs from it or when no remote branch has it; the release tag,
+  flagged as unverified, when there is no git; or the deployment's own
+  `PM4PY_UCM_SOURCE_URL`. Before publishing a deployment, run
+  `python tools/check_source_offer.py --open --compare` to verify that the
+  link supplies the corresponding source of the deployed build.
 
 ### Added — for maintainers
 
+- **A CI job pins PM4Py 2.7.23.17 and 2.7.23.18** for the parity tests of
+  the fast miner and the tree aligner, and sets
+  `PM4PY_UCM_REQUIRE_FAST_MINER`, so that a PM4Py update cannot quietly
+  turn them into skips. The parity tests skip themselves on an unchecked
+  PM4Py before importing its private classes; the selection tests
+  (`tests/test_miner_selection.py`) run on any release.
 - **ruff and mypy in the release check.** `tools/release_check.py` runs
   `ruff check .` (pyflakes and syntax errors; `[tool.ruff]` in
   pyproject.toml) and `mypy` on the library (`[tool.mypy]`) beside Bandit;
@@ -47,6 +161,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unused per-call computation in the dashboards' formula engine) and 162
   mypy errors fixed by correcting annotations, with no `# type: ignore`
   added.
+
+### Fixed
+
+- **`case_durations(..., calendar={})` raised** (or `calendar=""`): an
+  empty calendar, which `calendar_from` reads as no calendar, now means
+  the wall clock instead of an `AttributeError`. Found by mypy.
 
 ## [0.10.1] — 2026-12-16
 

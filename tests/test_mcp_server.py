@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 needs_sdk = pytest.mark.skipif(
     cli.missing_requirement() is not None,
-    reason="the MCP SDK is not installed (Python 3.11+, extra [mcp])")
+    reason="the MCP SDK is not installed (extra [mcp])")
 
 
 # ---- A log whose answers are known ----------------------------------------
@@ -142,6 +142,8 @@ def test_the_demonstration_gives_the_known_answers(workdir):
     assert manifest["comparison"]["b_minus_a_median_seconds"] == 10_800
     assert manifest["settings"]["noise_threshold"] == 0.2
     assert manifest["versions"]["pm4py_ucm"] == pm4py_ucm.__version__
+    assert {"python", "pm4py", "pandas"} <= set(manifest["versions"])
+    assert manifest["miner"] == {"asked": "stock", "used": "stock"}
 
 
 @needs_sdk
@@ -291,6 +293,37 @@ def test_only_the_export_is_annotated_as_writing(workdir):
         assert tool.output_schema, name
 
 
+@pytest.mark.parametrize("checked", [True, False])
+@needs_sdk
+def test_a_result_names_the_miner_that_ran(workdir, monkeypatch, checked):
+    """Asking for the fast miner is not using it: on a PM4Py it was not
+    checked on, PM4Py's own runs, and the manifest says so."""
+    from pm4py_ucm.algo.discovery import miner
+    monkeypatch.setenv(miner.MINER_ENV_VAR, "fast")
+    if checked and not miner.fast_miner_active():
+        pytest.skip("the fast miner was not checked on this PM4Py")
+    if not checked:
+        monkeypatch.setattr(miner, "fast_miner_active", lambda *a: False)
+    ran = []
+    real = miner.discover_process_tree
+    monkeypatch.setattr(
+        miner, "discover_process_tree",
+        lambda log, miner=None, **k: ran.append(miner) or real(
+            log, miner=miner, **k))
+
+    async def steps(call, _client):
+        _e, opened, _t = await call("open_log", path="routes.xes")
+        _e, got, _t = await call("synthesize_scenarios",
+                                 project=opened["project"])
+        return await call("export_files", result=got["result"])
+    error, out, text = session(workdir, steps)
+    assert not error, text
+    said = json.loads((Path(out["folder"]) / "manifest.json").read_text(
+        encoding="utf-8"))["miner"]
+    assert ran == [said["used"]] == ["fast" if checked else "stock"]
+    assert said["asked"] == "fast" and ("reason" in said) is not checked
+
+
 def test_the_settings_are_the_web_apps_defaults():
     """A project must mean the same in the server and in the app."""
     pytest.importorskip("mcp")
@@ -376,11 +409,6 @@ def test_a_log_that_inflates_past_the_limit_is_refused(workdir, xes):
 # ---- The command -----------------------------------------------------------
 
 def test_the_command_explains_what_is_missing(monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr(cli.sys, "version_info", (3, 10, 4, "final", 0))
-    assert cli.main(["--workdir", str(tmp_path)]) == 2
-    err = capsys.readouterr().err
-    assert "Python 3.11" in err and "3.10" in err
-    monkeypatch.undo()
     monkeypatch.setattr(cli.importlib.util, "find_spec", lambda name: None)
     assert cli.main(["--workdir", str(tmp_path)]) == 2
     assert 'pip install "pm4py-ucm[mcp]"' in capsys.readouterr().err

@@ -297,3 +297,100 @@ def test_replay_is_bounded_on_pathological_backtracking():
         "charged against it)"
     )
     assert result["sig"] == cs.NOFIT
+
+
+def test_projection_cache_never_changes_a_completed_replay():
+    # A repeated projection within a trace costs no additional states.
+    # Compare with projection caching disabled and with an ample budget.
+    tree = _par(_loop(_xor(_leaf("a"), _leaf("b")), _tau()), _leaf("z"))
+    for mode in (True, False, cs.KEEP_REDO):
+        cache = cs._ReplayCache()
+
+        def run(trace, limit, context):
+            counts, loops, totals, stats = {}, {}, {}, {}
+            sig = cs.replay(tree, trace, coarsen_loops=mode,
+                            loop_iter_counts=loops, loop_total_counts=totals,
+                            xor_branch_counts=counts, stats=stats,
+                            max_replay_states=limit, _cache=context)
+            return sig, counts, loops, totals, stats
+
+        assert run("abz", 500, cache)[0] != cs.NOFIT
+        assert cache.projections
+        for trace in ("zab", "baz", "azz", "za", "z"):
+            ample = run(trace, 10_000, cs._ReplayCache())
+            for limit in range(1, 60):
+                fresh = cs._ReplayCache()
+                fresh.capacity = 0
+                shared, alone = run(trace, limit, cache), run(trace, limit, fresh)
+                if not alone[4]["budget_exhausted"]:
+                    assert shared == alone == ample
+                if not shared[4]["budget_exhausted"]:
+                    assert shared == ample
+
+
+def test_projection_cache_first_child_and_separate_batches():
+    from pm4py_ucm.algo.discovery.variants import parses
+    tree = _par(_leaf("a"), _xor(_leaf("a"), _tau()))
+    assert parses.replay_sequences(tree, ["a"]).get("a").fits
+    tree.children[0].label = "b"
+    assert not parses.replay_sequences(tree, ["a"]).get("a").fits
+
+
+def test_failed_loop_suffix_is_searched_once():
+    # The backtracker without the failure memo needed 669 states to
+    # disprove this trace; with it (361 here), a failed remainder is not
+    # searched again, so far fewer suffice. Below that the search is still
+    # reported as truncated, never as a mismatch.
+    tree = _loop(_xor(_leaf("a"), _seq(_leaf("a"), _leaf("a"))), _tau())
+
+    def exhausted(limit):
+        stats = {}
+        assert cs.replay(tree, "aaaaaaaaa!", max_replay_states=limit,
+                         stats=stats) == cs.NOFIT
+        return stats["budget_exhausted"]
+
+    needed = next(n for n in range(1, 700) if not exhausted(n))
+    assert needed < 669
+    assert exhausted(needed - 1) and not exhausted(needed + 1)
+
+
+def test_xor_index_does_not_commit_to_first_matching_label():
+    tree = _xor(_seq(_leaf("a"), _leaf("b")), _leaf("a"), _tau())
+    cache = cs._ReplayCache()
+    for trace, branch in [("a", 1), ("ab", 0), ("", 2)]:
+        assert cs.replay(tree, trace, _cache=cache)[2] == branch
+    assert cs.replay(tree, "az", _cache=cache) == cs.NOFIT
+
+
+def test_sequence_split_skips_peels_the_rest_cannot_take():
+    # "x" belongs to no child, so no split of the loop's peel can help.
+    # Without the bound the backtracker tried every shorter peel (and
+    # every loop split inside each) before giving up; on a long trace
+    # that ran out of budget and was reported as truncated.
+    tree = _seq(_loop(_xor(_leaf("a"), _leaf("b")), _tau()), _leaf("c"))
+    stats = {}
+    assert cs.replay(tree, "ab" * 40 + "x", max_replay_states=50,
+                     stats=stats) == cs.NOFIT
+    assert stats["budget_exhausted"] is False
+    # A fitting trace still parses, with the loop peel found first.
+    assert cs.replay(tree, "ab" * 40 + "c") != cs.NOFIT
+
+
+def test_projection_budget_is_independent_of_batch_order():
+    from pm4py_ucm.algo.discovery.variants import parses
+    tree = _par(_leaf("a"), _leaf("b"), _leaf("c"))
+    for limit in (3, 4):
+        for order in (["abc", "bac"], ["bac", "abc"]):
+            table = parses.replay_sequences(tree, order, max_replay_states=limit)
+            for trace in order:
+                q = table.get(trace)
+                assert q is not None
+                assert q.budget_exhausted == (limit == 3)
+                assert q.fits == (limit == 4)
+
+
+def test_wide_sequence_rejects_unknown_label_without_recursing_over_siblings():
+    tree = _seq(*(_leaf(str(i)) for i in range(2000)))
+    stats = {}
+    assert cs.replay(tree, ["absent"], stats=stats) == cs.NOFIT
+    assert not stats["budget_exhausted"]

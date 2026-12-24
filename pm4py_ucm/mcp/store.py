@@ -78,6 +78,8 @@ class ModelData:
     durations: Mapping[str, Any]
     #: The ``.jucm``, written when the model was mined.
     jucm: bytes
+    #: ``asked``, ``used`` and, when they differ, ``reason``.
+    miner: Mapping[str, str]
 
 
 @dataclass(frozen=True)

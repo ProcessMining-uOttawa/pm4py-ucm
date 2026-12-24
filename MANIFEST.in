@@ -1,5 +1,7 @@
 include README.md
 include LICENSE
+include THIRD_PARTY_NOTICES.md
+recursive-include LICENSES *.txt
 include pyproject.toml
 recursive-include pm4py_ucm *.py
 # The dashboard engine/renderer ship with the package: the HTML export is

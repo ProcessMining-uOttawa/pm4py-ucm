@@ -11,8 +11,8 @@ cd pm4py-ucm
 pip install -e ".[dev]"
 ```
 
-Python 3.10 or later. The `dev` extra brings pytest, PM4Py, matplotlib,
-Bandit, lxml, openpyxl and pyarrow (and `tomli` on Python 3.10). You also need the **Graphviz `dot` binary** on your `PATH`
+Python 3.11 or later. The `dev` extra brings pytest, PM4Py, matplotlib,
+Bandit, lxml, openpyxl and pyarrow. You also need the **Graphviz `dot` binary** on your `PATH`
 (`apt install graphviz`, `brew install graphviz`, or the Windows installer):
 the Python `graphviz` package is only a wrapper around it.
 
@@ -143,3 +143,11 @@ Releases are cut by the maintainer. The procedure is written down in
 
 By contributing you agree that your contribution is licensed under the
 project's licence, [GPL-3.0-or-later](LICENSE).
+
+The exception is a contribution to a file whose header says
+`SPDX-License-Identifier: AGPL-3.0-or-later` or `AGPL-3.0-only`: these adapt
+PM4Py code ([`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)), and a change
+to them is licensed under that file's terms. Keep the upstream notice in
+such a file and add a dated line saying what you changed. Code copied or
+closely adapted from another project needs an entry in
+`THIRD_PARTY_NOTICES.md` and that project's notices, whatever its licence.

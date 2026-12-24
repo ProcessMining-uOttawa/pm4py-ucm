@@ -11,6 +11,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import platform
 import re
 import tempfile
 from typing import Annotated, Any, Callable, Dict, List, Optional, TypeVar
@@ -77,12 +78,32 @@ def _versions() -> Dict[str, str]:
     from importlib.metadata import PackageNotFoundError, version
 
     import pm4py_ucm
-    out = {"pm4py_ucm": pm4py_ucm.__version__}
-    try:
-        out["pm4py"] = version("pm4py")
-    except PackageNotFoundError:
-        pass
+    out = {"python": platform.python_version(),
+           "pm4py_ucm": pm4py_ucm.__version__}
+    # r4pm is optional: PM4Py reads XES with it when it is there.
+    for name in ("pm4py", "pandas", "numpy", "scikit-learn", "r4pm"):
+        try:
+            out[name] = version(name)
+        except PackageNotFoundError:
+            pass
     return out
+
+
+def _miner() -> Dict[str, str]:
+    """The inductive miner asked for and the one that will run."""
+    from pm4py.util import constants
+
+    from pm4py_ucm.algo.discovery import miner
+    asked = miner.get_tree_miner()
+    if asked == miner.STOCK:
+        return {"asked": asked, "used": asked}
+    if not miner.fast_miner_active():
+        why = "The fast miner was not checked on this version of PM4Py."
+    elif constants.ENABLE_MULTIPROCESSING_DEFAULT:
+        why = "PM4Py's multiprocessing is on, which the fast miner lacks."
+    else:
+        return {"asked": asked, "used": asked}
+    return {"asked": asked, "used": miner.STOCK, "reason": why}
 
 
 def _log_kind(name: str) -> str:
@@ -103,11 +124,14 @@ def _mine(log, settings) -> ModelData:
     from pm4py_ucm.algo.scenario_evidence import scenario_durations
 
     role = settings["resource_attribute"]
+    engine = _miner()
     ucm, clustering = pm4py_ucm.discover_scenarios(
         log,
         parameters={
             "discovery_parameters": {
-                "noise_threshold": settings["noise_threshold"]},
+                "noise_threshold": settings["noise_threshold"],
+                # Named, so that the one recorded is the one that runs.
+                "miner": engine["used"]},
             "resource_attribute": role,
             "resource_parameters": {"min_support": settings["min_support"]},
         },
@@ -128,7 +152,7 @@ def _mine(log, settings) -> ModelData:
         pm4py_ucm.write_ucm(ucm, path)
         with open(path, "rb") as fh:
             jucm = fh.read()
-    return ModelData(ucm, clustering, results, durations, jucm)
+    return ModelData(ucm, clustering, results, durations, jucm, engine)
 
 
 def _pick(model: ModelData, name: str) -> str:
@@ -358,6 +382,7 @@ def _manifest(result: Result) -> bytes:
         "settings": dict(result.settings),
         "arguments": dict(result.arguments),
         "versions": dict(result.versions),
+        "miner": dict(result.model.miner),
         "cases": asdict(case_assignment(result.model.clustering)),
         "comparison": result.summary,
         "files": {"scenarios.jucm": {"sha256": digest(result.model.jucm)}},

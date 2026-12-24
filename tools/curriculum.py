@@ -19,6 +19,7 @@ import argparse
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -47,12 +48,7 @@ _ID = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
 
 
 def load(path: Path = CATALOGUE) -> Dict[str, Any]:
-    """The catalogue as a dict. ``tomllib`` from Python 3.11, the ``tomli``
-    package before it (a test dependency there)."""
-    try:
-        import tomllib
-    except ImportError:                     # Python 3.10
-        import tomli as tomllib
+    """The catalogue as a dict."""
     with open(path, "rb") as fh:
         return tomllib.load(fh)
 

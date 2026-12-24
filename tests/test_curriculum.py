@@ -369,21 +369,6 @@ def test_a_broken_catalogue_is_not_listed(monkeypatch, capsys):
     assert "PROBLEM: Topic 'x'" in out and "x: X" not in out
 
 
-# ---- the Python versions the project supports ---------------------------------
-
-def test_the_file_reads_on_every_python_the_project_supports(data):
-    """``tomllib`` from 3.11; on 3.10 the ``tomli`` package, asked for by
-    the ``dev`` extra there. On each version this module's own fixture has
-    read the catalogue with whichever applies; here, the requirement that
-    makes it possible on 3.10."""
-    assert data["topic"]
-    dev = curriculum.load(ROOT / "pyproject.toml")["project"][
-        "optional-dependencies"]["dev"]
-    tomli = [r for r in dev if r.replace(" ", "").startswith("tomli>=")]
-    assert len(tomli) == 1, dev
-    assert "python_version" in tomli[0] and "3.11" in tomli[0]
-
-
 # ---- an equivalent link says what makes it so (#310) --------------------------
 
 def test_an_equivalent_link_records_its_call_inputs_and_result(data):

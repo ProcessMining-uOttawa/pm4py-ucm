@@ -1,8 +1,7 @@
 """The ``pm4py-ucm-mcp`` command.
 
 Checks what the server needs *before* importing it, so that a missing extra
-or an old Python gives a sentence and not a traceback in the assistant's
-log. Imports nothing of the MCP SDK itself.
+gives a sentence and not a traceback in the assistant's log. Imports nothing of the MCP SDK itself.
 """
 from __future__ import annotations
 
@@ -13,9 +12,6 @@ from typing import List, Optional
 
 from .policy import Policy, PolicyError
 
-#: The oldest Python the MCP SDK supports (the package itself runs on 3.10).
-MIN_PYTHON = (3, 11)
-
 NOTICE = (
     "pm4py-ucm-mcp: logs are read and computed on this machine, but what the "
     "tools answer goes to your assistant's model provider. So can any file "
@@ -25,10 +21,6 @@ NOTICE = (
 
 def missing_requirement() -> Optional[str]:
     """What stops the server from running here, in one sentence, or None."""
-    if sys.version_info < MIN_PYTHON:
-        return (f"the MCP server needs Python {MIN_PYTHON[0]}."
-                f"{MIN_PYTHON[1]} or later (this is {sys.version_info[0]}."
-                f"{sys.version_info[1]}); the rest of pm4py-ucm works here.")
     absent = [m for m in ("mcp", "pm4py")
               if importlib.util.find_spec(m) is None]
     if absent:

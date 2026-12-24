@@ -343,7 +343,9 @@ def discover_scenarios(
         bypasses mining, and ``discovery_parameters`` is forwarded to
         :func:`pm4py.discover_process_tree_inductive` exactly as in
         :func:`discover_ucm_inductive` — e.g.
-        ``{"discovery_parameters": {"noise_threshold": 0.2}}``. The cases
+        ``{"discovery_parameters": {"noise_threshold": 0.2}}`` (its
+        ``"miner"`` entry chooses PM4Py's or the fast inductive miner, see
+        :mod:`pm4py_ucm.algo.discovery.miner`). The cases
         a noise-filtered tree cannot replay are reported as noise in the
         returned clustering. (Supplying both warns: nothing is mined, so
         the discovery parameters have no effect.)
@@ -422,7 +424,8 @@ synthesize_scenarios` for details.
     tree = params.pop("process_tree", None)
     disc_params = dict(params.pop("discovery_parameters", None) or {})
     if tree is None:
-        tree = pm4py.discover_process_tree_inductive(log, **disc_params)
+        from .algo.discovery import miner as _miner
+        tree = _miner.discover_process_tree(log, **disc_params)
     elif disc_params:
         import warnings
         warnings.warn(

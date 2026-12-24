@@ -9,14 +9,14 @@ on:
 
 jobs:
   test:
-    name: pytest (Python ${{ matrix.python-version }})
+    name: pytest (Python ${{ matrix.python-version }}${{ matrix.pandas && format(', {0}', matrix.pandas) }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # The claimed versions — keep in step with `requires-python` and
         # the classifiers in pyproject.toml, and the badge in README.md.
-        # (3.9 left at its end of life: ubuntu-latest no longer offers it.)
+        # (3.9 and 3.10 left at their end of life.)
         #
         # To try a new Python before claiming it, give it a job that
         # reports without failing the workflow — a dependency with no
@@ -25,7 +25,12 @@ jobs:
         #   continue-on-error: ${{ matrix.experimental }}   (on the job)
         #   experimental: [false]
         #   include: [{python-version: "3.15", experimental: true}]
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        # Both supported pandas are pinned once, so that each keeps a job
+        # whatever pip picks in the others.
+        include:
+          - {python-version: "3.11", pandas: "pandas>=2,<3"}
+          - {python-version: "3.13", pandas: "pandas>=3,<4"}
 
     steps:
       - name: Check out repository
@@ -49,10 +54,48 @@ jobs:
       - name: Install package with dev extras
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev]" "${{ matrix.pandas || 'pandas' }}"
+          python -m pip list
 
       - name: Run pytest
         run: pytest -v --tb=short
+
+  fast-miner:
+    # The optional fast inductive miner runs only on the PM4Py releases it
+    # was checked on (TESTED_PM4PY_VERSIONS); on any other its parity tests
+    # skip themselves. The matrix above installs the newest PM4Py, so a new
+    # PM4Py release would quietly turn them into skips. This job pins each
+    # checked release and sets PM4PY_UCM_REQUIRE_FAST_MINER, which makes a
+    # skip fail: keep the pins in step with TESTED_PM4PY_VERSIONS.
+    name: Fast miner parity (PM4Py ${{ matrix.pm4py }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pm4py: ["2.7.23.17", "2.7.23.18"]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package with dev extras and the checked PM4Py
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" "pm4py==${{ matrix.pm4py }}" polars
+
+      - name: Run the parity tests
+        env:
+          PM4PY_UCM_REQUIRE_FAST_MINER: "1"
+        run: >-
+          pytest -v --tb=short tests/test_fast_inductive.py
+          tests/test_fast_inductive_pm4py_ports.py tests/test_miner_selection.py
+          tests/test_tree_alignment_fast.py
+          tests/test_alignment_snapshot_pm4py_ports.py
 
   v7-app:
     # The matrix above installs the dev extras, which do not include
