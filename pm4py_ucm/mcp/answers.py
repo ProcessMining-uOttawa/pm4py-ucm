@@ -19,6 +19,9 @@ class LogAnswer(BaseModel):
     distinct_sequences: int = Field(
         description="Distinct activity sequences, before concurrent orders "
                     "are grouped into scenarios.")
+    pictures_available: bool = Field(
+        description="Whether export_files can draw comparison.svg here. "
+                    "False if Graphviz is not installed; all else works.")
     mining_may_be_slow: bool
     mining_note: str
     closed_projects: List[str] = Field(
@@ -78,6 +81,25 @@ class ScenariosAnswer(BaseModel):
     cases: CaseCounts
     scenario_count: int
     scenarios: List[Scenario] = Field(description="Most frequent first.")
+
+
+class ListedScenario(Scenario):
+    rank_by_cases: int = Field(description="1 is the most frequent.")
+    weak_evidence: bool = Field(
+        description="The median is over fewer than 10 cases, or over less "
+                    "than half of the scenario's cases. Say so if you quote "
+                    "it.")
+
+
+class ScenarioListAnswer(BaseModel):
+    result: str
+    order: str
+    scenario_count: int = Field(description="All scenarios of the result.")
+    matching: int = Field(description="Those with enough cases.")
+    page: int
+    pages: int
+    cases: CaseCounts
+    scenarios: List[ListedScenario]
 
 
 class ComparedScenario(BaseModel):

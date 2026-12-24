@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import queue
+import shutil
 import subprocess
 import sys
 import threading
@@ -305,7 +306,7 @@ def test_only_the_export_is_annotated_as_writing(workdir):
     async def steps(_call, client):
         return (await client.list_tools()).tools
     tools = {t.name: t for t in session(workdir, steps)}
-    assert set(tools) == {"open_log", "synthesize_scenarios",
+    assert set(tools) == {"open_log", "list_scenarios", "synthesize_scenarios",
                           "compare_scenarios", "export_files"}
     for name, tool in tools.items():
         assert tool.annotations.read_only_hint is (name != "export_files")
@@ -362,6 +363,153 @@ def test_multiprocessing_falls_back_to_the_stock_miner(monkeypatch):
     said = _miner()
     assert (said["asked"], said["used"]) == ("fast", "stock")
     assert "multiprocessing" in said["reason"]
+
+
+# ---- Stage 1.5: a picture to share, and every scenario listed -------------
+
+needs_dot = pytest.mark.skipif(shutil.which("dot") is None,
+                               reason="needs Graphviz")
+
+
+@needs_sdk
+@needs_dot
+def test_the_picture_agrees_with_the_answer_and_the_manifest(
+        workdir, monkeypatch):
+    import pm4py_ucm
+
+    async def steps(call, _client):
+        log, scn, cmp = await _compared(call)
+
+        def again(*_a, **_k):
+            raise AssertionError("the log was mined again")
+        with monkeypatch.context() as patch:
+            patch.setattr(pm4py_ucm, "discover_scenarios", again)
+            patch.setattr(pm4py_ucm, "traverse_all", again)
+            out = (await call("export_files", result=cmp["result"],
+                              files=["svg", "jucm"]))[1]
+            alone = (await call("export_files", result=cmp["result"],
+                                files=["svg"]))[1]
+        return log, cmp, out, alone
+    log, cmp, out, alone = session(workdir, steps)
+    assert log["pictures_available"]
+    assert [Path(f).name for f in out["files"]] == [
+        "comparison.svg", "scenarios.jucm", "manifest.json"]
+    assert [Path(f).name for f in alone["files"]] == [
+        "comparison.svg", "manifest.json"]
+    svg = Path(out["files"][0]).read_text("utf-8")
+    manifest = json.loads(Path(out["files"][2]).read_text("utf-8"))
+    for name, said in manifest["files"].items():
+        data = (Path(out["folder"]) / name).read_bytes()
+        assert said["sha256"] == hashlib.sha256(data).hexdigest()
+    assert set(manifest["files"]) == {"comparison.svg", "scenarios.jucm"}
+    # The names of the log's file and folder are not in the picture.
+    assert "routes" not in svg and workdir.name not in svg
+    assert "SECRET" not in svg and cmp["result"] in svg
+    assert "B took longer: its median is 3.0 hours" in svg
+    marked = {(s["activity"], s["difference"])
+              for m in manifest["differences_by_map"] for s in m["steps"]}
+    assert marked == (
+        {(s["activity"], "only_in_a") for s in cmp["steps_only_in_a"]}
+        | {(s["activity"], "only_in_b") for s in cmp["steps_only_in_b"]})
+    for activity, _kind in marked:
+        assert activity in svg
+
+
+@needs_sdk
+def test_a_picture_that_cannot_be_made_writes_nothing(workdir, monkeypatch):
+    from pm4py_ucm.mcp import server
+
+    async def steps(call, _client):
+        _log, scn, cmp = await _compared(call)
+        monkeypatch.setattr(server, "_can_draw", lambda: True)
+        early = await call("export_files", result=scn["result"],
+                           files=["svg"])
+        monkeypatch.setattr(server, "_can_draw", lambda: False)
+        both = await call("export_files", result=cmp["result"],
+                          files=["svg", "jucm"])
+        none = await call("export_files", result=cmp["result"], files=[])
+        before = sorted(p.name for p in workdir.iterdir())
+        model = await call("export_files", result=cmp["result"],
+                           files=["jucm"])
+        log = await call("open_log", path="routes.xes")
+        return early, both, none, before, model, log
+    early, both, none, before, model, log = session(workdir, steps)
+    assert early[0] and "compare_scenarios" in early[2]
+    assert both[0] and "Graphviz" in both[2] and '["jucm"]' in both[2]
+    assert none[0]
+    assert before == ["routes.xes"], "no folder is left behind"
+    assert not model[0] and log[1]["pictures_available"] is False
+
+
+@needs_sdk
+def test_every_scenario_is_listed_in_the_order_asked(tmp_path, monkeypatch):
+    """Five routes: cases, and hours each took (None: no readable time)."""
+    routes = {"P": [5, 5, 5, 5], "Q": [9, 9, 9], "R": [1, 1],
+              "S": [9, 9], "T": [None]}
+    rows, n = [], 0
+    for step, hours in routes.items():
+        for h in hours:
+            n += 1
+            start = pd.Timestamp("2026-01-01", tz="UTC") + pd.Timedelta(days=n)
+            for i, act in enumerate(("Open", step, "End")):
+                rows.append({
+                    "case:concept:name": f"SECRET-{n}", "concept:name": act,
+                    "org:role": "Clerk", "org:resource": "SECRET",
+                    "time:timestamp": start + pd.Timedelta(
+                        hours=(h or 0) * i / 2)})
+    write_log(rows, tmp_path / "five.xes")
+    from pm4py_ucm.algo import scenario_evidence as ev
+    real = ev.scenario_durations
+
+    def without_t(groups, log):
+        return {k: (ev.DurationSummary(d.cases, 0, None)
+                    if d.median_s == 0 else d)
+                for k, d in real(groups, log).items()}
+    monkeypatch.setattr(ev, "scenario_durations", without_t)
+
+    async def steps(call, _client):
+        log = (await call("open_log", path="five.xes"))[1]
+        scn = (await call("synthesize_scenarios", project=log["project"],
+                          noise_threshold=0, show=2))[1]
+        names = [s["name"] for s in scn["scenarios"]]
+        cmp = (await call("compare_scenarios", result=scn["result"],
+                          scenario_a=names[0], scenario_b=names[1]))[1]
+
+        async def listed(result=scn["result"], **k):
+            return await call("list_scenarios", result=result, **k)
+        return scn, {
+            "cases": await listed(), "few": await listed(order="fewest_cases"),
+            "slow": await listed(order="longest_median"),
+            "fast": await listed(order="shortest_median"),
+            "min": await listed(min_cases=3),
+            "fair": await listed(order="longest_median",
+                                 min_measured_cases=3),
+            "page": await listed(order="longest_median", page=2, page_size=2),
+            "beyond": await listed(page=9),
+            "pair": await listed(result=cmp["result"]),
+            "none": await listed(min_cases=99)}
+    scn, got = session(tmp_path, steps)
+
+    def order(key):
+        return "".join(s["name"][-1] for s in got[key][1]["scenarios"])
+    first = order("cases")
+    assert first[:2] == "PQ" and set(first[2:4]) == {"R", "S"}
+    assert first[4] == "T"
+    # Q before S: the same median, more cases. T has no time: always last.
+    assert order("slow") == "QSPRT" and order("fast") == "RPQST"
+    assert order("few")[0] == "T" and order("few")[-1] == "P"
+    assert order("min") == "PQ" and order("fair") == "QP"
+    assert order("page") == "PR" and got["page"][1]["pages"] == 3
+    assert got["beyond"][0] and "3" not in got["beyond"][2].split("has")[0]
+    assert got["pair"][1]["scenarios"] == got["cases"][1]["scenarios"]
+    assert got["none"][1]["matching"] == 0 and not got["none"][0]
+    rows = got["cases"][1]["scenarios"]
+    assert [r["rank_by_cases"] for r in rows] == [1, 2, 3, 4, 5]
+    assert all(r["weak_evidence"] for r in rows)
+    for given, row in zip(scn["scenarios"], rows):
+        assert given == {k: row[k] for k in given}
+    assert got["page"][1]["cases"]["in_scenarios_not_shown"] == 6
+    assert "SECRET" not in json.dumps([g[1] for g in got.values()])
 
 
 # ---- Codex's review of stage 1 (2026-12-24) --------------------------------

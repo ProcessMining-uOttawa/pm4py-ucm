@@ -1355,8 +1355,9 @@ see [`docs/privacy.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/
 `pm4py-ucm-mcp` is a local [Model Context
 Protocol](https://modelcontextprotocol.io) server: your own assistant asks,
 the library computes. It is **experimental**: its tools and answers may still
-change. This first version opens an XES log, finds its
-scenarios, compares two of them and exports the `.jucm`:
+change. This first version opens an XES log, finds and
+lists its scenarios, compares two of them, and exports the `.jucm` or a BPMN
+picture of the comparison that opens in any browser:
 
 ```bash
 python -m pip install ".[mcp]"      # from a checkout: in no release yet
@@ -1458,6 +1459,7 @@ pm4py_ucm/
         ├── variants/classic.py            # the graphviz-based renderer (UCM and BPMN styles, heat-map)
         ├── svg.py                         # navigable inline SVG (stub links, hover text)
         ├── dot.py                         # running graphviz, with a fallback for layouts dot rejects
+        ├── comparison.py                  # two scenarios compared, as one SVG page
         ├── stacked.py                     # vertical multi-map composition
         ├── family_grid.py                 # family grid rendering
         └── parameters.py                  # default visualisation parameters

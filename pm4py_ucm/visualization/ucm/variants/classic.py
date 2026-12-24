@@ -772,6 +772,11 @@ def apply(ucm: UCM, parameters: Optional[Dict[str, Any]] = None) -> Digraph:
     # module dims what has no class). Absent by default: no change.
     element_classes = parameters.get("element_classes") or {}
     edge_xlabels = parameters.get("edge_xlabels") or {}
+    # Graphviz attributes per element (node, arc or component reference),
+    # keyed by ``id(element)`` and applied last: how the comparison picture
+    # draws lanes and unused steps in neutral colours. Labels given here are
+    # the caller's to escape. Absent by default: no change.
+    element_attrs = parameters.get("element_attrs") or {}
     if coverage_colors:
         heatmap_node = None
         heatmap_edge = None
@@ -909,6 +914,7 @@ def apply(ucm: UCM, parameters: Optional[Dict[str, Any]] = None) -> Digraph:
                           coverage_tooltips=coverage_tooltips,
                           element_classes=element_classes,
                           edge_xlabels=edge_xlabels,
+                          element_attrs=element_attrs,
                           node_span=node_span, edge_span=edge_span)
     else:
         if not ucm.maps:
@@ -921,6 +927,7 @@ def apply(ucm: UCM, parameters: Optional[Dict[str, Any]] = None) -> Digraph:
                   coverage_tooltips=coverage_tooltips,
                   element_classes=element_classes,
                   edge_xlabels=edge_xlabels,
+                  element_attrs=element_attrs,
                   node_span=node_span, edge_span=edge_span)
 
     return g
@@ -941,6 +948,7 @@ def _emit_map(
     coverage_tooltips: Optional[Dict[int, str]] = None,
     element_classes: Optional[Dict[int, str]] = None,
     edge_xlabels: Optional[Dict[int, str]] = None,
+    element_attrs: Optional[Dict[int, Dict[str, str]]] = None,
 ) -> None:
     """Render a single :class:`UCM.UCMmap` into the given graphviz graph.
 
@@ -1067,6 +1075,7 @@ def _emit_map(
         css = (element_classes or {}).get(id(node))
         if css:
             attrs["class"] = css
+        attrs.update((element_attrs or {}).get(id(node), {}))
         g_target.node(node_id(node), **attrs)
 
     # Find root ComponentRefs (no parent), and emit clusters top-down.
@@ -1110,6 +1119,9 @@ def _emit_map(
                 ),
                 margin="14",
             )
+            own = (element_attrs or {}).get(id(cr))
+            if own:
+                sub.attr(**own)
             for node in ucm_map.nodes:
                 if node.cont_ref is cr:
                     emit_node(sub, node)
@@ -1195,4 +1207,5 @@ def _emit_map(
             edge_attrs["xlabel"] = (
                 f'<<FONT COLOR="{cov_color or "#202020"}" POINT-SIZE="12">'
                 f'<B>{_html_escape(xlabel)}</B></FONT>>')
+        edge_attrs.update((element_attrs or {}).get(id(c), {}))
         g.edge(node_id(c.source), node_id(c.target), **edge_attrs)

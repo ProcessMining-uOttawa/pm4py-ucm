@@ -26,6 +26,8 @@ from . import scenario_coverage as _coverage
 #: Prefix of the responsibilities the scenario synthesis adds to count loop
 #: iterations: model plumbing, not steps of the process.
 TECHNICAL_PREFIX = "decrement_"
+#: The fork it adds to a loop, which skips the loop when it runs zero times.
+LOOP_ENTRY_GUARD = "LoopEntryGuard"
 
 
 @dataclass(frozen=True)
@@ -138,6 +140,21 @@ def scenario_durations(groups: Mapping[str, Sequence[str]], log_df, *,
     return out
 
 
+def is_loop_control(element: Any) -> bool:
+    """Whether the scenario synthesis added this element to count or guard a
+    loop: it is not part of the process.
+
+    Told by what it is, not by its name alone. An activity of the log may be
+    called ``decrement_stock``; only the synthesis gives a responsibility an
+    expression as well."""
+    if isinstance(element, UCM.RespRef):
+        definition = element.resp_def
+        return bool(definition is not None and definition.expression
+                    and definition.name.startswith(TECHNICAL_PREFIX))
+    return (isinstance(element, UCM.OrFork)
+            and element.name == LOOP_ENTRY_GUARD)
+
+
 def _steps(result, ucm: UCM) -> "Dict[int, tuple[str, int]]":
     """``{element id: (activity, visits)}`` of the steps ``result``
     performed, in the order it first reached them, without the loop
@@ -151,10 +168,7 @@ def _steps(result, ucm: UCM) -> "Dict[int, tuple[str, int]]":
             continue
         definition = el.resp_def
         name = definition.name if definition is not None else el.name
-        # An activity of the log may be called "decrement_stock"; only the
-        # synthesis gives a responsibility an expression as well.
-        if (definition is not None and definition.expression
-                and name.startswith(TECHNICAL_PREFIX)):
+        if is_loop_control(el):
             continue
         out[key[1]] = (name, int(visits))
     return out
@@ -193,3 +207,80 @@ def compare_scenarios(ucm: UCM, result_a: Any, result_b: Any,
         problems=[f"{r.scenario}: {p.kind} at {p.node_type} {p.node_name}"
                   for r in (result_a, result_b) for p in r.problems],
     )
+
+
+@dataclass(frozen=True)
+class MapDifference:
+    """What differs between two scenarios on one map of the model."""
+
+    #: Its place in ``ucm.maps``; the root map is 0.
+    index: int
+    name: str
+    a_only: List[Step]
+    b_only: List[Step]
+    repeated: List[RepeatedStep]
+    #: Steps that differ in the maps under this one, at any depth.
+    inside: int
+    #: The paths differ here although no step does.
+    routing_only: bool
+
+    @property
+    def steps(self) -> int:
+        """Steps that differ on the map itself."""
+        return len(self.a_only) + len(self.b_only) + len(self.repeated)
+
+    @property
+    def differs(self) -> bool:
+        return bool(self.steps or self.routing_only)
+
+
+def child_maps(ucm: UCM, stub: Any) -> List[int]:
+    """The places in ``ucm.maps`` of the maps a stub stands for."""
+    index = {id(m): i for i, m in enumerate(ucm.maps)}
+    found = [index[id(b.plugin)] for b in stub.bindings
+             if id(b.plugin) in index]
+    return list(dict.fromkeys(found))
+
+
+def differences_by_map(ucm: UCM, comparison: ScenarioComparison,
+                       result_a: Any, result_b: Any) -> List[MapDifference]:
+    """Every difference of ``comparison``, on the map where it is.
+
+    None is left out, however many there are. One entry per map of the
+    model, in the model's order, the maps without a difference included."""
+    visited_a, visited_b = set(result_a.visited), set(result_b.visited)
+    placed: Dict[int, int] = {}
+    routing: List[bool] = []
+    below: List[List[int]] = []
+    for i, m in enumerate(ucm.maps):
+        for node in m.nodes:
+            if isinstance(node, UCM.RespRef):
+                placed[node.id] = i
+        keys = {(type(e).__name__, int(e.id))
+                for e in [*m.nodes, *m.connections]}
+        routing.append(bool(keys & (visited_a ^ visited_b)))
+        below.append([c for n in m.nodes if isinstance(n, UCM.Stub)
+                      for c in child_maps(ucm, n)])
+
+    def here(items: Sequence[Any], i: int) -> List[Any]:
+        return [s for s in items if placed.get(s.element_id) == i]
+
+    own = [(here(comparison.a_only, i), here(comparison.b_only, i),
+            here(comparison.repeated, i)) for i in range(len(ucm.maps))]
+    count = [sum(map(len, parts)) for parts in own]
+
+    def under(i: int) -> "set[int]":
+        seen: "set[int]" = set()
+        todo = list(below[i])
+        while todo:
+            c = todo.pop()
+            if c not in seen and c != i:
+                seen.add(c)
+                todo.extend(below[c])
+        return seen
+
+    return [MapDifference(
+        i, ucm.maps[i].name or f"Map {i + 1}", *own[i],
+        inside=sum(count[c] for c in under(i)),
+        routing_only=routing[i] and not count[i])
+        for i in range(len(ucm.maps))]
