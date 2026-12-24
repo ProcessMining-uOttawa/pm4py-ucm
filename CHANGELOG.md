@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   choice made in a window in that moment could be lost the same way. It was
   seen on slow machines, in the Safari browser test. The app no longer uses
   `st.stop`, which discards what was waiting for the run to end.
+### Changed
+
+- **Python 3.11 or later is required.** Python 3.10 reached end of life in
+  October 2026. On 3.10, pip keeps installing 0.10.2, the last version that
+  supports it. pandas 2 is still supported and tested.
 
 ## [0.10.2] — 2026-12-23
 
