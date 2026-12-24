@@ -33,12 +33,15 @@ class CaseCounts(BaseModel):
     eligible: int = Field(description="Cases of the log that was mined.")
     assigned: int = Field(description="Cases one of the scenarios stands for.")
     unassigned: int = Field(
-        description="Cases the model does not fit: in no scenario.")
+        description="Cases in no scenario: not_fitting plus undetermined.")
+    not_fitting: int = Field(
+        description="Of the unassigned, those the model cannot replay.")
     undetermined: int = Field(
         description="Of the unassigned, those not judged because their "
-                    "replay ran out of budget.")
+                    "replay ran out of budget: they may fit or not.")
     in_scenarios_not_shown: int = Field(
-        description="Assigned cases of the scenarios left out of the list.")
+        description="Assigned cases of the scenarios left out of the list; "
+                    "in a comparison, of all but the two compared.")
 
 
 class Duration(BaseModel):
@@ -92,6 +95,13 @@ class StepAnswer(BaseModel):
                     "another place of the model.")
 
 
+class RepeatedStepAnswer(BaseModel):
+    activity: str
+    element_id: int = Field(description="Its id in the exported .jucm.")
+    visits_in_a: int
+    visits_in_b: int
+
+
 class ComparisonAnswer(BaseModel):
     result: str = Field(description="Handle of this comparison, for "
                                     "export_files.")
@@ -101,11 +111,25 @@ class ComparisonAnswer(BaseModel):
     b_minus_a_median_seconds: Optional[float] = Field(
         description="Positive when B's median is longer. Null if either is "
                     "unavailable.")
-    steps_only_in_a: List[StepAnswer]
-    steps_only_in_b: List[StepAnswer]
+    steps_only_in_a: List[StepAnswer] = Field(
+        description="Distinct steps of the model that only A performs.")
+    steps_only_in_b: List[StepAnswer] = Field(
+        description="Distinct steps of the model that only B performs.")
+    steps_repeated_differently: List[RepeatedStepAnswer] = Field(
+        description="Steps both perform, a different number of times when "
+                    "the scenarios are run on the model, where a loop is "
+                    "repeated at most max_loop_iterations times. Not how often the "
+                    "cases of the log repeated them.")
     steps_not_shown: int
-    shared_step_count: int
-    eligible_cases: int
+    shared_step_count: int = Field(
+        description="Distinct steps both perform, at least once each.")
+    cases: CaseCounts
+    noise_threshold: float
+    max_loop_iterations: int
+    traversal_complete: bool = Field(
+        description="False when running a scenario met a problem: a step "
+                    "listed for one side only may then not have been reached "
+                    "in the other. Do not say that a side skips it.")
     traversal_problems: List[str]
     caution: str
 

@@ -4,10 +4,14 @@ its answers and files must never contain."""
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import os
+import queue
 import subprocess
 import sys
+import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -29,6 +33,14 @@ ROOT = Path(__file__).resolve().parents[1]
 needs_sdk = pytest.mark.skipif(
     cli.missing_requirement() is not None,
     reason="the MCP SDK is not installed (extra [mcp])")
+
+
+@pytest.fixture(autouse=True)
+def stock_miner(monkeypatch):
+    """The answers do not depend on the miner this machine has chosen."""
+    from pm4py_ucm.algo.discovery import miner
+    monkeypatch.delenv(miner.MINER_ENV_VAR, raising=False)
+    monkeypatch.setattr(miner, "_selected", None)
 
 
 # ---- A log whose answers are known ----------------------------------------
@@ -118,8 +130,11 @@ def test_the_demonstration_gives_the_known_answers(workdir):
     log, scn, cmp, out = session(workdir, steps)
     assert (log["events"], log["cases"], log["activities"]) == (12, 4, 4)
     assert scn["cases"] == {
-        "eligible": 4, "assigned": 4, "unassigned": 0, "undetermined": 0,
-        "in_scenarios_not_shown": 0}
+        "eligible": 4, "assigned": 4, "unassigned": 0, "not_fitting": 0,
+        "undetermined": 0, "in_scenarios_not_shown": 0}
+    assert cmp["cases"] == scn["cases"]
+    assert (cmp["noise_threshold"], cmp["max_loop_iterations"]) == (0.2, 2)
+    assert cmp["traversal_complete"] and not cmp["steps_repeated_differently"]
     assert [s["share_of_eligible_cases"] for s in scn["scenarios"]] == [.5, .5]
     assert cmp["b_minus_a_median_seconds"] == 10_800
     assert [s["activity"] for s in cmp["steps_only_in_a"]] == ["Check"]
@@ -142,8 +157,12 @@ def test_the_demonstration_gives_the_known_answers(workdir):
     assert manifest["comparison"]["b_minus_a_median_seconds"] == 10_800
     assert manifest["settings"]["noise_threshold"] == 0.2
     assert manifest["versions"]["pm4py_ucm"] == pm4py_ucm.__version__
-    assert {"python", "pm4py", "pandas"} <= set(manifest["versions"])
+    assert {"python", "pm4py", "pandas", "mcp", "pm4py_ucm_code"} <= set(manifest["versions"])
     assert manifest["miner"] == {"asked": "stock", "used": "stock"}
+    assert [(s["name"], s["cases"], s["median_seconds"])
+            for s in manifest["scenarios"]] == [
+        (s["name"], s["cases"], s["duration"]["median_seconds"])
+        for s in scn["scenarios"]]
 
 
 @needs_sdk
@@ -304,12 +323,19 @@ def test_a_result_names_the_miner_that_ran(workdir, monkeypatch, checked):
         pytest.skip("the fast miner was not checked on this PM4Py")
     if not checked:
         monkeypatch.setattr(miner, "fast_miner_active", lambda *a: False)
+    # Watched where each miner starts, not where it is chosen.
+    import pm4py
+
+    from pm4py_ucm.algo.discovery.inductive_fast import algorithm
     ran = []
-    real = miner.discover_process_tree
-    monkeypatch.setattr(
-        miner, "discover_process_tree",
-        lambda log, miner=None, **k: ran.append(miner) or real(
-            log, miner=miner, **k))
+
+    def watch(module, name):
+        real = module.discover_process_tree_inductive
+        monkeypatch.setattr(
+            module, "discover_process_tree_inductive",
+            lambda *a, **k: ran.append(name) or real(*a, **k))
+    watch(pm4py, "stock")
+    watch(algorithm, "fast")
 
     async def steps(call, _client):
         _e, opened, _t = await call("open_log", path="routes.xes")
@@ -322,6 +348,131 @@ def test_a_result_names_the_miner_that_ran(workdir, monkeypatch, checked):
         encoding="utf-8"))["miner"]
     assert ran == [said["used"]] == ["fast" if checked else "stock"]
     assert said["asked"] == "fast" and ("reason" in said) is not checked
+
+
+@needs_sdk
+def test_multiprocessing_falls_back_to_the_stock_miner(monkeypatch):
+    from pm4py.util import constants
+
+    from pm4py_ucm.algo.discovery import miner
+    from pm4py_ucm.mcp.server import _miner
+    monkeypatch.setenv(miner.MINER_ENV_VAR, "fast")
+    monkeypatch.setattr(miner, "fast_miner_active", lambda *a: True)
+    monkeypatch.setattr(constants, "ENABLE_MULTIPROCESSING_DEFAULT", True)
+    said = _miner()
+    assert (said["asked"], said["used"]) == ("fast", "stock")
+    assert "multiprocessing" in said["reason"]
+
+
+# ---- Codex's review of stage 1 (2026-12-24) --------------------------------
+
+@needs_sdk
+def test_a_copy_under_another_name_does_not_name_the_first(workdir, xes):
+    (workdir / "PRIVATE-314.xes").write_bytes(xes)
+
+    async def steps(call, _client):
+        a = (await call("open_log", path="PRIVATE-314.xes"))[1]
+        b = (await call("open_log", path="routes.xes"))[1]
+        scn = (await call("synthesize_scenarios", project=b["project"]))[1]
+        out = (await call("export_files", result=scn["result"]))[1]
+        c = (await call("open_log", path="PRIVATE-314.xes"))[1]
+        (workdir / "more.xes").write_bytes(xes)
+        d = (await call("open_log", path="more.xes"))[1]
+        return a, b, scn, out, c, d
+    a, b, scn, out, c, d = session(workdir, steps, max_projects=2)
+    assert a["project"] == c["project"] != b["project"]
+    manifest = (Path(out["folder"]) / "manifest.json").read_text("utf-8")
+    assert d["closed_projects"] == [b["project"]]
+    assert "private" not in (json.dumps([b, scn, out, d]) + manifest).lower()
+
+
+@needs_sdk
+def test_a_failed_mining_changes_nothing(workdir, monkeypatch):
+    from pm4py_ucm.mcp import server
+
+    async def steps(call, _client):
+        log, scn, _cmp = await _compared(call)
+
+        def fail(*_args):
+            raise server.ToolError("no model")
+        with monkeypatch.context() as patch:
+            patch.setattr(server, "_mine", fail)
+            error, _s, _t = await call(
+                "synthesize_scenarios", project=log["project"],
+                noise_threshold=0.9)
+        assert error
+        out = (await call("export_files", result=scn["result"]))[1]
+        again = (await call("synthesize_scenarios",
+                            project=log["project"]))[1]
+        return scn, out, again
+    scn, out, again = session(workdir, steps)
+    assert out["current"] and again["revision"] == scn["revision"]
+
+
+@needs_sdk
+def test_a_zip_with_several_logs_is_refused(workdir, xes):
+    with zipfile.ZipFile(workdir / "months.zip", "w") as zf:
+        zf.writestr("__MACOSX/._jan.xes", b"metadata")
+        zf.writestr("jan.xes", xes)
+        zf.writestr("feb.xes.gz", gzip.compress(xes))
+    with zipfile.ZipFile(workdir / "mac.zip", "w") as zf:
+        zf.writestr("__MACOSX/._jan.xes", b"metadata")
+        zf.writestr("jan.xes", xes)
+
+    async def steps(call, _client):
+        return [await call("open_log", path=p)
+                for p in ("months.zip", "mac.zip")]
+    several, one = session(workdir, steps)
+    assert several[0] and "several XES logs" in several[2]
+    assert "jan" not in several[2]
+    assert not one[0] and one[1]["cases"] == 4
+
+
+def test_a_partial_file_of_another_program_is_left_alone(tmp_path):
+    other = tmp_path / "manifest.json.part"
+    other.write_bytes(b"not ours")
+    with pytest.raises(FileExistsError):
+        write_new(tmp_path, "manifest.json", b"new")
+    assert other.read_bytes() == b"not ours"
+
+
+@needs_sdk
+def test_scenarios_not_shown_are_in_the_manifest(workdir):
+    async def steps(call, _client):
+        log = (await call("open_log", path="routes.xes"))[1]
+        scn = (await call("synthesize_scenarios", project=log["project"],
+                          show=1))[1]
+        return scn, (await call("export_files", result=scn["result"]))[1]
+    scn, out = session(workdir, steps)
+    assert len(scn["scenarios"]) == 1 and scn["scenario_count"] == 2
+    assert scn["cases"]["in_scenarios_not_shown"] == 2
+    manifest = json.loads(Path(out["files"][1]).read_text("utf-8"))
+    assert len(manifest["scenarios"]) == 2
+    assert manifest["arguments"] == {"show": 1}
+
+
+def test_a_refused_path_names_no_folder(tmp_path):
+    folder = tmp_path / "Jane Doe"
+    folder.mkdir()
+    with pytest.raises(PolicyError) as err:
+        Policy.create(folder).input_file("missing.xes")
+    assert "Jane" not in str(err.value)
+
+
+@pytest.mark.parametrize("found", ["1.29.0", "2.3.9", "3.0.0"])
+def test_the_command_refuses_another_generation_of_the_sdk(
+        monkeypatch, capsys, tmp_path, found):
+    monkeypatch.setattr(cli.importlib.util, "find_spec", lambda name: name)
+    monkeypatch.setattr(cli.importlib.metadata, "version", lambda n: found)
+    assert cli.main(["--workdir", str(tmp_path)]) == 2
+    err = capsys.readouterr().err
+    assert found in err and "mcp>=2.4,<3" in err
+
+
+def test_the_sdk_versions_are_those_of_the_extra():
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert 'mcp = ["mcp>=2.4,<3"' in text
+    assert (cli.SDK_MIN, cli.SDK_BELOW) == ((2, 4), (3,))
 
 
 def test_the_settings_are_the_web_apps_defaults():
@@ -435,36 +586,95 @@ sys.exit(cli.main(sys.argv[1:]))
 """
 
 
-@needs_sdk
-def test_over_stdio_every_line_is_a_message(workdir):
-    """A real client process pair, with a library that prints: the whole of
-    standard output, read to the end, is protocol."""
-    def message(method, params, id=None):
+class _Process:
+    """A client of the real command, whose every wait has a deadline."""
+
+    def __init__(self, workdir, seconds=150):
+        self.deadline = time.monotonic() + seconds
+        self.proc = subprocess.Popen(
+            [sys.executable, "-c", _NOISY, "--workdir", str(workdir)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, encoding="utf-8",
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        self.lines: "queue.Queue" = queue.Queue()
+        self.errors, self.ids = [], 0
+        # Both pipes are emptied all along: a full one would block the server.
+        self.threads = [
+            threading.Thread(target=self._read_out, daemon=True),
+            threading.Thread(target=lambda: self.errors.extend(
+                self.proc.stderr), daemon=True)]
+        for thread in self.threads:
+            thread.start()
+
+    def _read_out(self):
+        for line in self.proc.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
+
+    def _next(self):
+        line = self.lines.get(timeout=max(
+            0.1, self.deadline - time.monotonic()))
+        assert line is not None, "".join(self.errors)[-3000:]
+        return json.loads(line)         # every line must be a message
+
+    def send(self, method, params, wait=True):
         body = {"jsonrpc": "2.0", "method": method, "params": params}
-        return json.dumps(body if id is None else {**body, "id": id}) + "\n"
-    proc = subprocess.Popen(
-        [sys.executable, "-c", _NOISY, "--workdir", str(workdir)],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE, text=True, encoding="utf-8",
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        if wait:
+            self.ids += 1
+            body["id"] = self.ids
+        self.proc.stdin.write(json.dumps(body) + "\n")
+        self.proc.stdin.flush()
+        while wait:
+            message = self._next()
+            if message.get("id") == self.ids:
+                return message["result"]
+
+    def call(self, tool, **arguments):
+        got = self.send("tools/call", {"name": tool, "arguments": arguments})
+        assert not got.get("isError"), got
+        return got["structuredContent"]
+
+    def close(self):
+        """End the server, and check what it still had to say."""
+        self.proc.stdin.close()
+        self.proc.wait(timeout=max(0.1, self.deadline - time.monotonic()))
+        for thread in self.threads:
+            thread.join(timeout=10)
+        while (line := self.lines.get(timeout=1)) is not None:
+            assert not line.strip() or json.loads(line)
+        return "".join(self.errors)
+
+
+@needs_sdk
+def test_the_whole_demonstration_over_stdio(workdir):
+    """The real command, with a library that prints: all four tools answer,
+    and the whole of standard output, read to the end, is protocol."""
+    server = _Process(workdir)
     try:
-        proc.stdin.write(message("initialize", {
+        server.send("initialize", {
             "protocolVersion": "2025-06-18", "capabilities": {},
-            "clientInfo": {"name": "test", "version": "0"}}, 1))
-        proc.stdin.flush()
-        first = proc.stdout.readline()
-        proc.stdin.write(message("notifications/initialized", {}))
-        proc.stdin.write(message("tools/call", {
-            "name": "open_log", "arguments": {"path": "routes.xes"}}, 2))
-        proc.stdin.flush()
-        second = proc.stdout.readline()
-        rest, err = proc.communicate(timeout=60)
+            "clientInfo": {"name": "test", "version": "0"}})
+        server.send("notifications/initialized", {}, wait=False)
+        log = server.call("open_log", path="routes.xes")
+        scn = server.call("synthesize_scenarios", project=log["project"])
+        a, b = (s["name"] for s in scn["scenarios"])
+        cmp = server.call("compare_scenarios", result=scn["result"],
+                          scenario_a=a, scenario_b=b)
+        out = server.call("export_files", result=cmp["result"])
+        err = server.close()
     finally:
-        proc.kill()
-    lines = [first, second] + rest.splitlines()
-    messages = [json.loads(line) for line in lines if line.strip()]
-    answer = next((m for m in messages if m.get("id") == 2), None)
-    assert answer, (messages, err[-3000:])
-    assert answer["result"]["structuredContent"]["cases"] == 4
+        server.proc.kill()
+    folder = Path(out["folder"])
+    manifest = json.loads((folder / "manifest.json").read_text("utf-8"))
+    jucm = (folder / "scenarios.jucm").read_bytes()
+    assert manifest["files"]["scenarios.jucm"]["sha256"] == hashlib.sha256(
+        jucm).hexdigest()
+    assert manifest["arguments"] == {"scenario_a": a, "scenario_b": b}
+    delta = (cmp["b"]["duration"]["median_seconds"]
+             - cmp["a"]["duration"]["median_seconds"])
+    assert manifest["comparison"]["b_minus_a_median_seconds"] == delta
+    assert abs(delta) == 10_800
+    assert b"SECRET" not in jucm and "SECRET" not in json.dumps(
+        [log, scn, cmp, out, manifest])
     assert "a library printed this" in err
     assert "goes to your assistant's model provider" in err

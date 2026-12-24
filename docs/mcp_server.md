@@ -3,7 +3,8 @@
 **Status:** stage 1 of §15, the demonstration, is built (`pm4py_ucm/mcp/`);
 everything else is design. Issue
 [#164](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/164),
-written 2026-12-23 and revised the same day after a review by Codex. To try
+written 2026-12-23, revised the same day after a review by Codex, and
+corrected on 2026-12-24 after a second one, of stage 1. To try
 it, see [Using what is built](#using-what-is-built).
 
 Related documents: [`sessions.md`](sessions.md) (the project document this
@@ -13,19 +14,24 @@ a language model never sources a number), [`deployment.md`](deployment.md).
 
 ## Using what is built
 
+The server is on the branch `feat/mcp-server` and in no release yet: 0.10.3
+on PyPI does not have it. From a checkout of the branch, with Python 3.11 or
+later, in an environment of its own:
+
 ```bash
-pip install "pm4py-ucm[mcp]"
+python -m pip install ".[mcp]"
 pm4py-ucm-mcp --workdir C:/Users/me/process-mining
 ```
 
-The assistant starts the command itself. In a client that reads an
-`mcpServers` list:
+The assistant starts the command itself, so give the full path of the one in
+that environment (`Scripts\pm4py-ucm-mcp.exe` on Windows, `bin/pm4py-ucm-mcp`
+elsewhere). In a client that reads an `mcpServers` list:
 
 ```json
 {
   "mcpServers": {
     "pm4py-ucm": {
-      "command": "pm4py-ucm-mcp",
+      "command": "C:/path/to/environment/Scripts/pm4py-ucm-mcp.exe",
       "args": ["--workdir", "C:/Users/me/process-mining"]
     }
   }
@@ -38,9 +44,9 @@ with the first, and export the model."*
 
 | Tool | Returns |
 |---|---|
-| `open_log` | The project's handle, the log's size, and whether mining may be slow. `.xes`, `.xes.gz` or `.zip` |
-| `synthesize_scenarios` | A result: the scenarios, their cases and durations, and the cases that fit none |
-| `compare_scenarios` | A result: for two scenarios, their cases, their medians, B minus A, and the activities only one performs |
+| `open_log` | The project's handle, the log's size, and whether mining may be slow. `.xes`, `.xes.gz` or a `.zip` holding one log |
+| `synthesize_scenarios` | A result: the most frequent scenarios, their cases and durations, and the cases in none |
+| `compare_scenarios` | A result: for two scenarios, their cases, their medians, B minus A, the activities only one performs or that one repeats more, and the cases in no scenario |
 | `export_files` | A new folder with `scenarios.jucm`, which jUCMNav opens, and `manifest.json` |
 
 The settings are the web app's defaults; only the noise threshold and the
@@ -49,10 +55,12 @@ some cases out, and the answer counts them.
 
 **Local does not mean private.** The log is read and computed on this
 machine, but what the tools answer goes to the assistant's model provider. An
-exported file can reach it too, if the assistant may read files. No answer or
-file holds a case ID or the name of a person who worked on a case; activity
-labels, and roles in the exported model, are kept as they are in the log
-(§11).
+exported file can reach it too, if the assistant may read files. The server
+leaves out case IDs and the values of `org:resource`. It does **not** promise
+that nobody can be identified: the log's file name, the path of an exported
+folder, activity labels and roles are kept as they are, and any of them can
+name someone (§11). Rename the file, or pseudonymise the log first, if that
+matters.
 
 ## 1. What it is for
 
@@ -209,9 +217,9 @@ Each kind of evidence is separate, with its own unit and denominator:
 | How much of the model? | Coverage | Named *share of model elements*, never mixed with the share of cases |
 | What did it cost? (later) | The project's cost columns or model | Currency, and the cases without a price |
 
-**A difference is not a cause.** On the claims sample, scenario 3 has 22 model
-elements that scenario 1 lacks, yet its median duration is shorter: 15.1 days
-against 15.9 (§13). The tool descriptions tell the assistant not to
+**A difference is not a cause.** On the claims sample, scenario 3 performs two
+activities that scenario 1 lacks, *Amend Assessment* and *Request Customer
+Info*, yet its median duration is shorter: 15.1 days against 15.9 (§13). The tool descriptions tell the assistant not to
 present an extra step as the reason for a delay, nor to multiply a median
 difference into savings.
 
@@ -233,7 +241,7 @@ belongs there first, and in the web app as well.
   `save_project` write files a user will keep. The others are annotated
   read-only. A picture inside an answer is optional and under a size limit;
   the claims model at normal size is about 480,000 characters once encoded.
-- **Errors say what to do next**: "No project `claims-3f9a`. Call `open_log`
+- **Errors say what to do next**: "No open project `p-3f9a1c2e`. Call `open_log`
   first." They must be raised as the SDK's `ToolError`: the text of any other
   exception is withheld from the assistant (§13). Unexpected exceptions stay
   withheld, since their text can quote the log.
@@ -294,10 +302,12 @@ Since the 2026-07-28 revision, MCP has no protocol sessions. A server that
 needs state between calls returns a **handle** and receives it back as an
 ordinary argument.
 
-- **Projects.** The handle is readable: `claims-3f9a`. It reveals nothing new,
-  since the assistant gave the file's path.
+- **Projects.** The handle is opaque: `p-3f9a1c2e`. A readable one, made from
+  the file's name, could tell that name in a later answer about another log. A
+  project belongs to one file: a copy of the log under another name is another
+  project.
 - **Revisions.** Every change of settings is checked as a whole and gives a new
-  revision. `update_settings` may name the revision it expects, and is refused
+  revision, once the computation that needed it has succeeded. `update_settings` may name the revision it expects, and is refused
   if the project has moved on.
 - **Results.** A project says how to compute, not what was asked: two
   comparisons can share the same settings. So each computation gets a **result
@@ -460,16 +470,19 @@ relax them.
   is always the pseudonymised one the web app already makes.
 - **What this does not cover.** A person's name in an activity label or in
   another case attribute would still be shown. `--protected` covers the
-  attributes, not the activity labels. A rare path can still point to someone.
-  This is pseudonymisation, not anonymisation.
+  attributes, not the activity labels. Nor does it cover the log's file name
+  and the folders' names, which appear in answers and in the manifest. A rare
+  path can still point to someone. This is pseudonymisation, not
+  anonymisation.
 - **Files.** Paths are resolved, links and Windows junctions included, before
   being checked against the allowed folders. Files are created under new
   names and **never overwrite** an existing one; no argument changes that. Each export gets a
   new folder.
 - **Text from the log is data.** Labels are length-limited and returned in
   data fields, never mixed into instructions.
-- **Limits.** Size of an answer, size of a log once decompressed, and number
-  of results kept. Quotas and queues belong to a hosted version.
+- **Limits.** Size of an answer, size of a log once decompressed (1 GB unless
+  `--max-log-mb` says otherwise), and number of logs and results kept. They
+  bound the number of objects, not the memory they take. Quotas and queues belong to a hosted version.
 - **No network and no shell** during analysis. Graphviz is the only program
   started. Installing with `uvx` does use the network.
 
@@ -524,13 +537,28 @@ without Graphviz:
 | Step | Result |
 |---|---|
 | Synthesize scenarios (default settings) | 0.8 s; 24 scenarios; all 5,600 cases assigned |
-| Compare scenario 3 with scenario 1 | 0.07 s; 22 elements only in 3, none only in 1, 114 in both |
+| Compare scenario 3 with scenario 1 | 0.07 s; 22 elements of the model only in 3, none only in 1, 114 in both. Most are connections and gateways, not activities |
 | Median duration | 15.1 days (523 cases) against 15.9 days (1,157 cases) |
 | Case IDs in the exported `.jucm` | **In all 24 scenario descriptions** |
 
-These used no noise threshold. The server uses the web app's default, 0.2:
-the same log then gives 18 scenarios that stand for 4,990 cases, and 610 cases
-fit none. Scenario 3 against scenario 1 is the same pair with the same medians.
+These used no noise threshold. The server uses the web app's default, 0.2.
+Run again on 2026-12-24 with it, the same log gives:
+
+| | |
+|---|---|
+| Scenarios | 18, for 4,990 of 5,600 cases (89.1 %) |
+| Cases in no scenario | 610, all of them not fitting, none undetermined |
+| Scenario 3 (A) | 523 cases, median 15.1 days |
+| Scenario 1 (B) | 1,157 cases, median 15.9 days |
+| B minus A | +19.3 hours |
+| Activities only in A | *Amend Assessment*, *Request Customer Info* |
+| Activities only in B | None |
+| Activities in both | 14; when the scenarios are run, *Close Assessment_Human* is performed three times in A and once in B |
+
+Two things to keep in mind when showing it. The pair covers 1,680 cases, 30 %
+of the log. And the scenario with the longest median, 18.0 days, is the
+sixteenth by frequency, with 8 cases: a list of the ten most frequent does not
+show it.
 
 Stage 1, run from the installed wheel in a new environment with neither
 Streamlit nor Graphviz: the four calls
@@ -577,7 +605,7 @@ resources, the `.mcpb` bundle, and very large logs.
 
 | Stage | Contents | Done when |
 |---|---|---|
-| **1. Demonstration** (built; the review in jUCMNav is still to do) | Open the claims log, synthesize scenarios, compare two, export the `.jucm`. Moves only the project schema and the XES reader. Includes the option to leave case IDs out, result IDs, folder limits, and the `print` and error handling | An SDK client does it with the installed wheel, and a reviewer inspects both scenarios in jUCMNav |
+| **1. Demonstration** (built, reviewed by Codex; scenarios 3 and 1 run in jUCMNav by the maintainer) | Open the claims log, synthesize scenarios, compare two, export the `.jucm`. Moves only the project schema and the XES reader. Includes the option to leave case IDs out, result IDs, folder limits, and the `print` and error handling | An SDK client does it with the installed wheel, and a reviewer inspects both scenarios in jUCMNav |
 | **2. First release** | Project open and save, settings, filters, tables, model, coverage, Python export, slow work, privacy options, resources, prompts, README section | A comparison made by an assistant reopens in the web app and reruns as a script with the same figures |
 | **3. Later features**, one at a time | Cohort comparison, families, costs, dashboards, hand-over. Each moves the computation it needs | Its known-answer and parity tests pass |
 | **4. Easier access** | `.mcpb` bundle, tried by people who do not program. Perhaps the interactive model inside the conversation, through the MCP Apps extension | A user without Python installs it and analyses the sample |

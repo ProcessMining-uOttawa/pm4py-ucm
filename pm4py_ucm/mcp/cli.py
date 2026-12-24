@@ -1,22 +1,29 @@
 """The ``pm4py-ucm-mcp`` command.
 
 Checks what the server needs *before* importing it, so that a missing extra
-gives a sentence and not a traceback in the assistant's log. Imports nothing of the MCP SDK itself.
+gives a sentence and not a traceback in the assistant's log. Imports nothing
+of the MCP SDK itself.
 """
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import importlib.util
+import re
 import sys
 from typing import List, Optional
 
-from .policy import Policy, PolicyError
+from .policy import MAX_LOG_BYTES, Policy, PolicyError
 
 NOTICE = (
     "pm4py-ucm-mcp: logs are read and computed on this machine, but what the "
     "tools answer goes to your assistant's model provider. So can any file "
     "exported to the working folder, if your assistant is allowed to read "
-    "files.")
+    "files. Case ids and org:resource values are left out; file names, "
+    "activity labels and roles are not, and can name someone.")
+
+#: The SDK versions the server runs on, as in the ``[mcp]`` extra.
+SDK_MIN, SDK_BELOW = (2, 4), (3,)
 
 
 def missing_requirement() -> Optional[str]:
@@ -27,6 +34,12 @@ def missing_requirement() -> Optional[str]:
         return (f"missing package{'s' if len(absent) > 1 else ''}: "
                 f"{', '.join(absent)}. Install them with: "
                 f'pip install "pm4py-ucm[mcp]"')
+    found = importlib.metadata.version("mcp")
+    parts = tuple(int(n) for n in re.findall(r"\d+", found)[:2])
+    if not SDK_MIN <= parts < SDK_BELOW:
+        return (f"the MCP SDK installed is {found}, and this server needs "
+                f"2.4 or later, below 3. Install it with: "
+                f'pip install "mcp>=2.4,<3"')
     return None
 
 
@@ -42,6 +55,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--read", action="append", default=[], metavar="FOLDER",
         help="another folder logs may be read from (repeatable)")
+    p.add_argument(
+        "--max-log-mb", type=int, default=MAX_LOG_BYTES // 1024 ** 2,
+        metavar="MB",
+        help="the largest log to open, once decompressed (default: "
+             "%(default)s). It takes several times that in memory.")
     return p
 
 
@@ -52,7 +70,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"pm4py-ucm-mcp: {problem}", file=sys.stderr)
         return 2
     try:
-        policy = Policy.create(args.workdir, args.read)
+        policy = Policy.create(args.workdir, args.read,
+                               args.max_log_mb * 1024 ** 2)
     except PolicyError as exc:
         print(f"pm4py-ucm-mcp: {exc}", file=sys.stderr)
         return 2

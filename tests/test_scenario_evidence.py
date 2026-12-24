@@ -143,3 +143,26 @@ def test_descriptions_can_leave_the_case_ids_out(tmp_path):
     assert "SENTINEL" not in written[False]
     assert "Case IDs" not in written[False]
     assert "Frequency: 2 case(s)" in written[False]
+
+
+def test_a_step_run_more_often_is_reported_apart():
+    """Two runs of the same steps, one repeating a loop: nothing is
+    exclusive, and that does not mean the same work."""
+    ucm, _c, groups, runs, dur = evidence(make_log([
+        ("c1", ["Open", "Work", "Close"], 2),
+        ("c2", ["Open", "Work", "Work", "Close"], 3),
+        ("c3", ["Open", "Work", "Work", "Close"], 3)]))
+    a, b = named(groups, "c1"), named(groups, "c2")
+    assert a != b
+    cmp = compare_scenarios(ucm, runs[a], runs[b], dur)
+    assert (cmp.a_only, cmp.b_only) == ([], [])
+    assert [(s.activity, s.visits_a, s.visits_b) for s in cmp.repeated] == [
+        ("Work", 1, 2)]
+
+
+def test_case_ids_equal_as_text_are_refused():
+    log = make_log(TWO_ROUTES)
+    log["case:concept:name"] = log["case:concept:name"].map(
+        {"c1": 1, "c2": "1", "c3": 3, "c4": 4})
+    with pytest.raises(ValueError, match="same once written as text"):
+        scenario_durations({"x": ["1"]}, log)

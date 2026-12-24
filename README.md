@@ -1358,13 +1358,14 @@ the library computes. This first version opens an XES log, finds its
 scenarios, compares two of them and exports the `.jucm`:
 
 ```bash
-pip install "pm4py-ucm[mcp]"
+python -m pip install ".[mcp]"      # from a checkout: in no release yet
 pm4py-ucm-mcp --workdir C:/Users/me/process-mining
 ```
 
 The log stays on your machine, but what the tools answer goes to your
-assistant's model provider. The configuration, the tools and what they never
-return are in [`docs/mcp_server.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/mcp_server.md).
+assistant's model provider. Case IDs and individual resources are left out;
+file names, activity labels and roles are not. The configuration, the tools
+and the limits are in [`docs/mcp_server.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/mcp_server.md).
 
 ## Module layout
 

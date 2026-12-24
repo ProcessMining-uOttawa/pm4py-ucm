@@ -11,8 +11,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Tuple, Union
 
-#: The most a log may take once decompressed (a project bundle's limit too).
-MAX_LOG_BYTES = 2 * 1024 ** 3
+#: The most a log may take once decompressed, unless the command says
+#: otherwise. In memory it takes several times that.
+MAX_LOG_BYTES = 1024 ** 3
 
 
 class PolicyError(ValueError):
@@ -52,7 +53,8 @@ class Policy:
 
         A relative path is looked up in the working folder, then in the
         others. Links and junctions are followed *before* the check, and a
-        file outside gives the same message whether it exists or not.
+        file outside gives the same message whether it exists or not. The
+        message names no folder: a path can hold a person's name.
         """
         given = Path(path).expanduser()
         candidates = ([given] if given.is_absolute()
@@ -65,10 +67,10 @@ class Policy:
                     return resolved
             except (OSError, ValueError):   # unreadable, or not a path
                 continue
-        folders = ", ".join(str(r) for r in self.roots)
         raise PolicyError(
-            f"No such file in the folders this server may read ({folders}). "
-            f"The user can add one with --read when starting the server.")
+            "No such file in the folders this server may read. Give the name "
+            "of a file in its working folder; the user can add a folder with "
+            "--read when starting the server.")
 
     def new_folder(self, name: str) -> Path:
         """A folder of the working folder that did not exist before."""
@@ -104,11 +106,17 @@ def write_folder(policy: Policy, name: str,
 
 
 def write_new(folder: Path, name: str, data: bytes) -> Path:
-    """Write ``folder/name``, complete or not at all; never over a file."""
+    """Write ``folder/name``, complete or not at all; never over a file.
+
+    For a folder nobody else writes to, as :func:`write_folder` makes: on
+    some systems a file created by another program between the check and the
+    renaming would be replaced."""
     target = folder / name
     part = folder / f"{name}.part"
+    # If exclusive creation fails, the existing part belongs to someone else.
+    fh = open(part, "xb")
     try:
-        with open(part, "xb") as fh:
+        with fh:
             fh.write(data)
         if target.exists():
             raise FileExistsError(str(target))

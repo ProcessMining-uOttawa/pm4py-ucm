@@ -13,6 +13,10 @@ from pathlib import Path
 from typing import Optional
 
 
+class AmbiguousLog(ValueError):
+    """A zip holding several logs, for a caller that wants no guess."""
+
+
 class LogTooLarge(ValueError):
     """The log would inflate past the size the caller allows."""
 
@@ -24,9 +28,14 @@ def _too_large(max_bytes: int) -> LogTooLarge:
 
 
 def extract_xes_from_zip(zip_bytes: bytes,
-                         max_bytes: Optional[int] = None) -> bytes:
-    """Pick a single .xes / .xes.gz entry, guarding against zip-slip."""
+                         max_bytes: Optional[int] = None, *,
+                         require_single: bool = False) -> bytes:
+    """Pick a single .xes / .xes.gz entry, guarding against zip-slip.
+
+    The first one, or with ``require_single`` the only one:
+    :class:`AmbiguousLog` if there are several."""
     with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+        chosen = None
         for info in zf.infolist():
             if info.is_dir():
                 continue
@@ -41,17 +50,25 @@ def extract_xes_from_zip(zip_bytes: bytes,
                 continue
             low = name.lower()
             if low.endswith(".xes") or low.endswith(".xes.gz"):
-                # zipfile never yields more than the declared size.
-                if max_bytes is not None and info.file_size > max_bytes:
-                    raise _too_large(max_bytes)
-                return zf.read(info)
+                if chosen is not None:
+                    raise AmbiguousLog(
+                        "This zip holds several XES logs. Extract the one to "
+                        "analyse and open it, or zip it alone.")
+                chosen = info
+                if not require_single:
+                    break
+        if chosen is not None:
+            if max_bytes is not None and chosen.file_size > max_bytes:
+                raise _too_large(max_bytes)
+            return zf.read(chosen)
     raise ValueError(
         "No .xes / .xes.gz entry found in the uploaded zip archive."
     )
 
 
 def plain_xes_bytes(log_bytes: bytes, log_kind: str = "",
-                    max_bytes: Optional[int] = None) -> bytes:
+                    max_bytes: Optional[int] = None, *,
+                    require_single: bool = False) -> bytes:
     """The log as uncompressed XES XML, whatever wrapper it came in.
 
     A ``.zip`` is opened for its single XES entry; a gzip stream (a
@@ -66,7 +83,7 @@ def plain_xes_bytes(log_bytes: bytes, log_kind: str = "",
     """
     raw = log_bytes
     if log_kind == "zip" or (len(raw) >= 2 and raw[:2] == b"PK"):
-        raw = extract_xes_from_zip(raw, max_bytes)
+        raw = extract_xes_from_zip(raw, max_bytes, require_single=require_single)
     if len(raw) >= 2 and raw[:2] == b"\x1f\x8b":
         if max_bytes is None:
             raw = gzip.decompress(raw)
@@ -79,11 +96,12 @@ def plain_xes_bytes(log_bytes: bytes, log_kind: str = "",
 
 
 def read_xes(log_bytes: bytes, log_kind: str = "",
-             max_bytes: Optional[int] = None):
+             max_bytes: Optional[int] = None, *, require_single: bool = False):
     """The XES log in ``log_bytes`` (plain, gzip or zip) as pm4py reads it."""
     import pm4py
 
-    xes_bytes = plain_xes_bytes(log_bytes, log_kind, max_bytes)
+    xes_bytes = plain_xes_bytes(log_bytes, log_kind, max_bytes,
+                                require_single=require_single)
     with tempfile.TemporaryDirectory() as td:
         xes_path = Path(td) / "log.xes"
         xes_path.write_bytes(xes_bytes)

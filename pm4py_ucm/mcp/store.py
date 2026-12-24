@@ -10,7 +10,6 @@ whatever happened to the project since.
 from __future__ import annotations
 
 import hashlib
-import re
 import threading
 import uuid
 from collections import OrderedDict
@@ -52,6 +51,10 @@ class Project:
     log: Any                    # the event log, a DataFrame
     profile: Any                # complexity.LogProfile
     sha256: str                 # of the file, whole (LogRef keeps a prefix)
+    #: Which file it was opened from (a digest of its path). A copy of the
+    #: same log under another name is another project, so that no answer
+    #: about one names the other.
+    source_key: str = ""
     revision: int = 1
 
     def update(self, changes: Mapping[str, Any]) -> bool:
@@ -99,11 +102,6 @@ class Result:
     summary: Optional[Mapping[str, Any]] = None
 
 
-def _title(log_name: str) -> str:
-    stem = re.split(r"\.(?:xes|zip|gz)\b", log_name, flags=re.I)[0]
-    return re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")[:24] or "log"
-
-
 class Store:
     """Thread-safe: the SDK runs each tool in a worker thread."""
 
@@ -117,16 +115,17 @@ class Store:
         self.computing = threading.Lock()
 
     # -- projects ---------------------------------------------------------
-    def find_log(self, sha256: str) -> Optional[Project]:
-        """The open project on the log with this hash, if any."""
+    def find_log(self, sha256: str, source_key: str = "") -> Optional[Project]:
+        """The open project on this file, if its contents have not changed."""
         with self._lock:
             for p in self._projects.values():
-                if p.sha256 == sha256:
+                if p.sha256 == sha256 and p.source_key == source_key:
                     self._projects.move_to_end(p.id)
                     return p
         return None
 
-    def add_project(self, name: str, kind: str, sha256: str, log, profile
+    def add_project(self, name: str, kind: str, sha256: str, log, profile,
+                    source_key: str = ""
                     ) -> "tuple[Project, List[str]]":
         """The new project, and the handles closed to make room for it."""
         # The first 16 digits, as the web app writes and compares them.
@@ -134,8 +133,9 @@ class Store:
                      sha256=sha256[:16])
         doc = ProjectDoc(log=ref, config=dict(DEFAULT_SETTINGS))
         with self._lock:
-            pid = f"{_title(name)}-{uuid.uuid4().hex[:6]}"
-            project = Project(pid, doc, log, profile, sha256)
+            # Opaque: a closed project is named in later answers.
+            pid = f"p-{uuid.uuid4().hex[:8]}"
+            project = Project(pid, doc, log, profile, sha256, source_key)
             self._projects[pid] = project
             closed = []
             while len(self._projects) > self._max_projects:

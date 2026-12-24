@@ -34,6 +34,9 @@ of the scenarios it returns; export_files writes the model for a reviewer.
 
 - Quote figures from the answers with their unit and what they are a share \
 of. Do not compute new ones from them.
+- Say how many cases are in no scenario when you present a comparison.
+- The scenarios listed are the most frequent ones. The slowest may not be \
+among them: do not call one the slowest of all while some are not shown.
 - A difference between two scenarios is not a cause. Do not present an extra \
 step as the reason for a delay, or turn a median difference into savings.
 - Scenario names hold within one result only.
@@ -79,14 +82,34 @@ def _versions() -> Dict[str, str]:
 
     import pm4py_ucm
     out = {"python": platform.python_version(),
-           "pm4py_ucm": pm4py_ucm.__version__}
+           "pm4py_ucm": pm4py_ucm.__version__,
+           "pm4py_ucm_code": _code_digest()}
     # r4pm is optional: PM4Py reads XES with it when it is there.
-    for name in ("pm4py", "pandas", "numpy", "scikit-learn", "r4pm"):
+    for name in ("pm4py", "pandas", "numpy", "scikit-learn", "r4pm",
+                 "mcp"):
         try:
             out[name] = version(name)
         except PackageNotFoundError:
             pass
     return out
+
+
+@functools.lru_cache(maxsize=1)
+def _code_digest() -> str:
+    """Which code ran: a digest of the package's Python files. The version
+    alone does not tell a development build from the release it follows."""
+    import hashlib
+    from pathlib import Path
+
+    import pm4py_ucm
+    root = Path(pm4py_ucm.__file__).parent
+    h = hashlib.sha256()
+    for file in sorted(root.rglob("*.py"),
+                       key=lambda f: f.relative_to(root).as_posix()):
+        h.update(file.relative_to(root).as_posix().encode() + b"\0")
+        # Git may write other line ends on Windows.
+        h.update(file.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    return "sha256:" + h.hexdigest()[:16]
 
 
 def _miner() -> Dict[str, str]:
@@ -144,7 +167,7 @@ def _mine(log, settings) -> ModelData:
     if not clustering.variants:
         raise ToolError(
             "The mined model fits none of the cases, so there is no "
-            "scenario. Try a lower noise_threshold (0 fits every case).")
+            "scenario. Try a lower noise_threshold (0 leaves nothing out).")
     results = {r.scenario: r for r in pm4py_ucm.traverse_all(ucm)}
     durations = scenario_durations(scenario_cases(ucm, clustering), log)
     with tempfile.TemporaryDirectory() as td:
@@ -177,6 +200,16 @@ def _duration(d) -> A.Duration:
                       measured_cases=d.measured)
 
 
+def _case_counts(clustering, not_shown: int) -> A.CaseCounts:
+    from pm4py_ucm.algo.scenario_evidence import case_assignment
+    got = case_assignment(clustering)
+    return A.CaseCounts(
+        eligible=got.eligible, assigned=got.assigned,
+        unassigned=got.unassigned,
+        not_fitting=got.unassigned - got.undetermined,
+        undetermined=got.undetermined, in_scenarios_not_shown=not_shown)
+
+
 def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
     """The server for these folders, not yet running."""
     import pm4py_ucm
@@ -204,15 +237,18 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
         with store.computing:
             data = file.read_bytes()
             sha = digest(data)
-            project = store.find_log(sha)
+            source_key = digest(os.fsencode(file))
+            project = store.find_log(sha, source_key)
             closed: List[str] = []
             if project is None:
                 from pm4py_ucm.algo.complexity import profile_log
-                from pm4py_ucm.project.logs import LogTooLarge, read_xes
+                from pm4py_ucm.project.logs import (
+                    AmbiguousLog, LogTooLarge, read_xes)
                 try:
-                    log = read_xes(data, kind, policy.max_log_bytes)
+                    log = read_xes(data, kind, policy.max_log_bytes,
+                                   require_single=True)
                     profile = profile_log(log)
-                except LogTooLarge as exc:
+                except (AmbiguousLog, LogTooLarge) as exc:
                     raise ToolError(str(exc)) from exc
                 except Exception as exc:  # noqa: BLE001 - any parser error
                     raise ToolError(
@@ -220,7 +256,7 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
                         f"ids, activities and timestamps "
                         f"({type(exc).__name__}).") from exc
                 project, closed = store.add_project(
-                    clip(file.name), kind, sha, log, profile)
+                    clip(file.name), kind, sha, log, profile, source_key=source_key)
         from pm4py_ucm.algo.complexity import screen_mining
         p, risk = project.profile, screen_mining(project.profile)
         return A.LogAnswer(
@@ -234,8 +270,9 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
     def synthesize_scenarios(
         project: Annotated[str, Field(description="Handle from open_log.")],
         noise_threshold: Annotated[float, Field(ge=0, le=1, description=(
-            "How much infrequent behaviour the model leaves out. 0 fits "
-            "every case; higher gives a simpler model that fits fewer."
+            "How much infrequent behaviour the model leaves out. 0 leaves "
+            "nothing out; higher gives a simpler model that fits fewer "
+            "cases."
         ))] = 0.2,
         max_loop_iterations: Annotated[int, Field(ge=1, le=10, description=(
             "Most times a scenario repeats a loop when it is run."))] = 2,
@@ -251,30 +288,27 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
         """
         with store.computing:
             proj = store.project(project)
-            proj.update({"noise_threshold": noise_threshold,
-                         "scenario_max_loop_iterations": max_loop_iterations})
-            settings = dict(proj.doc.config)
+            changes = {"noise_threshold": noise_threshold,
+                       "scenario_max_loop_iterations": max_loop_iterations}
+            settings = {**proj.doc.config, **changes}
             model = _mine(proj.log, settings)
+            proj.update(changes)
             result = store.add_result(
                 kind="scenarios", project_id=proj.id, revision=proj.revision,
                 log=proj.doc.log, log_sha256=proj.sha256, settings=settings,
-                versions=_versions(), model=model)
-        from pm4py_ucm.algo.scenario_evidence import case_assignment
-        got = case_assignment(model.clustering)
+                versions=_versions(), model=model,
+                arguments={"show": show})
         pairs = list(zip(model.durations.items(), model.clustering.variants))
+        counts = _case_counts(model.clustering,
+                              sum(d.cases for (_, d), _v in pairs[show:]))
         return A.ScenariosAnswer(
             result=result.id, project=proj.id, revision=result.revision,
             noise_threshold=noise_threshold,
             max_loop_iterations=max_loop_iterations,
-            cases=A.CaseCounts(
-                eligible=got.eligible, assigned=got.assigned,
-                unassigned=got.unassigned, undetermined=got.undetermined,
-                in_scenarios_not_shown=sum(d.cases
-                                           for (_, d), _v in pairs[show:])),
-            scenario_count=len(pairs),
+            cases=counts, scenario_count=len(pairs),
             scenarios=[A.Scenario(
                 name=name, cases=d.cases,
-                share_of_eligible_cases=round(d.cases / got.eligible, 4),
+                share_of_eligible_cases=round(d.cases / counts.eligible, 4),
                 duration=_duration(d),
                 distinct_sequences=v.sequence_variants,
                 path=clip(v.partial_order_expression, MAX_PATH),
@@ -304,12 +338,14 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
         with store.computing:
             cmp = ev.compare_scenarios(model.ucm, model.traversals[a],
                                        model.traversals[b], model.durations)
-        eligible = ev.case_assignment(model.clustering).eligible
+        counts = _case_counts(
+            model.clustering, sum(d.cases for n, d in model.durations.items()
+                                  if n not in (a, b)))
 
         def side(name, d) -> A.ComparedScenario:
             return A.ComparedScenario(
                 name=name, cases=d.cases,
-                share_of_eligible_cases=round(d.cases / eligible, 4),
+                share_of_eligible_cases=round(d.cases / counts.eligible, 4),
                 duration=_duration(d))
 
         def steps(items) -> List[A.StepAnswer]:
@@ -324,9 +360,18 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
             b_minus_a_median_seconds=_seconds(cmp.b_minus_a_s),
             steps_only_in_a=steps(cmp.a_only),
             steps_only_in_b=steps(cmp.b_only),
-            steps_not_shown=(max(0, len(cmp.a_only) - MAX_STEPS)
-                             + max(0, len(cmp.b_only) - MAX_STEPS)),
-            shared_step_count=len(cmp.both), eligible_cases=eligible,
+            steps_repeated_differently=[
+                A.RepeatedStepAnswer(
+                    activity=clip(s.activity), element_id=s.element_id,
+                    visits_in_a=s.visits_a, visits_in_b=s.visits_b)
+                for s in cmp.repeated[:MAX_STEPS]],
+            steps_not_shown=sum(
+                max(0, len(items) - MAX_STEPS)
+                for items in (cmp.a_only, cmp.b_only, cmp.repeated)),
+            shared_step_count=len(cmp.both), cases=counts,
+            noise_threshold=base.settings["noise_threshold"],
+            max_loop_iterations=base.settings["scenario_max_loop_iterations"],
+            traversal_complete=not cmp.problems,
             traversal_problems=[clip(p) for p in cmp.problems[:10]],
             caution=CAUTION)
         made = store.add_result(
@@ -363,8 +408,9 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
             result=made.id, folder=str(folder),
             files=[str(f) for f in files],
             current=store.revision_now(made.project_id) == made.revision,
-            note="The files name no case. They keep the activity labels and "
-                 "the roles of the log.")
+            note="The files list no case id and no org:resource value. They "
+                 "keep the log's file name, activity labels and roles, which "
+                 "can name someone.")
 
     return app
 
@@ -384,6 +430,10 @@ def _manifest(result: Result) -> bytes:
         "versions": dict(result.versions),
         "miner": dict(result.model.miner),
         "cases": asdict(case_assignment(result.model.clustering)),
+        "scenarios": [
+            {"name": name, "cases": d.cases, "measured_cases": d.measured,
+             "median_seconds": _seconds(d.median_s)}
+            for name, d in result.model.durations.items()],
         "comparison": result.summary,
         "files": {"scenarios.jucm": {"sha256": digest(result.model.jucm)}},
         "case_ids_in_model": False,

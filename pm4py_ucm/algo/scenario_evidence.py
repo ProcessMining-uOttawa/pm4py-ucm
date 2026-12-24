@@ -7,8 +7,9 @@ parts are kept apart, each with its own unit and denominator:
   (:func:`case_assignment`);
 * how long those cases took (:func:`scenario_durations`, on
   :func:`pm4py_ucm.util.timing.case_durations`);
-* which steps of the model only one of the two performs
-  (:func:`compare_scenarios`, on :func:`.scenario_coverage.compare`).
+* which steps of the model only one of the two performs, and which one
+  repeats more often when it is run (:func:`compare_scenarios`, on
+  :func:`.scenario_coverage.compare`).
 
 A difference found here is not a cause: a scenario with an extra step can
 be the faster of the two.
@@ -65,6 +66,20 @@ class Step:
 
 
 @dataclass(frozen=True)
+class RepeatedStep:
+    """A step both scenarios perform, a different number of times.
+
+    The counts are those of running the two scenarios on the model, whose
+    loops stop at the synthesis' ``max_loop_iterations``. They are not how
+    often the cases of the log repeated it."""
+
+    activity: str
+    element_id: int
+    visits_a: int
+    visits_b: int
+
+
+@dataclass(frozen=True)
 class ScenarioComparison:
     """Two scenarios of one model, A and B, compared."""
 
@@ -77,8 +92,11 @@ class ScenarioComparison:
     a_only: List[Step] = field(default_factory=list)
     b_only: List[Step] = field(default_factory=list)
     both: List[Step] = field(default_factory=list)
-    #: What the traversal of either scenario stumbled on, in words.
+    #: What the traversal of either scenario stumbled on, in words. If there
+    #: is any, a step missing from one side may only not have been reached.
     problems: List[str] = field(default_factory=list)
+    #: Of ``both``, the steps one of the two performs more often.
+    repeated: List[RepeatedStep] = field(default_factory=list)
 
 
 def case_assignment(clustering) -> CaseAssignment:
@@ -104,6 +122,10 @@ def scenario_durations(groups: Mapping[str, Sequence[str]], log_df, *,
     """
     durations = case_durations(log_df, case_id_col, calendar=calendar)
     by_case = {str(k): v for k, v in durations.items()}
+    if len(by_case) != len(durations):
+        raise ValueError(
+            "Two case ids of the log are the same once written as text (1 "
+            "and '1', for example). Convert the column to text first.")
     import pandas as pd
 
     out: Dict[str, DurationSummary] = {}
@@ -116,13 +138,14 @@ def scenario_durations(groups: Mapping[str, Sequence[str]], log_df, *,
     return out
 
 
-def _steps(result, ucm: UCM) -> Dict[int, str]:
-    """``{element id: activity}`` of the steps ``result`` performed, in the
-    order it first reached them, without the loop counters' plumbing."""
+def _steps(result, ucm: UCM) -> "Dict[int, tuple[str, int]]":
+    """``{element id: (activity, visits)}`` of the steps ``result``
+    performed, in the order it first reached them, without the loop
+    counters' plumbing."""
     elements = _coverage.model_elements(ucm)
     visited = result.visited
-    out: Dict[int, str] = {}
-    for key in result.visits:
+    out: "Dict[int, tuple[str, int]]" = {}
+    for key, visits in result.visits.items():
         el = elements.get(key)
         if key not in visited or not isinstance(el, UCM.RespRef):
             continue
@@ -133,7 +156,7 @@ def _steps(result, ucm: UCM) -> Dict[int, str]:
         if (definition is not None and definition.expression
                 and name.startswith(TECHNICAL_PREFIX)):
             continue
-        out[key[1]] = name
+        out[key[1]] = (name, int(visits))
     return out
 
 
@@ -143,25 +166,30 @@ def compare_scenarios(ucm: UCM, result_a: Any, result_b: Any,
     """Compare two scenarios of one model.
 
     ``result_a`` and ``result_b`` are results of
-    :func:`pm4py_ucm.traverse_all` on ``ucm`` itself (another copy of the
-    model is refused, see :func:`.scenario_coverage.compare`);
+    :func:`pm4py_ucm.traverse_all` on ``ucm`` itself: results that name
+    elements it lacks are refused (:func:`.scenario_coverage.compare`), but
+    those of another model with the same ids would pass;
     ``durations`` comes from :func:`scenario_durations`.
     """
     # Refuses results of another model, which would read as a finding.
     _coverage.compare(ucm, result_a, result_b)
     steps_a, steps_b = _steps(result_a, ucm), _steps(result_b, ucm)
-    names_a, names_b = set(steps_a.values()), set(steps_b.values())
+    names_a = {n for n, _v in steps_a.values()}
+    names_b = {n for n, _v in steps_b.values()}
     da, db = durations[result_a.scenario], durations[result_b.scenario]
     delta = (None if da.median_s is None or db.median_s is None
              else db.median_s - da.median_s)
     return ScenarioComparison(
         a=result_a.scenario, b=result_b.scenario,
         a_duration=da, b_duration=db, b_minus_a_s=delta,
-        a_only=[Step(n, i, n in names_b) for i, n in steps_a.items()
+        a_only=[Step(n, i, n in names_b) for i, (n, _v) in steps_a.items()
                 if i not in steps_b],
-        b_only=[Step(n, i, n in names_a) for i, n in steps_b.items()
+        b_only=[Step(n, i, n in names_a) for i, (n, _v) in steps_b.items()
                 if i not in steps_a],
-        both=[Step(n, i) for i, n in steps_a.items() if i in steps_b],
+        both=[Step(n, i) for i, (n, _v) in steps_a.items() if i in steps_b],
+        repeated=[RepeatedStep(n, i, v, steps_b[i][1])
+                  for i, (n, v) in steps_a.items()
+                  if i in steps_b and v != steps_b[i][1]],
         problems=[f"{r.scenario}: {p.kind} at {p.node_type} {p.node_name}"
                   for r in (result_a, result_b) for p in r.problems],
     )
