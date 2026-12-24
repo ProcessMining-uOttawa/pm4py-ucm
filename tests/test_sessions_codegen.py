@@ -141,8 +141,9 @@ def test_scenarios_opt_in():
     # diverges from the GUI (extra variants for what the app treated as noise).
     scen_body = on[on.index("def run_scenarios"):on.index("def ", on.index(
         "def run_scenarios") + 1)]
-    assert "discover_process_tree_inductive(" in scen_body
-    assert "noise_threshold=NOISE_THRESHOLD" in scen_body
+    assert "tree = mine_tree(log)" in scen_body
+    assert "noise_threshold=NOISE_THRESHOLD" in on[
+        on.index("def mine_tree"):on.index("def prune_tree")]
     assert '"process_tree": tree' in scen_body
     assert "parameters=params" in scen_body
 
@@ -331,7 +332,7 @@ def test_dashboards_script_supplies_behavioural_variants():
         dashboards=wrap_registry(reg)))
     compile(src, "gen.py", "exec")
     body = src.split("def run_dashboards", 1)[1]
-    assert "noise_threshold=NOISE_THRESHOLD" in body
+    assert "tree = mine_tree(df)" in body
     assert "behaviour=behaviour" in body
     # Whether the clustering runs is decided from the fields, not the text
     # (this test used to assert the text search itself was emitted; the
@@ -847,7 +848,7 @@ def test_infrequent_path_pruning_is_emitted_and_used():
     assert "PRUNE_MIN_CASES = 3" in on
     assert "PRUNE_MIN_SHARE = 0.05" in on
     assert "PRUNE_DROP_CASES = False" in on
-    assert (on.count("pm4py.discover_process_tree_inductive(")
+    assert (on.count("tree = mine_tree(")
             == on.count(" = prune_tree(tree, ")), (
         "a mined tree is not pruned somewhere in the pipeline")
     # The split model and the family prune each of their own trees.
@@ -1280,6 +1281,28 @@ def test_only_a_variant_axis_makes_the_monitor_mine(tmp_path, monkeypatch,
     monkeypatch.setattr(pm4py, "discover_process_tree_inductive", counting)
     ns["run_check_targets"](str(run.log))
     assert bool(calls) is mines
+
+
+def test_the_script_mines_with_the_selected_miner(monkeypatch):
+    """Every tree goes through the library's selector, so that
+    ``PM4PY_UCM_MINER=fast`` speeds the script up as it does the app. A
+    pm4py-ucm without the selector (before 0.10.2) mines with PM4Py's."""
+    pm4py = pytest.importorskip("pm4py")
+    from pm4py_ucm.algo.discovery import miner
+    src = generate_script(_doc({"family_attrs": ["country"]}),
+                          include_scenarios=True, include_family=True)
+    assert src.count("discover_process_tree_inductive") == 1   # the fallback
+    ns = {"__name__": "pipeline"}
+    exec(compile(src, "g.py", "exec"), ns)  # noqa: S102
+    seen = []
+    monkeypatch.setattr(miner, "discover_process_tree",
+                        lambda log, **k: seen.append((log, k)) or "tree")
+    assert ns["mine_tree"]("log") == "tree"
+    assert seen == [("log", {"noise_threshold": ns["NOISE_THRESHOLD"]})]
+    monkeypatch.setitem(sys.modules, "pm4py_ucm.algo.discovery.miner", None)
+    monkeypatch.setattr(pm4py, "discover_process_tree_inductive",
+                        lambda log, **k: "stock")
+    assert ns["mine_tree"]("log") == "stock"
 
 
 def test_the_exported_page_opens_where_the_project_was_left(tmp_path):

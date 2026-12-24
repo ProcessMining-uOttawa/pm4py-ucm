@@ -26,6 +26,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in nanoseconds: a CSV read with pandas 3, for example. The web app's two
   log downloads and the exported script's `simulation_log.xes` now keep the
   dates. CSV downloads and the models themselves were never affected.
+- **The exported Python script ignored the choice of miner.** With
+  `PM4PY_UCM_MINER=fast` it still mined with PM4Py's miner, so a large log
+  could take much longer than in the app. The trees were the same.
+- **Web app: a change of miner now takes effect without a restart.** Setting
+  `PM4PY_UCM_MINER=stock` on a running staging app left the fast miner on.
 
 ## [0.10.2] — 2026-12-23
 
