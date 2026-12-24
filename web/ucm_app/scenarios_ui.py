@@ -35,7 +35,8 @@ from ucm_app.logio import _arg_fingerprint, _safe_download_name
 from ucm_app.mining import _model_tree, _parse_table
 from ucm_app.state import (
     _rv, _seed_choice, _sticky, _sticky_get, _sticky_save, _sticky_seed)
-from ucm_app.ui import _AB_PICK_CSS, _ProgressUI, _fmt_cost_v, _svg_viewer
+from ucm_app.ui import (
+    _AB_PICK_CSS, _ProgressUI, _end_run, _fmt_cost_v, _svg_viewer)
 
 
 class Inputs(NamedTuple):
@@ -545,7 +546,7 @@ def _scenarios_view(inputs: "Inputs") -> None:
             )
             with st.expander("Show technical details"):
                 st.code(traceback.format_exc(), language="text")
-            st.stop()
+            _end_run()
 
     synth = st.session_state.get("synth_result")
     if synth is None:
