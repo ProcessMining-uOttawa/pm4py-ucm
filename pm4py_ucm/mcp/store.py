@@ -9,6 +9,7 @@ whatever happened to the project since.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import threading
 import uuid
@@ -24,11 +25,19 @@ MAX_RESULTS = 20
 MAX_PROJECTS = 5
 
 #: The settings the server computes with and their defaults: those of the
-#: web app (``web/sessions/registry.py``), under the same names, so a project
-#: means the same thing in both.
+#: web app, under the same names, so a project means the same thing in both.
+#: They are what the app *starts* with. The registry's defaults
+#: (``web/sessions/registry.py``) are what a project file means when it lacks
+#: a setting; the two differ for the decomposition, off there.
 DEFAULT_SETTINGS: Dict[str, Any] = {
     "noise_threshold": 0.2,
-    "decomposition": "off",
+    # Maps fitted to the size of the model, as pairs: the form a project
+    # stores (the app cannot restore the word "auto").
+    "decomposition": [
+        ["balance_ratio", 0.2], ["max_leaves_per_map", "auto"],
+        ["min_leaves_to_decompose", "auto"], ["on_alternative", True],
+        ["on_loop", True], ["on_parallel", True],
+        ["on_root_sequence", True]],
     "resource_attribute": "org:role",
     "min_support": 0.0,
     "scenario_strategy": "variant",
@@ -131,7 +140,7 @@ class Store:
         # The first 16 digits, as the web app writes and compares them.
         ref = LogRef(source="upload", name=name, kind=kind,
                      sha256=sha256[:16])
-        doc = ProjectDoc(log=ref, config=dict(DEFAULT_SETTINGS))
+        doc = ProjectDoc(log=ref, config=copy.deepcopy(DEFAULT_SETTINGS))
         with self._lock:
             # Opaque: a closed project is named in later answers.
             pid = f"p-{uuid.uuid4().hex[:8]}"

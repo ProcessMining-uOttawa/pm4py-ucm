@@ -49,8 +49,9 @@ with the first, and export the model."*
 | `compare_scenarios` | A result: for two scenarios, their cases, their medians, B minus A, the activities only one performs or that one repeats more, and the cases in no scenario |
 | `export_files` | A new folder with `scenarios.jucm`, which jUCMNav opens, and `manifest.json` |
 
-The settings are the web app's defaults; only the noise threshold and the
-loop limit can be changed. The noise threshold is 0.2, so the model may leave
+The settings are those the web app starts with; only the noise threshold and
+the loop limit can be changed. A large model is therefore decomposed: a root
+map and smaller ones that fit its size. The noise threshold is 0.2, so the model may leave
 some cases out, and the answer counts them.
 
 **Local does not mean private.** The log is read and computed on this
@@ -553,6 +554,7 @@ Run again on 2026-12-24 with it, the same log gives:
 | B minus A | +19.3 hours |
 | Activities only in A | *Amend Assessment*, *Request Customer Info* |
 | Activities only in B | None |
+| Maps in the exported `.jucm` | 6, the root map holding every difference between the two; one map of 97 nodes without decomposition, with the same scenarios and figures |
 | Activities in both | 14; when the scenarios are run, *Close Assessment_Human* is performed three times in A and once in B |
 
 Two things to keep in mind when showing it. The pair covers 1,680 cases, 30 %
@@ -605,7 +607,7 @@ resources, the `.mcpb` bundle, and very large logs.
 
 | Stage | Contents | Done when |
 |---|---|---|
-| **1. Demonstration** (built, reviewed by Codex; scenarios 3 and 1 run in jUCMNav by the maintainer) | Open the claims log, synthesize scenarios, compare two, export the `.jucm`. Moves only the project schema and the XES reader. Includes the option to leave case IDs out, result IDs, folder limits, and the `print` and error handling | An SDK client does it with the installed wheel, and a reviewer inspects both scenarios in jUCMNav |
+| **1. Demonstration** (built, reviewed by Codex; scenarios 3 and 1 were run in jUCMNav by the maintainer on the flat export, to be repeated on the decomposed one) | Open the claims log, synthesize scenarios, compare two, export the `.jucm`. Moves only the project schema and the XES reader. Includes the option to leave case IDs out, result IDs, folder limits, and the `print` and error handling | An SDK client does it with the installed wheel, and a reviewer inspects both scenarios in jUCMNav |
 | **2. First release** | Project open and save, settings, filters, tables, model, coverage, Python export, slow work, privacy options, resources, prompts, README section | A comparison made by an assistant reopens in the web app and reruns as a script with the same figures |
 | **3. Later features**, one at a time | Cohort comparison, families, costs, dashboards, hand-over. Each moves the computation it needs | Its known-answer and parity tests pass |
 | **4. Easier access** | `.mcpb` bundle, tried by people who do not program. Perhaps the interactive model inside the conversation, through the MCP Apps extension | A user without Python installs it and analyses the sample |

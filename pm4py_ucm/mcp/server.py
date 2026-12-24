@@ -158,7 +158,7 @@ def _mine(log, settings) -> ModelData:
             "resource_attribute": role,
             "resource_parameters": {"min_support": settings["min_support"]},
         },
-        decomposition=settings["decomposition"],
+        decomposition=_decomposition(settings["decomposition"]),
         group_name=settings["scenario_group_name"],
         max_loop_iterations=settings["scenario_max_loop_iterations"],
         condition_strategy=settings["scenario_strategy"],
@@ -198,6 +198,11 @@ def _seconds(value: Optional[float]) -> Optional[float]:
 def _duration(d) -> A.Duration:
     return A.Duration(median_seconds=_seconds(d.median_s),
                       measured_cases=d.measured)
+
+
+def _decomposition(spec: Any) -> Any:
+    """A project's setting (``"off"`` or pairs) as the library takes it."""
+    return spec if isinstance(spec, str) else dict(spec)
 
 
 def _case_counts(clustering, not_shown: int) -> A.CaseCounts:

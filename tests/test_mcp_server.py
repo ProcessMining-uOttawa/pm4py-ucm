@@ -481,10 +481,50 @@ def test_the_settings_are_the_web_apps_defaults():
     if str(ROOT / "web") not in sys.path:
         sys.path.insert(0, str(ROOT / "web"))
     from sessions.registry import defaults
+    from ucm_app import decomp
 
     from pm4py_ucm.mcp.store import DEFAULT_SETTINGS
-    app = defaults()
+    # The app starts on "auto"; the registry says what a file without the
+    # setting means, which is "off".
+    app = {**defaults(),
+           "decomposition": [list(p) for p in decomp.candidate({}, "auto")]}
     assert DEFAULT_SETTINGS == {k: app[k] for k in DEFAULT_SETTINGS}
+    # A project saved by the server opens in the app with the same choice.
+    assert decomp.restore({}, DEFAULT_SETTINGS["decomposition"]) == "auto"
+    rail = (ROOT / "web/ucm_app/rail_ui.py").read_text(encoding="utf-8")
+    assert '_seed_choice("cfg_decomp_preset", _decomp.OPTIONS, "auto")' in rail
+
+
+@needs_sdk
+def test_a_large_model_is_exported_as_several_maps(workdir):
+    """Decomposed by default, with the same scenarios and evidence as one
+    flat map, and a file that is read back whole."""
+    import pm4py_ucm
+    from pm4py_ucm.algo import scenario_evidence as ev
+    from pm4py_ucm.mcp import server
+    from pm4py_ucm.mcp.store import DEFAULT_SETTINGS
+    from pm4py_ucm.project.logs import read_xes
+    log = read_xes((ROOT / "web/samples/ClaimsPaymentLog.zip").read_bytes(),
+                   "zip")
+    got = {}
+    for name, spec in (("flat", "off"),
+                       ("maps", DEFAULT_SETTINGS["decomposition"])):
+        model = server._mine(log, {**DEFAULT_SETTINGS, "decomposition": spec})
+        names = list(model.durations)
+        cmp = ev.compare_scenarios(
+            model.ucm, model.traversals[names[2]], model.traversals[names[0]],
+            model.durations)
+        assert cmp.problems == []
+        assert not any(t.problems for t in model.traversals.values())
+        path = workdir / f"{name}.jucm"
+        path.write_bytes(model.jucm)
+        got[name] = (
+            len(pm4py_ucm.read_ucm(str(path)).maps), model.durations,
+            [[s.activity for s in steps] for steps in (cmp.a_only, cmp.b_only)],
+            sorted(s.activity for s in cmp.both), cmp.b_minus_a_s,
+            [(s.activity, s.visits_a, s.visits_b) for s in cmp.repeated])
+    assert got["flat"][0] == 1 and got["maps"][0] == 6
+    assert got["flat"][1:] == got["maps"][1:]
 
 
 # ---- Folders ---------------------------------------------------------------
