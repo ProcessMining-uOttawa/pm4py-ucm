@@ -1,6 +1,6 @@
 # Test suite
 
-**3577 tests** in **139 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
+**3583 tests** in **139 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
 
 ## Running it
 
@@ -96,9 +96,9 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_upload_edge_cases.py`](test_upload_edge_cases.py) | Upload edge cases the readers used to crash or silently misread. | 64 |
 |  | [`test_variant_log_filter.py`](test_variant_log_filter.py) | Selecting an event log down to chosen behavioural variants. | 11 |
 |  | [`test_wide_logs.py`](test_wide_logs.py) | Wide logs (#183): one row per case, a timestamp column per milestone. | 18 |
-|  | [`test_xes_export.py`](test_xes_export.py) | A log exported as XES keeps its dates, whatever the unit of its timestamps (pandas 3 parses them in microseconds, and PM4Py's fast writer reads nanoseconds: the downloads had dates in January 1970). | 24 |
+|  | [`test_xes_export.py`](test_xes_export.py) | A log exported as XES keeps its dates, whatever the unit of its timestamps (pandas 3 parses them in microseconds, and PM4Py's fast writer reads nanoseconds: the downloads had dates in January 1970). | 30 |
 |  | [`test_xes_gz_upload.py`](test_xes_gz_upload.py) | An uploaded ``.xes.gz`` (bare, or inside a zip) must reach pm4py inflated. | 6 |
-| | _Log import, data quality & filtering subtotal_ | | **199** |
+| | _Log import, data quality & filtering subtotal_ | | **205** |
 | **Performers, hand-over & authorisation** | [`test_authorisation.py`](test_authorisation.py) | The authorisation check (#349): each rule the maintainer decided, on a log small enough to count by hand. | 21 |
 |  | [`test_authorisation_sessions.py`](test_authorisation_sessions.py) | The authorisation check (#349) in a project: the registry parameter, the protected bundle's translation, and the exported script. | 13 |
 |  | [`test_authwin.py`](test_authwin.py) | The Authorisation… window's pure helpers (#349), without Streamlit. | 10 |
@@ -230,7 +230,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 3 |
 |  | [`test_web_miner_choice.py`](test_web_miner_choice.py) | How the web app chooses its inductive miner (``ucm_app/miner_choice.py``). | 16 |
 | | _Other subtotal_ | | **118** |
-| | **Total** | | **3577** |
+| | **Total** | | **3583** |
 
 [`docs/metrics.md`](../docs/metrics.md) holds the metric definitions the validation tests enforce.
 

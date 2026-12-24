@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -101,6 +102,28 @@ def test_arrow_timestamps_from_a_parquet_file(tmp_path, tz):
     write_log_xes(log, tmp_path / "log.xes")
     back = pm4py.read_xes(str(tmp_path / "log.xes"))
     assert _utc(back["time:timestamp"]) == _utc(_log("us", tz)["time:timestamp"])
+
+
+@pytest.mark.parametrize("kind", ["date32", "date64", "objects"])
+@pytest.mark.parametrize("due", ["2026-01-04", "9999-12-31"])
+def test_a_date_without_a_time_is_written_at_midnight(tmp_path, kind, due):
+    """Codex's review of #366: an Arrow date raised, and once it did not, the
+    fast writer wrote ``Date(20457)`` or a day of 1970."""
+    pa = pytest.importorskip("pyarrow")
+    day = date.fromisoformat(due)
+    log = _log("us")
+    log["due"] = pd.Series(
+        [day, None, day],
+        dtype=object if kind == "objects" else pd.ArrowDtype(
+            getattr(pa, kind)()))
+    log.to_parquet(tmp_path / "log.parquet")
+    log = pd.read_parquet(tmp_path / "log.parquet")
+    before = log.copy(deep=True)
+    write_log_xes(log, tmp_path / "log.xes")
+    text = (tmp_path / "log.xes").read_text(encoding="utf-8")
+    assert text.count(f'<date key="due" value="{due}T00:00:00') == 2, text
+    assert "1970-" not in text and "2026-03-02T13:00:00" in text
+    pd.testing.assert_frame_equal(log, before)
 
 
 def test_a_far_arrow_date_does_not_wrap_around(tmp_path):
