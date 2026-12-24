@@ -1,0 +1,753 @@
+# MCP server — design, and what is built
+
+**Status:** stage 1 of §15, the demonstration, is built (`pm4py_ucm/mcp/`);
+everything else is design. Issue
+[#164](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/164),
+written 2026-12-23, revised the same day after a review by Codex, and
+revised again on 2026-12-24 after a second one, of stage 1 and of this plan
+(§16). To try it, see [Using what is built](#using-what-is-built).
+
+Related documents: [`sessions.md`](sessions.md) (the project document this
+design reuses), [`code_export.md`](code_export.md) (the Python export),
+[`privacy.md`](privacy.md), [`ai_insights.md`](ai_insights.md) (the rule that
+a language model never sources a number), [`deployment.md`](deployment.md).
+
+## Using what is built
+
+**The server is experimental**: its tools and answers may change until the
+first supported release (§15). It is in no release yet: 0.10.3 on PyPI does
+not have it. From a checkout of the repository, with Python 3.11 or later, in an environment of its own:
+
+```bash
+python -m pip install ".[mcp]"
+pm4py-ucm-mcp --workdir C:/Users/me/process-mining
+```
+
+The assistant starts the command itself, so give the full path of the one in
+that environment (`Scripts\pm4py-ucm-mcp.exe` on Windows, `bin/pm4py-ucm-mcp`
+elsewhere). In a client that reads an `mcpServers` list:
+
+```json
+{
+  "mcpServers": {
+    "pm4py-ucm": {
+      "command": "C:/path/to/environment/Scripts/pm4py-ucm-mcp.exe",
+      "args": ["--workdir", "C:/Users/me/process-mining"]
+    }
+  }
+}
+```
+
+Put an XES log in that folder, or name its folder with `--read`, then ask for
+example: *"Open ClaimsPaymentLog.zip, find its scenarios, compare the third
+with the first, and export the model."*
+
+| Tool | Returns |
+|---|---|
+| `open_log` | The project's handle, the log's size, and whether mining may be slow. `.xes`, `.xes.gz` or a `.zip` holding one log |
+| `synthesize_scenarios` | A result: the most frequent scenarios, their cases and durations, and the cases in none |
+| `compare_scenarios` | A result: for two scenarios, their cases, their medians, B minus A, the activities only one performs or that one repeats more, and the cases in no scenario |
+| `export_files` | A new folder with `scenarios.jucm`, which jUCMNav opens, and `manifest.json` |
+
+The settings are those the web app starts with; only the noise threshold and
+the loop limit can be changed. A large model is therefore decomposed: a root
+map and smaller ones that fit its size. The noise threshold is 0.2, so the model may leave
+some cases out, and the answer counts them.
+
+**Local does not mean private.** The log is read and computed on this
+machine, but what the tools answer goes to the assistant's model provider. An
+exported file can reach it too, if the assistant may read files. The server
+leaves out case IDs and the values of `org:resource`. It does **not** promise
+that nobody can be identified: the log's file name, the path of an exported
+folder, activity labels and roles are kept as they are, and any of them can
+name someone (§11). Rename the file, or pseudonymise the log first, if that
+matters.
+
+## 1. What it is for
+
+The Model Context Protocol (MCP) lets an AI assistant call a program's
+functions. With a PM4Py-UCM server, a user can ask their own assistant to
+mine a log, compare two scenarios and export the `.jucm`. **The library
+computes every figure; the assistant chooses what to ask and explains the
+answer.** The server itself calls no language model.
+
+The question it should answer first:
+
+> Which common route takes longer, what steps differ, and can I show the
+> evidence to the process owner?
+
+A generic miner can list frequent traces. PM4Py-UCM can group the different
+orders of concurrent work into one scenario, show the choices in a model, and
+hand a reviewer scenarios they can run in jUCMNav, without any assistant.
+
+Goals, in order:
+
+1. **An analyst's assistant.** The common tasks of the web app, by
+   conversation, on the user's own machine.
+2. **Reproducible work.** Whatever the assistant concluded can be opened in
+   the web app, or exported as a Python script.
+3. **Reach.** People who work through an assistant can find PM4Py-UCM there.
+
+Not goals:
+
+- **General PM4Py features** (Petri nets, object-centric logs, alignments as
+  such). Other servers cover them (§12), and a user can run both.
+- **Running code.** No tool executes Python or a shell command, and the
+  exported script is written, never run.
+- **A hosted service.** It is outside #164 (§10).
+
+**The picture comes before more tools.** The person who has to act on a
+comparison, the process owner, often uses neither an assistant nor a modelling
+tool. So the next stage makes a picture they can open in a browser (§5), and
+people try it before the rest is built (§15).
+
+## 2. Decisions
+
+Taken by the maintainer on 2026-12-23:
+
+| Question | Decision |
+|---|---|
+| What is an MCP session? | A PM4Py-UCM **project**: the document the web app saves and opens |
+| Is `export_python` in the first version? | Yes, in the first release; the demonstration before it (§15) does without |
+| Is a hosted (HTTP) version in scope? | No, local only |
+| Are performer names shown to the assistant? | Individual resources are hidden unless the user allows them; roles are shown |
+| What comes after the demonstration? | A picture for the process owner, a way to browse the scenarios, and a trial with a few people. Then the first supported release (2026-12-24) |
+| How are models drawn and exported? | Decomposed by default, as the web app starts; pictures in BPMN by default (2026-12-24) |
+| Is all the project code moved before anything else? | No. A thin demonstration comes first, and code moves as each feature needs it (after Codex's review of this document) |
+
+## 3. The session is a project
+
+The public API is not a good set of tools as it stands. It has 65 public
+functions, and most take an in-memory log, tree or model, or an open-ended
+`parameters` dictionary. An assistant cannot pass the first and guesses at
+the second.
+
+A project already solves this. It is a log reference plus 44 named settings
+(`web/sessions/registry.py`), and everything else is recomputed from them.
+So the tools do two kinds of thing:
+
+- **change the settings** of a project;
+- **ask for a result**, computed from the current settings and kept under its
+  own ID (§7).
+
+What this gives:
+
+- **One vocabulary** for the web app, the exported script and the assistant.
+- **Hand-over in both directions.** A project saved by the assistant opens in
+  the web app, and the assistant can open one the user prepared there.
+- **`export_python` with little new code**, because the exporter already
+  works from a project.
+- **Short conversations.** The assistant changes one setting instead of
+  restating a whole call.
+
+The alternative was one stateless tool per API function. It needs no
+refactoring, but it has none of these properties.
+
+## 4. The library must own the project code
+
+The wheel ships `pm4py_ucm*` only. The project format, log reading, the
+filters and the Python export are under `web/`, so an installed server could
+not reach them. Copying them would add one more implementation to hold
+together; the parity corpus (`tests/test_parity.py`) exists because the
+present ones have drifted apart before.
+
+They move into a package `pm4py_ucm.project`, which the web app then uses too.
+**Each part moves when a feature needs it**, so that a result is visible
+before the large refactoring:
+
+| New module | Comes from | Work | Needed by (§15) |
+|---|---|---|---|
+| `schema`, `migrate` | `web/sessions/` | Moved | Demonstration (done) |
+| `logs` | `ucm_app/logio.py`, `ucm_app/tables.py`, parts of `logdata.py` | Move the readers. Streamlit is used for caching and for seeding the column selectors | XES for the demonstration (done), tables for the first release |
+| `registry` | `web/sessions/registry.py` | Split (below) | First release |
+| `bundle`, `io`, `codegen`, `privacy`, `dashboards` | `web/sessions/` | Move. None imports Streamlit | First release |
+| `filters` | `_apply_log_filters` and its helpers in `ucm_app/logdata.py` | Move. The function does not use Streamlit | First release |
+| `compute` | the bodies of `_mine`, `_mine_split`, `_mine_family` and similar in `ucm_app/mining.py` and `family_ui.py` | Extract the computation from the cached wrappers. The largest part | Each feature that uses one |
+
+`discover_scenarios` needs no extraction: it is public, and returns both the
+model and the assignment of cases to scenarios.
+
+**Unsupported settings are refused, never ignored.** Until a setting is
+shared, opening a project that uses it gives an error that names it. A filter
+silently dropped would give a wrong answer that looks right.
+
+**Caching stays with the caller.** The app keeps thin `@st.cache_data`
+wrappers around the moved functions, with the cache keys they have today.
+
+**The registry is split.** A `Param` now describes both a setting and the
+Streamlit widget that edits it. The library keeps the setting (id, category,
+default, export, and the additions of §6). A table in `web/sessions` keeps the
+widget key, the `bind` and the conversions, by setting id. A test requires
+the two to cover the same ids.
+
+**Compatibility.** `web/sessions` keeps re-exporting the moved names, so the
+app and the many tests that import from it keep working. The project file
+does not change: same format, same schema version.
+
+`pm4py_ucm.project` is a documented submodule. It is not added to the
+top-level `__all__`, which stays the API for analysis.
+
+The exported script still inlines its own `read_log` and `apply_log_filters`.
+It could call the library instead, which would remove a copy, but the script
+would then need a newer library. That is a separate decision (§15).
+
+## 5. Tools
+
+Few tools, each matching something a user would ask for. A tool that computes
+returns a result ID (§7).
+
+| Tool | What it does | Stage |
+|---|---|---|
+| `open_log` | Reads a log, starts a project, returns its handle, its profile and the cost screen. If a table's columns are unclear, returns the candidates instead of guessing | demonstration |
+| `synthesize_scenarios` | The scenarios, their share of cases, their durations and conditions | demonstration |
+| `compare_scenarios` | What differs between two: steps, cases, durations | demonstration |
+| `list_scenarios` | The scenarios of a result, sorted by cases or by median duration, filtered and in pages, without mining again | 1.5 |
+| `export_files` | Writes the files of one result: `.jucm`; the comparison picture (SVG) from stage 1.5; from the first release also BPMN 2.0, PNG, the Python script and the notebook | demonstration |
+| `open_project`, `save_project` | Opens or writes a settings file or a bundle | first release |
+| `describe_log` | Activities, variants, attributes, data-quality notes | first release |
+| `get_settings`, `update_settings` | Reads or changes the settings | first release |
+| `discover_model` | Mines the model without scenarios; its size, fit and main figures | first release |
+| `scenario_coverage` | What chosen scenarios cover of the model | first release |
+| `get_result`, `cancel_job` | Collects or stops slow work (§8) | first release |
+| `suggest_split`, `mine_family` | Attributes worth splitting on; a model per value, with the HTML report | later |
+| `compare_cohorts` | Whether a gap between two scenarios persists within each value of an attribute (below) | first release |
+| `analyse_handover` | The hand-over of work between performers | later |
+| `suggest_dashboards`, `export_dashboards` | Proposed dashboards and their HTML file | later |
+
+### What a comparison returns
+
+Each kind of evidence is separate, with its own unit and denominator:
+
+| Question | Source | Stated with it |
+|---|---|---|
+| How common? | The cases assigned to each scenario | Cases eligible, assigned, unassigned, and in scenarios not shown. The total they are a share of |
+| How long? | `case_durations`, grouped by scenario inside the server | Median and number of valid cases for each; the difference, B minus A, in seconds. A case without times is *unavailable*, not zero |
+| What differs? | `traverse_all` and `compare` on the same model | Steps only in A, only in B, in both; replay problems; loop limits |
+| How much of the model? | Coverage | Named *share of model elements*, never mixed with the share of cases |
+| What did it cost? (later) | The project's cost columns or model | Currency, and the cases without a price |
+
+**A difference is not a cause.** On the claims sample, scenario 3 performs two
+activities that scenario 1 lacks, *Amend Assessment* and *Request Customer
+Info*, yet its median duration is shorter: 15.1 days against 15.9 (§13). The tool descriptions tell the assistant not to
+present an extra step as the reason for a delay, nor to multiply a median
+difference into savings.
+
+**Repetition, in the model and in the log.** Stage 1 says how often a scenario
+repeats a step *when it is run*, where a loop stops at its limit. How often
+the cases really repeated it is another figure, counted in the log. It comes
+with the first release, under another name, and the two are never merged.
+
+### Browsing the scenarios
+
+The answer of `synthesize_scenarios` lists the most frequent scenarios. On the
+claims sample, the one with the longest median is sixteenth, with 8 cases
+(§13), so "which route is the slowest?" cannot be answered from that list.
+`list_scenarios` takes a result ID, an order (cases or median duration), a
+minimum number of cases and a page. It reads the stored result, so the names
+and figures are those already given. It always returns the number of cases
+beside a duration: a median over 8 cases is weak evidence, and the tool's
+description says so.
+
+### The comparison picture
+
+`export_files` gains one argument, `files`: a list such as `["svg", "jucm"]`.
+Without it, the call does what it does today. One list is easier for an
+assistant to fill in correctly than a format, a notation and a view that must
+agree. The picture needs a comparison; for another result, the error says to
+call `compare_scenarios`. The answer gives the path of the file, never its
+markup.
+
+It is one self-contained SVG file, in BPMN, that must be understood without
+the conversation:
+
+| Part | Content |
+|---|---|
+| Heading | The question in words, and the names of A and B |
+| Figures | For A and B: cases, share of eligible cases, cases with a duration, median. B minus A, and which one took longer |
+| Maps | The model **decomposed by default**, root map first, one under the other. Each title says how many differences its map holds |
+| Legend | A, B, both, neither: by colour and by a badge or line pattern, readable in greyscale and colour-deficiency safe |
+| What is left out | Cases in no scenario, cases in other scenarios, steps repeated a different number of times, loop limit, incomplete runs |
+| Reading | Durations are observed; the highlighted path is a run of the model; a difference is not a cause |
+
+**Why decomposed.** On the claims sample, a flat map is about seven times
+wider than tall and cannot be read on a page. Decomposed, the same model is
+a root map and five smaller ones, and every difference between scenarios 3
+and 1 is on the root map. The scenarios and figures are the same (tested).
+A small model stays on one map.
+
+`model_to_svg` and `comparison_render` already draw most of this. A trial on
+2026-12-24 showed what they lack:
+
+- **Colours.** The purple of *both* is close to that of two lanes, and a
+  sub-process that neither scenario runs is filled with a green close to that
+  of *only A*. Lanes and sub-processes become neutral in this picture.
+- **Loop controls.** Steps named `decrement_Loop_...` are drawn. They exist to
+  run the scenarios and mean nothing to a process owner. They are removed by
+  what they are, not by their name: a real activity called *decrement stock*
+  must stay. The paths around them are joined, and the coverage follows.
+- **Links between maps.** The app's links open panels of its own page. In
+  this file they become plain links to a map below, or none; the picture must
+  be complete without clicking or hovering.
+- **Context.** Heading, figures, legend and limits do not exist yet. They
+  belong in the library, so that the web app can offer the same file.
+
+**Graphviz is needed** for this file only. `open_log` says whether it is
+there. Without it, the comparison and the `.jucm` still work, and the error
+says how to install it.
+
+**Safe to forward.** No script, event handler, `foreignObject`, outside
+reference or file path; labels are escaped. No case ID, resource value or name
+of the log's file: the manifest beside it has the last one, the picture does
+not. Activity labels and roles remain, and the answer says that they can
+identify someone (§11).
+
+**`compare_cohorts`** answers the natural next question: does the gap persist
+by claim type? The two groups of cases stay fixed and are compared within each
+value. Mining again per value would change what A and B mean; that is a model
+family, a different analysis. The library has no such function yet. It
+belongs there first, and in the web app as well.
+
+### Rules for all tools
+
+- **Summaries, not data.** A result holds counts, the leading rows of a table
+  and the number left out. Large outputs go to a file, and the result gives
+  its path. No tool returns raw events or case IDs.
+- **Typed results.** Each tool declares an output schema, with units in its
+  field names or descriptions, and returns the same content as text for older
+  clients.
+- **Reading and writing are separate.** Only `export_files` and
+  `save_project` write files a user will keep. The others are annotated
+  read-only. A picture inside an answer is optional and under a size limit;
+  the claims model at normal size is about 480,000 characters once encoded.
+- **Errors say what to do next**: "No open project `p-3f9a1c2e`. Call `open_log`
+  first." They must be raised as the SDK's `ToolError`: the text of any other
+  exception is withheld from the assistant (§13). Unexpected exceptions stay
+  withheld, since their text can quote the log.
+
+## 6. Following the API as it evolves
+
+Three ways to keep the tools in step were considered:
+
+| Option | For | Against |
+|---|---|---|
+| Generate tools from the API at start-up | No upkeep | Too many tools, unclear to an assistant; a refactoring changes what users see |
+| Write everything by hand | The best tools | Drifts silently |
+| **Hand-written tools, generated settings, guarded by tests** (chosen) | Good tools, and drift fails CI | A new capability needs a decision |
+
+**What updates by itself: settings.** The argument of `update_settings` is
+generated from the registry. This works with the SDK, and a wrong name or
+value is refused with a message the assistant can act on (§13). The registry
+has no types or limits today, so each `Param` gains two fields:
+
+- `schema`: type, allowed values, limits and a one-sentence description. The
+  structured settings (filters, cost model, calendar, permissions) get real
+  nested schemas, not a free dictionary with a document beside it;
+- `mcp`: `Exposed()` or `NotExposed("why")`, in the same style as the
+  existing `export` / `NotExported`. The open view and the family's Compare
+  selections would be `NotExposed`; the scenario pair (`simulation_a`,
+  `simulation_b`) must be exposed.
+
+The same validation applies to a project that is opened. In an update, an
+absent setting is unchanged, and `reset` lists those to return to their
+default. A new setting is available to assistants once its fields are filled,
+and a test fails until they are.
+
+**What fails CI until someone decides: capabilities.** Three tests:
+
+1. **Capability map.** Each name in `pm4py_ucm.__all__`, and each submodule
+   function the server uses, is listed as exposed by a tool, used internally,
+   or private, with a reason. Unlike the notebook coverage list, this one may
+   grow: a helper can rightly stay private.
+2. **Snapshot.** The full tool listing (names, descriptions, input and output
+   schemas, defaults, annotations) is kept as a JSON file and compared. Any
+   change that users' assistants would notice shows in the pull request.
+3. **Known answers.** Each capability has a small log whose results are known.
+   This catches what a snapshot cannot: the same signature with a changed
+   meaning, unit or denominator.
+
+**Not automatic, on purpose:** how a new capability is presented to an
+assistant, and whether it may see new data or files. An addition to the
+library never exposes anything by itself.
+
+**Compatibility promise.** The server has the version of the package. Within
+a minor version, tools and settings are added but not renamed or removed.
+Some clients cache the tool listing, so the release notes will say when to
+reconnect.
+
+## 7. State
+
+Since the 2026-07-28 revision, MCP has no protocol sessions. A server that
+needs state between calls returns a **handle** and receives it back as an
+ordinary argument.
+
+- **Projects.** The handle is opaque: `p-3f9a1c2e`. A readable one, made from
+  the file's name, could tell that name in a later answer about another log. A
+  project belongs to one file: a copy of the log under another name is another
+  project.
+- **Revisions.** Every change of settings is checked as a whole and gives a new
+  revision, once the computation that needed it has succeeded. `update_settings` may name the revision it expects, and is refused
+  if the project has moved on.
+- **Results.** A project says how to compute, not what was asked: two
+  comparisons can share the same settings. So each computation gets a **result
+  ID** and never changes. It records the project and its revision, the log's
+  hash, the effective settings, what was asked, and the versions of PM4Py-UCM,
+  PM4Py and the other packages that computed it, and the miner used.
+- **Scenarios are named within a result.** After mining again, the same name
+  may mean other cases. A comparison takes the result ID and two scenarios
+  of it.
+- **Exports name a result.** The files are those of that result, even if the
+  settings have changed since; the answer then says so.
+- **Cache.** Results are kept in memory, and the least recently used go first.
+  An evicted result gives an error that says how to compute it again. A
+  project in use never expires.
+- **Restart.** Nothing resumes by itself. The user saves the project and opens
+  it again. A project file stores the log's name and hash, not its path, so
+  `open_project` takes the path of the log and refuses one whose hash
+  differs, unless told to use it as a new log.
+
+**What an export promises.** It reproduces the selected analysis, not the
+conversation that led to it. For a comparison, the exporter must:
+
+- set `include_scenarios=True` (the default is `False`), the mode, and both
+  scenarios of the pair;
+- fail if either scenario is missing when the script runs. Today the script
+  reports it and carries on with the one that is left;
+- compute the durations, which the exported script does not do today.
+
+A small manifest beside the files records the result's details, the counts of
+cases left out, and what the script does and does not reproduce. The project
+format does not change.
+
+## 8. Slow work
+
+Most sample logs are mined in seconds; a large one can take minutes. MCP has a
+Tasks extension for this, but the Python SDK does not implement it as of
+2.4.1. So:
+
+1. **Warn first.** `open_log` returns the cost screen, with the reductions it
+   suggests.
+2. **Report progress**, where the library offers a `progress_callback`.
+3. **Hand back a job.** If a result is not ready after a short wait, the tool
+   returns a job handle. `get_result(job)` waits again, for a bounded time, or
+   returns the result. The wait must be shorter than the clients' own
+   time-outs; 20 seconds is a guess to be measured. Opening a log counts
+   as slow work too.
+
+A job is *running*, *done*, *failed* or *cancelled*. It works on the settings
+as they were when it started, so a late job never changes a newer result.
+
+**Cancelling.** A thread that is mining inside PM4Py cannot be interrupted.
+`cancel_job` acts at the next progress step and otherwise discards the
+result, and says that the computer may stay busy until then. Files are
+written under a temporary name and renamed at the end, so **a cancelled job
+never leaves a file**. Stopping at once needs a separate process, to be added
+only if people need it.
+
+**One computation at a time.** Quick calls are still answered meanwhile.
+
+**Start-up.** Importing PM4Py takes about 9 seconds with a warm disk and took
+21 with a cold one. The server therefore imports it at the first tool that
+needs it; without it, the test server was ready in under 3 seconds.
+
+## 9. Documents and prompts
+
+**Resources**, which the assistant can read when it needs them:
+
+- [`metrics.md`](metrics.md), so that numbers are explained by their real
+  definitions;
+- the schemas of the structured settings (filters, cost model, calendar,
+  permissions);
+- a one-page guide to reading a Use Case Map.
+
+They are copied into the package at build time, with a test that the copy is
+current. Not every assistant reads resources by itself, so tool results also
+carry the short definition of each figure they return.
+
+**Prompts**, offered as commands in assistants that support them. Three to
+start: *first look at a log*, *compare two scenarios*, *prepare a model for
+jUCMNav*. They are shortcuts: everything also works by asking in plain words.
+
+## 10. Installation and deployment
+
+| Route | For whom | When |
+|---|---|---|
+| `uvx --from "pm4py-ucm[mcp]" pm4py-ucm-mcp`, or `pip install` | Anyone who can edit an assistant's configuration | first release |
+| `.mcpb` bundle, one click in Claude Desktop | Analysts | after the first release |
+| Streamable HTTP on a server | A team or the public | not in #164 |
+
+```json
+{
+  "mcpServers": {
+    "pm4py-ucm": {
+      "command": "uvx",
+      "args": ["--from", "pm4py-ucm[mcp]", "pm4py-ucm-mcp",
+               "--workdir", "C:/Users/me/process-mining"]
+    }
+  }
+}
+```
+
+- **The extra.** `mcp = ["mcp>=2.4,<3", "pm4py>=2.7"]`. Without it the command
+  says what to install and stops. The rest of the package is unaffected.
+- **SDK version 2.** Version 1 is in maintenance, and its server class was
+  renamed. There is no reason to start on it.
+- **Miner.** The fast inductive miner is used if the user has turned it on, as
+  elsewhere. Nothing here depends on it. The manifest names the miner asked
+  for, the one that ran, and why they differ if they do, beside the versions
+  of the packages that computed the result.
+- **Graphviz.** Pictures need the `dot` program, which neither route
+  installs. The `.jucm` and BPMN exports work without it (checked). The
+  server looks for it at start-up, says so in `open_log`, and refuses only
+  pictures. The first `.mcpb` bundle does without it.
+- **Updates.** `uvx` keeps using the version it has cached. The README will
+  show how to refresh it, and how to fix a version for reproducible work.
+- **Which assistants.** The README will have a small table, by assistant, of
+  what was tried: tools, prompts, resources, pictures and time-outs. ChatGPT on
+  the web reportedly connects to remote servers only, so a local server may
+  not reach it (to be checked). The documented example uses tools alone, so that it works
+  everywhere.
+- **Hosting later.** It would need sign-in, separation between users, quotas
+  and a way to upload logs. The web app has none of these either (see
+  [`deployment.md`](deployment.md)). The licences (GPL and AGPL) would have to
+  be reviewed for the actual service and its modifications.
+
+## 11. Privacy and safety
+
+**Local does not mean private.** The log stays on the machine, but whatever a
+tool returns goes to the assistant's model provider. Many assistants can also
+read files on the machine, so **an exported file can reach the provider too**.
+The README and the start-up message must say both in plain sentences.
+
+The user sets the limits **when starting the server**. They are not tool
+arguments, so an assistant cannot change them, nor can text inside a log that
+tries to persuade it. They apply to opened projects as well: a project cannot
+relax them.
+
+| Option | Default | Effect |
+|---|---|---|
+| `--workdir` | required | The only folder written to, and the only one read unless `--read` adds others |
+| `--read` | none | More folders to read logs from |
+| `--show-performers` | off | Names of individual resources may appear in answers |
+| `--protected` | off | The privacy step of [`privacy.md`](privacy.md) applies to every log when it is opened, and cannot be switched off |
+
+- **Case IDs in models.** Scenario synthesis writes up to ten case IDs into
+  each scenario's description, and the `.jucm` keeps them: all 24 scenarios of
+  the claims sample had some (§13). The library gets an option to leave them
+  out when the description is composed, and the server always uses it. The
+  library's default does not change, since the IDs help an analyst who works
+  alone. A script exported by the server uses the option too.
+- **Performers hidden** means that values of `org:resource`, and of any
+  performer attribute other than `org:role`, become `Resource 1`, `Resource 2`
+  in answers and in pictures placed in them. Roles are shown, since they
+  normally name a function and not a person; where a role identifies someone,
+  `--protected` can mask roles as well. Files written to disk keep the real
+  names, and the result says so.
+- **Saving.** `save_project` writes the settings without the log. A bundle,
+  which contains the log, must be asked for, and the answer says that it holds
+  the whole log and not only the filtered cases. With `--protected`, a bundle
+  is always the pseudonymised one the web app already makes.
+- **What this does not cover.** A person's name in an activity label or in
+  another case attribute would still be shown. `--protected` covers the
+  attributes, not the activity labels. Nor does it cover the log's file name
+  and the folders' names, which appear in answers and in the manifest. A rare
+  path can still point to someone. This is pseudonymisation, not
+  anonymisation.
+- **Files.** Paths are resolved, links and Windows junctions included, before
+  being checked against the allowed folders. Files are created under new
+  names and **never overwrite** an existing one; no argument changes that. Each export gets a
+  new folder.
+- **Text from the log is data.** Labels are length-limited and returned in
+  data fields, never mixed into instructions.
+- **Limits.** Size of an answer, size of a log once decompressed (1 GB unless
+  `--max-log-mb` says otherwise), and number of logs and results kept. They
+  bound the number of objects, not the memory they take. Quotas and queues belong to a hosted version.
+- **No network and no shell** during analysis. Graphviz is the only program
+  started. Installing with `uvx` does use the network.
+
+## 12. Related work
+
+**[`pm4py-mcp`](https://github.com/azizketata/pm4py-mcp)** (M. A. Ketata,
+AGPL-3.0-or-later) wraps PM4Py itself. Its README announces 67 tools. It was
+published in seven releases on 23–24 April 2026, with none since. The
+[piwheels page](https://www.piwheels.org/project/pm4py-mcp/) is the same
+package, rebuilt for Raspberry Pi. We read its main files, not all of them.
+
+| Taken as an idea | Done differently |
+|---|---|
+| Handles for logs and models | Its handles expire one hour after creation, even in use; ours do not (§7) |
+| Summaries plus files, small pictures in the answer | It accepts any absolute path; we restrict folders (§11) |
+| Ready-made prompts | We found nothing there that follows PM4Py's changes; see §6 |
+| Tests that start the real server | |
+
+No code is taken from it, and we do not depend on it: it requires version 1 of
+the SDK. If code is ever copied, its AGPL notice comes with it, recorded in
+`THIRD_PARTY_NOTICES.md`. Users can run both servers and exchange files.
+
+**Microsoft** documents a
+[process mining server](https://learn.microsoft.com/en-us/power-automate/process-mining-mcp-server-reference)
+with 38 tools for Power Automate. Two of its ideas are used here: a tool that
+collects the result of slow work, and reference documents for structured
+inputs.
+
+## 13. What was checked
+
+Before stage 1, with throwaway scripts. What stage 1 itself guarantees is in
+its tests (`tests/test_mcp_server.py`, `tests/test_scenario_evidence.py`).
+
+With `mcp` 2.4.1 on Python 3.13 and Windows, on the claims sample (78,126
+events, 5,600 cases):
+
+| Question | Result |
+|---|---|
+| Does state survive between calls over stdio? | Yes; a log opened in one call was mined in the next |
+| How long do the steps take? | Start-up 2.6 s; opening the log 10.3 s, PM4Py's import included; mining and drawing 1.3 s |
+| Can a quick call be answered during a slow one? | Yes; 0.2 s during a 3-second computation |
+| Does progress reach the client? | Yes |
+| Can `update_settings` be generated from the registry? | Yes, tried on three settings. Unknown names and wrong values are refused with a clear message |
+| Does a stray `print` harm the connection? | **Yes.** It enters the message stream and is read as an invalid message |
+| Can that be prevented? | Yes. The SDK already sends other output to standard error while it serves. What leaked was text left in Python's own buffer and written at shutdown. The command makes standard output line-buffered, and a test with a library that prints fails without that line |
+| Do error messages reach the assistant? | **Only those raised as `ToolError`.** Another exception gives "Error executing tool …" with no reason |
+| Do exports work without Graphviz? | `.jucm` and BPMN yes, PNG and SVG no |
+
+The demonstration's analysis, called directly in Python, without a server and
+without Graphviz:
+
+| Step | Result |
+|---|---|
+| Synthesize scenarios (default settings) | 0.8 s; 24 scenarios; all 5,600 cases assigned |
+| Compare scenario 3 with scenario 1 | 0.07 s; 22 elements of the model only in 3, none only in 1, 114 in both. Most are connections and gateways, not activities |
+| Median duration | 15.1 days (523 cases) against 15.9 days (1,157 cases) |
+| Case IDs in the exported `.jucm` | **In all 24 scenario descriptions** |
+
+These used no noise threshold. The server uses the web app's default, 0.2.
+Run again on 2026-12-24 with it, the same log gives:
+
+| | |
+|---|---|
+| Scenarios | 18, for 4,990 of 5,600 cases (89.1 %) |
+| Cases in no scenario | 610, all of them not fitting, none undetermined |
+| Scenario 3 (A) | 523 cases, median 15.1 days |
+| Scenario 1 (B) | 1,157 cases, median 15.9 days |
+| B minus A | +19.3 hours |
+| Activities only in A | *Amend Assessment*, *Request Customer Info* |
+| Activities only in B | None |
+| Maps in the exported `.jucm` | 6, the root map holding every difference between the two; one map of 97 nodes without decomposition, with the same scenarios and figures |
+| Activities in both | 14; when the scenarios are run, *Close Assessment_Human* is performed three times in A and once in B |
+
+Two things to keep in mind when showing it. The pair covers 1,680 cases, 30 %
+of the log. And the scenario with the longest median, 18.0 days, is the
+sixteenth by frequency, with 8 cases: a list of the ten most frequent does not
+show it.
+
+Stage 1, run from the installed wheel in a new environment with neither
+Streamlit nor Graphviz: the four calls
+succeed from a folder whose name has a space, with no stray line in the
+protocol. Opening the log is the slow step, since it loads PM4Py; finding the
+scenarios takes about 2 s.
+
+Not checked: other platforms, how each assistant handles long calls or
+resources, the `.mcpb` bundle, and very large logs.
+
+## 14. Tests
+
+- **Installed wheel**, in a clean environment without the repository: the
+  server starts, lists its tools, and exports a `.jucm` with neither Streamlit
+  nor Graphviz. Also with a path containing spaces.
+- **In process**, for speed: every tool, its errors and its limits, with the
+  SDK's client connected directly to the server.
+- **Over stdio**, a few: the claims demonstration, and a library that prints.
+- **Known answers** (§6). Among them:
+  - B and C in parallel: A-B-C-D and A-C-B-D are one scenario;
+  - A cases of 2 and 4 hours, B cases of 5 and 7: medians 3 and 6 hours, B
+    minus A 10,800 seconds, and the sign flips when the pair is reversed;
+  - a noisy, filtered log whose counts add up, and a log with a single
+    scenario, where no pair is invented.
+- **The comparison picture** (stage 1.5). Reversing A and B swaps the marks
+  and the sign, and nothing else. Its figures are those of the manifest, and
+  drawing it does not mine again. A log with a loop and a real activity called
+  *decrement stock* keeps the activity and loses the control. Repeated labels
+  are marked at the right place. A decomposed and a flat model give the same
+  marks. Missing times and roles are said to be missing. No marker value of
+  the privacy test, script or outside reference is in the file. It opens
+  offline in Chromium and WebKit. By hand: printed in greyscale, and placed
+  in a slide.
+- **Browsing** (stage 1.5). Each order and page against known answers, with
+  ties and missing durations; the same names and figures as the first answer.
+- **Results and exports.** A pair other than the first two, in reverse order,
+  exported, run as a script and reopened in the web app, gives the same cases
+  and figures. An old result stays unchanged after the settings change. A
+  cancelled job leaves no file.
+- **Parity.** From the first release, the server is another route in the
+  parity corpus: the same project gives the same filtered log and model as the
+  app and the exported script.
+- **Drift.** The registry, capability map and snapshot tests of §6.
+- **Privacy.** Recognisable marker values in case IDs, resources, labels, file
+  names and extra attributes, searched for in answers, errors, pictures' text,
+  `.jucm` descriptions, scripts and bundles, for each start-up option.
+- **Files.** Paths outside the allowed folders, links leading out of them, and
+  existing names.
+- **With a real assistant**, by hand before a release: tutorial exercises,
+  whose answers are already checked, put as questions. If possible, a few
+  analysts do the same task with the web app and with an assistant: time to a
+  correct answer, and whether they can say what a percentage is a share of.
+
+## 15. Stages and open points
+
+| Stage | Contents | Done when |
+|---|---|---|
+| **1. Demonstration** (built, reviewed by Codex; scenarios 3 and 1 were run in jUCMNav by the maintainer, on the flat export and on the decomposed one) | Open the claims log, synthesize scenarios, compare two, export the `.jucm`. Moves only the project schema and the XES reader. Includes the option to leave case IDs out, result IDs, folder limits, and the `print` and error handling | An SDK client does it with the installed wheel, and a reviewer inspects both scenarios in jUCMNav |
+| **1.5. A picture to share** (next) | The comparison picture and `list_scenarios` (§5). Then the trial below | Given only the picture, a process owner who does not know UCM can say which scenario is slower and by how much, where the two differ, which cases are left out, and that the longer duration is not explained by the picture |
+| **2. First release**, in this order | (a) Project open and save, Python export. (b) The comparison within fixed groups, and repetition observed in the log. (c) Settings, filters, tables, model, coverage, BPMN 2.0 export, slow work, privacy options, resources, prompts, README section | A comparison made by an assistant reopens in the web app and reruns as a script with the same figures |
+| **3. Later features**, one at a time | Families, costs, dashboards, hand-over. Each moves the computation it needs | Its known-answer and parity tests pass |
+| **4. Easier access** | `.mcpb` bundle, tried by people who do not program. Perhaps the interactive model inside the conversation, through the MCP Apps extension | A user without Python installs it and analyses the sample |
+
+**Merging.** Stage 1 is to be merged as *experimental*, the maintainer having run
+the decomposed export in jUCMNav (2026-12-24). The README, the command and the changelog
+say so. The compatibility promise of §6 starts with the first release: until
+then, names and answers may change.
+
+**The trial.** Three to five people, analysts and process owners, before
+stage 2 starts. An analyst asks for the comparison in their own words; a
+process owner gets only the picture. We note the time taken, the wrong
+statements, and what they ask for next. Two questions decide later work: do
+they need cases compared with a **service target** (late or not), and is the
+picture enough, or do they want a **one-page briefing** with text around it?
+Neither is planned until they say so.
+
+**The issue.** #164 lists families and dashboards among its first tools, so
+stage 2 does not complete it. It should become an umbrella with one issue per
+stage, or its checklist should be changed. That is the maintainer's to do.
+
+Two things differ from §5 and §10 in stage 1. `open_log` does not report
+whether Graphviz is there, since nothing in this stage draws a picture. The
+steps of a comparison are activities, each with the ID of its element in the
+`.jucm`; the connections and other technical elements are not listed.
+
+Open points, none of which blocks the next stage:
+
+1. **The exported script.** Should it call `pm4py_ucm.project` instead of
+   inlining its own reader and filters (§4)? Inlining stays until this is
+   decided.
+2. **Conformance (#159) and the dashboard brief (#163).** Both would make good
+   tools. If they are built first, they join the list in §5.
+3. **The same option in the web app.** Should its `.jucm` export also offer to
+   leave case IDs out when the privacy step is off (§11)?
+
+## 16. The second review
+
+Codex reviewed stage 1 and this plan on 2026-12-24. Its findings in the code
+are fixed (see the tests). Of its proposals for the plan:
+
+| Proposal | Decision |
+|---|---|
+| A shareable BPMN picture before the settings editor | Adopted as stage 1.5 |
+| That picture flat at first, nested later | Changed: decomposed from the start (§5) |
+| Browse all scenarios without mining again | Adopted, stage 1.5 |
+| A trial with users | Adopted, before stage 2 |
+| Merge as experimental, keep #164 open | Adopted |
+| Compare within fixed groups before the settings editor | Adopted, after project save and Python export |
+| Rework observed in the log | Adopted, stage 2 |
+| Format, notation and view arguments | Simplified to one list of files |
+| Ranking by missed service targets; one-page briefing | Not planned; asked in the trial |
+| UCM notation, performance and cost pictures | Later, each as its own picture and never mixed with the comparison's colours |
+| Conformance with an approved BPMN model | Stays in #159 |

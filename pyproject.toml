@@ -57,6 +57,8 @@ viz = ["matplotlib>=3.5"]
 # Event logs in other formats than XES / CSV (web app and exported scripts).
 excel = ["openpyxl>=3.1"]
 parquet = ["pyarrow>=14"]
+# The MCP server (`pm4py-ucm-mcp`, docs/mcp_server.md).
+mcp = ["mcp>=2.4,<3", "pm4py>=2.7"]
 dev = [
     "pytest>=7.0",
     "pm4py>=2.7",
@@ -67,6 +69,7 @@ dev = [
     "lxml>=4.9",            # XSD validation of the BPMN export in tests
     "openpyxl>=3.1",        # the Excel import, and its tests
     "pyarrow>=14",          # the Parquet import, and its tests
+    "mcp>=2.4,<3",          # the MCP server's tests
 ]
 docs = ["pdoc>=14"]         # API reference: `pdoc pm4py_ucm -o docs/api`
 
@@ -75,6 +78,9 @@ Homepage = "https://github.com/ProcessMining-uOttawa/pm4py-ucm"
 Documentation = "https://processmining-uottawa.github.io/pm4py-ucm/"
 Issues = "https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues"
 Changelog = "https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/CHANGELOG.md"
+
+[project.scripts]
+pm4py-ucm-mcp = "pm4py_ucm.mcp.cli:main"
 
 [tool.setuptools]
 include-package-data = true

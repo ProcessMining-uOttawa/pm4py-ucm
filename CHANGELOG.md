@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A first MCP server for AI assistants, experimental** (#164, stage 1): the
+  command
+  `pm4py-ucm-mcp --workdir FOLDER`, with the extra `[mcp]`.
+  Four tools: open an XES log, find its scenarios, compare two (cases,
+  median durations, the activities only one performs or repeats more) and
+  export the `.jucm` with a manifest. It reads and writes only in the folders
+  named when it starts, never replaces a file, and leaves out case IDs and
+  the values of `org:resource`. File names, activity labels and roles are
+  kept. Large models are decomposed, as in the web app.
+  See `docs/mcp_server.md`.
+- **Scenarios that name no case.** `discover_scenarios(...,
+  describe_case_ids=False)` leaves the case IDs out of the scenarios'
+  descriptions, and so out of the `.jucm`. The default still lists up to ten
+  per scenario.
+- **`pm4py_ucm.algo.scenario_evidence`**: two scenarios of a model compared,
+  with cases, durations and steps kept apart and each count beside what it is
+  a share of.
+
+### Changed
+
+- **The project document is in the library**, as `pm4py_ucm.project` (schema,
+  migrations, XES reading). The web app uses it from there; `sessions.schema`
+  and `sessions.migrate` still work, and project files do not change.
+
+### Fixed
+
+- **An activity named like a loop counter.** If the log had an activity called
+  exactly `decrement_Loop_<name>`, the scenarios' loop counter was attached to
+  it: the loop then ran too few times, in the traversal and in the `.jucm`.
+  The counter now takes another name. A file already saved is not repaired:
+  export it again.
+
 ## [0.10.3] — 2026-12-24
 
 **Before you upgrade: Python 3.11 or later is required.** On Python 3.10, pip

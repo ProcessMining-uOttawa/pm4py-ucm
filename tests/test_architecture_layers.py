@@ -18,7 +18,9 @@ from pathlib import Path
 
 PKG = "pm4py_ucm"
 ROOT = Path(__file__).resolve().parents[1]
-LAYER = {"facade": 0, "algo": 1, "visualization": 2, "objects": 3, "util": 4}
+#: ``project`` (the document the app and the server compute from) sits beside
+#: the facade; ``mcp``, a client of both, above them.
+LAYER = {"mcp": -1, "facade": 0, "project": 0, "algo": 1, "visualization": 2, "objects": 3, "util": 4}
 
 #: The upward imports the architecture page documents (importer, imported).
 DOCUMENTED_UPWARD_IMPORTS = frozenset({

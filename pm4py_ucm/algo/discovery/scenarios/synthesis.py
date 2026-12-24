@@ -69,6 +69,7 @@ def synthesize_scenarios(
     decision_tree_max_depth: int = 3,
     parses: "Optional[_parses.ParseTable]" = None,
     validate: bool = True,
+    describe_case_ids: bool = True,
 ) -> UCM.ScenarioGroup:
     """Populate ``ucm`` with one scenario per variant in ``clustering``.
 
@@ -155,6 +156,11 @@ def synthesize_scenarios(
         those are the dominant cost on a large log. Sequences the table
         lacks are replayed on demand, so a stale or partial table costs
         time but never correctness.
+    describe_case_ids
+        When ``True`` (default), each scenario's description ends with the
+        first case ids of its variant, which the ``.jucm`` then carries.
+        Pass ``False`` for a model to share: the description keeps the
+        path and the counts, and names no case.
 
     Returns
     -------
@@ -274,7 +280,8 @@ def synthesize_scenarios(
         intent = _variant_intent(variant, tree, _scenario_node_ids)
         sc = UCM.ScenarioDef(
             name=f"{variant.variant_id}_{suffix}" if suffix else variant.variant_id,
-            description=_format_description(variant, intent=intent),
+            description=_format_description(
+                variant, intent=intent, case_ids=describe_case_ids),
         )
         sc._owner = ucm
         if condition_strategy == "variant" and variant_var is not None:
@@ -366,26 +373,30 @@ def synthesize_scenarios(
 def _format_description(
     variant: Variant,
     intent: Optional[str] = None,
+    case_ids: bool = True,
 ) -> str:
     """Compact human-readable description of a variant — partial order
     expression, frequency, linearization-count, and a truncated case-ID
     list. When an ``intent`` sentence is provided it is prepended as
     the first line so the jUCMNav scenario panel leads with plain
-    English before showing the technical breakdown."""
+    English before showing the technical breakdown. ``case_ids=False``
+    leaves the case-ID line out."""
+    header = f"Intent: {intent}\n" if intent else ""
+    summary = (
+        f"{header}"
+        f"Partial-order: {variant.partial_order_expression}\n"
+        f"Frequency: {variant.frequency} case(s); "
+        f"linearizations: {variant.linearization_count}; "
+        f"distinct sequences in log: {variant.sequence_variants}."
+    )
+    if not case_ids:
+        return summary
     shown = variant.case_ids[:_MAX_CASE_IDS_IN_DESCRIPTION]
     extra = len(variant.case_ids) - len(shown)
     case_ids_part = ", ".join(shown)
     if extra > 0:
         case_ids_part += f", ... (+{extra} more)"
-    header = f"Intent: {intent}\n" if intent else ""
-    return (
-        f"{header}"
-        f"Partial-order: {variant.partial_order_expression}\n"
-        f"Frequency: {variant.frequency} case(s); "
-        f"linearizations: {variant.linearization_count}; "
-        f"distinct sequences in log: {variant.sequence_variants}.\n"
-        f"Case IDs: {case_ids_part}"
-    )
+    return f"{summary}\nCase IDs: {case_ids_part}"
 
 
 # ---------------------------------------------------------------------------
@@ -1111,7 +1122,14 @@ def _synthesize_decrement_resp_ref(
     would normally re-flow on the next save, but this kind of edit
     happens after the converter's layout pass — see the comment in
     :func:`_wire_loop_counters` for the resulting trade-off."""
-    name = f"decrement_{counter_name}"
+    # A real task can have exactly the generated name. Never attach the
+    # counter expression to its shared responsibility definition.
+    base = f"decrement_{counter_name}"
+    taken = {r.name for r in ucm.responsibilities}
+    name, suffix = base, 2
+    while name in taken:
+        name = f"{base}_{suffix}"
+        suffix += 1
     resp_def = ucm.get_or_add_responsibility(name)
     ref = UCM.RespRef(name=name, resp_def=resp_def)
     target_map.add_node(ref)

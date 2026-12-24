@@ -124,7 +124,7 @@ Two rules no test can enforce:
   behaviour of an existing name needs an upgrade note and at least a minor
   version.
 - **Saved projects keep loading.** A change to what a project stores needs a
-  migration in `web/sessions/migrate.py`. The one exception was decided
+  migration in `pm4py_ucm/project/migrate.py`. The one exception was decided
   for V7: projects of schema v1 (V6) are refused with a message
   (`sessions.schema.UNSUPPORTED`).
 

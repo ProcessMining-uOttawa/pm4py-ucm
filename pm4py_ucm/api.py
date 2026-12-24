@@ -309,6 +309,7 @@ def discover_scenarios(
     decision_tree_max_depth: int = 3,
     progress_callback=None,
     validate: bool = True,
+    describe_case_ids: bool = True,
 ):
     """End-to-end discovery of an executable UCM with scenarios from a log.
 
@@ -386,6 +387,10 @@ synthesize_scenarios` for details.
         condition forks — so it is where a generator can break the arity
         rules; that is precisely what happened before 0.8.0. Also forwarded
         to the UCM build phase, so ``False`` really means "no checks".
+    describe_case_ids
+        When ``True`` (default), each scenario's description names up to ten
+        of its cases, and the ``.jucm`` carries them. Pass ``False`` for a
+        model to share outside the team that holds the log.
 
     Returns
     -------
@@ -468,6 +473,7 @@ synthesize_scenarios` for details.
         # never come through this function -- the web app builds the UCM and
         # calls synthesize_scenarios itself. One gate, at the work.
         validate=validate,
+        describe_case_ids=describe_case_ids,
     )
 
     return ucm, clustering

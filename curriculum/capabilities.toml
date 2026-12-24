@@ -467,3 +467,9 @@ id = "share-completion"
 title = "Share a completed tutorial on LinkedIn or Bluesky"
 disposition = "documentation"
 doc = "docs/tutorial.md"
+
+[[capability]]
+id = "mcp-server"
+title = "Ask an AI assistant, through the MCP server"
+disposition = "documentation"
+doc = "docs/mcp_server.md"

@@ -432,7 +432,7 @@ file. `sha256` lets a settings file recognise the right log.
 
 - **`schema_version`** is an integer bumped only on a breaking change to the
   on-disk shape. Loading runs an ordered chain of migration functions
-  (`web/sessions/migrate.py`, `{from_version: fn}`) up to the current
+  (`pm4py_ucm/project/migrate.py`, `{from_version: fn}`) up to the current
   version; each is a tiny pure function. **Since 0.10.0 (web app V7,
   #196) the schema is at version 2 and version 1 — every V6 project — is
   refused** with a message (`schema.UNSUPPORTED`) instead of migrated: V7
@@ -504,7 +504,9 @@ how many dashboards and widgets the save will carry.
 ## 13. Module layout
 
 All of it lives in `web/sessions/` — beside the app rather than in the
-published library, and with no Streamlit import, so it is testable headless:
+published library, and with no Streamlit import, so it is testable headless.
+`schema.py` and `migrate.py` now come from the library's `pm4py_ucm/project/`,
+which the MCP server uses too, and are re-exported here:
 
 - `registry.py` — the `Param` list (the source of truth), `collect`,
   `param_ids`, `defaults`.

@@ -14,6 +14,11 @@ from typing import Dict, List, Optional
 import pandas as pd
 import streamlit as st
 
+from pm4py_ucm.project.logs import (
+    extract_xes_from_zip as _extract_xes_from_zip,  # noqa: F401
+    plain_xes_bytes as _plain_xes_bytes,  # noqa: F401
+)
+
 from ucm_app.hosting import _CACHE_TTL
 from ucm_app.constants import (
     _CSV_AUTOPICK,
@@ -57,29 +62,6 @@ def _safe_download_name(stem: str, ext: str) -> str:
     return f"{cleaned}{ext}"
 
 
-def _extract_xes_from_zip(zip_bytes: bytes) -> bytes:
-    """Pick a single .xes / .xes.gz entry, guarding against zip-slip."""
-    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
-        for info in zf.infolist():
-            if info.is_dir():
-                continue
-            name = info.filename
-            parts = Path(name).parts
-            if name.startswith("/") or ".." in parts:
-                continue
-            # Finder's zips carry a resource-fork twin of every file under
-            # __MACOSX/._name — listed FIRST, and not XML. Skip them, or a
-            # perfectly good Mac archive fails to parse.
-            if "__MACOSX" in parts or Path(name).name.startswith("._"):
-                continue
-            low = name.lower()
-            if low.endswith(".xes") or low.endswith(".xes.gz"):
-                return zf.read(info)
-    raise ValueError(
-        "No .xes / .xes.gz entry found in the uploaded zip archive."
-    )
-
-
 def _zip_table_member(zip_bytes: bytes):
     """``(name, bytes)`` of the first table file in a zip, or None.
 
@@ -105,25 +87,6 @@ def _zip_table_member(zip_bytes: bytes):
             if _table_kind_of(name):
                 return Path(name).name, zf.read(info)
     return None
-
-
-def _plain_xes_bytes(log_bytes: bytes, log_kind: str) -> bytes:
-    """The uploaded log as uncompressed XES XML, whatever wrapper it came in.
-
-    A ``.zip`` is opened for its single XES entry; a gzip stream (a
-    ``.xes.gz`` upload, or a ``.xes.gz`` entry inside the zip) is inflated.
-    Detection is by magic bytes, not by name: the app writes the result to a
-    temp file called ``log.xes`` for pm4py, and pm4py picks its reader by
-    that extension — so gzip bytes behind a ``.xes`` name reached the XML
-    parser and died with a bare ``NoTopLevelLog``.
-    """
-    raw = log_bytes
-    if log_kind == "zip" or (len(raw) >= 2 and raw[:2] == b"PK"):
-        raw = _extract_xes_from_zip(raw)
-    if len(raw) >= 2 and raw[:2] == b"\x1f\x8b":
-        import gzip
-        raw = gzip.decompress(raw)
-    return raw
 
 
 def _autopick_column(columns, candidates, *, include_none, fallback_index):
