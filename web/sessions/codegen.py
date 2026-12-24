@@ -1067,8 +1067,8 @@ def _write_variant_log(log, clustering, names):
     sub.to_csv(OUT_DIR / "simulation_log.csv", index=False)
     cases = sub["case:concept:name"].nunique()
     try:
-        pm4py.write_xes(sub, str(OUT_DIR / "simulation_log.xes"),
-                        case_id_key="case:concept:name")
+        from pm4py_ucm.util.xes_export import write_log_xes
+        write_log_xes(sub, OUT_DIR / "simulation_log.xes")
     except Exception as exc:  # noqa: BLE001 - keep the CSV either way
         print(f"[warn] simulation_log.xes skipped "
               f"({type(exc).__name__}: {exc})")

@@ -706,7 +706,7 @@ def test_the_xes_write_cannot_lose_the_csv():
     src = generate_script(_doc({"simulation_mode": "coverage"}),
                           include_scenarios=True)
     body = src[src.index("def _write_variant_log"):]
-    assert body.index("to_csv") < body.index("write_xes")
+    assert body.index("to_csv") < body.index("write_log_xes(")
     assert "simulation_log.xes skipped" in body
 
 
