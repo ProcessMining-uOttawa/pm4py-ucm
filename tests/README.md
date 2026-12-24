@@ -1,6 +1,6 @@
 # Test suite
 
-**3427 tests** in **129 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
+**3459 tests** in **132 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
 
 ## Running it
 
@@ -120,22 +120,23 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_traversal_details.py`](test_traversal_details.py) | Details of traversal counting the main suite (``test_traversal.py``) leaves open: the bounds on alignment repair (docs/metrics.md §9.4) on a clock that does not move, the order sequences are aligned in, the fallback to the Petri-net search, the reuse of parse tables and repair hints, the ``"auto"`` budget, and loops with one or three children. | 28 |
 |  | [`test_wait_overlaps.py`](test_wait_overlaps.py) | A wait between two activities of a case: 0 when they overlap, nothing when it cannot be measured (the recheck of 15 December 2026). | 28 |
 | | _Performance, metrics & replay subtotal_ | | **272** |
-| **Costs & calendars** | [`test_business_calendar.py`](test_business_calendar.py) | The business calendar — stage 2 of cost analysis (issue #175). | 45 |
+| **Costs & calendars** | [`test_business_calendar.py`](test_business_calendar.py) | The business calendar — stage 2 of cost analysis (issue #175). | 46 |
 |  | [`test_cost.py`](test_cost.py) | Cost analysis, stage 0 (issue #175): costs the log already carries. | 17 |
 |  | [`test_cost_along_model.py`](test_cost_along_model.py) | Cost along the model and per scenario (issue #175). | 10 |
 |  | [`test_cost_details.py`](test_cost_details.py) | Edge cases of the cost module (docs/metrics.md §11) the main suite in ``test_cost.py`` does not reach: which columns are proposed as costs, the no-cost Series, and ``cost_by`` on events that lack a cost or an attribute. | 10 |
 |  | [`test_cost_model.py`](test_cost_model.py) | The cost model — stage 1 of cost analysis (issue #175). | 60 |
 |  | [`test_role_calendars.py`](test_role_calendars.py) | Calendars per role and resource (issue #175, after stage 2). | 30 |
-| | _Costs & calendars subtotal_ | | **172** |
+| | _Costs & calendars subtotal_ | | **173** |
 | **Cost screening & log reduction** | [`test_complexity.py`](test_complexity.py) | Tests for the discovery/replay cost screening in ``algo.complexity``. | 19 |
 |  | [`test_quick_reductions.py`](test_quick_reductions.py) | V6's one-click reductions record what they selected, and hold. | 12 |
 |  | [`test_replay_budget.py`](test_replay_budget.py) | Tests for telling a truncated replay apart from a trace that cannot fit. | 7 |
 | | _Cost screening & log reduction subtotal_ | | **38** |
 | **Scenarios (synthesis, simulation, coverage)** | [`test_plain_conditions.py`](test_plain_conditions.py) | The mined OR-fork conditions in plain language (issue #351). | 18 |
 |  | [`test_scenario_coverage.py`](test_scenario_coverage.py) | Coverage over a set of scenarios, and the A/B comparison. | 29 |
+|  | [`test_scenario_evidence.py`](test_scenario_evidence.py) | What a comparison of two scenarios rests on (``algo.scenario_evidence``), on logs small enough to know the answers, and scenario descriptions that name no case. | 7 |
 |  | [`test_scenario_synthesis.py`](test_scenario_synthesis.py) | End-to-end smoke tests for variant clustering + scenario synthesis. | 64 |
 |  | [`test_scenario_traversal.py`](test_scenario_traversal.py) | Offline simulation of jUCMNav's scenario traversal. | 56 |
-| | _Scenarios (synthesis, simulation, coverage) subtotal_ | | **167** |
+| | _Scenarios (synthesis, simulation, coverage) subtotal_ | | **174** |
 | **Model families & comparison** | [`test_compare_notes.py`](test_compare_notes.py) | What the Compare view says beside its figures (#263): a side with few cases is named with its number, and durations with their clock. | 7 |
 |  | [`test_family.py`](test_family.py) | Tests for attribute-based model families. | 53 |
 |  | [`test_family_id.py`](test_family_id.py) | One identity for a mined family (#337). | 23 |
@@ -163,6 +164,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_sessions_codegen.py`](test_sessions_codegen.py) | Tests for the Python code exporter (``web/sessions/codegen.py``). | 78 |
 |  | [`test_sessions_registry.py`](test_sessions_registry.py) | Tests for the Session Parameter Registry (``web/sessions/registry.py``). | 17 |
 | | _Projects: save, share, resume, export subtotal_ | | **139** |
+| **MCP server** | [`test_mcp_server.py`](test_mcp_server.py) | The MCP server (#164, ``docs/mcp_server.md``): its tools through the SDK's client, in process and over standard input and output, its folders, and what its answers and files must never contain. | 17 |
 | **Privacy & hosting** | [`test_accessibility.py`](test_accessibility.py) | Accessibility changes that followed the audit (docs/accessibility.md). | 34 |
 |  | [`test_export_check.py`](test_export_check.py) | The export check (#264): what a log about to be shared would show its recipient, and what in it could still point to a person. | 22 |
 |  | [`test_hosted_privacy.py`](test_hosted_privacy.py) | What a shared deployment does with an uploaded log. | 23 |
@@ -207,10 +209,10 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 | **Parity corpus & benchmark (opt-in / tooling)** | [`test_benchmark_tool.py`](test_benchmark_tool.py) | tools/benchmark.py (#266): its synthetic logs have the shapes they claim, its comparison with a baseline reads right, and one tiny run goes from the log to the bundle. | 7 |
 |  | [`test_parity.py`](test_parity.py) | The parity corpus (#265): each tiny project computed three ways — the V7 app, the bundle it saves reopened in a fresh app, and the Python pipeline it exports — must give the same filtered log, the same model and the same dashboard figures. | 141 |
 | | _Parity corpus & benchmark (opt-in / tooling) subtotal_ | | **148** |
-| **Browser journeys (opt-in)** | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 24 |
+| **Browser journeys (opt-in)** | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 25 |
 |  | [`browser/test_journeys_safari.py`](browser/test_journeys_safari.py) | The browser journeys in the real Safari (macOS), through Selenium and ``safaridriver``. | 2 |
 |  | [`browser/test_tutorial_missions_playwright.py`](browser/test_tutorial_missions_playwright.py) | Every mission and case file of the tutorial, played in a browser (#302). | 26 |
-| | _Browser journeys (opt-in) subtotal_ | | **52** |
+| | _Browser journeys (opt-in) subtotal_ | | **53** |
 | **Guards: code shape, docs, release** | [`test_app_size.py`](test_app_size.py) | Guards on the size and shape of the web app's code (#311, part of #305). | 14 |
 |  | [`test_architecture_layers.py`](test_architecture_layers.py) | The package's layering stays what ``docs/architecture/index.html`` says it is. | 2 |
 |  | [`test_docs_pages.py`](test_docs_pages.py) | The two generated overviews in ``docs/`` are well formed and up to date. | 3 |
@@ -218,8 +220,10 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_release_consistency.py`](test_release_consistency.py) | Drift guards for the things a release has to keep true. | 11 |
 |  | [`test_workflows.py`](test_workflows.py) | The CI workflows name every action by commit (#270). | 1 |
 | | _Guards: code shape, docs, release subtotal_ | | **32** |
-| **Other** | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 2 |
-| | **Total** | | **3427** |
+| **Other** | [`test_v7_session_scope.py`](test_v7_session_scope.py) | Codex's review of #357 (2026-12-16): what a session keeps must follow the log and the mapping it was made on. | 5 |
+|  | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 3 |
+| | _Other subtotal_ | | **8** |
+| | **Total** | | **3459** |
 
 [`docs/metrics.md`](../docs/metrics.md) holds the metric definitions the validation tests enforce.
 

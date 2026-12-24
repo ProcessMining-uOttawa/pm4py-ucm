@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A first MCP server for AI assistants** (#164, stage 1): the command
+  `pm4py-ucm-mcp --workdir FOLDER`, with the extra `[mcp]` and Python 3.11 or
+  later. Four tools: open an XES log, find its scenarios, compare two (cases,
+  median durations, the activities only one performs) and export the `.jucm`
+  with a manifest. It reads and writes only in the folders named when it
+  starts, never replaces a file, and returns no case ID and no person's name.
+  See `docs/mcp_server.md`.
+- **Scenarios that name no case.** `discover_scenarios(...,
+  describe_case_ids=False)` leaves the case IDs out of the scenarios'
+  descriptions, and so out of the `.jucm`. The default still lists up to ten
+  per scenario.
+- **`pm4py_ucm.algo.scenario_evidence`**: two scenarios of a model compared,
+  with cases, durations and steps kept apart and each count beside what it is
+  a share of.
+
+### Changed
+
+- **The project document is in the library**, as `pm4py_ucm.project` (schema,
+  migrations, XES reading). The web app uses it from there; `sessions.schema`
+  and `sessions.migrate` still work, and project files do not change.
+
 ### Fixed
 
 - **`case_durations(..., calendar={})` raised** (or `calendar=""`): an

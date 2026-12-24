@@ -108,6 +108,7 @@ AREAS: dict[str, list[str]] = {
         "test_scenario_synthesis.py",
         "test_scenario_traversal.py",
         "test_scenario_coverage.py",
+        "test_scenario_evidence.py",
         "test_plain_conditions.py",
     ],
     "Model families & comparison": [
@@ -142,6 +143,9 @@ AREAS: dict[str, list[str]] = {
         "test_registry_binding.py",
         "test_session_param_drift.py",
         "test_sessions_codegen.py",
+    ],
+    "MCP server": [
+        "test_mcp_server.py",
     ],
     "Privacy & hosting": [
         "test_privacy.py",

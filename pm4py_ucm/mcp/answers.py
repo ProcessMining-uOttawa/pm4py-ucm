@@ -1,0 +1,121 @@
+"""What the tools return: the output schema an assistant sees.
+
+Figures carry their unit in their name, and a share names what it is a
+share of. No field holds a case id or a performer's name.
+"""
+from __future__ import annotations
+
+from typing import List, Optional
+
+from pydantic import BaseModel, Field
+
+
+class LogAnswer(BaseModel):
+    project: str = Field(description="Handle to pass to the other tools.")
+    log: str = Field(description="File name of the log.")
+    events: int
+    cases: int
+    activities: int = Field(description="Distinct activities.")
+    distinct_sequences: int = Field(
+        description="Distinct activity sequences, before concurrent orders "
+                    "are grouped into scenarios.")
+    mining_may_be_slow: bool
+    mining_note: str
+    closed_projects: List[str] = Field(
+        default_factory=list,
+        description="Older projects closed to make room; their handles no "
+                    "longer work.")
+
+
+class CaseCounts(BaseModel):
+    """Where the log's cases went."""
+
+    eligible: int = Field(description="Cases of the log that was mined.")
+    assigned: int = Field(description="Cases one of the scenarios stands for.")
+    unassigned: int = Field(
+        description="Cases the model does not fit: in no scenario.")
+    undetermined: int = Field(
+        description="Of the unassigned, those not judged because their "
+                    "replay ran out of budget.")
+    in_scenarios_not_shown: int = Field(
+        description="Assigned cases of the scenarios left out of the list.")
+
+
+class Duration(BaseModel):
+    """Case duration: earliest start to latest completion, wall clock."""
+
+    median_seconds: Optional[float] = Field(
+        description="Median over the measured cases; null if unavailable, "
+                    "which is not zero.")
+    measured_cases: int = Field(
+        description="Cases with readable times, that the median is over.")
+
+
+class Scenario(BaseModel):
+    name: str
+    cases: int
+    share_of_eligible_cases: float = Field(description="Between 0 and 1.")
+    duration: Duration
+    distinct_sequences: int = Field(
+        description="Observed activity orders this scenario groups.")
+    path: str = Field(
+        description="Its steps: -> is order, || is concurrency, [ ] a "
+                    "choice taken ([tau]: the choice to do nothing), ^ how "
+                    "often a loop ran. Shortened if long.")
+
+
+class ScenariosAnswer(BaseModel):
+    result: str = Field(
+        description="Handle of this result, for compare_scenarios and "
+                    "export_files. Scenario names hold within it only.")
+    project: str
+    revision: int
+    noise_threshold: float
+    max_loop_iterations: int
+    cases: CaseCounts
+    scenario_count: int
+    scenarios: List[Scenario] = Field(description="Most frequent first.")
+
+
+class ComparedScenario(BaseModel):
+    name: str
+    cases: int
+    share_of_eligible_cases: float = Field(description="Between 0 and 1.")
+    duration: Duration
+
+
+class StepAnswer(BaseModel):
+    activity: str
+    element_id: int = Field(description="Its id in the exported .jucm.")
+    also_elsewhere_in_other: bool = Field(
+        description="The other scenario performs this activity too, at "
+                    "another place of the model.")
+
+
+class ComparisonAnswer(BaseModel):
+    result: str = Field(description="Handle of this comparison, for "
+                                    "export_files.")
+    scenarios_result: str
+    a: ComparedScenario
+    b: ComparedScenario
+    b_minus_a_median_seconds: Optional[float] = Field(
+        description="Positive when B's median is longer. Null if either is "
+                    "unavailable.")
+    steps_only_in_a: List[StepAnswer]
+    steps_only_in_b: List[StepAnswer]
+    steps_not_shown: int
+    shared_step_count: int
+    eligible_cases: int
+    traversal_problems: List[str]
+    caution: str
+
+
+class ExportAnswer(BaseModel):
+    result: str
+    folder: str
+    files: List[str]
+    current: bool = Field(
+        description="False when the project's settings changed since this "
+                    "result, or the project was closed: the files still hold "
+                    "this result.")
+    note: str

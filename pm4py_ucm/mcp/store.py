@@ -1,0 +1,181 @@
+"""Open projects, and the results computed from them.
+
+MCP has no session, so a tool returns a handle and later calls pass it back.
+A **project** says how to compute (a log and its settings,
+:class:`pm4py_ucm.project.schema.ProjectDoc`) and changes; each change is a
+new revision. A **result** says what was computed, from which revision, and
+never changes: an export made from it holds what the assistant described,
+whatever happened to the project since.
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import threading
+import uuid
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Mapping, Optional
+
+from ..project.schema import LogRef, ProjectDoc
+
+#: Results kept in memory; the least recently used go first.
+MAX_RESULTS = 20
+#: Logs kept in memory, likewise.
+MAX_PROJECTS = 5
+
+#: The settings the server computes with and their defaults: those of the
+#: web app (``web/sessions/registry.py``), under the same names, so a project
+#: means the same thing in both.
+DEFAULT_SETTINGS: Dict[str, Any] = {
+    "noise_threshold": 0.2,
+    "decomposition": "off",
+    "resource_attribute": "org:role",
+    "min_support": 0.0,
+    "scenario_strategy": "variant",
+    "scenario_group_name": "MinedScenarios",
+    "scenario_max_loop_iterations": 2,
+}
+
+
+class NotFound(KeyError):
+    """A handle that names nothing here; the message says what to do."""
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+@dataclass
+class Project:
+    id: str
+    doc: ProjectDoc
+    log: Any                    # the event log, a DataFrame
+    profile: Any                # complexity.LogProfile
+    sha256: str                 # of the file, whole (LogRef keeps a prefix)
+    revision: int = 1
+
+    def update(self, changes: Mapping[str, Any]) -> bool:
+        """Change settings; a new revision if any value differs."""
+        unknown = set(changes) - set(DEFAULT_SETTINGS)
+        if unknown:
+            raise KeyError(f"not settings of the server: {sorted(unknown)}")
+        config = {**self.doc.config, **changes}
+        if config == self.doc.config:
+            return False
+        self.doc.config = config
+        self.revision += 1
+        return True
+
+
+@dataclass(frozen=True)
+class ModelData:
+    """What one scenario synthesis produced, shared by the results built on
+    it (a comparison keeps it alive after the synthesis is evicted)."""
+
+    ucm: Any
+    clustering: Any
+    traversals: Mapping[str, Any]
+    durations: Mapping[str, Any]
+    #: The ``.jucm``, written when the model was mined.
+    jucm: bytes
+
+
+@dataclass(frozen=True)
+class Result:
+    id: str
+    kind: str                           # "scenarios" | "comparison"
+    project_id: str
+    revision: int
+    log: LogRef
+    log_sha256: str
+    settings: Mapping[str, Any]
+    versions: Mapping[str, str]
+    model: ModelData
+    #: What was asked, beyond the settings (the pair compared).
+    arguments: Mapping[str, Any] = field(default_factory=dict)
+    #: The comparison, for the manifest.
+    summary: Optional[Mapping[str, Any]] = None
+
+
+def _title(log_name: str) -> str:
+    stem = re.split(r"\.(?:xes|zip|gz)\b", log_name, flags=re.I)[0]
+    return re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")[:24] or "log"
+
+
+class Store:
+    """Thread-safe: the SDK runs each tool in a worker thread."""
+
+    def __init__(self, max_projects: int = MAX_PROJECTS,
+                 max_results: int = MAX_RESULTS) -> None:
+        self._projects: "OrderedDict[str, Project]" = OrderedDict()
+        self._results: "OrderedDict[str, Result]" = OrderedDict()
+        self._lock = threading.RLock()
+        self._max_projects, self._max_results = max_projects, max_results
+        #: Held by a tool while it computes: one computation at a time.
+        self.computing = threading.Lock()
+
+    # -- projects ---------------------------------------------------------
+    def find_log(self, sha256: str) -> Optional[Project]:
+        """The open project on the log with this hash, if any."""
+        with self._lock:
+            for p in self._projects.values():
+                if p.sha256 == sha256:
+                    self._projects.move_to_end(p.id)
+                    return p
+        return None
+
+    def add_project(self, name: str, kind: str, sha256: str, log, profile
+                    ) -> "tuple[Project, List[str]]":
+        """The new project, and the handles closed to make room for it."""
+        # The first 16 digits, as the web app writes and compares them.
+        ref = LogRef(source="upload", name=name, kind=kind,
+                     sha256=sha256[:16])
+        doc = ProjectDoc(log=ref, config=dict(DEFAULT_SETTINGS))
+        with self._lock:
+            pid = f"{_title(name)}-{uuid.uuid4().hex[:6]}"
+            project = Project(pid, doc, log, profile, sha256)
+            self._projects[pid] = project
+            closed = []
+            while len(self._projects) > self._max_projects:
+                closed.append(self._projects.popitem(last=False)[0])
+            return project, closed
+
+    def project(self, project_id: str) -> Project:
+        with self._lock:
+            try:
+                self._projects.move_to_end(project_id)
+                return self._projects[project_id]
+            except KeyError:
+                raise NotFound(
+                    f"No open project {project_id[:80]!r}. Open its log "
+                    f"with open_log and use the handle it returns.") from None
+
+    # -- results ----------------------------------------------------------
+    def add_result(self, **values) -> Result:
+        with self._lock:
+            result = Result(id=f"r-{uuid.uuid4().hex[:8]}", **values)
+            self._results[result.id] = result
+            while len(self._results) > self._max_results:
+                self._results.popitem(last=False)
+            return result
+
+    def result(self, result_id: str) -> Result:
+        with self._lock:
+            try:
+                self._results.move_to_end(result_id)
+                return self._results[result_id]
+            except KeyError:
+                raise NotFound(
+                    f"No result {result_id[:80]!r}: it never existed, the "
+                    f"server restarted, or newer results replaced it. "
+                    f"Compute it again with synthesize_scenarios.") from None
+
+    def revision_now(self, project_id: str) -> Optional[int]:
+        """The project's present revision; None once it is closed."""
+        with self._lock:
+            p = self._projects.get(project_id)
+            return p.revision if p else None
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()

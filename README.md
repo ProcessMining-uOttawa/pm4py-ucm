@@ -238,7 +238,9 @@ Install the `[pm4py]` extra unless you are only building or reading models
 by hand. The core package also installs `Pillow` (multi-map images),
 `scikit-learn` (the data-driven scenario conditions) and `holidays` (public
 holidays for the business calendar). Two more extras read other log
-formats: `[excel]` (`openpyxl`) and `[parquet]` (`pyarrow`).
+formats: `[excel]` (`openpyxl`) and `[parquet]` (`pyarrow`). `[mcp]` adds
+the [server for AI assistants](#use-from-an-ai-assistant-mcp), on Python 3.11
+or later.
 
 From a local checkout, the same extras work with an editable install:
 
@@ -1349,6 +1351,22 @@ shared; `export_check` says what a file with event data still contains
 that could identify someone. It is pseudonymisation, not anonymisation:
 see [`docs/privacy.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/privacy.md).
 
+## Use from an AI assistant (MCP)
+
+`pm4py-ucm-mcp` is a local [Model Context
+Protocol](https://modelcontextprotocol.io) server: your own assistant asks,
+the library computes. This first version opens an XES log, finds its
+scenarios, compares two of them and exports the `.jucm`:
+
+```bash
+pip install "pm4py-ucm[mcp]"      # Python 3.11 or later
+pm4py-ucm-mcp --workdir C:/Users/me/process-mining
+```
+
+The log stays on your machine, but what the tools answer goes to your
+assistant's model provider. The configuration, the tools and what they never
+return are in [`docs/mcp_server.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/mcp_server.md).
+
 ## Module layout
 
 The library, from `git ls-files` (package `__init__.py` files left out);
@@ -1368,7 +1386,18 @@ pm4py_ucm/
 │   ├── layout/layouter.py                 # built-in left-to-right swim-lane layout
 │   ├── layout/graphviz_layouter.py        # graphviz positions, matching the PNG
 │   └── util/                              # name_wrap.py (long names), component_colors.py
+├── project/                               # what an analysis is made from, shared by the web app and the server
+│   ├── schema.py                          # the project document (a log reference and settings)
+│   ├── migrate.py                         # older project files → the current version
+│   └── logs.py                            # XES logs from bytes (.xes, .xes.gz, .zip)
+├── mcp/                                   # the MCP server for AI assistants (extra [mcp])
+│   ├── cli.py                             # the pm4py-ucm-mcp command and its checks
+│   ├── server.py                          # the tools
+│   ├── answers.py                         # what each tool returns
+│   ├── store.py                           # open projects, and results that never change
+│   └── policy.py                          # the folders it may read and write
 ├── algo/
+│   ├── scenario_evidence.py               # two scenarios compared: cases, durations, steps
 │   ├── complexity.py                      # cost screening: how expensive discovery and replay will be
 │   ├── performance.py                     # frequency, time and cost metrics on activities and edges
 │   ├── traversal.py                       # replay-based traversal counts (how often the model is walked)
@@ -1743,7 +1772,7 @@ of jUCMNav 5.5 and later):
   - Metrics and dashboards — [`metrics.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md) (every metric's definition, the contract the validation suite enforces), [`dashboards.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/dashboards.md), [`dashboard_suggestions.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/dashboard_suggestions.md), [`handover_dashboard.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/handover_dashboard.md).
   - Models — [`model_families.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/model_families.md), [`infrequent_paths.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/infrequent_paths.md), [`bpmn_export.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/bpmn_export.md), [`scenario_simulation.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/scenario_simulation.md), [`miner_performance.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/miner_performance.md) (a dated measurement study, and the benchmark).
   - The web app — [`sessions.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/sessions.md), [`code_export.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/code_export.md), [`privacy.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/privacy.md), [`data_quality.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/data_quality.md), [`next_steps.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/next_steps.md), [`tutorial.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/tutorial.md), [`curriculum.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/curriculum.md) and [`curriculum_topics.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/curriculum_topics.md), [`session_keys.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/session_keys.md), [`deployment.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/deployment.md), [`accessibility.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/accessibility.md), [`browser_testing.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/browser_testing.md), [`maintaining.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/maintaining.md) (adding a mission, an exercise, a Next steps card or a tip; regenerating the screenshots).
-  - Proposals — [`ai_insights.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/ai_insights.md), [`goal_insights.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/goal_insights.md).
+  - Proposals — [`ai_insights.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/ai_insights.md), [`goal_insights.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/goal_insights.md), [`mcp_server.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/mcp_server.md) (partly built).
   - The [UCM class diagram](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/ucm_class_diagram.svg) of the Python object model.
 - **Overviews** — two generated pages: the
   [architecture](https://processmining-uottawa.github.io/pm4py-ucm/architecture/)

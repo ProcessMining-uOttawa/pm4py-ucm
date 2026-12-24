@@ -1,0 +1,167 @@
+"""The evidence behind "scenario B takes longer than scenario A".
+
+Joins what the scenario pipeline already computes into one comparison whose
+parts are kept apart, each with its own unit and denominator:
+
+* how many of the log's cases each scenario stands for
+  (:func:`case_assignment`);
+* how long those cases took (:func:`scenario_durations`, on
+  :func:`pm4py_ucm.util.timing.case_durations`);
+* which steps of the model only one of the two performs
+  (:func:`compare_scenarios`, on :func:`.scenario_coverage.compare`).
+
+A difference found here is not a cause: a scenario with an extra step can
+be the faster of the two.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Mapping, Optional, Sequence
+
+from ..objects.ucm.obj import UCM
+from ..util.timing import case_durations
+from . import scenario_coverage as _coverage
+
+#: Prefix of the responsibilities the scenario synthesis adds to count loop
+#: iterations: model plumbing, not steps of the process.
+TECHNICAL_PREFIX = "decrement_"
+
+
+@dataclass(frozen=True)
+class CaseAssignment:
+    """Where the log's cases went when they were grouped into scenarios."""
+
+    #: Cases of the log that was mined (after any filter).
+    eligible: int
+    #: Cases that one of the scenarios stands for.
+    assigned: int
+    #: Cases the model cannot replay, so no scenario stands for them.
+    unassigned: int
+    #: Of the unassigned, those whose replay ran out of budget: not judged,
+    #: rather than refuted.
+    undetermined: int
+
+
+@dataclass(frozen=True)
+class DurationSummary:
+    """How long the cases of one group took."""
+
+    cases: int
+    #: The cases with a readable duration: what the median is taken over.
+    measured: int
+    #: ``None`` when no case could be measured, which is not zero.
+    median_s: Optional[float]
+
+
+@dataclass(frozen=True)
+class Step:
+    """One activity at one place of the model."""
+
+    activity: str
+    #: The ``id`` of its element in the ``.jucm``.
+    element_id: int
+    #: The other scenario performs the same activity at another place.
+    elsewhere_in_other: bool = False
+
+
+@dataclass(frozen=True)
+class ScenarioComparison:
+    """Two scenarios of one model, A and B, compared."""
+
+    a: str
+    b: str
+    a_duration: DurationSummary
+    b_duration: DurationSummary
+    #: Median of B minus median of A, in seconds; ``None`` if either is.
+    b_minus_a_s: Optional[float]
+    a_only: List[Step] = field(default_factory=list)
+    b_only: List[Step] = field(default_factory=list)
+    both: List[Step] = field(default_factory=list)
+    #: What the traversal of either scenario stumbled on, in words.
+    problems: List[str] = field(default_factory=list)
+
+
+def case_assignment(clustering) -> CaseAssignment:
+    """The :class:`CaseAssignment` of a clustering result."""
+    unassigned = len(clustering.noise_case_ids)
+    return CaseAssignment(
+        eligible=int(clustering.total_cases),
+        assigned=sum(len(v.case_ids) for v in clustering.variants),
+        unassigned=unassigned,
+        undetermined=len(clustering.budget_exhausted_case_ids),
+    )
+
+
+def scenario_durations(groups: Mapping[str, Sequence[str]], log_df, *,
+                       case_id_col: str = "case:concept:name",
+                       calendar=None) -> Dict[str, DurationSummary]:
+    """How long the cases of each scenario took, start to end.
+
+    ``groups`` maps a scenario's name to its case ids
+    (:func:`pm4py_ucm.algo.cost.scenario_cases`). A case with no readable
+    duration counts in ``cases`` and not in ``measured``. With ``calendar``,
+    only its working time counts.
+    """
+    durations = case_durations(log_df, case_id_col, calendar=calendar)
+    by_case = {str(k): v for k, v in durations.items()}
+    import pandas as pd
+
+    out: Dict[str, DurationSummary] = {}
+    for name, ids in groups.items():
+        values = pd.Series([by_case.get(str(i)) for i in ids],
+                           dtype="float64").dropna()
+        out[str(name)] = DurationSummary(
+            cases=len(ids), measured=len(values),
+            median_s=float(values.median()) if len(values) else None)
+    return out
+
+
+def _steps(result, ucm: UCM) -> Dict[int, str]:
+    """``{element id: activity}`` of the steps ``result`` performed, in the
+    order it first reached them, without the loop counters' plumbing."""
+    elements = _coverage.model_elements(ucm)
+    visited = result.visited
+    out: Dict[int, str] = {}
+    for key in result.visits:
+        el = elements.get(key)
+        if key not in visited or not isinstance(el, UCM.RespRef):
+            continue
+        definition = el.resp_def
+        name = definition.name if definition is not None else el.name
+        # An activity of the log may be called "decrement_stock"; only the
+        # synthesis gives a responsibility an expression as well.
+        if (definition is not None and definition.expression
+                and name.startswith(TECHNICAL_PREFIX)):
+            continue
+        out[key[1]] = name
+    return out
+
+
+def compare_scenarios(ucm: UCM, result_a: Any, result_b: Any,
+                      durations: Mapping[str, DurationSummary],
+                      ) -> ScenarioComparison:
+    """Compare two scenarios of one model.
+
+    ``result_a`` and ``result_b`` are results of
+    :func:`pm4py_ucm.traverse_all` on ``ucm`` itself (another copy of the
+    model is refused, see :func:`.scenario_coverage.compare`);
+    ``durations`` comes from :func:`scenario_durations`.
+    """
+    # Refuses results of another model, which would read as a finding.
+    _coverage.compare(ucm, result_a, result_b)
+    steps_a, steps_b = _steps(result_a, ucm), _steps(result_b, ucm)
+    names_a, names_b = set(steps_a.values()), set(steps_b.values())
+    da, db = durations[result_a.scenario], durations[result_b.scenario]
+    delta = (None if da.median_s is None or db.median_s is None
+             else db.median_s - da.median_s)
+    return ScenarioComparison(
+        a=result_a.scenario, b=result_b.scenario,
+        a_duration=da, b_duration=db, b_minus_a_s=delta,
+        a_only=[Step(n, i, n in names_b) for i, n in steps_a.items()
+                if i not in steps_b],
+        b_only=[Step(n, i, n in names_a) for i, n in steps_b.items()
+                if i not in steps_a],
+        both=[Step(n, i) for i, n in steps_a.items() if i in steps_b],
+        problems=[f"{r.scenario}: {p.kind} at {p.node_type} {p.node_name}"
+                  for r in (result_a, result_b) for p in r.problems],
+    )

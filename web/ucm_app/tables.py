@@ -4,14 +4,14 @@ Moved verbatim from ``web/streamlit_app_v6.py`` (V7 groundwork, #196).
 """
 from __future__ import annotations
 
-import tempfile
-from pathlib import Path
 from typing import Dict
 
 import pandas as pd
 
 
 import pm4py
+
+from pm4py_ucm.project.logs import read_xes
 
 from ucm_app.constants import (
     _TABLE_KINDS,
@@ -300,11 +300,7 @@ def _read_log_for_scenarios(log_bytes: bytes, log_kind: str, csv_columns,
             df, case_col, activity_col, ts_col, role_col, resource_col,
             dayfirst, _csv_start_col(csv_columns))
 
-    xes_bytes = _plain_xes_bytes(log_bytes, log_kind)
-    with tempfile.TemporaryDirectory() as td:
-        xes_path = Path(td) / "log.xes"
-        xes_path.write_bytes(xes_bytes)
-        return pm4py.read_xes(str(xes_path))
+    return read_xes(log_bytes, log_kind)
 
 
 # Imports from sibling modules that import this one back: placed after
@@ -312,6 +308,5 @@ def _read_log_for_scenarios(log_bytes: bytes, log_kind: str, csv_columns,
 from ucm_app.logio import (
     _csv_sheet,
     _csv_start_col,
-    _plain_xes_bytes,
     _read_table_bytes,
 )
