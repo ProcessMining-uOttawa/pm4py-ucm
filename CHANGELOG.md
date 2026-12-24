@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kept. Large models are decomposed, as in the web app.
   See `docs/mcp_server.md`.
 - **Two scenarios compared, on one page** (#164, stage 1.5). A self-contained
-  SVG in BPMN for someone who has no modelling tool: cases, medians, where the
+  BPMN-style SVG for someone who has no modelling tool: cases, medians, where the
   two differ, the maps with the differences marked by colour, line and words,
   and the cases left out. `export_files` of the MCP server writes it with
   `files=["svg"]`; in Python it is

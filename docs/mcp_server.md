@@ -262,8 +262,11 @@ agree. The picture needs a comparison; for another result, the error says to
 call `compare_scenarios`. The answer gives the path of the file, never its
 markup.
 
-It is one self-contained SVG file, in BPMN, that must be understood without
-the conversation:
+It is one self-contained SVG file, in the style of BPMN, that must be
+understood without the conversation. It is a picture: someone who has to edit
+or exchange a BPMN model needs the BPMN 2.0 export, which comes with the first
+release.
+
 
 | Part | Content |
 |---|---|
@@ -302,7 +305,9 @@ first and lacked four things:
 at most 40 steps a side; the picture marks every one, and the manifest lists
 them all, map by map (`differences_by_map`). Steps are counted apart from
 paths: a map where only the path differs says so. If a run was incomplete, its
-consequences are marked *only A?* and a warning explains it.
+consequences are marked *only A?*, its repetitions *or more*, and a warning
+explains it. An activity that the other scenario performs at another place is
+marked *only A, at this place*, so that nobody reads that it is skipped.
 
 **Graphviz is needed** for this file only. `open_log` says whether it is
 there. Without it, the comparison and the `.jucm` still work, and the error

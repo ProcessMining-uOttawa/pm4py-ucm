@@ -413,6 +413,11 @@ def test_the_picture_agrees_with_the_answer_and_the_manifest(
         | {(s["activity"], "only_in_b") for s in cmp["steps_only_in_b"]})
     for activity, _kind in marked:
         assert activity in svg
+    exclusive = [s for m in manifest["differences_by_map"]
+                 for s in m["steps"] if s["difference"].startswith("only")]
+    assert exclusive and all(
+        s["also_elsewhere_in_other"] is False for s in exclusive)
+    assert cmp["a"]["weak_evidence"] and cmp["b"]["weak_evidence"]
 
 
 @needs_sdk

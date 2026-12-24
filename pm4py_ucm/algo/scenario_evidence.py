@@ -45,6 +45,10 @@ class CaseAssignment:
     undetermined: int
 
 
+#: A median over fewer measured cases is weak evidence.
+FEW_CASES = 10
+
+
 @dataclass(frozen=True)
 class DurationSummary:
     """How long the cases of one group took."""
@@ -54,6 +58,18 @@ class DurationSummary:
     measured: int
     #: ``None`` when no case could be measured, which is not zero.
     median_s: Optional[float]
+
+    @property
+    def weakness(self) -> str:
+        """Why the median is weak evidence, in a few words; empty if it is
+        not. The one rule for every answer and picture that quotes it."""
+        if not self.measured:
+            return "no case with times"
+        if self.measured < FEW_CASES:
+            return "few cases"
+        if 2 * self.measured < self.cases:
+            return "under half of the cases"
+        return ""
 
 
 @dataclass(frozen=True)

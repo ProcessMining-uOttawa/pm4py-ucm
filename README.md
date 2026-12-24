@@ -1356,8 +1356,8 @@ see [`docs/privacy.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/
 Protocol](https://modelcontextprotocol.io) server: your own assistant asks,
 the library computes. It is **experimental**: its tools and answers may still
 change. This first version opens an XES log, finds and
-lists its scenarios, compares two of them, and exports the `.jucm` or a BPMN
-picture of the comparison that opens in any browser:
+lists its scenarios, compares two of them, and exports the `.jucm` or a
+BPMN-style picture of the comparison that opens in any browser:
 
 ```bash
 python -m pip install ".[mcp]"      # from a checkout: in no release yet

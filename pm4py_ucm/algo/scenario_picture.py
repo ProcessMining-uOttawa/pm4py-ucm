@@ -2,8 +2,8 @@
 
 :func:`comparison_svg` writes a self-contained SVG for someone who has
 neither the model, nor a modelling tool, nor the conversation that led to it:
-the question, the cases and durations of both scenarios, the process in BPMN
-with the differences marked, and what the picture leaves out.
+the question, the cases and durations of both scenarios, the process drawn in
+the style of BPMN with the differences marked, and what the picture leaves out.
 
 A decomposed model is drawn map by map. The root map comes first, then the
 maps where the scenarios differ, then the others, smaller. Every map has a
@@ -47,8 +47,6 @@ BOTH = "#3d4a5c"
 LANE_FILL, LANE_LINE = "#f4f5f7", "#a7afba"
 ALERT, ALERT_FILL = "#7a3e00", "#fff4e0"
 
-#: Fewer measured cases than this, and the picture calls a median weak.
-FEW_CASES = 10
 #: The longest label drawn in full; the picture says when it cuts one.
 MAX_LABEL = 80
 
@@ -63,6 +61,10 @@ def format_duration(seconds: Optional[float]) -> str:
     if seconds is None:
         return "not available"
     size = abs(seconds)
+    if 0 < size < 0.001:
+        return "less than 1 millisecond"
+    if 0 < size < 1:
+        return f"{seconds * 1000:,.0f} milliseconds"
     for unit, length, least in (("days", 86400.0, 48 * 3600.0),
                                 ("hours", 3600.0, 2 * 3600.0),
                                 ("minutes", 60.0, 120.0)):
@@ -88,8 +90,13 @@ def _clip(text: Any, limit: int = MAX_LABEL) -> str:
     return text if len(text) <= limit else text[:limit - 1] + "\u2026"
 
 
-def _names(items: Sequence[Any], limit: int = 12) -> str:
-    said = ", ".join(_clip(s.activity) for s in items[:limit])
+def _names(items: Sequence[Any], other: str, limit: int = 12) -> str:
+    """Steps only one scenario performs. An activity that the ``other`` one
+    performs at another place is not presented as missing from it."""
+    said = ", ".join(
+        _clip(s.activity) + (f" (at this place; {other} performs it elsewhere)"
+                             if s.elsewhere_in_other else "")
+        for s in items[:limit])
     more = len(items) - limit
     return said + (f" and {more} more" if more > 0 else "")
 
@@ -162,9 +169,14 @@ class _Marks:
                 "a" if key in got.a_only else "b" if key in got.b_only
                 else "both" if key in got.both else "neither")
         self.repeated = {s.element_id: s for s in comparison.repeated}
+        self.elsewhere = {s.element_id for s in
+                          [*comparison.a_only, *comparison.b_only]
+                          if s.elsewhere_in_other}
         #: A run that met a problem may have missed what the other did.
         self.unsure = {"a": bool(result_b.problems),
                        "b": bool(result_a.problems)}
+        #: And its repetitions are then a minimum.
+        self.least = {"a": self.unsure["b"], "b": self.unsure["a"]}
         self.ucm, self.maps = ucm, maps
         self.cut = False
 
@@ -203,12 +215,20 @@ class _Marks:
                 "color": line["color"], "penwidth": line["penwidth"],
                 "style": "rounded,filled" + pattern}
 
+    def visits(self, step: Any) -> str:
+        return ", ".join(
+            f"{letter} \u00d7{n}" + (" or more" if self.least[who] else "")
+            for letter, who, n in (("A", "a", step.visits_a),
+                                   ("B", "b", step.visits_b)))
+
     def _note(self, node: Any, who: str) -> List[str]:
         """The words under a box's name."""
         note = []
         if who in ("a", "b"):
             doubt = "?" if self.unsure[who] else ""
-            note.append(f"only {who.upper()}{doubt}")
+            here = (", at this place" if isinstance(node, UCM.RespRef)
+                    and node.id in self.elsewhere else "")
+            note.append(f"only {who.upper()}{doubt}{here}")
         if isinstance(node, UCM.Stub):
             inside = _evidence.child_maps(self.ucm, node)
             if inside:
@@ -223,7 +243,7 @@ class _Marks:
                     note.append("paths differ inside")
         elif who == "both" and node.id in self.repeated:
             step = self.repeated[node.id]
-            note.append(f"A \u00d7{step.visits_a}, B \u00d7{step.visits_b}")
+            note.append(self.visits(step))
         return note
 
 
@@ -325,13 +345,14 @@ def _side(page: _Page, x: float, width: float, letter: str, name: str,
     median = format_duration(summary.median_s)
     page.text(x + 54, page.y + 60,
               f"{_plural(summary.cases, 'case')}, "
-              f"{_share(summary.cases, eligible)} of the log")
+              f"{_share(summary.cases, eligible)} of the log "
+              f"(route {rank} of {of} by number of cases)")
     page.text(x + 54, page.y + 82, f"Median duration: {median}", 15, INK, True)
-    weak = ("" if summary.measured >= FEW_CASES or not summary.measured
-            else ": few cases, weak evidence")
+    weak = (f" ({summary.weakness}: weak evidence)"
+            if summary.measured and summary.weakness else "")
     page.text(x + 54, page.y + 102,
-              f"over {_plural(summary.measured, 'case')} with times{weak}. "
-              f"Route {rank} of {of} by number of cases", 13, SOFT)
+              f"over {_plural(summary.measured, 'case')} with times{weak}",
+              13, SOFT)
 
 
 def _verdict(delta: Optional[float]) -> str:
@@ -339,7 +360,7 @@ def _verdict(delta: Optional[float]) -> str:
         return ("The durations cannot be compared: at least one scenario has "
                 "no case with times.")
     if delta == 0:
-        return "Both took the same time: their medians are equal."
+        return "The medians are equal."
     longer, other = ("B", "A") if delta > 0 else ("A", "B")
     days = (f" ({abs(delta) / 86400:.1f} days)"
             if 86400 <= abs(delta) < 48 * 3600 else "")
@@ -373,17 +394,17 @@ def _map_title(m: Any) -> str:
     return f"Map {m.index + 1}. {title}"
 
 
-def _map_says(m: Any, unsure: Mapping[str, bool]) -> List[str]:
+def _map_says(m: Any, marks: _Marks) -> List[str]:
     """The differences of a map, in words."""
     parts = []
-    for letter, items in (("A", m.a_only), ("B", m.b_only)):
+    for letter, other, items in (("A", "B", m.a_only), ("B", "A", m.b_only)):
         if items:
             doubt = (" (uncertain, see the warning)"
-                     if unsure[letter.lower()] else "")
-            parts.append(f"Only in {letter}{doubt}: {_names(items)}.")
+                     if marks.unsure[letter.lower()] else "")
+            parts.append(f"Only in {letter}{doubt}: {_names(items, other)}.")
     if m.repeated:
         parts.append("Repeated differently: " + ", ".join(
-            f"{_clip(s.activity)} (A \u00d7{s.visits_a}, B \u00d7{s.visits_b})"
+            f"{_clip(s.activity)} ({marks.visits(s)})"
             for s in m.repeated[:12])
             + (f" and {len(m.repeated) - 12} more" if len(m.repeated) > 12
                else "") + ".")
@@ -439,8 +460,11 @@ def comparison_svg(ucm: UCM, result_a: Any, result_b: Any,
     stated. ``reference`` is printed as given: something that names no one.
 
     Nothing is mined or run again. Needs the Graphviz ``dot`` program;
-    raises ``graphviz.ExecutableNotFound`` without it.
+    raises ``graphviz.ExecutableNotFound`` without it, and ``ValueError`` if
+    the two are the same scenario.
     """
+    if result_a.scenario == result_b.scenario:
+        raise ValueError("Choose two different scenarios.")
     cmp = _evidence.compare_scenarios(ucm, result_a, result_b, durations)
     maps = _evidence.differences_by_map(ucm, cmp, result_a, result_b)
     marks = _Marks(ucm, result_a, result_b, cmp, maps)
@@ -473,7 +497,8 @@ def comparison_svg(ucm: UCM, result_a: Any, result_b: Any,
                    "shown to be the reason for the difference in time.",
                    14, SOFT)
     doubts = [f"The run of scenario {letter} on the model was incomplete. "
-              f"What is marked \u201conly {other}?\u201d may belong to {letter} too."
+              f"What is marked \u201conly {other}?\u201d may belong to {letter} too, "
+              f"and {letter} may repeat steps more than shown."
               for letter, other, r in (("A", "B", result_a),
                                        ("B", "A", result_b)) if r.problems]
     if doubts:
@@ -491,7 +516,7 @@ def comparison_svg(ucm: UCM, result_a: Any, result_b: Any,
     page.heading("Where they differ")
     said: List[str] = []
     for m in shown:
-        words = _map_says(m, marks.unsure)
+        words = _map_says(m, marks)
         if words or m.index == 0:
             line = f"{_map_title(m)}: " + (" ".join(words)
                                           or "no difference.")
@@ -549,12 +574,16 @@ def comparison_svg(ucm: UCM, result_a: Any, result_b: Any,
         page.paragraph("\u2022 " + note, 14)
     page.y += 28
 
+    weak = [f"The median of {letter} is weak evidence: {d.weakness} "
+            f"({d.measured:,} measured of {d.cases:,})."
+            for letter, d in (("A", cmp.a_duration), ("B", cmp.b_duration))
+            if d.weakness]
     described = " ".join(
         [f"Scenario A, {cmp.a}: {_plural(cmp.a_duration.cases, 'case')}, "
          f"median {format_duration(cmp.a_duration.median_s)}. "
          f"Scenario B, {cmp.b}: {_plural(cmp.b_duration.cases, 'case')}, "
          f"median {format_duration(cmp.b_duration.median_s)}.", verdict,
-         *doubts, *said,
+         *weak, *doubts, *said,
          f"{assignment.unassigned:,} of {assignment.eligible:,} cases are in "
          "no scenario."])
     return "\n".join([

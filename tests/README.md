@@ -1,6 +1,6 @@
 # Test suite
 
-**3661 tests** in **144 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
+**3673 tests** in **144 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
 
 ## Running it
 
@@ -132,13 +132,13 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_quick_reductions.py`](test_quick_reductions.py) | V6's one-click reductions record what they selected, and hold. | 12 |
 |  | [`test_replay_budget.py`](test_replay_budget.py) | Tests for telling a truncated replay apart from a trace that cannot fit. | 7 |
 | | _Cost screening & log reduction subtotal_ | | **38** |
-| **Scenarios (synthesis, simulation, coverage)** | [`test_comparison_picture.py`](test_comparison_picture.py) | The comparison of two scenarios as one page (``algo. | 22 |
+| **Scenarios (synthesis, simulation, coverage)** | [`test_comparison_picture.py`](test_comparison_picture.py) | The comparison of two scenarios as one page (``algo. | 34 |
 |  | [`test_plain_conditions.py`](test_plain_conditions.py) | The mined OR-fork conditions in plain language (issue #351). | 18 |
 |  | [`test_scenario_coverage.py`](test_scenario_coverage.py) | Coverage over a set of scenarios, and the A/B comparison. | 29 |
 |  | [`test_scenario_evidence.py`](test_scenario_evidence.py) | What a comparison of two scenarios rests on (``algo.scenario_evidence``), on logs small enough to know the answers, and scenario descriptions that name no case. | 13 |
 |  | [`test_scenario_synthesis.py`](test_scenario_synthesis.py) | End-to-end smoke tests for variant clustering + scenario synthesis. | 64 |
 |  | [`test_scenario_traversal.py`](test_scenario_traversal.py) | Offline simulation of jUCMNav's scenario traversal. | 56 |
-| | _Scenarios (synthesis, simulation, coverage) subtotal_ | | **202** |
+| | _Scenarios (synthesis, simulation, coverage) subtotal_ | | **214** |
 | **Model families & comparison** | [`test_compare_notes.py`](test_compare_notes.py) | What the Compare view says beside its figures (#263): a side with few cases is named with its number, and durations with their clock. | 7 |
 |  | [`test_family.py`](test_family.py) | Tests for attribute-based model families. | 53 |
 |  | [`test_family_id.py`](test_family_id.py) | One identity for a mined family (#337). | 23 |
@@ -235,7 +235,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 3 |
 |  | [`test_web_miner_choice.py`](test_web_miner_choice.py) | How the web app chooses its inductive miner (``ucm_app/miner_choice.py``). | 17 |
 | | _Other subtotal_ | | **121** |
-| | **Total** | | **3661** |
+| | **Total** | | **3673** |
 
 [`docs/metrics.md`](../docs/metrics.md) holds the metric definitions the validation tests enforce.
 

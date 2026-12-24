@@ -184,7 +184,13 @@ def test_the_same_name_in_two_places_is_marked_where_it_differs():
     (m,) = by_map(case)
     assert [s.activity for s in m.a_only] == ["Review", "Sign"]
     assert m.a_only[0].elsewhere_in_other
-    assert len(re.findall(r">only A<", draw(case))) == 2
+    for reverse, who, other in ((False, "A", "B"), (True, "B", "A")):
+        svg = draw(case, reverse=reverse)
+        qualified = f"Review (at this place; {other} performs it elsewhere)"
+        assert f"Only in {who}: {qualified}, Sign." in words(svg)
+        assert qualified in ET.fromstring(svg).findtext(SVG + "desc")
+        assert len(re.findall(f">only {who}, at this place<", svg)) == 1
+        assert len(re.findall(f">only {who}<", svg)) == 1
 
 
 @needs_dot
@@ -196,6 +202,18 @@ def test_an_incomplete_run_makes_the_marks_uncertain():
     assert "only A?" in said and "only B?" not in said
     assert "The run of scenario B on the model was incomplete" in said
     assert "Only in A (uncertain, see the warning)" in said
+
+
+@needs_dot
+def test_an_incomplete_run_gives_the_fewest_repetitions():
+    from pm4py_ucm.algo.scenario_traversal import TraversalProblem
+    ucm, a, b, durations = compared(STOCK, ONCE, THRICE)
+    a.problems.append(TraversalProblem("blocked", a.scenario))
+    svg = draw((ucm, a, b, durations))
+    assert "A \u00d71 or more, B \u00d72" in words(svg).replace(
+        " | ", " ")
+    assert "A may repeat steps more than shown" in words(svg).replace(
+        " | ", " ")
 
 
 # ---- The figures -----------------------------------------------------------
@@ -220,12 +238,49 @@ def test_missing_and_scarce_times_are_said():
     said = words(draw((ucm, a, b, {
         a.scenario: DurationSummary(8, 8, 60.0),
         b.scenario: DurationSummary(5, 0, None)})))
-    assert "few cases, weak evidence" in said
+    assert "over 8 cases with times (few cases: weak evidence)" in said
     assert "Median duration: not available" in said
     assert "cannot be compared" in said and " 0 seconds" not in said
 
 
+@needs_dot
+def test_a_median_over_a_minority_of_the_cases_is_weak():
+    ucm, a, b, _d = compared(DEEP, PAID, REFUSED)
+    case = (ucm, a, b, {a.scenario: DurationSummary(100, 12, 60.1),
+                        b.scenario: DurationSummary(20, 20, 60.3)})
+    for reverse, who in ((False, "A"), (True, "B")):
+        svg = draw(case, reverse, CaseAssignment(120, 120, 0, 0))
+        assert words(svg).count("under half of the cases: weak") == 1
+        said = ET.fromstring(svg).findtext(SVG + "desc")
+        assert (f"The median of {who} is weak evidence: under half of the "
+                "cases (12 measured of 100)") in said
+        # Medians that round to the same second: the gap is not "0 seconds".
+        assert "median is 200 milliseconds above" in words(svg)
+
+
+@pytest.mark.parametrize("measured, cases, weak", [
+    (0, 5, True), (9, 9, True), (10, 10, False), (10, 20, False),
+    (10, 21, True), (12, 100, True)])
+def test_one_rule_says_what_weak_evidence_is(measured, cases, weak):
+    assert bool(DurationSummary(cases, measured, 1.0).weakness) is weak
+
+
+@needs_dot
+def test_equal_medians_are_only_that():
+    ucm, a, b, _d = compared(DEEP, PAID, REFUSED)
+    same = DurationSummary(20, 20, 60.0)
+    assert "The medians are equal." in words(draw(
+        (ucm, a, b, {a.scenario: same, b.scenario: same})))
+
+
+def test_a_scenario_is_not_compared_with_itself():
+    ucm, a, _b, durations = compared(DEEP, PAID, REFUSED)
+    with pytest.raises(ValueError, match="two different"):
+        draw((ucm, a, a, durations))
+
+
 @pytest.mark.parametrize("seconds, said", [
+    (0.2, "200 milliseconds"), (0.0004, "less than 1 millisecond"),
     (None, "not available"), (0, "0 seconds"), (90, "90 seconds"),
     (240, "4.0 minutes"), (69624, "19.3 hours"), (1301707, "15.1 days")])
 def test_durations_in_words(seconds, said):

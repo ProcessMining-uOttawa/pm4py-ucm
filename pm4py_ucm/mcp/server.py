@@ -34,13 +34,16 @@ scenarios (Use Case Maps, which open in jUCMNav).
 Start with open_log, then synthesize_scenarios, then compare_scenarios on two \
 of the scenarios it returns; export_files writes files for other people. For \
 a process owner, or anyone without a modelling tool, export files ["svg"]: a \
-BPMN picture of the comparison that opens in a browser.
+BPMN-style picture of the comparison that opens in a browser. It cannot be \
+edited in a BPMN tool.
 
 - Quote figures from the answers with their unit and what they are a share \
 of. Do not compute new ones from them.
 - Say how many cases are in no scenario when you present a comparison.
 - synthesize_scenarios shows the most frequent scenarios only. For the \
 slowest or the fastest, use list_scenarios, and say when the evidence is weak.
+- A step listed for one scenario only, with also_elsewhere_in_other, is \
+performed by the other too, at another place: do not say it is skipped.
 - A difference between two scenarios is not a cause. Do not present an extra \
 step as the reason for a delay, or turn a median difference into savings.
 - Scenario names hold within one result only.
@@ -225,9 +228,6 @@ def _can_draw() -> bool:
     return shutil.which("dot") is not None
 
 
-#: A median over fewer measured cases is called weak.
-FEW_CASES = 10
-
 
 def _rows(model: ModelData) -> List[A.ListedScenario]:
     """Every scenario of a model, most frequent first."""
@@ -237,7 +237,7 @@ def _rows(model: ModelData) -> List[A.ListedScenario]:
         share_of_eligible_cases=round(d.cases / eligible, 4),
         duration=_duration(d), distinct_sequences=v.sequence_variants,
         path=clip(v.partial_order_expression, MAX_PATH), rank_by_cases=rank,
-        weak_evidence=d.measured < FEW_CASES or 2 * d.measured < d.cases)
+        weak_evidence=bool(d.weakness))
         for rank, ((name, d), v) in enumerate(
             zip(model.durations.items(), model.clustering.variants), 1)]
 
@@ -447,7 +447,7 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
             return A.ComparedScenario(
                 name=name, cases=d.cases,
                 share_of_eligible_cases=round(d.cases / counts.eligible, 4),
-                duration=_duration(d))
+                duration=_duration(d), weak_evidence=bool(d.weakness))
 
         def steps(items) -> List[A.StepAnswer]:
             return [A.StepAnswer(
@@ -491,7 +491,7 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
             "Handle from synthesize_scenarios or compare_scenarios."))],
         files: Annotated[List[Literal["svg", "jucm"]], Field(
             min_length=1, description=(
-                "What to write. svg: a comparison as a BPMN picture for any "
+                "What to write. svg: a comparison as a BPMN-style picture for any "
                 "browser, to give to people who have no modelling tool; "
                 "needs a result of compare_scenarios. jucm: the model with "
                 "all its scenarios, for jUCMNav."))] = ["jucm"],
@@ -556,9 +556,10 @@ def _differences(result: Result) -> Optional[List[Dict[str, Any]]]:
             model.ucm, result.comparison,
             model.traversals[asked["scenario_a"]],
             model.traversals[asked["scenario_b"]]):
-        found: List[Tuple[str, Any, Dict[str, int]]] = [
-            ("only_in_a", s, {}) for s in m.a_only]
-        found += [("only_in_b", s, {}) for s in m.b_only]
+        found: List[Tuple[str, Any, Dict[str, Any]]] = [
+            (kind, s, {"also_elsewhere_in_other": s.elsewhere_in_other})
+            for kind, steps in (("only_in_a", m.a_only),
+                                ("only_in_b", m.b_only)) for s in steps]
         found += [("repeated_differently", s, {
             "visits_in_a": s.visits_a, "visits_in_b": s.visits_b})
             for s in m.repeated]
