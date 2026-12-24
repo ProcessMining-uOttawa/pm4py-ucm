@@ -1,6 +1,6 @@
 # Test suite
 
-**3427 tests** in **129 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
+**3552 tests** in **138 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
 
 ## Running it
 
@@ -55,7 +55,7 @@ A review that finds defects leaves its smallest examples as tests, in a file nam
 
 | Workflow | Job | When | What it runs |
 | --- | --- | --- | --- |
-| [`tests.yml`](../.github/workflows/tests.yml) | `test` | Every push and pull request to `main` and `next` | The whole suite on Python 3.10 to 3.14, with `pip install -e ".[dev]"` (no Streamlit: the harness modules skip there) |
+| [`tests.yml`](../.github/workflows/tests.yml) | `test` | Every push and pull request to `main` and `next` | The whole suite on Python 3.11 to 3.14, and on 3.11 with pandas 2, with `pip install -e ".[dev]"` (no Streamlit: the harness modules skip there) |
 | | `v7-app` | The same | The `test_v7_*.py` modules and a few others, with `web/requirements.txt` |
 | | `browsers` | The same | `tests/browser` in Chromium, Firefox and WebKit (Playwright) |
 | [`safari.yml`](../.github/workflows/safari.yml) | `safari` | By hand, on a pull request labelled `safari`, on a published release | `tests/browser` in the real Safari (macOS) |
@@ -77,7 +77,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_validate.py`](test_validate.py) | Structural well-formedness of a UCM. | 39 |
 | | _Object model & jUCMNav I/O subtotal_ | | **105** |
 | **Discovery & conversion** | [`test_boolean_detection.py`](test_boolean_detection.py) | Case-insensitive boolean type detection in decision mining (issue #6). | 12 |
-|  | [`test_choice_signature.py`](test_choice_signature.py) | Smoke tests for the concurrency-aware choice signature. | 20 |
+|  | [`test_choice_signature.py`](test_choice_signature.py) | Smoke tests for the concurrency-aware choice signature. | 27 |
 |  | [`test_conversion.py`](test_conversion.py) | Tests for the process tree → UCM converter. | 7 |
 |  | [`test_decomposition.py`](test_decomposition.py) | Tests for hierarchical decomposition of process trees into multi-map UCMs. | 42 |
 |  | [`test_expression_minimizer.py`](test_expression_minimizer.py) | Unit tests for the boolean simplifier used on data-driven OR-fork conditions. | 17 |
@@ -85,7 +85,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_progress.py`](test_progress.py) | Tests for the progress-reporting layer and the vectorized DataFrame resource miner. | 15 |
 |  | [`test_pruning.py`](test_pruning.py) | Tests for pruning infrequent paths from a process tree. | 35 |
 |  | [`test_split_assembly.py`](test_split_assembly.py) | One model split along a case attribute (#152). | 13 |
-| | _Discovery & conversion subtotal_ | | **186** |
+| | _Discovery & conversion subtotal_ | | **193** |
 | **Log import, data quality & filtering** | [`test_bundled_csv_samples.py`](test_bundled_csv_samples.py) | The CSV logs bundled in ``web/samples`` must mine straight after *Load sample*: the column auto-detection has to land on the case, activity and timestamp columns without the user touching the mapping. | 3 |
 |  | [`test_case_filters.py`](test_case_filters.py) | Cleaning filters (#185): complete cases, trace length, cases with or without activities — public helpers, and the effect on a log cut by a window. | 6 |
 |  | [`test_csv_timestamp_mapping.py`](test_csv_timestamp_mapping.py) | The CSV import must hand pm4py a real datetime timestamp column. | 13 |
@@ -120,13 +120,13 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_traversal_details.py`](test_traversal_details.py) | Details of traversal counting the main suite (``test_traversal.py``) leaves open: the bounds on alignment repair (docs/metrics.md §9.4) on a clock that does not move, the order sequences are aligned in, the fallback to the Petri-net search, the reuse of parse tables and repair hints, the ``"auto"`` budget, and loops with one or three children. | 28 |
 |  | [`test_wait_overlaps.py`](test_wait_overlaps.py) | A wait between two activities of a case: 0 when they overlap, nothing when it cannot be measured (the recheck of 15 December 2026). | 28 |
 | | _Performance, metrics & replay subtotal_ | | **272** |
-| **Costs & calendars** | [`test_business_calendar.py`](test_business_calendar.py) | The business calendar — stage 2 of cost analysis (issue #175). | 45 |
+| **Costs & calendars** | [`test_business_calendar.py`](test_business_calendar.py) | The business calendar — stage 2 of cost analysis (issue #175). | 46 |
 |  | [`test_cost.py`](test_cost.py) | Cost analysis, stage 0 (issue #175): costs the log already carries. | 17 |
 |  | [`test_cost_along_model.py`](test_cost_along_model.py) | Cost along the model and per scenario (issue #175). | 10 |
 |  | [`test_cost_details.py`](test_cost_details.py) | Edge cases of the cost module (docs/metrics.md §11) the main suite in ``test_cost.py`` does not reach: which columns are proposed as costs, the no-cost Series, and ``cost_by`` on events that lack a cost or an attribute. | 10 |
 |  | [`test_cost_model.py`](test_cost_model.py) | The cost model — stage 1 of cost analysis (issue #175). | 60 |
 |  | [`test_role_calendars.py`](test_role_calendars.py) | Calendars per role and resource (issue #175, after stage 2). | 30 |
-| | _Costs & calendars subtotal_ | | **172** |
+| | _Costs & calendars subtotal_ | | **173** |
 | **Cost screening & log reduction** | [`test_complexity.py`](test_complexity.py) | Tests for the discovery/replay cost screening in ``algo.complexity``. | 19 |
 |  | [`test_quick_reductions.py`](test_quick_reductions.py) | V6's one-click reductions record what they selected, and hold. | 12 |
 |  | [`test_replay_budget.py`](test_replay_budget.py) | Tests for telling a truncated replay apart from a trace that cannot fit. | 7 |
@@ -189,15 +189,15 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_v7_projects.py`](test_v7_projects.py) | Opening projects in the real V7 app (Streamlit's test harness). | 30 |
 |  | [`test_v7_rail.py`](test_v7_rail.py) | The rail between one log and the next, and three of the windows it opens (Streamlit's test harness; the review of #339-#341). | 15 |
 |  | [`test_v7_sharing.py`](test_v7_sharing.py) | What a saved project carries, and what one project leaves to the next (Streamlit's test harness; the release review of 15 December 2026). | 19 |
-|  | [`test_v7_smoke.py`](test_v7_smoke.py) | The V7 web app starts (web/streamlit_app_v7.py). | 11 |
+|  | [`test_v7_smoke.py`](test_v7_smoke.py) | The V7 web app starts (web/streamlit_app_v7.py). | 12 |
 |  | [`test_v7_tutorial.py`](test_v7_tutorial.py) | The tutorial's facts in the real V7 app (Streamlit's test harness, #306). | 27 |
 |  | [`test_v7_windows.py`](test_v7_windows.py) | The app's windows and views drawn by themselves (Streamlit's test harness, #312 and #313). | 51 |
-| | _Web app in Streamlit's test harness subtotal_ | | **215** |
-| **Tutorial, curriculum & notebooks** | [`test_curriculum.py`](test_curriculum.py) | The curriculum catalogue (#307): ``curriculum/topics.toml`` links the in-app missions and the notebook exercises that teach one topic. | 69 |
+| | _Web app in Streamlit's test harness subtotal_ | | **216** |
+| **Tutorial, curriculum & notebooks** | [`test_curriculum.py`](test_curriculum.py) | The curriculum catalogue (#307): ``curriculum/topics.toml`` links the in-app missions and the notebook exercises that teach one topic. | 68 |
 |  | [`test_notebook_coverage.py`](test_notebook_coverage.py) | The demo notebooks keep up with the public API. | 8 |
 |  | [`test_tutorial.py`](test_tutorial.py) | The in-app tutorial (#293): the catalogue of missions (#294, #298), the learner's state and events (#301), the progress file (#300) and the journey pictures (#299), on the bundled claims sample. | 67 |
 |  | [`test_tutorial_facts.py`](test_tutorial_facts.py) | The facts the tutorial's missions read, as a table (#306). | 70 |
-| | _Tutorial, curriculum & notebooks subtotal_ | | **214** |
+| | _Tutorial, curriculum & notebooks subtotal_ | | **213** |
 | **Regressions from external reviews and rechecks** | [`test_blank_performers.py`](test_blank_performers.py) | Codex, round 4 (a13e5ff): a blank or space-only performer is missing in discovery, hand-over and the data-quality report too, and pd.NA in a list of traces does not raise. | 7 |
 |  | [`test_custom_columns_protected.py`](test_custom_columns_protected.py) | Custom role/resource names through real protected project bytes. | 8 |
 |  | [`test_input_edge_cases.py`](test_input_edge_cases.py) | Ordinary inputs that gave silently wrong results (external review of 0.10.0a3). | 13 |
@@ -207,10 +207,10 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 | **Parity corpus & benchmark (opt-in / tooling)** | [`test_benchmark_tool.py`](test_benchmark_tool.py) | tools/benchmark.py (#266): its synthetic logs have the shapes they claim, its comparison with a baseline reads right, and one tiny run goes from the log to the bundle. | 7 |
 |  | [`test_parity.py`](test_parity.py) | The parity corpus (#265): each tiny project computed three ways — the V7 app, the bundle it saves reopened in a fresh app, and the Python pipeline it exports — must give the same filtered log, the same model and the same dashboard figures. | 141 |
 | | _Parity corpus & benchmark (opt-in / tooling) subtotal_ | | **148** |
-| **Browser journeys (opt-in)** | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 24 |
+| **Browser journeys (opt-in)** | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 25 |
 |  | [`browser/test_journeys_safari.py`](browser/test_journeys_safari.py) | The browser journeys in the real Safari (macOS), through Selenium and ``safaridriver``. | 2 |
 |  | [`browser/test_tutorial_missions_playwright.py`](browser/test_tutorial_missions_playwright.py) | Every mission and case file of the tutorial, played in a browser (#302). | 26 |
-| | _Browser journeys (opt-in) subtotal_ | | **52** |
+| | _Browser journeys (opt-in) subtotal_ | | **53** |
 | **Guards: code shape, docs, release** | [`test_app_size.py`](test_app_size.py) | Guards on the size and shape of the web app's code (#311, part of #305). | 14 |
 |  | [`test_architecture_layers.py`](test_architecture_layers.py) | The package's layering stays what ``docs/architecture/index.html`` says it is. | 2 |
 |  | [`test_docs_pages.py`](test_docs_pages.py) | The two generated overviews in ``docs/`` are well formed and up to date. | 3 |
@@ -218,8 +218,18 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_release_consistency.py`](test_release_consistency.py) | Drift guards for the things a release has to keep true. | 11 |
 |  | [`test_workflows.py`](test_workflows.py) | The CI workflows name every action by commit (#270). | 1 |
 | | _Guards: code shape, docs, release subtotal_ | | **32** |
-| **Other** | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 2 |
-| | **Total** | | **3427** |
+| **Other** | [`test_alignment_snapshot_pm4py_ports.py`](test_alignment_snapshot_pm4py_ports.py) | PM4Py's process-tree alignment cases, run on the alignment snapshot. | 9 |
+|  | [`test_fast_inductive.py`](test_fast_inductive.py) | The fast inductive miner returns PM4Py's process trees, and is optional. | 42 |
+|  | [`test_fast_inductive_pm4py_ports.py`](test_fast_inductive_pm4py_ports.py) | PM4Py's own inductive-miner tests, run on the fast miner. | 2 |
+|  | [`test_miner_selection.py`](test_miner_selection.py) | The choice of inductive miner: stock by default, and how to choose. | 5 |
+|  | [`test_replay_acceleration.py`](test_replay_acceleration.py) | Compatibility checks for replay input preparation and tree repair. | 11 |
+|  | [`test_source_offer.py`](test_source_offer.py) | The web app's offer of its corresponding source, in every state. | 14 |
+|  | [`test_tree_alignment_fast.py`](test_tree_alignment_fast.py) | pm4py-ucm's port of PM4Py's tree aligner returns PM4Py's alignments. | 11 |
+|  | [`test_v7_session_scope.py`](test_v7_session_scope.py) | Codex's review of #357 (2026-12-16): what a session keeps must follow the log and the mapping it was made on. | 5 |
+|  | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 3 |
+|  | [`test_web_miner_choice.py`](test_web_miner_choice.py) | How the web app chooses its inductive miner (``ucm_app/miner_choice.py``). | 16 |
+| | _Other subtotal_ | | **118** |
+| | **Total** | | **3552** |
 
 [`docs/metrics.md`](../docs/metrics.md) holds the metric definitions the validation tests enforce.
 

@@ -362,7 +362,7 @@ D.box("hel5", 290, 540, 250, 70, ["Streamlit-free helpers (26 modules)", "filter
 D.box("sess", 570, 220, 300, 140, ["web/sessions  (Streamlit-free)", "schema v2 (ProjectDoc, LogRef)", "registry: 44 Params, gathered/restored", "from the Param's widget key + bind", "io · bundle · privacy (pseudonym maps,", "permissions, export check) · dashboards", "codegen → script + notebook"], "n-app")
 D.box("cache", 570, 380, 260, 66, ["Cache = Streamlit's st.cache_data", "83 cached functions, most in logdata,", "mining and family_ui, keyed on file", "hash + filter + settings (cache_audit)"], "n-lib")
 D.box("lib", 570, 480, 300, 130, ["pm4py_ucm  (diagram B)", "public API + 29 modules imported directly:", "util (timing, timestamps, privacy, names,", "data_quality, wide, …), algo (performance,", "cost_model, authorisation, traversal,", "scenarios, families, dashboards), the", "visualization modules, the .jucm exporter"], "n-lib")
-D.box("rt", 900, 220, 240, 110, ["Runtime", "Streamlit ≥ 1.68 < 2 · pm4py", "openpyxl · pyarrow (extras)", "Graphviz dot binary (packages.txt)", "Python 3.10 – 3.14"], "n-ext")
+D.box("rt", 900, 220, 240, 110, ["Runtime", "Streamlit ≥ 1.68 < 2 · pm4py", "openpyxl · pyarrow (extras)", "Graphviz dot binary (packages.txt)", "Python 3.11 – 3.14"], "n-ext")
 D.box("deploy", 900, 350, 240, 260, ["Deployments", "Cloud app 1: branch main,", "   web/streamlit_app.py shim → V6,", "   V7 from the 0.10.0 cut-over", "Cloud app 2: branch next → V7", "   (auto-redeploy on push)", "local: streamlit run …", "   PM4Py-UCM.bat on Windows", "upload cap: 75 MB on Cloud, 1 GB local", "(hosting.py detects the Cloud)", "self-hosting: docs/deployment.md"], "n-plat")
 D.edge("launch", "appy", "", "b", "t")
 D.edge("appy", "hel1", "", "r", "l", pa=0.1, pb=0.5)
@@ -422,7 +422,7 @@ F.box("next", 240, 50, 170, 100, ["next — the V7 line", "rc1–rc7 as GitHub p
 F.edge("main", "next", "main → next only", "r", "l", lab_at=(225, 160))
 
 F.group(440, 20, 720, 150, "On every pull request (tests.yml)", "g")
-F.box("ci1", 460, 50, 160, 100, ["pytest matrix", "Python 3.10 · 3.11 · 3.12", "· 3.13 · 3.14, Graphviz", "137 files, 2,453 tests", "(48k lines of tests)"], "n-plat")
+F.box("ci1", 460, 50, 160, 100, ["pytest matrix", "Python 3.11 · 3.12 · 3.13", "· 3.14, pandas 2 and 3", "137 files, 2,453 tests", "(48k lines of tests)"], "n-plat")
 F.box("ci2", 640, 50, 150, 100, ["V7 app starts", "the deployment's", "requirements, then", "streamlit run and a", "health check"], "n-plat")
 F.box("ci3", 810, 50, 160, 100, ["Browser journeys", "Playwright: Chromium,", "Firefox, WebKit", "tests/browser, screenshots", "kept on failure"], "n-plat")
 F.box("ci4", 990, 50, 150, 100, ["safari.yml · parity.yml", "real Safari on macOS;", "app = bundle = script", "on 13 fixtures; PR labels", "safari / parity, releases"], "n-plat")

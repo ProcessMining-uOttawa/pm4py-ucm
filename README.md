@@ -6,7 +6,7 @@
 
 [![tests](https://github.com/ProcessMining-uOttawa/pm4py-ucm/actions/workflows/tests.yml/badge.svg)](https://github.com/ProcessMining-uOttawa/pm4py-ucm/actions/workflows/tests.yml)
 [![docs](https://github.com/ProcessMining-uOttawa/pm4py-ucm/actions/workflows/docs.yml/badge.svg)](https://processmining-uottawa.github.io/pm4py-ucm/)
-[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue)](https://www.python.org/)
 [![License: GPL v3+](https://img.shields.io/badge/license-GPLv3%2B-blue.svg)](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/LICENSE)
 [![Streamlit V7](https://img.shields.io/badge/Streamlit-V7%20app-FF4B4B?logo=streamlit&logoColor=white)](https://pm4py-ucm.streamlit.app/)
 
@@ -228,7 +228,7 @@ pip install "pm4py-ucm[viz]"    # add matplotlib for inline notebook display
 pip install "pm4py-ucm[dev]"    # everything for development (pytest, pm4py, matplotlib, bandit, ruff, mypy, lxml)
 ```
 
-Python 3.10 or later is required.
+Python 3.11 or later is required.
 
 `pm4py` is an optional extra rather than a hard dependency, so the core
 install gives you the UCM object model, the layout engine and the jUCMNav
@@ -1774,7 +1774,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-The suite runs on Python 3.10–3.14 in CI. See
+The suite runs on Python 3.11–3.14 in CI. See
 [`tests/README.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/tests/README.md)
 for a per-module map of it (purpose and test count), and
 [`CONTRIBUTING.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/CONTRIBUTING.md)
