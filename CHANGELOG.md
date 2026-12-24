@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with cases, durations and steps kept apart and each count beside what it is
   a share of.
 
+### Changed
+
+- **The project document is in the library**, as `pm4py_ucm.project` (schema,
+  migrations, XES reading). The web app uses it from there; `sessions.schema`
+  and `sessions.migrate` still work, and project files do not change.
+
 ## [0.10.3] — 2026-12-24
 
 **Before you upgrade: Python 3.11 or later is required.** On Python 3.10, pip
@@ -53,9 +59,6 @@ keeps installing 0.10.2. Models, metrics and project files are the same as in
 
 ### Changed
 
-- **The project document is in the library**, as `pm4py_ucm.project` (schema,
-  migrations, XES reading). The web app uses it from there; `sessions.schema`
-  and `sessions.migrate` still work, and project files do not change.
 - **Python 3.11 or later is required.** Python 3.10 reached end of life in
   October 2026. On 3.10, pip keeps installing 0.10.2, the last version that
   supports it. pandas 2 is still supported and tested.
