@@ -47,7 +47,8 @@ def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="pm4py-ucm-mcp",
         description="Serve PM4Py-UCM to an AI assistant over standard input "
-                    "and output (Model Context Protocol). " + NOTICE)
+                    "and output (Model Context Protocol). Experimental: the "
+                    "tools may still change. " + NOTICE)
     p.add_argument(
         "--workdir", required=True,
         help="the only folder written to; logs are read from it too. It must "

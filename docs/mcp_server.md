@@ -14,9 +14,9 @@ a language model never sources a number), [`deployment.md`](deployment.md).
 
 ## Using what is built
 
-The server is on the branch `feat/mcp-server` and in no release yet: 0.10.3
-on PyPI does not have it. From a checkout of the branch, with Python 3.11 or
-later, in an environment of its own:
+**The server is experimental**: its tools and answers may change until the
+first supported release (§15). It is in no release yet: 0.10.3 on PyPI does
+not have it. From a checkout of the repository, with Python 3.11 or later, in an environment of its own:
 
 ```bash
 python -m pip install ".[mcp]"
@@ -695,14 +695,14 @@ resources, the `.mcpb` bundle, and very large logs.
 
 | Stage | Contents | Done when |
 |---|---|---|
-| **1. Demonstration** (built, reviewed by Codex; scenarios 3 and 1 were run in jUCMNav by the maintainer on the flat export, to be repeated on the decomposed one) | Open the claims log, synthesize scenarios, compare two, export the `.jucm`. Moves only the project schema and the XES reader. Includes the option to leave case IDs out, result IDs, folder limits, and the `print` and error handling | An SDK client does it with the installed wheel, and a reviewer inspects both scenarios in jUCMNav |
+| **1. Demonstration** (built, reviewed by Codex; scenarios 3 and 1 were run in jUCMNav by the maintainer, on the flat export and on the decomposed one) | Open the claims log, synthesize scenarios, compare two, export the `.jucm`. Moves only the project schema and the XES reader. Includes the option to leave case IDs out, result IDs, folder limits, and the `print` and error handling | An SDK client does it with the installed wheel, and a reviewer inspects both scenarios in jUCMNav |
 | **1.5. A picture to share** (next) | The comparison picture and `list_scenarios` (§5). Then the trial below | Given only the picture, a process owner who does not know UCM can say which scenario is slower and by how much, where the two differ, which cases are left out, and that the longer duration is not explained by the picture |
 | **2. First release**, in this order | (a) Project open and save, Python export. (b) The comparison within fixed groups, and repetition observed in the log. (c) Settings, filters, tables, model, coverage, BPMN 2.0 export, slow work, privacy options, resources, prompts, README section | A comparison made by an assistant reopens in the web app and reruns as a script with the same figures |
 | **3. Later features**, one at a time | Families, costs, dashboards, hand-over. Each moves the computation it needs | Its known-answer and parity tests pass |
 | **4. Easier access** | `.mcpb` bundle, tried by people who do not program. Perhaps the interactive model inside the conversation, through the MCP Apps extension | A user without Python installs it and analyses the sample |
 
-**Merging.** Stage 1 is merged as *experimental*, once the maintainer has run
-the decomposed export in jUCMNav. The README, the command and the changelog
+**Merging.** Stage 1 is merged as *experimental*, the maintainer having run
+the decomposed export in jUCMNav (2026-12-24). The README, the command and the changelog
 say so. The compatibility promise of §6 starts with the first release: until
 then, names and answers may change.
 

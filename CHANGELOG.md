@@ -9,14 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **A first MCP server for AI assistants** (#164, stage 1): the command
+- **A first MCP server for AI assistants, experimental** (#164, stage 1): the
+  command
   `pm4py-ucm-mcp --workdir FOLDER`, with the extra `[mcp]`.
   Four tools: open an XES log, find its scenarios, compare two (cases,
   median durations, the activities only one performs or repeats more) and
   export the `.jucm` with a manifest. It reads and writes only in the folders
   named when it starts, never replaces a file, and leaves out case IDs and
   the values of `org:resource`. File names, activity labels and roles are
-  kept.
+  kept. Large models are decomposed, as in the web app.
   See `docs/mcp_server.md`.
 - **Scenarios that name no case.** `discover_scenarios(...,
   describe_case_ids=False)` leaves the case IDs out of the scenarios'

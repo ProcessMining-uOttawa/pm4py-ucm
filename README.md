@@ -1354,7 +1354,8 @@ see [`docs/privacy.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/
 
 `pm4py-ucm-mcp` is a local [Model Context
 Protocol](https://modelcontextprotocol.io) server: your own assistant asks,
-the library computes. This first version opens an XES log, finds its
+the library computes. It is **experimental**: its tools and answers may still
+change. This first version opens an XES log, finds its
 scenarios, compares two of them and exports the `.jucm`:
 
 ```bash
