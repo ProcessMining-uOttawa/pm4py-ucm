@@ -1122,7 +1122,14 @@ def _synthesize_decrement_resp_ref(
     would normally re-flow on the next save, but this kind of edit
     happens after the converter's layout pass — see the comment in
     :func:`_wire_loop_counters` for the resulting trade-off."""
-    name = f"decrement_{counter_name}"
+    # A real task can have exactly the generated name. Never attach the
+    # counter expression to its shared responsibility definition.
+    base = f"decrement_{counter_name}"
+    taken = {r.name for r in ucm.responsibilities}
+    name, suffix = base, 2
+    while name in taken:
+        name = f"{base}_{suffix}"
+        suffix += 1
     resp_def = ucm.get_or_add_responsibility(name)
     ref = UCM.RespRef(name=name, resp_def=resp_def)
     target_map.add_node(ref)

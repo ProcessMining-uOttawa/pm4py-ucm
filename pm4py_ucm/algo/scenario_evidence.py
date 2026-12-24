@@ -125,7 +125,7 @@ def scenario_durations(groups: Mapping[str, Sequence[str]], log_df, *,
     if len(by_case) != len(durations):
         raise ValueError(
             "Two case ids of the log are the same once written as text (1 "
-            "and '1', for example). Convert the column to text first.")
+            "and '1', for example). Assign distinct text IDs before grouping.")
     import pandas as pd
 
     out: Dict[str, DurationSummary] = {}

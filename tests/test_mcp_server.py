@@ -428,6 +428,31 @@ def test_a_zip_with_several_logs_is_refused(workdir, xes):
     assert not one[0] and one[1]["cases"] == 4
 
 
+@needs_sdk
+@pytest.mark.parametrize("cases, undetermined, threshold, said, advised", [
+    (4, 4, 0.2, "inconclusive for 4 of 4", False),
+    (4, 1, 0.0, "Confirmed non-fits: 3", False),
+    (4, 0, 0.0, "None of the 4 cases fit", False),
+    (4, 0, 0.2, "None of the 4 cases fit", True),
+    (0, 0, 0.2, "No cases", False)])
+def test_no_scenario_says_why(monkeypatch, cases, undetermined, threshold,
+                              said, advised):
+    """Cases whose replay ran out of budget are not said to misfit, and a
+    lower threshold is advised only where there is one."""
+    import pm4py_ucm
+    from pm4py_ucm.algo.discovery.variants.clustering import ClusteringResult
+    from pm4py_ucm.mcp import server
+    from pm4py_ucm.mcp.store import DEFAULT_SETTINGS
+    ids = [f"SECRET-{i}" for i in range(cases)]
+    monkeypatch.setattr(
+        pm4py_ucm, "discover_scenarios", lambda *a, **k: (
+            None, ClusteringResult([], ids, cases, cases, ids[:undetermined])))
+    with pytest.raises(server.ToolError) as err:
+        server._mine(None, {**DEFAULT_SETTINGS, "noise_threshold": threshold})
+    assert said in str(err.value) and "SECRET" not in str(err.value)
+    assert ("lower noise_threshold" in str(err.value)) is advised
+
+
 def test_a_partial_file_of_another_program_is_left_alone(tmp_path):
     other = tmp_path / "manifest.json.part"
     other.write_bytes(b"not ours")

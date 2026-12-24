@@ -701,7 +701,7 @@ resources, the `.mcpb` bundle, and very large logs.
 | **3. Later features**, one at a time | Families, costs, dashboards, hand-over. Each moves the computation it needs | Its known-answer and parity tests pass |
 | **4. Easier access** | `.mcpb` bundle, tried by people who do not program. Perhaps the interactive model inside the conversation, through the MCP Apps extension | A user without Python installs it and analyses the sample |
 
-**Merging.** Stage 1 is merged as *experimental*, the maintainer having run
+**Merging.** Stage 1 is to be merged as *experimental*, the maintainer having run
 the decomposed export in jUCMNav (2026-12-24). The README, the command and the changelog
 say so. The compatibility promise of §6 starts with the first release: until
 then, names and answers may change.

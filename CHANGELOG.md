@@ -33,6 +33,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   migrations, XES reading). The web app uses it from there; `sessions.schema`
   and `sessions.migrate` still work, and project files do not change.
 
+### Fixed
+
+- **An activity named like a loop counter.** If the log had an activity called
+  exactly `decrement_Loop_<name>`, the scenarios' loop counter was attached to
+  it: the loop then ran too few times, in the traversal and in the `.jucm`.
+  The counter now takes another name. A file already saved is not repaired:
+  export it again.
+
 ## [0.10.3] — 2026-12-24
 
 **Before you upgrade: Python 3.11 or later is required.** On Python 3.10, pip

@@ -11,6 +11,7 @@ pytest.importorskip("pm4py")
 import pm4py_ucm  # noqa: E402
 from pm4py_ucm.algo.cost import scenario_cases  # noqa: E402
 from pm4py_ucm.algo.scenario_evidence import (  # noqa: E402
+    DurationSummary,
     case_assignment,
     compare_scenarios,
     scenario_durations,
@@ -166,3 +167,45 @@ def test_case_ids_equal_as_text_are_refused():
         {"c1": 1, "c2": "1", "c3": 3, "c4": 4})
     with pytest.raises(ValueError, match="same once written as text"):
         scenario_durations({"x": ["1"]}, log)
+
+
+class Node:
+    """A process tree written by hand, so that no miner decides its loop."""
+
+    def __init__(self, label=None, operator=None, children=()):
+        self.label, self.operator, self.children = label, operator, children
+
+
+@pytest.mark.parametrize("split", [False, True], ids=["flat", "maps"])
+@pytest.mark.parametrize("name", ["decrement_stock", "decrement_Loop_Work"])
+def test_an_activity_named_like_a_loop_counter_stays_itself(split, name):
+    """The synthesis counts a loop with a responsibility ``decrement_<loop>``.
+    An activity of that very name used to share its definition: the counter
+    went down twice a turn, and the activity left the comparison."""
+    from pm4py_ucm.algo.discovery.scenarios import synthesis
+    from pm4py_ucm.algo.discovery.variants import clustering, parses
+    from pm4py_ucm.objects.ucm.conversion import from_process_tree
+
+    body = Node(operator="->", children=(Node("Work"), Node(name)))
+    tree = Node(operator="->", children=(
+        Node("Open"), Node(operator="*", children=(body, Node())),
+        Node("End")))
+    rows = [(str(n), ["Open", *["Work", name] * n, "End"]) for n in (1, 2)]
+    ucm = from_process_tree.apply(tree, {"decomposition": (
+        {"min_leaves_to_decompose": 2, "on_loop": True} if split else "off")})
+    assert (len(ucm.maps) > 1) is split
+    parsed = parses.build(rows, tree)
+    grouped = clustering.cluster(rows, tree, parses=parsed)
+    group = synthesis.synthesize_scenarios(
+        ucm, tree, grouped, parses=parsed, describe_case_ids=False)
+    runs = {r.scenario: r for r in pm4py_ucm.traverse_all(ucm)}
+    of_case = {v.case_ids[0]: runs[s.name]
+               for s, v in zip(group.scenarios, grouped.variants)}
+    none = {n: DurationSummary(1, 0, None) for n in runs}
+    cmp = compare_scenarios(ucm, of_case["1"], of_case["2"], none)
+    assert cmp.problems == []
+    assert of_case["2"].responsibilities.count("Work") == 2
+    assert {s.activity: (s.visits_a, s.visits_b) for s in cmp.repeated} == {
+        "Work": (1, 2), name: (1, 2)}
+    (real,) = [r for r in ucm.responsibilities if r.name == name]
+    assert not real.expression

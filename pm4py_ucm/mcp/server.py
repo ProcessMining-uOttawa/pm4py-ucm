@@ -165,9 +165,20 @@ def _mine(log, settings) -> ModelData:
         describe_case_ids=False,
     )
     if not clustering.variants:
+        counts = _case_counts(clustering, 0)
+        if counts.undetermined:
+            raise ToolError(
+                f"No scenario was assigned. Replay was inconclusive for "
+                f"{counts.undetermined} of {counts.eligible} cases because "
+                f"it reached its search limit. Confirmed non-fits: "
+                f"{counts.not_fitting}. Try a smaller analysis or review "
+                "the replay budget in Python.")
+        if not counts.eligible:
+            raise ToolError("No cases to analyse. Open a non-empty XES log.")
+        advice = ("Try a lower noise_threshold." if settings["noise_threshold"]
+                  else "Check the input log and the model.")
         raise ToolError(
-            "The mined model fits none of the cases, so there is no "
-            "scenario. Try a lower noise_threshold (0 leaves nothing out).")
+            f"None of the {counts.eligible} cases fit the model. {advice}")
     results = {r.scenario: r for r in pm4py_ucm.traverse_all(ucm)}
     durations = scenario_durations(scenario_cases(ucm, clustering), log)
     with tempfile.TemporaryDirectory() as td:
@@ -275,9 +286,8 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
     def synthesize_scenarios(
         project: Annotated[str, Field(description="Handle from open_log.")],
         noise_threshold: Annotated[float, Field(ge=0, le=1, description=(
-            "How much infrequent behaviour the model leaves out. 0 leaves "
-            "nothing out; higher gives a simpler model that fits fewer "
-            "cases."
+            "0 disables noise filtering during discovery. Higher values "
+            "may simplify the model. Replay can still be inconclusive."
         ))] = 0.2,
         max_loop_iterations: Annotated[int, Field(ge=1, le=10, description=(
             "Most times a scenario repeats a loop when it is run."))] = 2,
