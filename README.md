@@ -1400,6 +1400,7 @@ pm4py_ucm/
 │   └── policy.py                          # the folders it may read and write
 ├── algo/
 │   ├── scenario_evidence.py               # two scenarios compared: cases, durations, steps
+│   ├── scenario_picture.py                # the same comparison, as one SVG page
 │   ├── complexity.py                      # cost screening: how expensive discovery and replay will be
 │   ├── performance.py                     # frequency, time and cost metrics on activities and edges
 │   ├── traversal.py                       # replay-based traversal counts (how often the model is walked)
@@ -1459,7 +1460,6 @@ pm4py_ucm/
         ├── variants/classic.py            # the graphviz-based renderer (UCM and BPMN styles, heat-map)
         ├── svg.py                         # navigable inline SVG (stub links, hover text)
         ├── dot.py                         # running graphviz, with a fallback for layouts dot rejects
-        ├── comparison.py                  # two scenarios compared, as one SVG page
         ├── stacked.py                     # vertical multi-map composition
         ├── family_grid.py                 # family grid rendering
         └── parameters.py                  # default visualisation parameters

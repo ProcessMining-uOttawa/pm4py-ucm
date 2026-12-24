@@ -1,5 +1,5 @@
-"""The comparison of two scenarios as one page (``visualization.ucm.
-comparison``): what is marked, where, and what the file may hold."""
+"""The comparison of two scenarios as one page (``algo.
+scenario_picture``): what is marked, where, and what the file may hold."""
 from __future__ import annotations
 
 import re
@@ -19,9 +19,9 @@ from pm4py_ucm.algo.scenario_evidence import (
     differences_by_map,
     is_loop_control,
 )
+from pm4py_ucm.algo import scenario_picture as picture
 from pm4py_ucm.objects.ucm.conversion import from_process_tree
 from pm4py_ucm.objects.ucm.obj import UCM
-from pm4py_ucm.visualization.ucm import comparison as picture
 
 needs_dot = pytest.mark.skipif(shutil.which("dot") is None,
                                reason="needs Graphviz")

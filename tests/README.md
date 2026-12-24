@@ -132,7 +132,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_quick_reductions.py`](test_quick_reductions.py) | V6's one-click reductions record what they selected, and hold. | 12 |
 |  | [`test_replay_budget.py`](test_replay_budget.py) | Tests for telling a truncated replay apart from a trace that cannot fit. | 7 |
 | | _Cost screening & log reduction subtotal_ | | **38** |
-| **Scenarios (synthesis, simulation, coverage)** | [`test_comparison_picture.py`](test_comparison_picture.py) | The comparison of two scenarios as one page (``visualization.ucm. | 22 |
+| **Scenarios (synthesis, simulation, coverage)** | [`test_comparison_picture.py`](test_comparison_picture.py) | The comparison of two scenarios as one page (``algo. | 22 |
 |  | [`test_plain_conditions.py`](test_plain_conditions.py) | The mined OR-fork conditions in plain language (issue #351). | 18 |
 |  | [`test_scenario_coverage.py`](test_scenario_coverage.py) | Coverage over a set of scenarios, and the A/B comparison. | 29 |
 |  | [`test_scenario_evidence.py`](test_scenario_evidence.py) | What a comparison of two scenarios rests on (``algo.scenario_evidence``), on logs small enough to know the answers, and scenario descriptions that name no case. | 13 |

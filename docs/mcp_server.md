@@ -281,7 +281,7 @@ a root map and five smaller ones, and every difference between scenarios 3
 and 1 is on the root map. The scenarios and figures are the same (tested).
 A small model stays on one map.
 
-It is built in the library, `visualization.ucm.comparison`, so that the web
+It is built in the library, `algo.scenario_picture`, so that the web
 app can offer the same file. The web app's own comparison drawing was tried
 first and lacked four things:
 

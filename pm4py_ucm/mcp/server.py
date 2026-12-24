@@ -245,7 +245,7 @@ def _rows(model: ModelData) -> List[A.ListedScenario]:
 def _picture(result: Result) -> bytes:
     """The comparison as an SVG page, drawn from the stored runs."""
     from pm4py_ucm.algo.scenario_evidence import case_assignment
-    from pm4py_ucm.visualization.ucm.comparison import comparison_svg
+    from pm4py_ucm.algo.scenario_picture import comparison_svg
     model, asked = result.model, result.arguments
     return comparison_svg(
         model.ucm, model.traversals[asked["scenario_a"]],

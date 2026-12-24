@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two differ, the maps with the differences marked by colour, line and words,
   and the cases left out. `export_files` of the MCP server writes it with
   `files=["svg"]`; in Python it is
-  `pm4py_ucm.visualization.ucm.comparison.comparison_svg`. Needs Graphviz.
+  `pm4py_ucm.algo.scenario_picture.comparison_svg`. Needs Graphviz.
 - **`list_scenarios`** in the MCP server: every scenario of a result, by cases
   or by median duration, without mining again.
 - **Scenarios that name no case.** `discover_scenarios(...,

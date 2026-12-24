@@ -34,13 +34,13 @@ from types import SimpleNamespace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape
 
-from ...algo import scenario_coverage as _coverage
-from ...algo import scenario_evidence as _evidence
-from ...algo.scenario_coverage import COLOR_A, COLOR_B
-from ...objects.ucm.obj import UCM
-from . import dot as _dot
-from . import svg as _svg
-from .variants import classic as _classic
+from ..objects.ucm.obj import UCM
+from ..visualization.ucm import dot as _dot
+from ..visualization.ucm import svg as _svg
+from ..visualization.ucm.variants import classic as _classic
+from . import scenario_coverage as _coverage
+from . import scenario_evidence as _evidence
+from .scenario_coverage import COLOR_A, COLOR_B
 
 INK, SOFT, FAINT = "#1f2933", "#55606e", "#8a93a0"
 BOTH = "#3d4a5c"
