@@ -16,6 +16,7 @@ import streamlit as st
 import pm4py
 import pm4py_ucm
 from pm4py_ucm.algo import complexity as _complexity
+from pm4py_ucm.util.xes_export import write_log_xes
 
 from ucm_app.hosting import _CACHE_TTL
 from ucm_app.constants import (
@@ -911,7 +912,7 @@ def _filtered_log_export(log_bytes: bytes, log_kind: str, csv_columns,
     csv_bytes = df.to_csv(index=False).encode("utf-8")
     with tempfile.TemporaryDirectory() as td:
         xes_path = Path(td) / "log.xes"
-        pm4py.write_xes(df, str(xes_path), case_id_key="case:concept:name")
+        write_log_xes(df, xes_path)
         xes_bytes = xes_path.read_bytes()
     n_cases = int(df["case:concept:name"].nunique())
     return xes_bytes, csv_bytes, n_cases, int(len(df))
@@ -955,7 +956,7 @@ def _variant_log_export(synth_fingerprint: str, picks: Tuple[str, ...],
     csv_bytes = sub.to_csv(index=False).encode("utf-8")
     with tempfile.TemporaryDirectory() as td:
         xes_path = Path(td) / "log.xes"
-        pm4py.write_xes(sub, str(xes_path), case_id_key="case:concept:name")
+        write_log_xes(sub, xes_path)
         xes_bytes = xes_path.read_bytes()
     return (xes_bytes, csv_bytes,
             int(sub["case:concept:name"].nunique()), int(len(sub)))

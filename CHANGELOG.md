@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **XES downloads could carry dates in January 1970.** Durations in the
+  downloaded log were then 1,000 times too short. It happened when PM4Py's
+  fast XES package (`r4pm`) was installed and the log's timestamps were not
+  in nanoseconds: a CSV read with pandas 3, for example. The web app's two
+  log downloads and the exported script's `simulation_log.xes` now keep the
+  dates. CSV downloads and the models themselves were never affected.
+
 ## [0.10.2] — 2026-12-23
 
 **Before you upgrade: fitness and traversal counts can rise on large
