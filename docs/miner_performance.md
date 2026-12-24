@@ -2,7 +2,14 @@
 
 **Status:** measurements, dated 2026-08-15 — true for the PM4Py version and
 the logs named below. The recommendations were adopted in 0.7.11
-(`pm4py_ucm.algo.complexity` and the V6 app's cost screen); §6 says how.
+(`pm4py_ucm.algo.complexity` and the app's cost screen); §6 says how.
+
+**Since these measurements** (0.10.2): an optional fast inductive miner
+returns the same trees (57 s became 4 s on the full BPI Challenge 2017 log
+at zero noise), and replay and alignment repair are much faster on large
+models. "PM4Py's miner" is what the figures below measure, and "no fast path"
+speaks of its own options. See the README, *Optional fast inductive miner*,
+and the 0.10.2 section of the changelog.
 
 Why some logs mine in milliseconds and others do not finish at all, which
 knobs actually help (few), and how to give a user a trustworthy estimate

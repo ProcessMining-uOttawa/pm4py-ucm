@@ -1,6 +1,6 @@
 # Test suite
 
-**3578 tests** in **140 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
+**3612 tests** in **142 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
 
 ## Running it
 
@@ -96,8 +96,9 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_upload_edge_cases.py`](test_upload_edge_cases.py) | Upload edge cases the readers used to crash or silently misread. | 64 |
 |  | [`test_variant_log_filter.py`](test_variant_log_filter.py) | Selecting an event log down to chosen behavioural variants. | 11 |
 |  | [`test_wide_logs.py`](test_wide_logs.py) | Wide logs (#183): one row per case, a timestamp column per milestone. | 18 |
+|  | [`test_xes_export.py`](test_xes_export.py) | A log exported as XES keeps its dates, whatever the unit of its timestamps (pandas 3 parses them in microseconds, and PM4Py's fast writer reads nanoseconds: the downloads had dates in January 1970). | 30 |
 |  | [`test_xes_gz_upload.py`](test_xes_gz_upload.py) | An uploaded ``.xes.gz`` (bare, or inside a zip) must reach pm4py inflated. | 6 |
-| | _Log import, data quality & filtering subtotal_ | | **175** |
+| | _Log import, data quality & filtering subtotal_ | | **205** |
 | **Performers, hand-over & authorisation** | [`test_authorisation.py`](test_authorisation.py) | The authorisation check (#349): each rule the maintainer decided, on a log small enough to count by hand. | 21 |
 |  | [`test_authorisation_sessions.py`](test_authorisation_sessions.py) | The authorisation check (#349) in a project: the registry parameter, the protected bundle's translation, and the exported script. | 13 |
 |  | [`test_authwin.py`](test_authwin.py) | The Authorisation… window's pure helpers (#349), without Streamlit. | 10 |
@@ -161,9 +162,9 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 | **Projects: save, share, resume, export** | [`test_registry_binding.py`](test_registry_binding.py) | The registry's widget bindings and its generic gather / restore (#174). | 9 |
 |  | [`test_session_param_drift.py`](test_session_param_drift.py) | Two drift guards for the app's project settings (``docs/sessions.md`` §17). | 6 |
 |  | [`test_sessions.py`](test_sessions.py) | Tests for the project save/share/resume core (``web/sessions``). | 29 |
-|  | [`test_sessions_codegen.py`](test_sessions_codegen.py) | Tests for the Python code exporter (``web/sessions/codegen.py``). | 78 |
+|  | [`test_sessions_codegen.py`](test_sessions_codegen.py) | Tests for the Python code exporter (``web/sessions/codegen.py``). | 79 |
 |  | [`test_sessions_registry.py`](test_sessions_registry.py) | Tests for the Session Parameter Registry (``web/sessions/registry.py``). | 17 |
-| | _Projects: save, share, resume, export subtotal_ | | **139** |
+| | _Projects: save, share, resume, export subtotal_ | | **140** |
 | **MCP server** | [`test_mcp_server.py`](test_mcp_server.py) | The MCP server (#164, ``docs/mcp_server.md``): its tools through the SDK's client, in process and over standard input and output, its folders, and what its answers and files must never contain. | 19 |
 | **Privacy & hosting** | [`test_accessibility.py`](test_accessibility.py) | Accessibility changes that followed the audit (docs/accessibility.md). | 34 |
 |  | [`test_export_check.py`](test_export_check.py) | The export check (#264): what a log about to be shared would show its recipient, and what in it could still point to a person. | 22 |
@@ -221,6 +222,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_workflows.py`](test_workflows.py) | The CI workflows name every action by commit (#270). | 1 |
 | | _Guards: code shape, docs, release subtotal_ | | **32** |
 | **Other** | [`test_alignment_snapshot_pm4py_ports.py`](test_alignment_snapshot_pm4py_ports.py) | PM4Py's process-tree alignment cases, run on the alignment snapshot. | 9 |
+|  | [`test_end_run.py`](test_end_run.py) | Ending a run early keeps a request that is waiting for it to end. | 2 |
 |  | [`test_fast_inductive.py`](test_fast_inductive.py) | The fast inductive miner returns PM4Py's process trees, and is optional. | 42 |
 |  | [`test_fast_inductive_pm4py_ports.py`](test_fast_inductive_pm4py_ports.py) | PM4Py's own inductive-miner tests, run on the fast miner. | 2 |
 |  | [`test_miner_selection.py`](test_miner_selection.py) | The choice of inductive miner: stock by default, and how to choose. | 5 |
@@ -229,9 +231,9 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_tree_alignment_fast.py`](test_tree_alignment_fast.py) | pm4py-ucm's port of PM4Py's tree aligner returns PM4Py's alignments. | 11 |
 |  | [`test_v7_session_scope.py`](test_v7_session_scope.py) | Codex's review of #357 (2026-12-16): what a session keeps must follow the log and the mapping it was made on. | 5 |
 |  | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 3 |
-|  | [`test_web_miner_choice.py`](test_web_miner_choice.py) | How the web app chooses its inductive miner (``ucm_app/miner_choice.py``). | 16 |
-| | _Other subtotal_ | | **118** |
-| | **Total** | | **3578** |
+|  | [`test_web_miner_choice.py`](test_web_miner_choice.py) | How the web app chooses its inductive miner (``ucm_app/miner_choice.py``). | 17 |
+| | _Other subtotal_ | | **121** |
+| | **Total** | | **3612** |
 
 [`docs/metrics.md`](../docs/metrics.md) holds the metric definitions the validation tests enforce.
 

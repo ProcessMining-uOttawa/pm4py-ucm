@@ -14,8 +14,11 @@ awkward. From the most to the least specific:
    feature branch; the main app follows ``main`` and keeps PM4Py's miner.
 4. Otherwise PM4Py's miner, the library's default.
 
-The choice is made once per process, when the app starts, and is
-deployment-wide (the app's caches are not keyed on it). No Streamlit import:
+The app applies the choice at every run of its script, for the whole process,
+so a change of the environment or of the secrets counts from the next run. It
+owns that setting: a host that embeds the app chooses with the environment
+variable. The app's caches are not keyed on it, since both miners return the
+same tree. No Streamlit import:
 ``tests/test_web_miner_choice.py`` checks it headless.
 """
 from __future__ import annotations
@@ -73,11 +76,13 @@ def apply(environ: Mapping[str, str], secrets: Any, hosted: bool,
     where the choice came from. An unknown secret value is reported and
     ignored (PM4Py's miner then)."""
     choice, why = web_miner_choice(environ, secrets, hosted, branch)
-    if choice is not None:
-        try:
-            _miner.set_tree_miner(choice)
-        except ValueError as exc:
-            warnings.warn(f"{exc} Ignored; PM4Py's miner is used.",
-                          stacklevel=2)
-            return "default"
+    try:
+        # None too: it clears what an earlier call set, or that would go on
+        # overriding the environment.
+        _miner.set_tree_miner(choice)
+    except ValueError as exc:
+        _miner.set_tree_miner(None)
+        warnings.warn(f"{exc} Ignored; PM4Py's miner is used.",
+                      stacklevel=2)
+        return "default"
     return why

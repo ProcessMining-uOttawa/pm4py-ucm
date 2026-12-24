@@ -8,12 +8,28 @@ from __future__ import annotations
 import base64
 import html
 import json as _json
-from typing import Optional
+from typing import NoReturn, Optional
 
 import pandas as pd
 import streamlit as st
+from streamlit.runtime.scriptrunner import StopException
 
 from ucm_app import assets as _assets
+
+
+def _end_run() -> NoReturn:
+    """End this run here, as ``st.stop`` does, and keep what the user did
+    meanwhile. Use it instead of ``st.stop``.
+
+    A widget used in a window (a fragment) while the app is still drawing
+    asks for a rerun of the window, which waits for the run to end.
+    ``st.stop`` marks the runner as stopped in the very place that request
+    waits, so the request is lost: a file dropped in the Open window while
+    the start page was still being drawn under it stayed listed, and the
+    window never read it (the Safari journey's "no Open project button").
+    ``st.stop`` ends a run by raising this same exception, so nothing else
+    changes."""
+    raise StopException()
 
 
 def _embed_html(html: str, *, height: int, scrolling: bool = False) -> None:

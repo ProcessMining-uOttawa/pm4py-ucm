@@ -1,22 +1,38 @@
-# Handoff — 0.10.2: fast miner (optional), faster replay and repair
+# Handoff — 0.10.3: Python 3.11, XES dates, the Safari fix
 
-## State on arrival (2026-12-23)
+## State on arrival (2026-12-24)
 
-**Released and on PyPI: 0.10.2** (tag `v0.10.2` on `main`, 849ef67; a
-clean install from PyPI checked with PM4Py 2.7.23.17 and 2.7.23.18;
-`constraints-0.10.2.txt` attached). It contains #360 (static checks at
-release; the `case_durations` calendar fix) and #362 (below), merged through
-#363. It is a patch release at the maintainer's choice although fitness and
-counts can rise on large models: the changelog opens with that note.
+**0.10.3 is prepared on `release/0.10.3`** (check the tag and PyPI for
+whether it is out). A patch release at the maintainer's choice, although it
+drops Python 3.10: the changelog opens with that. It is the version the ICPM
+2027 demo paper will cite, with a new Zenodo package to follow. It gathers:
 
-- **The Safari journey `test_projects_keep_their_dashboards_through_storage_and_reload`
-  fails now and then** ("no Open project button" after the upload is
-  accepted): on the release runs of 0.10.0, 0.10.1 and 0.10.2, and on #363
-  it passed and failed on the same commit. PR #364 (open on 2026-12-23,
-  not in 0.10.2) traces it to the app: `st.stop()` drops a rerun that waits
-  for the start page to finish drawing, so a file dropped too early is
-  uploaded but never read. Reproduced in Edge on a slowed page; not yet
-  confirmed in repeated Safari runs.
+- **#364, the Safari failure.** `st.stop()` dropped a rerun that waited for
+  the start page to finish drawing, so a file dropped too early was uploaded
+  but never read. `ui._end_run()` replaces it everywhere; never call
+  `st.stop` in `web/ucm_app` (`tests/test_end_run.py`). `StopException` is
+  internal to Streamlit: watch that test when Streamlit moves. The cause was
+  reproduced in Edge on a slowed page; for Safari it is likely, not proven.
+- **#366, XES dates.** PM4Py's fast writer (`r4pm`, optional) reads every
+  timestamp as nanoseconds, and pandas 3 keeps microseconds: dates of 1970.
+  Every XES export goes through `pm4py_ucm/util/xes_export.py` (a test
+  refuses a direct `pm4py.write_xes`). It also handles Arrow timestamps,
+  dates without a time, and dates after 2262. **Test an export by reading the
+  file back**, with `r4pm` installed: stopping before the writer hid the
+  `Date(20457)` case. A step of the `fast-miner` CI job does it.
+- **#367, Python 3.11 or later.** One CI job is pinned to pandas 2 (3.11) and
+  one to pandas 3 (3.13).
+- **The choice of miner.** The exported script mines through `mine_tree`, the
+  library's selector, and the web app clears an earlier choice, so a change
+  of `PM4PY_UCM_MINER` counts from the next run.
+
+**The MCP server (#164) is not in 0.10.3**: stage 1 is on `feat/mcp-server`.
+
+**Fast mining as the default** was measured on 2026-12-24: mining is about
+15 s of the 25 minutes of test time, so CI would not get faster.
+
+- **PyPI: 0.10.2** came before (tag `v0.10.2`, 849ef67; #360 and #362 through
+  #363). Fitness and counts can rise on large models since then.
 - **Run the demo notebooks one after another.** Two of them empty
   `demo/output` when they start, which breaks another that is running.
 - **Open issues: feature ideas only** (#158, #159, #163, #164, #166).

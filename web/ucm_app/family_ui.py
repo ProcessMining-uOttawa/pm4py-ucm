@@ -51,6 +51,7 @@ from ucm_app.ui import (
     _AB_PICK_CSS,
     _ProgressUI,
     _embed_html,
+    _end_run,
     _fmt_cost_v,
     _fmt_duration_s,
     _heat_colour_words,
@@ -1197,7 +1198,7 @@ def _cells_tab(inputs: CellsTab) -> None:
                 )
                 with st.expander("Show technical details"):
                     st.code(traceback.format_exc(), language="text")
-                st.stop()
+                _end_run()
 
         fam = st.session_state.get("family_result")
         if fam is None:

@@ -58,6 +58,7 @@ AREAS: dict[str, list[str]] = {
         "test_csv_timestamp_mapping.py",
         "test_upload_edge_cases.py",
         "test_xes_gz_upload.py",
+        "test_xes_export.py",
         "test_table_formats.py",
         "test_wide_logs.py",
         "test_bundled_csv_samples.py",

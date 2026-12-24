@@ -24,6 +24,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with cases, durations and steps kept apart and each count beside what it is
   a share of.
 
+## [0.10.3] — 2026-12-24
+
+**Before you upgrade: Python 3.11 or later is required.** On Python 3.10, pip
+keeps installing 0.10.2. Models, metrics and project files are the same as in
+0.10.2.
+
+### Fixed
+
+- **XES downloads could carry dates in January 1970.** Durations in the
+  downloaded log were then 1,000 times too short. It happened when PM4Py's
+  fast XES package (`r4pm`) was installed and the log's timestamps were not
+  in nanoseconds: a CSV read with pandas 3, for example. The web app's two
+  log downloads and the exported script's `simulation_log.xes` now keep the
+  dates, and write a date without a time at midnight instead of as
+  `Date(20457)`. CSV downloads and the models themselves were never affected.
+- **Web app: a file dropped in a window while the page behind it was still
+  being drawn could be ignored.** The file was listed, but the window went on
+  as if there were none (*Open sample* instead of *Open project*). Any other
+  choice made in a window in that moment could be lost the same way. It was
+  seen on slow machines, in the Safari browser test. The app no longer uses
+  `st.stop`, which discards what was waiting for the run to end.
+- **The exported Python script ignored the choice of miner.** With
+  `PM4PY_UCM_MINER=fast` it still mined with PM4Py's miner, so a large log
+  could take much longer than in the app. The trees were the same.
+- **Web app: a change of miner now takes effect without a restart.** Setting
+  `PM4PY_UCM_MINER=stock` on a running staging app left the fast miner on.
+
 ### Changed
 
 - **The project document is in the library**, as `pm4py_ucm.project` (schema,
@@ -32,6 +59,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Python 3.11 or later is required.** Python 3.10 reached end of life in
   October 2026. On 3.10, pip keeps installing 0.10.2, the last version that
   supports it. pandas 2 is still supported and tested.
+
+### Added — for maintainers
+
+- **CI checks both pandas 2 and pandas 3**, one job pinned to each, and the
+  XES export with PM4Py's fast writer installed.
 
 ## [0.10.2] — 2026-12-23
 
