@@ -54,7 +54,7 @@ pm4py_ucm.write_bpmn(ucm, "running-example.bpmn")  # opens in bpmn.io, Camunda
 
 The [Streamlit](https://streamlit.io) front-end, deployed at
 **https://pm4py-ucm.streamlit.app/**, does everything below without code.
-Release 0.10.0 brings **V7**, a redesigned app:
+Since release 0.10.0 it is **V7**, a redesigned app:
 [`web/streamlit_app_v7.py`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/web/streamlit_app_v7.py)
 with its code in the
 [`web/ucm_app/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/tree/main/web/ucm_app)

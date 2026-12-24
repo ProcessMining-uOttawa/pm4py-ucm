@@ -10,7 +10,7 @@ costs and working time on everything, and build interactive
 **dashboards** — downloading `.jucm`, standard **BPMN 2.0**, CSV, SVG/PNG,
 self-contained HTML and a runnable Python pipeline along the way.
 
-This page describes **V7**, the app of release 0.10.0:
+This page describes **V7**, the app since release 0.10.0:
 [`streamlit_app_v7.py`](streamlit_app_v7.py), with its code in the
 [`ucm_app/`](ucm_app) package. [`streamlit_app.py`](streamlit_app.py), the
 deployment's main file, is a shim that runs it. Every older app,
@@ -706,7 +706,9 @@ the engine.
   decomposition, performers, costs and calendar, the overlay and the model
   export, with check-boxes for the **scenario**, **family** and
   **dashboards** pipelines. It is a deterministic template emitter, no
-  LLM: see [`docs/code_export.md`](../docs/code_export.md).
+  LLM: see [`docs/code_export.md`](../docs/code_export.md). With
+  `PM4PY_UCM_MINER=fast` in its environment it mines with the optional fast
+  inductive miner, which returns the same model sooner on a large log.
 - **Data** — the **filtered event log** as XES or CSV. On request, the
   **export check** says what a file with event data contains, and what in
   it could identify someone.
@@ -818,7 +820,7 @@ move on. V7 does not open their project files.
 
 | App | File | Status |
 |---|---|---|
-| **V7** | `streamlit_app_v7.py` (+ `ucm_app/`) | The app of 0.10.0; what `streamlit_app.py` runs |
+| **V7** | `streamlit_app_v7.py` (+ `ucm_app/`) | The current app, since 0.10.0; what `streamlit_app.py` runs |
 | V6 | `streamlit_app_v6.py` | Deprecated. The 0.9 app: one script, sidebar settings, cost screen, Simulation |
 | V5 | `streamlit_app_v5.py` | Deprecated. Workspace shell + Dashboards; no cost screen, no Simulation |
 | V3 | `streamlit_app_v3.py` | Deprecated. The four-tab app, a strict subset of V5 |

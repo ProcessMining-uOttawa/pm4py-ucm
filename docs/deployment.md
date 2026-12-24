@@ -73,6 +73,11 @@ computed from it expires.
   web/requirements.txt` installs that set rather than whatever the ranges
   in `web/requirements.txt` resolve to that day. Graphviz is a system
   package; the file's header names the version of the build.
+- Which inductive miner the instance uses. PM4Py's is the default. Set
+  `PM4PY_UCM_MINER=fast` in the environment, or in the app's Streamlit
+  secrets, for the optional fast one, which returns the same models; the
+  rail then says so. It runs only on the PM4Py releases it was checked on
+  and otherwise PM4Py's runs, so pin the versions as above to keep it.
 - Whether personal data may be processed there at all: that is a decision
   for your institution's privacy and security officers, on your
   deployment, not something this page or the app can settle. Until it is

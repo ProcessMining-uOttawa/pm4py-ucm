@@ -321,8 +321,7 @@ pm4py_ucm.write_bpmn_family(family, path, assembled=None,
 Everything after `file_path` is keyword-only, and an unknown choice raises
 `ValueError`.
 
-Web app (V6): a **Prepare BPMN… / Download BPMN**
-pair next to the `.jucm` download in the Model view, honouring the view's
+Web app: **BPMN 2.0** in the Model view's **Export** menu, honouring the view's
 current overlay and heat-map selection (built on request and cached per
 model + heat-map, like the PNG), and a **BPMN 2.0 (.zip)** in the Family
 view's Downloads row: one `.bpmn` per cell plus `family_umbrella.bpmn`, on

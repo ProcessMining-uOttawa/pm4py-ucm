@@ -8,7 +8,7 @@ a grid, so a refactoring is reflected by editing a few lines here and
 re-running. The page carries every figure inline (one self-contained file
 that reads offline); ``docs/architecture/figures/`` holds the same figures
 as standalone SVG files for papers and slides. The page is dated: it
-describes the branches named in ``STATE``. ``tests/test_docs_pages.py``
+describes the release named in ``STATE``. ``tests/test_docs_pages.py``
 fails when the generated files are stale, and
 ``tests/test_architecture_layers.py`` fails when the package's layering
 drifts from what the page says.
@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "docs" / "architecture"
 OUT = OUT_DIR / "index.html"
 FIG_DIR = OUT_DIR / "figures"
-DATE = "2026-12-16"
-STATE = "release/0.10-last-issues → 0.10.0 · main = 0.9.7"
+DATE = "2026-12-24"
+STATE = "release 0.10.3"
 
 CHAR_W = 6.1  # px per char at 11px for label backgrounds
 
@@ -161,21 +161,21 @@ class Diagram:
 A = Diagram(1180, 640, "PM4Py-UCM in its environment: who uses it, what it reads and writes, where it runs, what it stands on")
 A.group(20, 20, 1140, 110, "Where it ships and runs", "g")
 A.box("gh", 40, 50, 250, 60, ["GitHub: ProcessMining-uOttawa/pm4py-ucm", "repo · Actions · Pages · issues · releases"], "n-plat")
-A.box("pypi", 310, 50, 190, 60, ["PyPI / TestPyPI", "0.9.7; 0.10.0 next (rc1–rc7 on GitHub)"], "n-plat")
-A.box("cloud", 520, 50, 300, 60, ["Streamlit Community Cloud", "app 1: main → V6 until 0.10.0 · app 2: next → V7"], "n-plat")
+A.box("pypi", 310, 50, 190, 60, ["PyPI / TestPyPI", "the released versions"], "n-plat")
+A.box("cloud", 520, 50, 300, 60, ["Streamlit Community Cloud", "the app: main · a staging copy: a branch"], "n-plat")
 A.box("pages", 840, 50, 300, 60, ["GitHub Pages", "pdoc API reference, rebuilt on each push to main"], "n-plat")
 
 A.group(20, 150, 1140, 230, "The system and its users", "g")
 A.box("py", 40, 190, 170, 70, ["Python analyst", "pip install pm4py-ucm", "scripts · Jupyter notebooks"], "n-user")
 A.box("web", 40, 280, 170, 70, ["Web user", "browser only", "no code, no install"], "n-user")
-A.box("lib", 300, 180, 380, 90, ["pm4py_ucm  (library, GPL-3)", "39k lines Python · 80 public names in __all__", "objects · algo · visualization · util"], "n-lib")
-A.box("app", 300, 290, 380, 80, ["Web app  (web/, Streamlit)", "V7: ucm_app (53 modules) + sessions + 3 bridges", "V6 on main: one 9k-line script, retired by 0.10.0"], "n-app")
+A.box("lib", 300, 180, 380, 90, ["pm4py_ucm  (library, GPL-3)", "41k lines Python · 80 public names in __all__", "objects · algo · visualization · util"], "n-lib")
+A.box("app", 300, 290, 380, 80, ["Web app  (web/, Streamlit)", "V7: ucm_app (57 modules) + sessions + 3 bridges", "a client of the library, never the reverse"], "n-app")
 A.box("maint", 760, 190, 170, 70, ["Maintainer", "reviews, decides,", "deploys the Cloud apps"], "n-user")
 A.box("cc", 760, 280, 170, 70, ["Claude Code sessions", "+ external reviews (Codex)", "write the code and PRs"], "n-user")
 A.edge("py", "lib", "import pm4py_ucm", "r", "l", pa=0.5, pb=0.5)
 A.edge("web", "app", "https://pm4py-ucm.streamlit.app", "r", "l")
-A.edge("app", "lib", "calls the public API (and 29 modules directly)", "t", "b", pa=0.5, pb=0.5)
-A.edge("cc", "gh", "PRs on main / next", "r", "b", pb=0.5, via=[(1000, 315), (1000, 140), (165, 140)], lab_at=(1000, 150))
+A.edge("app", "lib", "calls the public API (and 30 modules directly)", "t", "b", pa=0.5, pb=0.5)
+A.edge("cc", "gh", "PRs on main", "r", "b", pb=0.5, via=[(1000, 315), (1000, 140), (165, 140)], lab_at=(1000, 150))
 A.edge("maint", "cloud", "creates the apps, approves PyPI", "t", "b", pa=0.5, pb=0.3)
 
 A.group(20, 400, 560, 220, "What it reads", "g")
@@ -201,17 +201,17 @@ B = Diagram(1180, 900, "The pm4py_ucm package in layers: facade, analysis, model
 B.group(20, 20, 1140, 80, "Facade — what users import", "g")
 B.box("init", 40, 45, 300, 45, ["pm4py_ucm/__init__.py", "re-exports 80 names, mirrors PM4Py's helpers"], "n-lib")
 B.box("api", 360, 45, 420, 45, ["api.py — 33 functions, 1.3k lines", "discover_* · write_* · annotate_performance · compute_* · suggest_*"], "n-lib")
-B.note(800, 62, ["Everything below can be reached without the facade;", "the application imports 29 of its modules directly (see diagram D)."], "note")
+B.note(800, 62, ["Everything below can be reached without the facade;", "the application imports 30 of its modules directly (see diagram D)."], "note")
 
 B.group(20, 120, 1140, 290, "Analysis — pm4py_ucm.algo", "g")
 y = 150
-B.box("d_ucm", 40, y, 190, 60, ["discovery.ucm", "inductive miner → UCM", "(0.2k)"], "n-lib")
+B.box("d_ucm", 40, y, 190, 60, ["discovery.ucm · miner", "inductive miner → UCM (0.2k)", "+ optional fast one (1.4k)"], "n-lib")
 B.box("d_res", 250, y, 190, 60, ["discovery.resources", "performers → components", "activity_attribute variant (0.4k)"], "n-lib")
 B.box("d_var", 460, y, 210, 60, ["discovery.variants", "choice signatures · clustering · parses", "concurrency-aware variants (1.7k)"], "n-lib")
 B.box("d_scn", 690, y, 220, 60, ["discovery.scenarios", "synthesis · decision mining (sklearn)", "minimizer · plain language · reports (3.7k)"], "n-lib")
 B.box("d_fam", 930, y, 210, 60, ["discovery.families", "partition · advisor · split advisor", "assembly · stats · report (5.4k)"], "n-lib")
 y = 235
-B.box("trav", 40, y, 130, 60, ["traversal", "replay on the tree,", "aligned budget (0.8k)"], "n-lib")
+B.box("trav", 40, y, 130, 60, ["traversal", "replay on the tree,", "tree aligner (1.8k)"], "n-lib")
 B.box("perf", 178, y, 130, 60, ["performance", "overlay metrics,", "pairs on model (1.4k)"], "n-lib")
 B.box("prune", 316, y, 120, 60, ["pruning", "infrequent paths", "(0.5k)"], "n-lib")
 B.box("ho", 444, y, 125, 60, ["handover", "hand-over network", "along the model (0.8k)"], "n-lib")
@@ -342,7 +342,7 @@ C.note(40, 720, ["The four pieces of shared data (the event log, the process tre
 # =====================================================================
 # D. Web app V7
 # =====================================================================
-D = Diagram(1180, 840, "The web app V7 as released in 0.10.0: browser islands and bridges, the Streamlit server with the ucm_app package (a short script, views, windows, guidance and data modules) and the Streamlit-free sessions package, the library underneath, and the files it exchanges")
+D = Diagram(1180, 840, "The web app V7: browser islands and bridges, the Streamlit server with the ucm_app package (a short script, views, windows, guidance and data modules) and the Streamlit-free sessions package, the library underneath, and the files it exchanges")
 D.group(20, 20, 1140, 150, "Browser", "g")
 D.box("fe", 40, 50, 220, 100, ["Streamlit front-end", "rail (Open…, Save…, Log columns…,", "Overlay…, Cost model…, Calendar…)", "view bar · 5 views · 13 windows", "🧭 Next steps · Tutorial"], "n-app")
 D.box("isvg", 280, 50, 220, 100, ["SVG viewer island (st.iframe)", "zoom, wheel hand-off to the page,", "styled hover box (#pm-tip),", "click-to-highlight a performer,", "one hand-over drawn on the model"], "n-app")
@@ -351,7 +351,7 @@ D.box("ls", 780, 50, 160, 100, ["localStorage", "dashboards registry", "recent p
 D.box("br", 960, 50, 180, 100, ["Three invisible bridges", "dashboards · recent · tutorial", "declared components, same origin,", "postMessage by hand,", "no build step"], "n-app")
 D.edge("idash", "ls", "", "r", "l", both=True); D.edge("br", "ls", "read on save,\nwrite once on resume", "l", "r", both=True, lab_at=(950, 178))
 
-D.group(20, 190, 1140, 440, "Streamlit server (Python) — web/ucm_app: 53 modules, 24k lines", "g")
+D.group(20, 190, 1140, 440, "Streamlit server (Python) — web/ucm_app: 57 modules, 24k lines", "g")
 D.box("launch", 40, 220, 220, 60, ["streamlit_app_v7.py", "launcher: runs app.py with runpy,", "drops stale ucm_app modules"], "n-app")
 D.box("appy", 40, 300, 220, 150, ["ucm_app/app.py — 1.6k lines", "re-run on every click: reads the", "rail, opens the log, mines the", "model, then hands each view and", "window a record (inputs.OpenLog", "+ its own Inputs); no module", "imports it (test_app_size)"], "n-app")
 D.box("hel1", 290, 220, 250, 70, ["Views — one module each", "model_ui · scenarios_ui · family_ui ·", "organisation_ui (hand-over on the", "model, authorisation) · dashboards_ui"], "n-app")
@@ -361,9 +361,9 @@ D.box("hel4", 290, 460, 250, 70, ["Data and mining", "logio · tables · logdata
 D.box("hel5", 290, 540, 250, 70, ["Streamlit-free helpers (26 modules)", "filterwin · costwin · calwin · authwin ·", "decomp · wide · hosting · family_id ·", "guide and tutorial logic; tested headless"], "n-app")
 D.box("sess", 570, 220, 300, 140, ["web/sessions  (Streamlit-free)", "schema v2 (ProjectDoc, LogRef)", "registry: 44 Params, gathered/restored", "from the Param's widget key + bind", "io · bundle · privacy (pseudonym maps,", "permissions, export check) · dashboards", "codegen → script + notebook"], "n-app")
 D.box("cache", 570, 380, 260, 66, ["Cache = Streamlit's st.cache_data", "83 cached functions, most in logdata,", "mining and family_ui, keyed on file", "hash + filter + settings (cache_audit)"], "n-lib")
-D.box("lib", 570, 480, 300, 130, ["pm4py_ucm  (diagram B)", "public API + 29 modules imported directly:", "util (timing, timestamps, privacy, names,", "data_quality, wide, …), algo (performance,", "cost_model, authorisation, traversal,", "scenarios, families, dashboards), the", "visualization modules, the .jucm exporter"], "n-lib")
+D.box("lib", 570, 480, 300, 130, ["pm4py_ucm  (diagram B)", "public API + 30 modules imported directly:", "util (timing, timestamps, privacy, names,", "data_quality, wide, …), algo (performance,", "cost_model, authorisation, traversal,", "scenarios, families, dashboards), the", "visualization modules, the .jucm exporter"], "n-lib")
 D.box("rt", 900, 220, 240, 110, ["Runtime", "Streamlit ≥ 1.68 < 2 · pm4py", "openpyxl · pyarrow (extras)", "Graphviz dot binary (packages.txt)", "Python 3.11 – 3.14"], "n-ext")
-D.box("deploy", 900, 350, 240, 260, ["Deployments", "Cloud app 1: branch main,", "   web/streamlit_app.py shim → V6,", "   V7 from the 0.10.0 cut-over", "Cloud app 2: branch next → V7", "   (auto-redeploy on push)", "local: streamlit run …", "   PM4Py-UCM.bat on Windows", "upload cap: 75 MB on Cloud, 1 GB local", "(hosting.py detects the Cloud)", "self-hosting: docs/deployment.md"], "n-plat")
+D.box("deploy", 900, 350, 240, 260, ["Deployments", "Cloud app: branch main,", "   web/streamlit_app.py shim → V7", "Staging copy: a branch to preview,", "   with the fast inductive miner", "   (both redeploy on push)", "local: streamlit run …", "   PM4Py-UCM.bat on Windows", "upload cap: 75 MB on Cloud, 1 GB local", "(hosting.py detects the Cloud)", "self-hosting: docs/deployment.md"], "n-plat")
 D.edge("launch", "appy", "", "b", "t")
 D.edge("appy", "hel1", "", "r", "l", pa=0.1, pb=0.5)
 D.edge("appy", "hel2", "", "r", "l", pa=0.3, pb=0.5)
@@ -415,11 +415,11 @@ E.note(20, 370, ["There are two engines because the embedded frame must recomput
 # =====================================================================
 # F. Delivery and quality
 # =====================================================================
-F = Diagram(1180, 640, "How the code ships: two branches, four CI jobs on every pull request, docs and PyPI on events, Streamlit Cloud following each branch, and the local gates and drift guards that hold docs, app and library together")
+F = Diagram(1180, 640, "How the code ships: one main branch, four CI jobs on every pull request, docs and PyPI on events, Streamlit Cloud following main, and the local gates and drift guards that hold docs, app and library together")
 F.group(20, 20, 400, 150, "Branches", "g")
-F.box("main", 40, 50, 170, 100, ["main — the 0.9 line", "0.9.7 on PyPI, V6 app live;", "takes 0.10.0 and V7", "at the cut-over, after", "the ICPM demo review"], "n-plat")
-F.box("next", 240, 50, 170, 100, ["next — the V7 line", "rc1–rc7 as GitHub pre-releases;", "release/0.10-last-issues", "(#346, #348–#351) → 0.10.0", "umbrellas #195, #305"], "n-plat")
-F.edge("main", "next", "main → next only", "r", "l", lab_at=(225, 160))
+F.box("main", 40, 50, 170, 100, ["main", "every release is tagged", "here and goes to PyPI;", "the live app follows it"], "n-plat")
+F.box("next", 240, 50, 170, 100, ["Work branches", "one per change, merged", "by the maintainer; one can", "feed the staging app"], "n-plat")
+F.edge("next", "main", "pull requests", "l", "r", lab_at=(225, 160))
 
 F.group(440, 20, 720, 150, "On every pull request (tests.yml)", "g")
 F.box("ci1", 460, 50, 160, 100, ["pytest matrix", "Python 3.11 · 3.12 · 3.13", "· 3.14, pandas 2 and 3", "the whole suite", "(tests/README.md)"], "n-plat")
@@ -430,7 +430,7 @@ F.box("ci4", 990, 50, 150, 100, ["safari.yml · parity.yml", "real Safari on mac
 F.group(20, 190, 1140, 130, "On events", "g")
 F.box("ev1", 40, 220, 260, 80, ["push to main → docs.yml", "pdoc over every submodule →", "GitHub Pages (API reference)"], "n-plat")
 F.box("ev2", 320, 220, 280, 80, ["release published → publish.yml", "build, twine check --strict, upload to PyPI;", "workflow_dispatch → TestPyPI"], "n-plat")
-F.box("ev3", 620, 220, 250, 80, ["push to a branch → Streamlit Cloud", "app 1 follows main, app 2 follows next", "(a reboot is the maintainer's action)"], "n-plat")
+F.box("ev3", 620, 220, 250, 80, ["push to a branch → Streamlit Cloud", "the app follows main, staging a branch", "(a reboot is the maintainer's action)"], "n-plat")
 F.box("ev4", 890, 220, 250, 80, ["release skill (.claude/skills/release)", "readiness → versions → changelog → PR → tag", "→ PyPI gate; constraints.yml pins each release"], "n-plat")
 
 F.group(20, 340, 560, 190, "Local gates (tools/)", "g")
@@ -516,7 +516,7 @@ E.links.update({
     "view": BL + "pm4py_ucm/algo/dashboards/view.py", "parity": BL + "tests/test_dashboards.py", "sessd": BL + "web/sessions/dashboards.py",
 })
 F.links.update({
-    "main": GH + "/tree/main", "next": GH + "/tree/next",
+    "main": GH + "/tree/main", "next": GH + "/pulls",
     "ci1": BL + ".github/workflows/tests.yml", "ci2": BL + "tests/test_v7_smoke.py", "ci3": TR + "tests/browser", "ci4": BL + ".github/workflows/safari.yml",
     "ev1": BL + ".github/workflows/docs.yml", "ev2": BL + ".github/workflows/publish.yml", "ev3": "https://pm4py-ucm.streamlit.app/",
     "ev4": BL + ".claude/skills/release/SKILL.md",
@@ -624,14 +624,14 @@ HTML = f"""<!DOCTYPE html>
 <main>
 <span class="kicker">Overview, dated {DATE} · {STATE}</span>
 <h1>PM4Py-UCM Architecture</h1>
-<p class="lede"><strong>Status: overview, dated.</strong> Every box in the diagrams is a link: click it to open the module, document, workflow or site it stands for in a new tab. It describes the code at the commits named above and is regenerated with <code>python tools/architecture_page.py</code>. One test fails when the page is stale, and another when the package&#39;s layering no longer matches what the page says. The figures are also kept as standalone SVG files in <code>figures/</code>.</p>
-<p class="lede">This page describes the architecture of PM4Py-UCM in six diagrams that are meant to be read in order. Diagram A places the system among its users and the tools it exchanges files with. Diagram B opens the library and shows its layers, and diagram C follows an event log through those layers. Diagram D describes the web application built on top of the library, and diagram E looks more closely at the dashboards, the one subsystem the library and the application share. Diagram F shows how the whole is tested and shipped. The status section at the end compares the code as it stands with the intentions recorded in the issues and design notes, and points out where the two have started to diverge. This revision describes the branch that becomes 0.10.0. Since 0.10.0rc5 the web application's script was cut into modules (one per view and per window, plus the tutorial, the guide and the data helpers), and the library gained an authorisation check, a data-quality report with one timestamp policy shared by the app and the exported script, the mined conditions in plain language, and the drawing of one hand-over on the model.</p>
+<p class="lede"><strong>Status: overview, dated.</strong> Every box in the diagrams is a link: click it to open the module, document, workflow or site it stands for in a new tab. It describes the code of the release named above and is regenerated with <code>python tools/architecture_page.py</code>. One test fails when the page is stale, and another when the package&#39;s layering no longer matches what the page says. The figures are also kept as standalone SVG files in <code>figures/</code>.</p>
+<p class="lede">This page describes the architecture of PM4Py-UCM in six diagrams that are meant to be read in order. Diagram A places the system among its users and the tools it exchanges files with. Diagram B opens the library and shows its layers, and diagram C follows an event log through those layers. Diagram D describes the web application built on top of the library, and diagram E looks more closely at the dashboards, the one subsystem the library and the application share. Diagram F shows how the whole is tested and shipped. The status section at the end compares the code as it stands with the intentions recorded in the issues and design notes, and points out where the two have started to diverge. Since 0.10.0, version 7 of the web application is the released one and there is a single line of development. The library has since gained an optional fast inductive miner, a faster replay and a faster alignment repair (0.10.2), and requires Python 3.11 (0.10.3).</p>
 
 <div class="grid">
-<div class="card"><span class="kicker">Library</span><p class="big">39k</p><p>lines of Python in <code>pm4py_ucm</code>, together with 6.6k lines of JavaScript and CSS for the dashboards. The facade exposes 33 functions and 80 public names.</p></div>
-<div class="card"><span class="kicker">Web app (V7)</span><p class="big">28k</p><p>lines across the 55 modules of <code>web/ucm_app</code>, <code>web/sessions</code> and the three browser bridges; the script Streamlit re-runs is down to 2.3k of them.</p></div>
+<div class="card"><span class="kicker">Library</span><p class="big">41k</p><p>lines of Python in <code>pm4py_ucm</code>, together with 6.6k lines of JavaScript and CSS for the dashboards. The facade exposes 33 functions and 80 public names.</p></div>
+<div class="card"><span class="kicker">Web app (V7)</span><p class="big">28k</p><p>lines across the 57 modules of <code>web/ucm_app</code>, <code>web/sessions</code> and the three browser bridges; the script Streamlit re-runs is 1.6k of them.</p></div>
 <div class="card"><span class="kicker">Tests</span><p class="big">4</p><p>continuous-integration jobs on every pull request, the whole suite among them. There is more test code than library code: <code>tests/README.md</code> lists it, file by file. A pull request with the matching label also runs the parity corpus or Safari.</p></div>
-<div class="card"><span class="kicker">History</span><p class="big">503</p><p>commits since 13 May 2026, with 270 pull requests, 53 releases (42 of them on PyPI), 84 issues of which 25 are open (most close with 0.10.0), 24 narrative documents and 6 tutorial notebooks.</p></div>
+<div class="card"><span class="kicker">History</span><p class="big">548</p><p>commits since 13 May 2026, with 283 pull requests, 84 issues of which 5 are open (all of them feature ideas), 26 narrative documents and 6 tutorial notebooks.</p></div>
 </div>
 {LEGEND}
 
@@ -641,6 +641,7 @@ HTML = f"""<!DOCTYPE html>
 
 <h2>B · Inside the library: five layers</h2>
 <p>The package follows the folder convention of PM4Py itself, with <code>objects</code>, <code>algo</code> and <code>visualization</code> packages and a facade on top. Dependencies are meant to point downward: the facade calls the analysis layer, the analysis layer builds and walks the model, and the rendering layer draws it. The model layer is written in pure Python and imports no third-party package, which is what allows the .jucm round trip and the BPMN export to be tested without pm4py or Graphviz being installed.</p>
+<p>Two parts of the analysis layer extend PM4Py&#39;s own algorithms: the optional fast inductive miner (<code>discovery.inductive_fast</code>) and the tree aligner that repairs unfitting cases (<code>tree_alignment_fast</code>, always on). Both return what PM4Py returns and run only on the PM4Py releases they were checked on; on any other, PM4Py&#39;s own code runs.</p>
 <p>Ten imports run against that direction, and the main ones are drawn in garnet. They fall into three groups. Three are deliberate and date from early in the project: the <code>.jucm</code> layout is taken from the Graphviz rendering so that jUCMNav displays the same picture as the PNG, the BPMN exporter reuses the heat-map colour ramps, and the family report draws its own grid of maps. Five are the rendering layer reading analysis results, which is a reasonable thing for it to do: the SVG post-processor and the hand-over renderer import the metric names and the network classes from <code>algo.performance</code>, <code>algo.cost</code> and <code>algo.handover</code>. The last two are modules that import the facade itself from below: the family report and the BPMN exporter import <code>pm4py_ucm</code>, and the complexity screen imports <code>api</code>. None of these creates a cycle between modules, but together they mean that the model layer depends on Graphviz in practice, even though it does not import it. The exact list is frozen in <code>tests/test_architecture_layers.py</code>, so an eleventh edge fails the suite until either the code or this page changes.</p>
 {fig(B, "Diagram B. The layers of the package, with the size of each module in thousands of lines. The black arrows show the main downward dependencies, one representative per pair of layers, whereas the full import graph has about sixty internal edges. The garnet arrows show the dependencies that go up a layer.")}
 
@@ -649,17 +650,17 @@ HTML = f"""<!DOCTYPE html>
 {fig(C, "Diagram C. The flow of data through the library. Rows 3 to 6 are independent of one another; each corresponds to one or two functions of the public API and to one view of the web application (Scenarios, Family, Organisation and Dashboards respectively).")}
 
 <h2>D · The web app, V7</h2>
-<p>Version 7 of the web application is the redesign developed on the <code>next</code> branch, which 0.10.0 makes the released one. The single 9,000-line script of version 6 became a package, the richer settings of the side rail moved into modal windows that edit a draft until the user applies it, the views gained a registry and a grouped navigation bar, a rule-driven guide suggests what to try next, and a tutorial of missions teaches the tool on a sample log. The maintainability work that followed (#305) moved every view and every window into a module of its own that is handed a record of what it reads, so the script that Streamlit re-runs fell from 11.7k lines to 2.3k, and a test holds it under a ceiling. Three architectural choices carry the application. Every expensive step is a cached function whose key combines the hash of the log with the filter specification and the relevant settings. Every setting is stored in a plain session key rather than in a widget, so that closing a window or switching views cannot lose it. Finally, the <code>sessions</code> package knows nothing about Streamlit, which means that projects, bundles, pseudonymisation and the code export can all be tested without a browser.</p>
+<p>Version 7 of the web application is the redesign released with 0.10.0. The single 9,000-line script of version 6 became a package, the richer settings of the side rail moved into modal windows that edit a draft until the user applies it, the views gained a registry and a grouped navigation bar, a rule-driven guide suggests what to try next, and a tutorial of missions teaches the tool on a sample log. The maintainability work that followed (#305) moved every view and every window into a module of its own that is handed a record of what it reads, so the script that Streamlit re-runs fell from 11.7k lines to 1.6k, and a test holds it under a ceiling. Three architectural choices carry the application. Every expensive step is a cached function whose key combines the hash of the log with the filter specification and the relevant settings. Every setting is stored in a plain session key rather than in a widget, so that closing a window or switching views cannot lose it. Finally, the <code>sessions</code> package knows nothing about Streamlit, which means that projects, bundles, pseudonymisation and the code export can all be tested without a browser.</p>
 <p>The browser side is not passive either. Two embedded frames run their own JavaScript, one for the SVG viewer and one for the dashboards, and three invisible components bridge the browser's local storage back to Python. This is what allows a saved project to carry its dashboards, the Open window to list recent projects, and a learner's tutorial progress to survive a reload, without the server storing anything. The tutorial's share card is drawn as an SVG and turned into a PNG in the browser.</p>
-{fig(D, "Diagram D. The version 7 application as 0.10.0 ships it. The script of 1.6k lines is re-run on every interaction; the 54 modules around it are imported once, and no module imports the script. The sessions package and the 26 Streamlit-free helper modules are the part that is tested without a browser.")}
+{fig(D, "Diagram D. The version 7 application. The script of 1.6k lines is re-run on every interaction; the 56 modules around it are imported once, and no module imports the script. The sessions package and the 26 Streamlit-free helper modules are the part that is tested without a browser.")}
 
 <h2>E · The dashboards: one contract, two engines</h2>
 <p>The dashboards are the one subsystem that lives in the library but was designed for the browser. A fact table with one row per case is serialised once. A widget specification then names a metric from the catalogue, an aggregation, filters, up to two segmentation axes and an optional target. The engine that evaluates such specifications exists twice, once in Python and once in JavaScript, so that the embedded frame can recompute without a round trip to the server and the exported HTML works offline. The price of this choice is that every metric has to be written twice, and a parity test is what keeps the two implementations in agreement.</p>
 {fig(E, "Diagram E. The dashboards subsystem. The HTML assembled by view.py is the same file whether it is displayed inside the application or downloaded as a report.")}
 
 <h2>F · How it ships, and what keeps it from drifting</h2>
-<p>The code reaches its users through two branches that are merged in one direction only, four continuous-integration jobs on every pull request, two workflows triggered by events for the documentation and for PyPI, and two Streamlit Cloud applications that each follow a branch. Below these sit the local checks that the release procedure runs, and a family of tests whose sole purpose is to keep the documents, the application and the library from disagreeing with one another. Those drift guards are the part of the architecture that is easiest to overlook and hardest to replace.</p>
-{fig(F, "Diagram F. Delivery and quality assurance. The drift guards are ordinary pytest files, but each of them encodes a rule that the maintainer asked for after a gap had been found in use. Since rc5 every release candidate, and the last issues before 0.10.0, were reviewed externally from a bundle before continuous integration ran; the parity corpus, the benchmark, the export check and the self-hosting guide came from such an assessment.")}
+<p>The code reaches its users through pull requests into one main branch, four continuous-integration jobs on each of them, workflows triggered by events for the documentation, for PyPI and for the list of tested versions attached to a release, and a Streamlit Cloud application that follows the main branch, with a staging copy for previews. Below these sit the local checks that the release procedure runs, and a family of tests whose sole purpose is to keep the documents, the application and the library from disagreeing with one another. Those drift guards are the part of the architecture that is easiest to overlook and hardest to replace.</p>
+{fig(F, "Diagram F. Delivery and quality assurance. The drift guards are ordinary pytest files, but each of them encodes a rule that the maintainer asked for after a gap had been found in use. Releases are also reviewed externally; the parity corpus, the benchmark, the export check and the self-hosting guide came from such an assessment.")}
 
 <h2>Status: where the architecture stands</h2>
 <p>The table below compares what the code does today with the intentions recorded in the issues, the design notes and the handoff document. Each area receives one of three verdicts. <span class="pill ok">holds</span> means that the design is in place and protected by a test; <span class="pill watch">watch</span> means that it still holds but that a known pressure is building; <span class="pill drift">drift</span> means that the code and the intention have parted ways.</p>
@@ -667,7 +668,7 @@ HTML = f"""<!DOCTYPE html>
 <thead><tr><th>Area</th><th>Intent</th><th>Today</th><th>Verdict</th></tr></thead>
 <tbody>
 <tr><td>Library / app split</td><td>The library is a clean PyPI package the app consumes; nothing Streamlit leaks into it.</td><td>This holds. Nothing under <code>pm4py_ucm</code> imports Streamlit, and the application's pure helpers and the <code>web/sessions</code> package are free of it as well.</td><td><span class="pill ok">holds</span></td></tr>
-<tr><td>Facade</td><td>Users go through <code>pm4py_ucm.*</code>, mirroring PM4Py's helpers.</td><td>The application imports 29 internal modules directly, most of them in <code>util</code> (timing, timestamps, privacy, names, data quality) and <code>algo</code> (performance, cost model, authorisation, the scenario and family packages). This is harmless for the application itself, but those modules have become a public surface in practice.</td><td><span class="pill watch">watch</span></td></tr>
+<tr><td>Facade</td><td>Users go through <code>pm4py_ucm.*</code>, mirroring PM4Py's helpers.</td><td>The application imports 30 internal modules directly, most of them in <code>util</code> (timing, timestamps, privacy, names, data quality) and <code>algo</code> (performance, cost model, authorisation, the scenario and family packages). This is harmless for the application itself, but those modules have become a public surface in practice.</td><td><span class="pill watch">watch</span></td></tr>
 <tr><td>Layering in the library</td><td>objects ← algo ← visualization, downward only.</td><td>Ten imports point upward, in the three groups diagram B describes, and a test freezes that list. Three of them are intentional and documented, but as a result the model layer needs Graphviz in order to lay out a .jucm file.</td><td><span class="pill watch">watch</span></td></tr>
 <tr><td>Model layer purity</td><td>UCM object model, conversion, validation and .jucm/.bpmn I/O depend on nothing external.</td><td>This holds, and it is worth preserving, because it is what keeps the jUCMNav byte-stability tests cheap to run.</td><td><span class="pill ok">holds</span></td></tr>
 <tr><td>V7 modularisation (#196, #305)</td><td>Split the 9k-line V6 script so redesign issues work on separate modules.</td><td>After growing to 11.7k lines, <code>app.py</code> is 1.6k: every view, every window, the rail, opening and saving, the start page, the cost screen and replay gate, the guide's interface and the tutorial are modules handed a record (<code>inputs.OpenLog</code> plus their own <code>Inputs</code>). <code>tests/test_app_size.py</code> holds a ceiling, no new <code>globals()</code> and no module importing the script. No test slices a rebuilt source any more (#315): tests import the modules or read their files. Left: cutting up the long functions listed in the test.</td><td><span class="pill ok">ok</span></td></tr>
@@ -675,8 +676,8 @@ HTML = f"""<!DOCTYPE html>
 <tr><td>Dual dashboard engine</td><td>Python and JavaScript return the same structure for the same spec.</td><td>The parity test holds the two engines together, and the cost model and the working clock were added to both in version 0.10. Every new metric nevertheless remains two implementations.</td><td><span class="pill watch">watch</span></td></tr>
 <tr><td>Privacy</td><td>A log exported after pseudonymisation and filtering identifies nobody; the deployment itself is out of scope.</td><td>Pseudonymisation, the export check in the Save window (what a bundle contains and what could still point to a person) and a parity fixture for a mapped case id hold this; in a protected bundle the authorisation table names people only through the mapping, and the tutorial's share card carries no name. The self-hosting guide says what is the host's to provide.</td><td><span class="pill ok">holds</span></td></tr>
 <tr><td>Accessibility</td><td>WCAG 2.1 AA for the web app.</td><td>Audited, with palettes and contrast fixed; the model as a table was decided against (#268) and the keyboard-only viewer stays open, so the statement says the picture has no text alternative.</td><td><span class="pill watch">watch</span></td></tr>
-<tr><td>Deprecated apps</td><td>Only the current app is maintained.</td><td>The files <code>streamlit_app_v2/v3/v5/v6.py</code>, 18k lines in all, are still in the tree. Version 6 stays live until the cut-over to 0.10.0, while versions 2 to 5 are dead code that the README lists as deprecated.</td><td><span class="pill watch">watch</span></td></tr>
-<tr><td>Two branches</td><td>main ships 0.9.x patches, next ships 0.10 pre-releases; merge main into next only.</td><td>This arrangement has been in force since 1 December 2026, with the consequence that a fix to version 6 must be ported to <code>ucm_app</code> by hand. It ends with the cut-over to 0.10.0, held until after the ICPM demo review of 13 December 2026.</td><td><span class="pill ok">holds</span></td></tr>
+<tr><td>Deprecated apps</td><td>Only the current app is maintained.</td><td>The files <code>streamlit_app_v2/v3/v5/v6.py</code>, 18k lines in all, are still in the tree. None is deployed any more, and the README lists them as deprecated.</td><td><span class="pill watch">watch</span></td></tr>
+<tr><td>Coupling to PM4Py</td><td>The fast miner and the tree aligner give PM4Py's results, or are not used.</td><td>They extend private PM4Py classes, so they are limited to the releases they were checked on (2.7.23.17 and 2.7.23.18), and a continuous-integration job compares them with PM4Py's own on each. A new PM4Py release turns both off until it is checked: results stay the same, large models get slower.</td><td><span class="pill watch">watch</span></td></tr>
 <tr><td>Metric semantics</td><td><code>docs/metrics.md</code> is the contract; one definition of case duration everywhere.</td><td>The contract is enforced by hand-computed tests, and the sections on costs, calendars, hand-over and authorisation (§12) were added as those features shipped. The app and the exported script read timestamps through one policy (<code>util.timestamps</code>), so a log is the same log in both.</td><td><span class="pill ok">holds</span></td></tr>
 <tr><td>Determinism</td><td>The same log and settings give the same numbers.</td><td>This does not hold on poorly fitting models. The alignment budget is bounded by wall-clock time, so traversal counts, pruning decisions and hand-over figures can differ from one run to the next, as <code>infrequent_paths.md</code> documents.</td><td><span class="pill watch">watch</span></td></tr>
 <tr><td>GRL / goal models</td><td>Synthesise a GRL goal model traceable to the mined UCM (<code>goal_insights.md</code>); the view registry reserves room for GRL views.</td><td>Nothing has been built yet; the exporter still writes an empty <code>grlspec</code>. The docstring of the view registry names the GRL views as the first additions it expects.</td><td><span class="pill drift">planned</span></td></tr>
@@ -686,30 +687,28 @@ HTML = f"""<!DOCTYPE html>
 
 <h3>Where the open issues would land</h3>
 <ul>
-<li><strong>#195 and #305, the V7 and maintainability umbrellas</strong> (diagram D). What remains of the first is the cut-over; of the second, the end of the source-slicing tests (#315) and the browser journeys that play every tutorial mission (#302).</li>
-<li><strong>#353, a separate set of dashboards for protected data</strong> (diagrams D and E). This would key the dashboards registry in the browser on the privacy step as well as on the log.</li>
 <li><strong>#163, a dashboard brief for an external LLM</strong> (diagram E). This would add an exporter beside <code>view.py</code> and a loader that validates the definition that comes back.</li>
 <li><strong>#166, a DMN export of the mined OR-fork conditions</strong> (diagram B, model layer). This would be a third exporter beside the .jucm and .bpmn ones, fed by the expressions of the scenarios, whose plain-language rendering could serve as annotations.</li>
-<li><strong>#164, an MCP server over the public API</strong> (diagram A). This would be a new client of the facade, much like the application; the 29 modules the application imports directly would first have to become part of the API.</li>
+<li><strong>#164, an MCP server over the public API</strong> (diagram A). This would be a new client of the facade, much like the application; the 30 modules the application imports directly would first have to become part of the API.</li>
 <li><strong>#159, conformance checking against a saved reference model</strong> (diagram C, row 2). This would give the replay a second input, a .jucm file read back as the reference.</li>
 <li><strong>#158, root-cause analysis of a breached target</strong> (diagram E). This would be a new consumer of the fact table on the Python side only, unless the embedded frame is to show it as well.</li>
 </ul>
 
-<h3>Size of each area on the branch that becomes 0.10.0</h3>
+<h3>Size of each area in this release</h3>
 <table>
 <thead><tr><th>Area</th><th class="num">Lines</th><th>Note</th></tr></thead>
 <tbody>
-<tr><td>pm4py_ucm (Python)</td><td class="num">38,560</td><td>The largest modules are scenarios.synthesis (2.1k), dashboards.engine (1.7k), the BPMN exporter (1.5k), performance (1.4k), obj (1.3k), api (1.3k) and the .jucm exporter (1.3k). New since rc5: authorisation (0.6k), data_quality (0.4k), timestamps, names and plain_language (0.1–0.2k each).</td></tr>
-<tr><td>pm4py_ucm dashboards assets (JS/CSS)</td><td class="num">6,574</td><td>dash-ui accounts for 2.9k lines, dash-engine for 1.8k, dash-styles for 1.1k and dash-report for 0.5k.</td></tr>
-<tr><td>web/ucm_app</td><td class="num">24,513</td><td>55 Python modules and two asset files; app.py is 1.6k lines, family_ui 2.0k, guide 1.4k, filterwin_ui 1.3k, and mining, projects_ui and logdata about 1.1k each.</td></tr>
-<tr><td>web/sessions + bridges</td><td class="num">3,724</td><td>The code exporter, codegen, accounts for 1.8k of these; the third bridge keeps the tutorial's progress.</td></tr>
-<tr><td>deprecated apps (V2, V3, V5, V6)</td><td class="num">18,210</td><td>These are on main; version 6 remains the live deployment until the cut-over.</td></tr>
-<tr><td>tests</td><td class="num">47,685</td><td>Listed in tests/README.md; the browser journeys add three rendering engines and Safari, and the parity corpus runs the app, a resumed bundle and the exported Python on the same fixtures.</td></tr>
-<tr><td>docs</td><td class="num">8,471</td><td>24 narrative documents of six kinds (contract, guide, design note, measurements, proposal and overview), plus the class diagram and the two generated overviews.</td></tr>
-<tr><td>tools</td><td class="num">3,354</td><td>10 scripts: the release check, the notebook runner, the cache audit, the layout check, the guide journey, the curriculum check, the wide-sample generator, the benchmark, and the two page generators.</td></tr>
+<tr><td>pm4py_ucm (Python)</td><td class="num">41,350</td><td>The largest modules are scenarios.synthesis (2.1k), dashboards.engine (1.7k), the BPMN exporter (1.5k), performance (1.4k), obj (1.3k), api (1.3k) and the .jucm exporter (1.3k).</td></tr>
+<tr><td>pm4py_ucm dashboards assets (JS/CSS)</td><td class="num">6,604</td><td>dash-ui accounts for 3.0k lines, dash-engine for 1.9k, dash-styles for 1.1k and dash-report for 0.5k.</td></tr>
+<tr><td>web/ucm_app</td><td class="num">24,890</td><td>57 Python modules and two asset files; app.py is 1.6k lines, family_ui 2.0k, guide 1.4k, filterwin_ui 1.3k, and mining, projects_ui and logdata about 1.1k each.</td></tr>
+<tr><td>web/sessions + bridges</td><td class="num">3,769</td><td>The code exporter, codegen, accounts for 1.8k of these; the third bridge keeps the tutorial's progress.</td></tr>
+<tr><td>deprecated apps (V2, V3, V5, V6)</td><td class="num">18,212</td><td>Kept for reference; none is deployed.</td></tr>
+<tr><td>tests</td><td class="num">49,973</td><td>Listed in tests/README.md; the browser journeys add three rendering engines and Safari, and the parity corpus runs the app, a resumed bundle and the exported Python on the same fixtures.</td></tr>
+<tr><td>docs</td><td class="num">8,940</td><td>26 narrative documents of six kinds (contract, guide, design note, measurements, proposal and overview), plus the class diagram and the two generated overviews.</td></tr>
+<tr><td>tools</td><td class="num">4,260</td><td>13 scripts: the release check, the notebook runner, the cache audit, the layout check, the guide journey, the curriculum check, the wide-sample generator, the benchmark, the screenshots, the fast miner check, the source-offer check, and the two page generators.</td></tr>
 </tbody>
 </table>
-<p class="lede">The page was prepared from the branches named at the top, from the static import graph of <code>pm4py_ucm</code>, from HANDOFF.md, docs/README.md and web/README.md, from the three workflow files, and from the lists of GitHub issues, pull requests and releases. Line counts are raw file lengths, and nothing on this page was measured at run time.</p>
+<p class="lede">The page was prepared from the release named at the top, from the static import graph of <code>pm4py_ucm</code>, from HANDOFF.md, docs/README.md and web/README.md, from the workflow files, and from the lists of GitHub issues, pull requests and releases. Line counts are raw file lengths, and nothing on this page was measured at run time.</p>
 </main>
 </body>
 </html>
