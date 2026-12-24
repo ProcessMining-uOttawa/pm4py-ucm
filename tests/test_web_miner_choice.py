@@ -53,7 +53,7 @@ def test_precedence(environ, secrets, hosted, branch, want):
 def clean_choice(monkeypatch):
     monkeypatch.delenv(ENV, raising=False)
     miner.set_tree_miner(None)
-    yield
+    yield monkeypatch
     miner.set_tree_miner(None)
 
 
@@ -70,6 +70,23 @@ def test_apply_leaves_the_main_app_on_stock(clean_choice):
 def test_unknown_secret_is_reported_and_ignored(clean_choice):
     with pytest.warns(UserWarning, match="Unknown inductive miner"):
         assert mc.apply({}, {ENV: "quick"}, True, "feat/x") == "default"
+    assert miner.get_tree_miner() == "stock"
+
+
+def test_a_later_choice_replaces_an_earlier_one(clean_choice):
+    """The process kept what an earlier run had set, so the environment's
+    "stock" still mined with the fast miner."""
+    mc.apply({}, {}, True, "feat/x")
+    clean_choice.setenv(ENV, "stock")
+    assert mc.apply({ENV: "stock"}, {}, True, "feat/x") == "environment"
+    assert miner.get_tree_miner() == "stock"
+    clean_choice.delenv(ENV)
+    mc.apply({}, {}, True, "feat/x")
+    assert mc.apply({}, {}, True, "main") == "default"
+    assert miner.get_tree_miner() == "stock"
+    mc.apply({}, {ENV: "fast"}, True, "main")
+    with pytest.warns(UserWarning, match="Unknown inductive miner"):
+        mc.apply({}, {ENV: "quick"}, True, "main")
     assert miner.get_tree_miner() == "stock"
 
 

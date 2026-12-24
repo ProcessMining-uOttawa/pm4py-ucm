@@ -612,6 +612,17 @@ def prune_arg():
             "drop_cases": PRUNE_DROP_CASES}
 
 
+def mine_tree(log):
+    """The process tree of ``log``, with the inductive miner that pm4py-ucm
+    is set to use: ``PM4PY_UCM_MINER=fast`` in the environment runs its fast
+    one, which returns PM4Py's tree sooner on a large log."""
+    try:
+        from pm4py_ucm.algo.discovery.miner import discover_process_tree
+    except ImportError:                 # pm4py-ucm before 0.10.2
+        discover_process_tree = pm4py.discover_process_tree_inductive
+    return discover_process_tree(log, noise_threshold=NOISE_THRESHOLD)
+
+
 def prune_tree(tree, log):
     """Remove the mined tree's infrequent paths, as the app's *Infrequent
     paths* controls do. Returns ``(tree, log)``: the log comes back without
@@ -849,8 +860,7 @@ def _model_fn() -> str:
         "            parameters={**resource_params(), **cost_params()},\n"
         "            prune=prune_arg())\n"
         "    else:\n"
-        "        tree = pm4py.discover_process_tree_inductive(\n"
-        "            log, noise_threshold=NOISE_THRESHOLD)\n"
+        "        tree = mine_tree(log)\n"
         "        tree, log = prune_tree(tree, log)\n"
         '        params = {"process_tree": tree}\n'
         "        params.update(resource_params())\n"
@@ -885,8 +895,7 @@ def _scenarios_fn() -> str:
         "    # variant count matches the GUI. Without it discover_scenarios\n"
         "    # re-mines at noise_threshold=0 (perfect fit) and every trace the\n"
         "    # app treated as noise becomes an extra variant.\n"
-        "    tree = pm4py.discover_process_tree_inductive(\n"
-        "        log, noise_threshold=NOISE_THRESHOLD)\n"
+        "    tree = mine_tree(log)\n"
         "    tree, log = prune_tree(tree, log)\n"
         '    params = {"process_tree": tree}\n'
         "    params.update(resource_params())\n"
@@ -1205,8 +1214,7 @@ def _dashboards_fn() -> str:
         "    # not make a scheduled check mine a tree.\n"
         "    wants_variants = _reads_attribute(DASHBOARDS, BEHAVIOUR_ATTRIBUTE)\n"
         "    if wants_variants or (PRUNE_DROP_CASES and prune_arg()):\n"
-        "        tree = pm4py.discover_process_tree_inductive(\n"
-        "            df, noise_threshold=NOISE_THRESHOLD)\n"
+        "        tree = mine_tree(df)\n"
         "        tree, df = prune_tree(tree, df)\n"
         "        if wants_variants:\n"
         "            from pm4py_ucm.algo.discovery.variants import "
@@ -1225,8 +1233,7 @@ def _dashboards_fn() -> str:
         " or []))\n"
         '    _res = resource_params().get("resource_attribute")\n'
         "    if needs_handover and _res:\n"
-        "        _tree = pm4py.discover_process_tree_inductive(\n"
-        "            df, noise_threshold=NOISE_THRESHOLD)\n"
+        "        _tree = mine_tree(df)\n"
         "        _tree, _hdf = prune_tree(_tree, df)\n"
         "        try:\n"
         "            handover = pm4py_ucm.discover_handover(\n"
@@ -1357,8 +1364,7 @@ def _handover_fn() -> str:
         '        print("[handover] skipped: no resource attribute")\n'
         "        return None\n"
         "    from pm4py_ucm.visualization.handover import handover_svg\n"
-        "    tree = pm4py.discover_process_tree_inductive(\n"
-        "        log, noise_threshold=NOISE_THRESHOLD)\n"
+        "    tree = mine_tree(log)\n"
         "    tree, log = prune_tree(tree, log)\n"
         "    net = pm4py_ucm.discover_handover(log, res, tree=tree,\n"
         "                                     cost_columns=cost_columns() or None,\n"
