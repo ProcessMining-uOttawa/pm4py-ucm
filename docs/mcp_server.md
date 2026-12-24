@@ -4,8 +4,8 @@
 everything else is design. Issue
 [#164](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/164),
 written 2026-12-23, revised the same day after a review by Codex, and
-corrected on 2026-12-24 after a second one, of stage 1. To try
-it, see [Using what is built](#using-what-is-built).
+revised again on 2026-12-24 after a second one, of stage 1 and of this plan
+(§16). To try it, see [Using what is built](#using-what-is-built).
 
 Related documents: [`sessions.md`](sessions.md) (the project document this
 design reuses), [`code_export.md`](code_export.md) (the Python export),
@@ -96,6 +96,11 @@ Not goals:
   exported script is written, never run.
 - **A hosted service.** It is outside #164 (§10).
 
+**The picture comes before more tools.** The person who has to act on a
+comparison, the process owner, often uses neither an assistant nor a modelling
+tool. So the next stage makes a picture they can open in a browser (§5), and
+people try it before the rest is built (§15).
+
 ## 2. Decisions
 
 Taken by the maintainer on 2026-12-23:
@@ -106,6 +111,8 @@ Taken by the maintainer on 2026-12-23:
 | Is `export_python` in the first version? | Yes, in the first release; the demonstration before it (§15) does without |
 | Is a hosted (HTTP) version in scope? | No, local only |
 | Are performer names shown to the assistant? | Individual resources are hidden unless the user allows them; roles are shown |
+| What comes after the demonstration? | A picture for the process owner, a way to browse the scenarios, and a trial with a few people. Then the first supported release (2026-12-24) |
+| How are models drawn and exported? | Decomposed by default, as the web app starts; pictures in BPMN by default (2026-12-24) |
 | Is all the project code moved before anything else? | No. A thin demonstration comes first, and code moves as each feature needs it (after Codex's review of this document) |
 
 ## 3. The session is a project
@@ -194,7 +201,8 @@ returns a result ID (§7).
 | `open_log` | Reads a log, starts a project, returns its handle, its profile and the cost screen. If a table's columns are unclear, returns the candidates instead of guessing | demonstration |
 | `synthesize_scenarios` | The scenarios, their share of cases, their durations and conditions | demonstration |
 | `compare_scenarios` | What differs between two: steps, cases, durations | demonstration |
-| `export_files` | Writes the files of one result: `.jucm`; from the first release also BPMN, SVG, PNG, the Python script and the notebook | demonstration |
+| `list_scenarios` | The scenarios of a result, sorted by cases or by median duration, filtered and in pages, without mining again | 1.5 |
+| `export_files` | Writes the files of one result: `.jucm`; the comparison picture (SVG) from stage 1.5; from the first release also BPMN 2.0, PNG, the Python script and the notebook | demonstration |
 | `open_project`, `save_project` | Opens or writes a settings file or a bundle | first release |
 | `describe_log` | Activities, variants, attributes, data-quality notes | first release |
 | `get_settings`, `update_settings` | Reads or changes the settings | first release |
@@ -202,7 +210,7 @@ returns a result ID (§7).
 | `scenario_coverage` | What chosen scenarios cover of the model | first release |
 | `get_result`, `cancel_job` | Collects or stops slow work (§8) | first release |
 | `suggest_split`, `mine_family` | Attributes worth splitting on; a model per value, with the HTML report | later |
-| `compare_cohorts` | Whether a gap between two scenarios persists within each value of an attribute (below) | later |
+| `compare_cohorts` | Whether a gap between two scenarios persists within each value of an attribute (below) | first release |
 | `analyse_handover` | The hand-over of work between performers | later |
 | `suggest_dashboards`, `export_dashboards` | Proposed dashboards and their HTML file | later |
 
@@ -223,6 +231,75 @@ activities that scenario 1 lacks, *Amend Assessment* and *Request Customer
 Info*, yet its median duration is shorter: 15.1 days against 15.9 (§13). The tool descriptions tell the assistant not to
 present an extra step as the reason for a delay, nor to multiply a median
 difference into savings.
+
+**Repetition, in the model and in the log.** Stage 1 says how often a scenario
+repeats a step *when it is run*, where a loop stops at its limit. How often
+the cases really repeated it is another figure, counted in the log. It comes
+with the first release, under another name, and the two are never merged.
+
+### Browsing the scenarios
+
+The answer of `synthesize_scenarios` lists the most frequent scenarios. On the
+claims sample, the one with the longest median is sixteenth, with 8 cases
+(§13), so "which route is the slowest?" cannot be answered from that list.
+`list_scenarios` takes a result ID, an order (cases or median duration), a
+minimum number of cases and a page. It reads the stored result, so the names
+and figures are those already given. It always returns the number of cases
+beside a duration: a median over 8 cases is weak evidence, and the tool's
+description says so.
+
+### The comparison picture
+
+`export_files` gains one argument, `files`: a list such as `["svg", "jucm"]`.
+Without it, the call does what it does today. One list is easier for an
+assistant to fill in correctly than a format, a notation and a view that must
+agree. The picture needs a comparison; for another result, the error says to
+call `compare_scenarios`. The answer gives the path of the file, never its
+markup.
+
+It is one self-contained SVG file, in BPMN, that must be understood without
+the conversation:
+
+| Part | Content |
+|---|---|
+| Heading | The question in words, and the names of A and B |
+| Figures | For A and B: cases, share of eligible cases, cases with a duration, median. B minus A, and which one took longer |
+| Maps | The model **decomposed by default**, root map first, one under the other. Each title says how many differences its map holds |
+| Legend | A, B, both, neither: by colour and by a badge or line pattern, readable in greyscale and colour-deficiency safe |
+| What is left out | Cases in no scenario, cases in other scenarios, steps repeated a different number of times, loop limit, incomplete runs |
+| Reading | Durations are observed; the highlighted path is a run of the model; a difference is not a cause |
+
+**Why decomposed.** On the claims sample, a flat map is about seven times
+wider than tall and cannot be read on a page. Decomposed, the same model is
+a root map and five smaller ones, and every difference between scenarios 3
+and 1 is on the root map. The scenarios and figures are the same (tested).
+A small model stays on one map.
+
+`model_to_svg` and `comparison_render` already draw most of this. A trial on
+2026-12-24 showed what they lack:
+
+- **Colours.** The purple of *both* is close to that of two lanes, and a
+  sub-process that neither scenario runs is filled with a green close to that
+  of *only A*. Lanes and sub-processes become neutral in this picture.
+- **Loop controls.** Steps named `decrement_Loop_...` are drawn. They exist to
+  run the scenarios and mean nothing to a process owner. They are removed by
+  what they are, not by their name: a real activity called *decrement stock*
+  must stay. The paths around them are joined, and the coverage follows.
+- **Links between maps.** The app's links open panels of its own page. In
+  this file they become plain links to a map below, or none; the picture must
+  be complete without clicking or hovering.
+- **Context.** Heading, figures, legend and limits do not exist yet. They
+  belong in the library, so that the web app can offer the same file.
+
+**Graphviz is needed** for this file only. `open_log` says whether it is
+there. Without it, the comparison and the `.jucm` still work, and the error
+says how to install it.
+
+**Safe to forward.** No script, event handler, `foreignObject`, outside
+reference or file path; labels are escaped. No case ID, resource value or name
+of the log's file: the manifest beside it has the last one, the picture does
+not. Activity labels and roles remain, and the answer says that they can
+identify someone (§11).
 
 **`compare_cohorts`** answers the natural next question: does the gap persist
 by claim type? The two groups of cases stay fixed and are compared within each
@@ -585,6 +662,17 @@ resources, the `.mcpb` bundle, and very large logs.
     minus A 10,800 seconds, and the sign flips when the pair is reversed;
   - a noisy, filtered log whose counts add up, and a log with a single
     scenario, where no pair is invented.
+- **The comparison picture** (stage 1.5). Reversing A and B swaps the marks
+  and the sign, and nothing else. Its figures are those of the manifest, and
+  drawing it does not mine again. A log with a loop and a real activity called
+  *decrement stock* keeps the activity and loses the control. Repeated labels
+  are marked at the right place. A decomposed and a flat model give the same
+  marks. Missing times and roles are said to be missing. No marker value of
+  the privacy test, script or outside reference is in the file. It opens
+  offline in Chromium and WebKit. By hand: printed in greyscale, and placed
+  in a slide.
+- **Browsing** (stage 1.5). Each order and page against known answers, with
+  ties and missing durations; the same names and figures as the first answer.
 - **Results and exports.** A pair other than the first two, in reverse order,
   exported, run as a script and reopened in the web app, gives the same cases
   and figures. An old result stays unchanged after the settings change. A
@@ -608,9 +696,23 @@ resources, the `.mcpb` bundle, and very large logs.
 | Stage | Contents | Done when |
 |---|---|---|
 | **1. Demonstration** (built, reviewed by Codex; scenarios 3 and 1 were run in jUCMNav by the maintainer on the flat export, to be repeated on the decomposed one) | Open the claims log, synthesize scenarios, compare two, export the `.jucm`. Moves only the project schema and the XES reader. Includes the option to leave case IDs out, result IDs, folder limits, and the `print` and error handling | An SDK client does it with the installed wheel, and a reviewer inspects both scenarios in jUCMNav |
-| **2. First release** | Project open and save, settings, filters, tables, model, coverage, Python export, slow work, privacy options, resources, prompts, README section | A comparison made by an assistant reopens in the web app and reruns as a script with the same figures |
-| **3. Later features**, one at a time | Cohort comparison, families, costs, dashboards, hand-over. Each moves the computation it needs | Its known-answer and parity tests pass |
+| **1.5. A picture to share** (next) | The comparison picture and `list_scenarios` (§5). Then the trial below | Given only the picture, a process owner who does not know UCM can say which scenario is slower and by how much, where the two differ, which cases are left out, and that the longer duration is not explained by the picture |
+| **2. First release**, in this order | (a) Project open and save, Python export. (b) The comparison within fixed groups, and repetition observed in the log. (c) Settings, filters, tables, model, coverage, BPMN 2.0 export, slow work, privacy options, resources, prompts, README section | A comparison made by an assistant reopens in the web app and reruns as a script with the same figures |
+| **3. Later features**, one at a time | Families, costs, dashboards, hand-over. Each moves the computation it needs | Its known-answer and parity tests pass |
 | **4. Easier access** | `.mcpb` bundle, tried by people who do not program. Perhaps the interactive model inside the conversation, through the MCP Apps extension | A user without Python installs it and analyses the sample |
+
+**Merging.** Stage 1 is merged as *experimental*, once the maintainer has run
+the decomposed export in jUCMNav. The README, the command and the changelog
+say so. The compatibility promise of §6 starts with the first release: until
+then, names and answers may change.
+
+**The trial.** Three to five people, analysts and process owners, before
+stage 2 starts. An analyst asks for the comparison in their own words; a
+process owner gets only the picture. We note the time taken, the wrong
+statements, and what they ask for next. Two questions decide later work: do
+they need cases compared with a **service target** (late or not), and is the
+picture enough, or do they want a **one-page briefing** with text around it?
+Neither is planned until they say so.
 
 **The issue.** #164 lists families and dashboards among its first tools, so
 stage 2 does not complete it. It should become an umbrella with one issue per
@@ -630,3 +732,22 @@ Open points, none of which blocks the next stage:
    tools. If they are built first, they join the list in §5.
 3. **The same option in the web app.** Should its `.jucm` export also offer to
    leave case IDs out when the privacy step is off (§11)?
+
+## 16. The second review
+
+Codex reviewed stage 1 and this plan on 2026-12-24. Its findings in the code
+are fixed (see the tests). Of its proposals for the plan:
+
+| Proposal | Decision |
+|---|---|
+| A shareable BPMN picture before the settings editor | Adopted as stage 1.5 |
+| That picture flat at first, nested later | Changed: decomposed from the start (§5) |
+| Browse all scenarios without mining again | Adopted, stage 1.5 |
+| A trial with users | Adopted, before stage 2 |
+| Merge as experimental, keep #164 open | Adopted |
+| Compare within fixed groups before the settings editor | Adopted, after project save and Python export |
+| Rework observed in the log | Adopted, stage 2 |
+| Format, notation and view arguments | Simplified to one list of files |
+| Ranking by missed service targets; one-page briefing | Not planned; asked in the trial |
+| UCM notation, performance and cost pictures | Later, each as its own picture and never mixed with the comparison's colours |
+| Conformance with an approved BPMN model | Stays in #159 |
