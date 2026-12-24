@@ -3,6 +3,7 @@
 nanoseconds: the downloads had dates in January 1970)."""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -54,6 +55,63 @@ def test_pm4py_is_handed_nanoseconds(tmp_path, monkeypatch):
         {c: df[c].dt.unit for c in DATES}))
     write_log_xes(_log("us", "UTC"), tmp_path / "log.xes")
     assert seen == dict.fromkeys(DATES, "ns")
+
+
+def test_the_fast_writer_is_the_one_tested():
+    """The bug is in ``r4pm``, which PM4Py picks when it is installed. The CI
+    step that installs it sets PM4PY_UCM_REQUIRE_R4PM, so that these round
+    trips cannot quietly run on PM4Py's own, correct, writer."""
+    if not os.environ.get("PM4PY_UCM_REQUIRE_R4PM"):
+        pytest.skip("PM4PY_UCM_REQUIRE_R4PM is not set")
+    from pm4py.util.rustxes_utils import get_rustxes_backend_name
+    assert get_rustxes_backend_name() == "r4pm"
+
+
+@pytest.mark.parametrize("name", ["self", 7, "case:opened"])
+def test_a_column_name_is_only_data(tmp_path, monkeypatch, name):
+    """Passed as a keyword argument, ``self`` or a number raised."""
+    log = _log("us").rename(columns={"case:opened": name})
+    before = log.copy(deep=True)
+    seen = []
+    monkeypatch.setattr(pm4py, "write_xes",
+                        lambda df, *a, **k: seen.append(df))
+    write_log_xes(log, tmp_path / "log.xes")
+    assert seen[0][name].dt.unit == "ns"
+    pd.testing.assert_frame_equal(log, before)
+
+
+def test_nothing_is_copied_when_nothing_changes(tmp_path, monkeypatch):
+    log = _log("ns")
+    seen = []
+    monkeypatch.setattr(pm4py, "write_xes",
+                        lambda df, *a, **k: seen.append(df))
+    write_log_xes(log, tmp_path / "log.xes")
+    assert seen[0] is log
+
+
+@pytest.mark.parametrize("tz", [None, "America/Toronto"])
+def test_arrow_timestamps_from_a_parquet_file(tmp_path, tz):
+    pa = pytest.importorskip("pyarrow")
+    log = _log("us", tz)
+    log["time:timestamp"] = log["time:timestamp"].astype(
+        pd.ArrowDtype(pa.timestamp("us", tz=tz)))
+    log.to_parquet(tmp_path / "log.parquet")
+    log = pd.read_parquet(tmp_path / "log.parquet")
+    assert isinstance(log["time:timestamp"].dtype, pd.ArrowDtype)
+    write_log_xes(log, tmp_path / "log.xes")
+    back = pm4py.read_xes(str(tmp_path / "log.xes"))
+    assert _utc(back["time:timestamp"]) == _utc(_log("us", tz)["time:timestamp"])
+
+
+def test_a_far_arrow_date_does_not_wrap_around(tmp_path):
+    pa = pytest.importorskip("pyarrow")
+    log = _log("us")
+    log["case:until"] = pd.Series(
+        [pd.Timestamp("9999-12-31").to_pydatetime()] * 3,
+        dtype=pd.ArrowDtype(pa.timestamp("us")))
+    write_log_xes(log, tmp_path / "log.xes")
+    text = (tmp_path / "log.xes").read_text(encoding="utf-8")
+    assert "9999-12-31" in text and "2026-03-02T13:00:00" in text
 
 
 def test_a_date_nanoseconds_cannot_hold_is_still_written(tmp_path):

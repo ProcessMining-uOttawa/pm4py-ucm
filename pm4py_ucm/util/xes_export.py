@@ -9,20 +9,40 @@ can bring other units on any pandas. PM4Py's own writer is not affected.
 from __future__ import annotations
 
 
+def _nanoseconds(column):
+    """``column`` in nanoseconds; ``OutOfBoundsDatetime`` if a date does not
+    fit (after 2262)."""
+    import pandas as pd
+    out = column.dt.as_unit("ns")
+    # pandas 3 wraps an Arrow-backed date around instead of raising: 9999
+    # came back as 1816.
+    if isinstance(column.dtype, pd.ArrowDtype) and \
+            not out.dt.as_unit(column.dt.unit).equals(column):
+        raise pd.errors.OutOfBoundsDatetime(
+            f"{column.name!r} holds a date that nanoseconds cannot")
+    return out
+
+
 def write_log_xes(log_df, path, case_id_key: str = "case:concept:name") -> None:
     """Write the event table ``log_df`` to ``path`` as XES, whatever the unit
     of its timestamps. ``log_df`` is left as it is."""
     import pandas as pd
     import pm4py
     kwargs = {}
-    units = {c: log_df[c].dt.as_unit for c in log_df.columns
-             if pd.api.types.is_datetime64_any_dtype(log_df[c])
-             and getattr(log_df[c].dt, "unit", "ns") != "ns"}
+    # Kind "M" covers NumPy, time-zone aware and Arrow-backed timestamps (a
+    # Parquet file can bring the last); pandas 2's own check misses Arrow's.
+    columns = [c for c in log_df.columns
+               if getattr(log_df[c].dtype, "kind", None) == "M"
+               and getattr(log_df[c].dt, "unit", "ns") != "ns"]
     try:
-        log_df = log_df.assign(**{c: as_unit("ns")
-                                  for c, as_unit in units.items()})
+        converted = {c: _nanoseconds(log_df[c]) for c in columns}
     except pd.errors.OutOfBoundsDatetime:
-        # A date nanoseconds cannot hold (after 2262: "9999-12-31" for "no
-        # end"). PM4Py's own writer, slower, writes any date.
+        # "9999-12-31" for "no end", say. PM4Py's own writer, slower, writes
+        # any date.
         kwargs["variant_str"] = "line_by_line"
+    else:
+        if converted:
+            log_df = log_df.copy(deep=False)
+            for c, values in converted.items():
+                log_df[c] = values
     pm4py.write_xes(log_df, str(path), case_id_key=case_id_key, **kwargs)

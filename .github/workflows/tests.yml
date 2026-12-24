@@ -91,6 +91,15 @@ jobs:
           tests/test_tree_alignment_fast.py
           tests/test_alignment_snapshot_pm4py_ports.py
 
+      - name: XES export with PM4Py's fast writer
+        # r4pm is optional and the other jobs do not have it: installed last,
+        # so that the parity tests above run without it.
+        env:
+          PM4PY_UCM_REQUIRE_R4PM: "1"
+        run: |
+          python -m pip install r4pm
+          pytest -v --tb=short tests/test_xes_export.py
+
   v7-app:
     # The matrix above installs the dev extras, which do not include
     # Streamlit: it never executes the web app. This job installs what the
