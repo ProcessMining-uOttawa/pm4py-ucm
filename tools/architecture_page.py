@@ -422,7 +422,7 @@ F.box("next", 240, 50, 170, 100, ["next — the V7 line", "rc1–rc7 as GitHub p
 F.edge("main", "next", "main → next only", "r", "l", lab_at=(225, 160))
 
 F.group(440, 20, 720, 150, "On every pull request (tests.yml)", "g")
-F.box("ci1", 460, 50, 160, 100, ["pytest matrix", "Python 3.11 · 3.12 · 3.13", "· 3.14, pandas 2 and 3", "137 files, 2,453 tests", "(48k lines of tests)"], "n-plat")
+F.box("ci1", 460, 50, 160, 100, ["pytest matrix", "Python 3.11 · 3.12 · 3.13", "· 3.14, pandas 2 and 3", "the whole suite", "(tests/README.md)"], "n-plat")
 F.box("ci2", 640, 50, 150, 100, ["V7 app starts", "the deployment's", "requirements, then", "streamlit run and a", "health check"], "n-plat")
 F.box("ci3", 810, 50, 160, 100, ["Browser journeys", "Playwright: Chromium,", "Firefox, WebKit", "tests/browser, screenshots", "kept on failure"], "n-plat")
 F.box("ci4", 990, 50, 150, 100, ["safari.yml · parity.yml", "real Safari on macOS;", "app = bundle = script", "on 13 fixtures; PR labels", "safari / parity, releases"], "n-plat")
@@ -630,7 +630,7 @@ HTML = f"""<!DOCTYPE html>
 <div class="grid">
 <div class="card"><span class="kicker">Library</span><p class="big">39k</p><p>lines of Python in <code>pm4py_ucm</code>, together with 6.6k lines of JavaScript and CSS for the dashboards. The facade exposes 33 functions and 80 public names.</p></div>
 <div class="card"><span class="kicker">Web app (V7)</span><p class="big">28k</p><p>lines across the 55 modules of <code>web/ucm_app</code>, <code>web/sessions</code> and the three browser bridges; the script Streamlit re-runs is down to 2.3k of them.</p></div>
-<div class="card"><span class="kicker">Tests</span><p class="big">2,453</p><p>test functions in 137 files and 48k lines, which is more test code than library code. Every pull request runs four continuous-integration jobs, and a labelled one adds the parity corpus and Safari.</p></div>
+<div class="card"><span class="kicker">Tests</span><p class="big">4</p><p>continuous-integration jobs on every pull request, the whole suite among them. There is more test code than library code: <code>tests/README.md</code> lists it, file by file. A pull request with the matching label also runs the parity corpus or Safari.</p></div>
 <div class="card"><span class="kicker">History</span><p class="big">503</p><p>commits since 13 May 2026, with 270 pull requests, 53 releases (42 of them on PyPI), 84 issues of which 25 are open (most close with 0.10.0), 24 narrative documents and 6 tutorial notebooks.</p></div>
 </div>
 {LEGEND}
@@ -704,7 +704,7 @@ HTML = f"""<!DOCTYPE html>
 <tr><td>web/ucm_app</td><td class="num">24,513</td><td>55 Python modules and two asset files; app.py is 1.6k lines, family_ui 2.0k, guide 1.4k, filterwin_ui 1.3k, and mining, projects_ui and logdata about 1.1k each.</td></tr>
 <tr><td>web/sessions + bridges</td><td class="num">3,724</td><td>The code exporter, codegen, accounts for 1.8k of these; the third bridge keeps the tutorial's progress.</td></tr>
 <tr><td>deprecated apps (V2, V3, V5, V6)</td><td class="num">18,210</td><td>These are on main; version 6 remains the live deployment until the cut-over.</td></tr>
-<tr><td>tests</td><td class="num">47,685</td><td>137 files and 2,453 tests; the browser journeys add three rendering engines and Safari, and the parity corpus runs the app, a resumed bundle and the exported Python on the same fixtures.</td></tr>
+<tr><td>tests</td><td class="num">47,685</td><td>Listed in tests/README.md; the browser journeys add three rendering engines and Safari, and the parity corpus runs the app, a resumed bundle and the exported Python on the same fixtures.</td></tr>
 <tr><td>docs</td><td class="num">8,471</td><td>24 narrative documents of six kinds (contract, guide, design note, measurements, proposal and overview), plus the class diagram and the two generated overviews.</td></tr>
 <tr><td>tools</td><td class="num">3,354</td><td>10 scripts: the release check, the notebook runner, the cache audit, the layout check, the guide journey, the curriculum check, the wide-sample generator, the benchmark, and the two page generators.</td></tr>
 </tbody>
