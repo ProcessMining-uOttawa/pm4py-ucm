@@ -19,6 +19,9 @@ class LogAnswer(BaseModel):
     distinct_sequences: int = Field(
         description="Distinct activity sequences, before concurrent orders "
                     "are grouped into scenarios.")
+    pictures_available: bool = Field(
+        description="Whether export_files can draw comparison.svg here. "
+                    "False if Graphviz is not installed; all else works.")
     mining_may_be_slow: bool
     mining_note: str
     closed_projects: List[str] = Field(
@@ -42,6 +45,11 @@ class CaseCounts(BaseModel):
     in_scenarios_not_shown: int = Field(
         description="Assigned cases of the scenarios left out of the list; "
                     "in a comparison, of all but the two compared.")
+
+
+#: The rule is ``DurationSummary.weakness``.
+WEAK = ("The median is over fewer than 10 cases, or over less than half of the "
+        "scenario's cases. Say so if you quote it.")
 
 
 class Duration(BaseModel):
@@ -80,11 +88,28 @@ class ScenariosAnswer(BaseModel):
     scenarios: List[Scenario] = Field(description="Most frequent first.")
 
 
+class ListedScenario(Scenario):
+    rank_by_cases: int = Field(description="1 is the most frequent.")
+    weak_evidence: bool = Field(description=WEAK)
+
+
+class ScenarioListAnswer(BaseModel):
+    result: str
+    order: str
+    scenario_count: int = Field(description="All scenarios of the result.")
+    matching: int = Field(description="Those with enough cases.")
+    page: int
+    pages: int
+    cases: CaseCounts
+    scenarios: List[ListedScenario]
+
+
 class ComparedScenario(BaseModel):
     name: str
     cases: int
     share_of_eligible_cases: float = Field(description="Between 0 and 1.")
     duration: Duration
+    weak_evidence: bool = Field(description=WEAK)
 
 
 class StepAnswer(BaseModel):
@@ -118,8 +143,8 @@ class ComparisonAnswer(BaseModel):
     steps_repeated_differently: List[RepeatedStepAnswer] = Field(
         description="Steps both perform, a different number of times when "
                     "the scenarios are run on the model, where a loop is "
-                    "repeated at most max_loop_iterations times. Not how often the "
-                    "cases of the log repeated them.")
+                    "repeated at most max_loop_iterations times. Not how "
+                    "often the cases of the log repeated them.")
     steps_not_shown: int
     shared_step_count: int = Field(
         description="Distinct steps both perform, at least once each.")
@@ -129,7 +154,8 @@ class ComparisonAnswer(BaseModel):
     traversal_complete: bool = Field(
         description="False when running a scenario met a problem: a step "
                     "listed for one side only may then not have been reached "
-                    "in the other. Do not say that a side skips it.")
+                    "in the other, and the visits of a side may be too few. "
+                    "Do not say that a side skips a step.")
     traversal_problems: List[str]
     caution: str
 

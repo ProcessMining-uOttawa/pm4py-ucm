@@ -107,8 +107,10 @@ class Result:
     model: ModelData
     #: What was asked, beyond the settings (the pair compared).
     arguments: Mapping[str, Any] = field(default_factory=dict)
-    #: The comparison, for the manifest.
+    #: The comparison as answered, shortened where it was long.
     summary: Optional[Mapping[str, Any]] = None
+    #: The same comparison, whole (``ScenarioComparison``).
+    comparison: Any = None
 
 
 class Store:

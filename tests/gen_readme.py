@@ -110,6 +110,7 @@ AREAS: dict[str, list[str]] = {
         "test_scenario_traversal.py",
         "test_scenario_coverage.py",
         "test_scenario_evidence.py",
+        "test_comparison_picture.py",
         "test_plain_conditions.py",
     ],
     "Model families & comparison": [
@@ -199,6 +200,7 @@ AREAS: dict[str, list[str]] = {
         "test_benchmark_tool.py",
     ],
     "Browser journeys (opt-in)": [
+        "browser/test_comparison_picture_playwright.py",
         "browser/test_journeys_playwright.py",
         "browser/test_journeys_safari.py",
         "browser/test_tutorial_missions_playwright.py",

@@ -1,5 +1,5 @@
-"""The tools (``docs/mcp_server.md`` §5, stage 1): open a log, find its
-scenarios, compare two, export the model.
+"""The tools (``docs/mcp_server.md`` §5): open a log, find its scenarios,
+list them, compare two, export the model or a picture.
 
 Every figure is computed by the library; this module checks what it is given,
 keeps case ids and names in, and phrases errors so that the assistant can act
@@ -14,7 +14,9 @@ import os
 import platform
 import re
 import tempfile
-from typing import Annotated, Any, Callable, Dict, List, Optional, TypeVar
+from typing import (
+    Annotated, Any, Callable, Dict, List, Literal, Mapping, Optional, Tuple,
+    TypeVar)
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -30,13 +32,18 @@ PM4Py-UCM mines a process model from an event log and groups its cases into \
 scenarios (Use Case Maps, which open in jUCMNav).
 
 Start with open_log, then synthesize_scenarios, then compare_scenarios on two \
-of the scenarios it returns; export_files writes the model for a reviewer.
+of the scenarios it returns; export_files writes files for other people. For \
+a process owner, or anyone without a modelling tool, export files ["svg"]: a \
+BPMN-style picture of the comparison that opens in a browser. It cannot be \
+edited in a BPMN tool.
 
 - Quote figures from the answers with their unit and what they are a share \
 of. Do not compute new ones from them.
 - Say how many cases are in no scenario when you present a comparison.
-- The scenarios listed are the most frequent ones. The slowest may not be \
-among them: do not call one the slowest of all while some are not shown.
+- synthesize_scenarios shows the most frequent scenarios only. For the \
+slowest or the fastest, use list_scenarios, and say when the evidence is weak.
+- A step listed for one scenario only, with also_elsewhere_in_other, is \
+performed by the other too, at another place: do not say it is skipped.
 - A difference between two scenarios is not a cause. Do not present an extra \
 step as the reason for a delay, or turn a median difference into savings.
 - Scenario names hold within one result only.
@@ -216,6 +223,38 @@ def _decomposition(spec: Any) -> Any:
     return spec if isinstance(spec, str) else dict(spec)
 
 
+def _can_draw() -> bool:
+    import shutil
+    return shutil.which("dot") is not None
+
+
+
+def _rows(model: ModelData) -> List[A.ListedScenario]:
+    """Every scenario of a model, most frequent first."""
+    eligible = _case_counts(model.clustering, 0).eligible
+    return [A.ListedScenario(
+        name=name, cases=d.cases,
+        share_of_eligible_cases=round(d.cases / eligible, 4),
+        duration=_duration(d), distinct_sequences=v.sequence_variants,
+        path=clip(v.partial_order_expression, MAX_PATH), rank_by_cases=rank,
+        weak_evidence=bool(d.weakness))
+        for rank, ((name, d), v) in enumerate(
+            zip(model.durations.items(), model.clustering.variants), 1)]
+
+
+def _picture(result: Result) -> bytes:
+    """The comparison as an SVG page, drawn from the stored runs."""
+    from pm4py_ucm.algo.scenario_evidence import case_assignment
+    from pm4py_ucm.algo.scenario_picture import comparison_svg
+    model, asked = result.model, result.arguments
+    return comparison_svg(
+        model.ucm, model.traversals[asked["scenario_a"]],
+        model.traversals[asked["scenario_b"]], model.durations,
+        case_assignment(model.clustering),
+        max_loop_iterations=result.settings["scenario_max_loop_iterations"],
+        reference=result.id).encode("utf-8")
+
+
 def _case_counts(clustering, not_shown: int) -> A.CaseCounts:
     from pm4py_ucm.algo.scenario_evidence import case_assignment
     got = case_assignment(clustering)
@@ -278,6 +317,7 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
         return A.LogAnswer(
             project=project.id, log=project.doc.log.name, events=p.events,
             cases=p.cases, activities=p.activities,
+            pictures_available=_can_draw(),
             distinct_sequences=p.seq_variants, mining_may_be_slow=risk.high,
             mining_note=risk.reason, closed_projects=closed)
 
@@ -313,21 +353,67 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
                 log=proj.doc.log, log_sha256=proj.sha256, settings=settings,
                 versions=_versions(), model=model,
                 arguments={"show": show})
-        pairs = list(zip(model.durations.items(), model.clustering.variants))
+        rows = _rows(model)
         counts = _case_counts(model.clustering,
-                              sum(d.cases for (_, d), _v in pairs[show:]))
+                              sum(r.cases for r in rows[show:]))
         return A.ScenariosAnswer(
             result=result.id, project=proj.id, revision=result.revision,
             noise_threshold=noise_threshold,
             max_loop_iterations=max_loop_iterations,
-            cases=counts, scenario_count=len(pairs),
-            scenarios=[A.Scenario(
-                name=name, cases=d.cases,
-                share_of_eligible_cases=round(d.cases / counts.eligible, 4),
-                duration=_duration(d),
-                distinct_sequences=v.sequence_variants,
-                path=clip(v.partial_order_expression, MAX_PATH),
-            ) for (name, d), v in pairs[:show]])
+            cases=counts, scenario_count=len(rows),
+            scenarios=[A.Scenario(**r.model_dump(
+                include=set(A.Scenario.model_fields))) for r in rows[:show]])
+
+    @app.tool(annotations=_READ_ONLY)
+    @expected_errors
+    def list_scenarios(
+        result: Annotated[str, Field(description=(
+            "Handle from synthesize_scenarios or compare_scenarios."))],
+        order: Annotated[Literal[
+            "most_cases", "fewest_cases", "longest_median",
+            "shortest_median"], Field(description=(
+                "Scenarios without a duration come last in the orders by "
+                "median."))] = "most_cases",
+        min_cases: Annotated[int, Field(ge=1, description=(
+            "Leave out scenarios with fewer cases."))] = 1,
+        min_measured_cases: Annotated[int, Field(ge=0, description=(
+            "Leave out scenarios whose median is over fewer cases. Use 10 "
+            "or more to rank durations on fair evidence."))] = 0,
+        page: Annotated[int, Field(ge=1)] = 1,
+        page_size: Annotated[int, Field(ge=1, le=50)] = 10,
+    ) -> A.ScenarioListAnswer:
+        """List every scenario of a result, in the order asked.
+
+        Reads the stored result: nothing is mined again, and the names and
+        figures are those already given. Use it for questions such as which
+        scenario is the slowest, and give the number of cases with the
+        answer.
+        """
+        model = store.result(result).model
+        rows = _rows(model)
+        kept = [r for r in rows if r.cases >= min_cases
+                and r.duration.measured_cases >= min_measured_cases]
+        # Sorting is stable: ties keep the order by number of cases.
+        if order == "fewest_cases":
+            kept.sort(key=lambda r: r.cases)
+        elif order != "most_cases":
+            sign = -1 if order == "longest_median" else 1
+
+            def by_median(r: A.ListedScenario) -> "tuple[bool, float]":
+                median = r.duration.median_seconds
+                return median is None, sign * (median or 0)
+            kept.sort(key=by_median)
+        pages = max(1, -(-len(kept) // page_size))
+        if page > pages:
+            raise ToolError(f"There is no page {page}: the list has "
+                            f"{pages} with these choices.")
+        shown = kept[(page - 1) * page_size:page * page_size]
+        return A.ScenarioListAnswer(
+            result=result, order=order, scenario_count=len(rows),
+            matching=len(kept), page=page, pages=pages,
+            cases=_case_counts(
+                model.clustering, sum(r.cases for r in rows)
+                - sum(r.cases for r in shown)), scenarios=shown)
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
@@ -361,7 +447,7 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
             return A.ComparedScenario(
                 name=name, cases=d.cases,
                 share_of_eligible_cases=round(d.cases / counts.eligible, 4),
-                duration=_duration(d))
+                duration=_duration(d), weak_evidence=bool(d.weakness))
 
         def steps(items) -> List[A.StepAnswer]:
             return [A.StepAnswer(
@@ -394,7 +480,7 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
             revision=base.revision, log=base.log, log_sha256=base.log_sha256,
             settings=base.settings, versions=base.versions, model=model,
             arguments={"scenario_a": a, "scenario_b": b},
-            summary=answer.model_dump(exclude={"result"}))
+            summary=answer.model_dump(exclude={"result"}), comparison=cmp)
         answer.result = made.id
         return answer
 
@@ -403,34 +489,91 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
     def export_files(
         result: Annotated[str, Field(description=(
             "Handle from synthesize_scenarios or compare_scenarios."))],
+        files: Annotated[List[Literal["svg", "jucm"]], Field(
+            min_length=1, description=(
+                "What to write. svg: a comparison as a BPMN-style picture for any "
+                "browser, to give to people who have no modelling tool; "
+                "needs a result of compare_scenarios. jucm: the model with "
+                "all its scenarios, for jUCMNav."))] = ["jucm"],
     ) -> A.ExportAnswer:
-        """Write the model of a result as a .jucm file for jUCMNav.
+        """Write a result to files: a picture to share, or the model.
 
-        Writes to a new folder of the working folder: the model with all its
-        scenarios, and a manifest saying what was computed, from which log
-        and with which versions. Never replaces a file.
+        Writes to a new folder of the working folder, with a manifest saying
+        what was computed, from which log and with which versions. Never
+        replaces a file. If one of the files cannot be made, none is written.
         """
         made = store.result(result)
+        contents: Dict[str, bytes] = {}
+        if "svg" in files:
+            if made.kind != "comparison":
+                raise ToolError(
+                    "The picture shows a comparison. Call compare_scenarios "
+                    "first, and export the result it returns.")
+            again = (" Nothing was written. Ask for [\"jucm\"] alone to get "
+                     "the model without the picture."
+                     if "jucm" in files else "")
+            if not _can_draw():
+                raise ToolError(
+                    "The picture needs the Graphviz program dot, which is "
+                    "not installed or not on the PATH of this server. The "
+                    "user can get it from graphviz.org, then restart the "
+                    "server." + again)
+            import subprocess
+            try:
+                with store.computing:
+                    contents["comparison.svg"] = _picture(made)
+            except (subprocess.CalledProcessError, OSError) as exc:
+                raise ToolError(f"Graphviz could not draw this model "
+                                f"({type(exc).__name__}).{again}") from exc
+        if "jucm" in files:
+            contents["scenarios.jucm"] = made.model.jucm
+        contents["manifest.json"] = _manifest(made, contents)
         try:
-            folder, files = write_folder(
-                policy, f"{made.project_id}-{made.id}",
-                {"scenarios.jucm": made.model.jucm,
-                 "manifest.json": _manifest(made)})
+            folder, paths = write_folder(
+                policy, f"{made.project_id}-{made.id}", contents)
         except OSError as exc:
             raise ToolError(f"The files could not be written "
                             f"({type(exc).__name__}).") from exc
         return A.ExportAnswer(
             result=made.id, folder=str(folder),
-            files=[str(f) for f in files],
+            files=[str(f) for f in paths],
             current=store.revision_now(made.project_id) == made.revision,
             note="The files list no case id and no org:resource value. They "
-                 "keep the log's file name, activity labels and roles, which "
-                 "can name someone.")
+                 "keep activity labels and roles, and the manifest the log's "
+                 "file name; these can name someone.")
 
     return app
 
 
-def _manifest(result: Result) -> bytes:
+def _differences(result: Result) -> Optional[List[Dict[str, Any]]]:
+    """Every step that differs, with its map; the answer lists the first."""
+    if result.comparison is None:
+        return None
+    from pm4py_ucm.algo.scenario_evidence import differences_by_map
+    model, asked = result.model, result.arguments
+    out = []
+    for m in differences_by_map(
+            model.ucm, result.comparison,
+            model.traversals[asked["scenario_a"]],
+            model.traversals[asked["scenario_b"]]):
+        found: List[Tuple[str, Any, Dict[str, Any]]] = [
+            (kind, s, {"also_elsewhere_in_other": s.elsewhere_in_other})
+            for kind, steps in (("only_in_a", m.a_only),
+                                ("only_in_b", m.b_only)) for s in steps]
+        found += [("repeated_differently", s, {
+            "visits_in_a": s.visits_a, "visits_in_b": s.visits_b})
+            for s in m.repeated]
+        out.append({
+            "map": m.index + 1, "name": m.name,
+            "paths_differ_without_a_step": m.routing_only,
+            "differences_in_maps_under_it": m.inside,
+            "steps": [{"activity": s.activity, "element_id": s.element_id,
+                       "difference": kind, **more}
+                      for kind, s, more in found]})
+    return out
+
+
+def _manifest(result: Result, files: Mapping[str, bytes]) -> bytes:
     """What a reader of the files needs to trace a figure back."""
     from dataclasses import asdict
 
@@ -450,7 +593,9 @@ def _manifest(result: Result) -> bytes:
              "median_seconds": _seconds(d.median_s)}
             for name, d in result.model.durations.items()],
         "comparison": result.summary,
-        "files": {"scenarios.jucm": {"sha256": digest(result.model.jucm)}},
+        "differences_by_map": _differences(result),
+        "files": {name: {"sha256": digest(data)}
+                  for name, data in files.items()},
         "case_ids_in_model": False,
     }
     return json.dumps(doc, indent=2, ensure_ascii=False).encode("utf-8")

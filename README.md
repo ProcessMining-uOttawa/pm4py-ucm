@@ -1355,8 +1355,9 @@ see [`docs/privacy.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/
 `pm4py-ucm-mcp` is a local [Model Context
 Protocol](https://modelcontextprotocol.io) server: your own assistant asks,
 the library computes. It is **experimental**: its tools and answers may still
-change. This first version opens an XES log, finds its
-scenarios, compares two of them and exports the `.jucm`:
+change. This first version opens an XES log, finds and
+lists its scenarios, compares two of them, and exports the `.jucm` or a
+BPMN-style picture of the comparison that opens in any browser:
 
 ```bash
 python -m pip install ".[mcp]"      # from a checkout: in no release yet
@@ -1399,6 +1400,7 @@ pm4py_ucm/
 │   └── policy.py                          # the folders it may read and write
 ├── algo/
 │   ├── scenario_evidence.py               # two scenarios compared: cases, durations, steps
+│   ├── scenario_picture.py                # the same comparison, as one SVG page
 │   ├── complexity.py                      # cost screening: how expensive discovery and replay will be
 │   ├── performance.py                     # frequency, time and cost metrics on activities and edges
 │   ├── traversal.py                       # replay-based traversal counts (how often the model is walked)

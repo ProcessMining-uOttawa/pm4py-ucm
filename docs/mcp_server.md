@@ -1,7 +1,8 @@
 # MCP server — design, and what is built
 
-**Status:** stage 1 of §15, the demonstration, is built (`pm4py_ucm/mcp/`);
-everything else is design. Issue
+**Status:** stage 1 of §15, the demonstration, is built (`pm4py_ucm/mcp/`),
+and so are the two tools of stage 1.5; its trial with users is still to do.
+Everything else is design. Issue
 [#164](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/164),
 written 2026-12-23, revised the same day after a review by Codex, and
 revised again on 2026-12-24 after a second one, of stage 1 and of this plan
@@ -47,7 +48,8 @@ with the first, and export the model."*
 | `open_log` | The project's handle, the log's size, and whether mining may be slow. `.xes`, `.xes.gz` or a `.zip` holding one log |
 | `synthesize_scenarios` | A result: the most frequent scenarios, their cases and durations, and the cases in none |
 | `compare_scenarios` | A result: for two scenarios, their cases, their medians, B minus A, the activities only one performs or that one repeats more, and the cases in no scenario |
-| `export_files` | A new folder with `scenarios.jucm`, which jUCMNav opens, and `manifest.json` |
+| `list_scenarios` | Every scenario of a result, by cases or by median duration, in pages |
+| `export_files` | A new folder with `manifest.json` and what was asked for: `scenarios.jucm`, which jUCMNav opens (the default), or `comparison.svg`, a picture of a comparison for any browser. The picture needs Graphviz |
 
 The settings are those the web app starts with; only the noise threshold and
 the loop limit can be changed. A large model is therefore decomposed: a root
@@ -244,9 +246,12 @@ claims sample, the one with the longest median is sixteenth, with 8 cases
 (§13), so "which route is the slowest?" cannot be answered from that list.
 `list_scenarios` takes a result ID, an order (cases or median duration), a
 minimum number of cases and a page. It reads the stored result, so the names
-and figures are those already given. It always returns the number of cases
+and figures are those already given; a comparison's ID works too. It always returns the number of cases
 beside a duration: a median over 8 cases is weak evidence, and the tool's
-description says so.
+description says so. A scenario is marked as *weak evidence* when its median is over fewer
+than 10 cases, or over less than half of its cases, and `min_measured_cases`
+leaves such scenarios out. Those without a duration come last; ties keep the
+order by cases.
 
 ### The comparison picture
 
@@ -257,14 +262,18 @@ agree. The picture needs a comparison; for another result, the error says to
 call `compare_scenarios`. The answer gives the path of the file, never its
 markup.
 
-It is one self-contained SVG file, in BPMN, that must be understood without
-the conversation:
+It is one self-contained SVG file, in the style of BPMN, that must be
+understood without the conversation. It is a picture: someone who has to edit
+or exchange a BPMN model needs the BPMN 2.0 export, which comes with the first
+release.
+
 
 | Part | Content |
 |---|---|
 | Heading | The question in words, and the names of A and B |
 | Figures | For A and B: cases, share of eligible cases, cases with a duration, median. B minus A, and which one took longer |
-| Maps | The model **decomposed by default**, root map first, one under the other. Each title says how many differences its map holds |
+| Where they differ | In words, map by map |
+| Maps | The model **decomposed by default**: the root map, then the maps with a difference, then the others at half size. Each has a number, which the sub-process that stands for it repeats with the number of differences inside |
 | Legend | A, B, both, neither: by colour and by a badge or line pattern, readable in greyscale and colour-deficiency safe |
 | What is left out | Cases in no scenario, cases in other scenarios, steps repeated a different number of times, loop limit, incomplete runs |
 | Reading | Durations are observed; the highlighted path is a run of the model; a difference is not a cause |
@@ -275,25 +284,35 @@ a root map and five smaller ones, and every difference between scenarios 3
 and 1 is on the root map. The scenarios and figures are the same (tested).
 A small model stays on one map.
 
-`model_to_svg` and `comparison_render` already draw most of this. A trial on
-2026-12-24 showed what they lack:
+It is built in the library, `algo.scenario_picture`, so that the web
+app can offer the same file. The web app's own comparison drawing was tried
+first and lacked four things:
 
 - **Colours.** The purple of *both* is close to that of two lanes, and a
   sub-process that neither scenario runs is filled with a green close to that
-  of *only A*. Lanes and sub-processes become neutral in this picture.
-- **Loop controls.** Steps named `decrement_Loop_...` are drawn. They exist to
-  run the scenarios and mean nothing to a process owner. They are removed by
+  of *only A*. Here lanes and sub-processes are neutral, and only the
+  differences have a colour.
+- **Loop controls.** Steps named `decrement_Loop_...` were drawn. They exist to
+  run the scenarios and mean nothing to a process owner. They are left out by
   what they are, not by their name: a real activity called *decrement stock*
-  must stay. The paths around them are joined, and the coverage follows.
-- **Links between maps.** The app's links open panels of its own page. In
-  this file they become plain links to a map below, or none; the picture must
-  be complete without clicking or hovering.
-- **Context.** Heading, figures, legend and limits do not exist yet. They
-  belong in the library, so that the web app can offer the same file.
+  stays. The guard of a loop goes too, unless a run took its bypass. The paths
+  around them are joined.
+- **Links between maps.** The app's links open panels of its own page. This
+  file has none: the numbers do the work, on paper too.
+- **Context.** Heading, figures, legend and limits.
+
+**Marks come from the complete runs.** The answer of `compare_scenarios` lists
+at most 40 steps a side; the picture marks every one, and the manifest lists
+them all, map by map (`differences_by_map`). Steps are counted apart from
+paths: a map where only the path differs says so. If a run was incomplete, its
+consequences are marked *only A?*, its repetitions *or more*, and a warning
+explains it. An activity that the other scenario performs at another place is
+marked *only A, at this place*, so that nobody reads that it is skipped.
 
 **Graphviz is needed** for this file only. `open_log` says whether it is
 there. Without it, the comparison and the `.jucm` still work, and the error
-says how to install it.
+says how to install it. If both files were asked for, neither is written, and
+the error says how to ask for the `.jucm` alone.
 
 **Safe to forward.** No script, event handler, `foreignObject`, outside
 reference or file path; labels are escaped. No case ID, resource value or name
@@ -696,7 +715,7 @@ resources, the `.mcpb` bundle, and very large logs.
 | Stage | Contents | Done when |
 |---|---|---|
 | **1. Demonstration** (built, reviewed by Codex; scenarios 3 and 1 were run in jUCMNav by the maintainer, on the flat export and on the decomposed one) | Open the claims log, synthesize scenarios, compare two, export the `.jucm`. Moves only the project schema and the XES reader. Includes the option to leave case IDs out, result IDs, folder limits, and the `print` and error handling | An SDK client does it with the installed wheel, and a reviewer inspects both scenarios in jUCMNav |
-| **1.5. A picture to share** (next) | The comparison picture and `list_scenarios` (§5). Then the trial below | Given only the picture, a process owner who does not know UCM can say which scenario is slower and by how much, where the two differ, which cases are left out, and that the longer duration is not explained by the picture |
+| **1.5. A picture to share** (tools built; trial to do) | The comparison picture and `list_scenarios` (§5). Then the trial below | Given only the picture, a process owner who does not know UCM can say which scenario is slower and by how much, where the two differ, which cases are left out, and that the longer duration is not explained by the picture |
 | **2. First release**, in this order | (a) Project open and save, Python export. (b) The comparison within fixed groups, and repetition observed in the log. (c) Settings, filters, tables, model, coverage, BPMN 2.0 export, slow work, privacy options, resources, prompts, README section | A comparison made by an assistant reopens in the web app and reruns as a script with the same figures |
 | **3. Later features**, one at a time | Families, costs, dashboards, hand-over. Each moves the computation it needs | Its known-answer and parity tests pass |
 | **4. Easier access** | `.mcpb` bundle, tried by people who do not program. Perhaps the interactive model inside the conversation, through the MCP Apps extension | A user without Python installs it and analyses the sample |
@@ -709,7 +728,10 @@ then, names and answers may change.
 **The trial.** Three to five people, analysts and process owners, before
 stage 2 starts. An analyst asks for the comparison in their own words; a
 process owner gets only the picture. We note the time taken, the wrong
-statements, and what they ask for next. Two questions decide later work: do
+statements before any help, and what they ask for next. One reviewer gets the
+claims picture; another gets one where the slower scenario does *less*, and
+the differences are only in a sub-process. Three to five people can show what
+is misread, not how many would use it. Two questions decide later work: do
 they need cases compared with a **service target** (late or not), and is the
 picture enough, or do they want a **one-page briefing** with text around it?
 Neither is planned until they say so.
@@ -718,8 +740,7 @@ Neither is planned until they say so.
 stage 2 does not complete it. It should become an umbrella with one issue per
 stage, or its checklist should be changed. That is the maintainer's to do.
 
-Two things differ from §5 and §10 in stage 1. `open_log` does not report
-whether Graphviz is there, since nothing in this stage draws a picture. The
+One thing differs from §5 in stage 1. The
 steps of a comparison are activities, each with the ID of its element in the
 `.jucm`; the connections and other technical elements are not listed.
 

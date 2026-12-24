@@ -12,13 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A first MCP server for AI assistants, experimental** (#164, stage 1): the
   command
   `pm4py-ucm-mcp --workdir FOLDER`, with the extra `[mcp]`.
-  Four tools: open an XES log, find its scenarios, compare two (cases,
+  Its first tools: open an XES log, find its scenarios, compare two (cases,
   median durations, the activities only one performs or repeats more) and
   export the `.jucm` with a manifest. It reads and writes only in the folders
   named when it starts, never replaces a file, and leaves out case IDs and
   the values of `org:resource`. File names, activity labels and roles are
   kept. Large models are decomposed, as in the web app.
   See `docs/mcp_server.md`.
+- **Two scenarios compared, on one page** (#164, stage 1.5). A self-contained
+  BPMN-style SVG for someone who has no modelling tool: cases, medians, where the
+  two differ, the maps with the differences marked by colour, line and words,
+  and the cases left out. `export_files` of the MCP server writes it with
+  `files=["svg"]`; in Python it is
+  `pm4py_ucm.algo.scenario_picture.comparison_svg`. Needs Graphviz.
+- **`list_scenarios`** in the MCP server: every scenario of a result, by cases
+  or by median duration, without mining again.
 - **Scenarios that name no case.** `discover_scenarios(...,
   describe_case_ids=False)` leaves the case IDs out of the scenarios'
   descriptions, and so out of the `.jucm`. The default still lists up to ten
