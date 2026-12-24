@@ -5,7 +5,7 @@ take minutes, or not finish, with the reason and the remedy; mining waits
 for the user's word (``mine_ok_fp``). The gate then asks before the
 metrics that replay the log on the model, or the pruning of infrequent
 paths, spend a second pass over it (``replay_choice``). Both stop the run
-(``st.stop``) while they wait, as they did in the script.
+(``ui._end_run``) while they wait, as they did in the script.
 
 The script hands in what it settled (:class:`Inputs`) and takes back what
 mining needs (:class:`Gate`). Nothing is kept in a module variable: the
@@ -27,6 +27,7 @@ from ucm_app.logio import (
     _arg_fingerprint, _csv_start_caption, _html_escape_min)
 from ucm_app.mining import _wants_traversal
 from ucm_app.projects_restore import _apply_filter_spec_to_state
+from ucm_app.ui import _end_run
 
 
 class Inputs(NamedTuple):
@@ -125,7 +126,7 @@ def screen_and_gate(inp: Inputs) -> Gate:
             icon=":material/error:")
         with st.expander("Show technical details"):
             st.code(traceback.format_exc(), language="text")
-        st.stop()
+        _end_run()
     # Consent is keyed to the log and the filters — the two things the screen
     # actually measures. The noise threshold is deliberately NOT part of it:
     # it changes the mined tree, not the log's size or alphabet, so re-asking
@@ -376,7 +377,7 @@ def screen_and_gate(inp: Inputs) -> Gate:
             st.caption(
                 "The reduction appears in **Filter the log…** (sidebar), and "
                 "mining starts once the log is under the thresholds.")
-        st.stop()
+        _end_run()
 
     # ---- Replay gate: metrics cost a second pass over the log ------------------
     # The model itself is cheap once mined; the replay-based metrics (coverage,

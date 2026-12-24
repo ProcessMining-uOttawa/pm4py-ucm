@@ -91,6 +91,15 @@ dropped on the uploader from the page is accepted, so the Safari test
 uploads that way. This is an automation limit, not something Safari users
 meet (found in CI on Safari 27.2, December 2026).
 
+**"No Open project button" (fixed after 0.10.2).** The Safari journey failed
+on and off with the dropped file listed and the button still *Open sample*.
+The app was at fault, not Safari or the test: the drop came while the start
+page was still being drawn behind the window, and `st.stop` at the end of
+that page discarded the window's waiting rerun. Reproduced in Edge, by
+slowing the start page below the window. The app ends its runs with
+`ui._end_run` instead; do not use `st.stop` in `web/ucm_app`
+(`tests/test_end_run.py` checks).
+
 **iOS.** Every browser on an iPhone or iPad uses WebKit, so iOS users are
 Safari users whatever icon they tap. No job covers iOS; check the app on a
 real device (or a device cloud) before a release.

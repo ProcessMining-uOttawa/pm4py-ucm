@@ -229,7 +229,7 @@ Outputs land in `output/dashboards/`. See
 rounding / weighting decisions) and
 [`docs/dashboard_suggestions.md`](../docs/dashboard_suggestions.md) for
 the rules behind the suggestions. Everything is also point-and-click in the
-deployed web app (`web/streamlit_app_v6.py`, **Dashboards** view).
+deployed web app (`web/streamlit_app_v7.py`, **Dashboards** view).
 
 ## Sessions notebook
 

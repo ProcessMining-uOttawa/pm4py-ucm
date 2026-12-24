@@ -159,6 +159,7 @@ from ucm_app.ui import (  # noqa: F401
     _image,
     _svg_viewer,
     _embed_html,
+    _end_run,
 )
 from ucm_app.hosting import (  # noqa: F401
     _CACHE_TTL,
@@ -762,14 +763,14 @@ if _opening_held is not None:
         st.session_state["_opening_armed"] = True
 
     _continue_opening()
-    st.stop()
+    _end_run()
 
 if "log_bytes" not in st.session_state:
     # The start page (#194 follow-up): samples, what the tool can do, the
     # journey. The rail may be collapsed (a phone), so the way in is here
     # too.
     _start_page()
-    st.stop()
+    _end_run()
 
 log_bytes = st.session_state["log_bytes"]
 log_name = st.session_state["log_name"]
@@ -846,7 +847,7 @@ if log_kind in _TABLE_KINDS:
             _sheets = _excel_sheets(log_bytes, file_hash)
         except Exception as _sheet_exc:
             _src_exp.error(f"Could not open the workbook: {_sheet_exc}")
-            st.stop()
+            _end_run()
         if len(_sheets) > 1:
             # One sheet is read by position and recorded as nothing; with
             # several the chosen name rides the mapping (eighth element).
@@ -860,11 +861,11 @@ if log_kind in _TABLE_KINDS:
         columns = _table_columns(log_bytes, log_kind, _sheet, file_hash)
     except Exception as _cols_exc:
         _src_exp.error(f"Could not read the columns: {_cols_exc}")
-        st.stop()
+        _end_run()
     if not columns:
         _src_exp.error(
             f"Could not read columns from the uploaded {_TABLE_LABELS[log_kind]}.")
-        st.stop()
+        _end_run()
     _seed_key = f"{file_hash}:{_sheet}"
     if st.session_state.get("csv_seeded_for_hash") != _seed_key:
         _seed_csv_selectors(columns)
@@ -942,7 +943,7 @@ if log_kind in _TABLE_KINDS:
                            key="apply_csv_initial"):
             st.session_state["applied_csv_columns"] = candidate_csv_columns
             st.rerun()
-        st.stop()
+        _end_run()
     elif applied_csv_columns != candidate_csv_columns:
         _src_exp.warning("Column mapping has unapplied changes.")
         if _src_exp.button("Apply column mapping", type="primary",
@@ -1242,7 +1243,7 @@ except Exception as exc:
     st.error(f"Mining failed: {type(exc).__name__}: {exc}")
     with st.expander("Show technical details"):
         st.code(traceback.format_exc(), language="text")
-    st.stop()
+    _end_run()
 
 # ---- Family staleness, hoisted out of the Family view ----------------------
 # V3 rendered every tab body on every rerun, so the Family tab's

@@ -9,14 +9,14 @@ on:
 
 jobs:
   test:
-    name: pytest (Python ${{ matrix.python-version }})
+    name: pytest (Python ${{ matrix.python-version }}${{ matrix.pandas && format(', {0}', matrix.pandas) }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         # The claimed versions — keep in step with `requires-python` and
         # the classifiers in pyproject.toml, and the badge in README.md.
-        # (3.9 left at its end of life: ubuntu-latest no longer offers it.)
+        # (3.9 and 3.10 left at their end of life.)
         #
         # To try a new Python before claiming it, give it a job that
         # reports without failing the workflow — a dependency with no
@@ -25,7 +25,12 @@ jobs:
         #   continue-on-error: ${{ matrix.experimental }}   (on the job)
         #   experimental: [false]
         #   include: [{python-version: "3.15", experimental: true}]
-        python-version: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        # Both supported pandas are pinned once, so that each keeps a job
+        # whatever pip picks in the others.
+        include:
+          - {python-version: "3.11", pandas: "pandas>=2,<3"}
+          - {python-version: "3.13", pandas: "pandas>=3,<4"}
 
     steps:
       - name: Check out repository
@@ -49,7 +54,8 @@ jobs:
       - name: Install package with dev extras
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -e ".[dev]" "${{ matrix.pandas || 'pandas' }}"
+          python -m pip list
 
       - name: Run pytest
         run: pytest -v --tb=short
@@ -90,6 +96,15 @@ jobs:
           tests/test_fast_inductive_pm4py_ports.py tests/test_miner_selection.py
           tests/test_tree_alignment_fast.py
           tests/test_alignment_snapshot_pm4py_ports.py
+
+      - name: XES export with PM4Py's fast writer
+        # r4pm is optional and the other jobs do not have it: installed last,
+        # so that the parity tests above run without it.
+        env:
+          PM4PY_UCM_REQUIRE_R4PM: "1"
+        run: |
+          python -m pip install r4pm
+          pytest -v --tb=short tests/test_xes_export.py
 
   v7-app:
     # The matrix above installs the dev extras, which do not include

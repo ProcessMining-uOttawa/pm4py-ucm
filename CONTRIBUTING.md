@@ -11,8 +11,8 @@ cd pm4py-ucm
 pip install -e ".[dev]"
 ```
 
-Python 3.10 or later. The `dev` extra brings pytest, PM4Py, matplotlib,
-Bandit, lxml, openpyxl and pyarrow (and `tomli` on Python 3.10). You also need the **Graphviz `dot` binary** on your `PATH`
+Python 3.11 or later. The `dev` extra brings pytest, PM4Py, matplotlib,
+Bandit, lxml, openpyxl and pyarrow. You also need the **Graphviz `dot` binary** on your `PATH`
 (`apt install graphviz`, `brew install graphviz`, or the Windows installer):
 the Python `graphviz` package is only a wrapper around it.
 

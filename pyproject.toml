@@ -6,10 +6,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pm4py-ucm"
-version = "0.10.2"
+version = "0.10.3"
 description = "Use Case Map (URN/UCM) extension for PM4Py — process mining → jUCMNav"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 # pm4py-ucm is GPL-3.0-or-later; the fast inductive miner adapts PM4Py code,
 # which stays AGPL-3.0-or-later (THIRD_PARTY_NOTICES.md). Both apply: AND.
 license = "GPL-3.0-or-later AND AGPL-3.0-or-later"
@@ -31,7 +31,6 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -48,7 +47,7 @@ dependencies = [
     "scikit-learn>=1.3",
     # Public holidays per country and region for the business calendar
     # (issue #175). Below 0.110, which moved to python-dateutil 4 while
-    # pandas is tested on 2.x; pip picks 0.107 or older on Python 3.10.
+    # pandas is tested on 2.x too (the pandas 2 job in tests.yml).
     "holidays>=0.84,<0.110",
 ]
 
@@ -68,7 +67,6 @@ dev = [
     "lxml>=4.9",            # XSD validation of the BPMN export in tests
     "openpyxl>=3.1",        # the Excel import, and its tests
     "pyarrow>=14",          # the Parquet import, and its tests
-    "tomli>=2.0; python_version < '3.11'",  # curriculum/topics.toml, in tests
 ]
 docs = ["pdoc>=14"]         # API reference: `pdoc pm4py_ucm -o docs/api`
 

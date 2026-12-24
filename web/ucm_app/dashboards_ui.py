@@ -36,7 +36,7 @@ from ucm_app.mining import (
     _render_svg_cached,
     _without_cases,
 )
-from ucm_app.ui import _embed_html
+from ucm_app.ui import _embed_html, _end_run
 
 
 class Inputs(NamedTuple):
@@ -381,7 +381,7 @@ def _dashboards_view(inputs: "Inputs"):
         )
         with st.expander("Show technical details"):
             st.code(traceback.format_exc(), language="text")
-        st.stop()
+        _end_run()
 
     if _ft.sampled:
         st.warning(

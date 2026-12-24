@@ -171,5 +171,4 @@ steps cards and tips, are in [maintaining.md](maintaining.md). In short:
   line its id in `guide.VIEW_FEATURE_IDS`, and name the source in a
   capability with its disposition.
 
-The file is read with `tomllib` (Python 3.11 and later) or the `tomli`
-package (Python 3.10, installed by the `dev` extra there).
+The file is read with Python's own `tomllib`.

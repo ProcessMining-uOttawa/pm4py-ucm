@@ -40,7 +40,7 @@ from ucm_app.mining import (
     _wants_traversal,
 )
 from ucm_app.state import _sticky, _sticky_save
-from ucm_app.ui import _heat_colour_words, _svg_viewer
+from ucm_app.ui import _end_run, _heat_colour_words, _svg_viewer
 
 
 class Inputs(NamedTuple):
@@ -334,7 +334,7 @@ def _model_view(inputs: "Inputs") -> None:
             st.error(f"Render failed: {type(exc).__name__}: {exc}")
             with st.expander("Show technical details"):
                 st.code(traceback.format_exc(), language="text")
-            st.stop()
+            _end_run()
 
     _svg_ok = _svg is not None
     # Every download in one Export menu, in the toolbar above the diagram.
