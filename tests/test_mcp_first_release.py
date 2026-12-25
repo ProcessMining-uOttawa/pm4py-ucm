@@ -162,6 +162,28 @@ def test_two_groups_are_compared_within_each_kind(claims):
         assert error and wanted in text, text
 
 
+def test_a_group_is_chosen_by_an_exact_value_or_by_a_range_shown(claims):
+    df = pd.read_csv(claims / "claims.csv")
+    df["Age"] = df["Case"].str[-3:].astype(int) % 12 + 30
+    df.to_csv(claims / "ages.csv", index=False)
+
+    async def steps(call, _client):
+        p = ok(await call("open_log", path="ages.csv"))["project"]
+        loop = ok(await call("compare_cohorts", source=p, within="Age",
+                             a={"performs": "Check", "at_least_times": 2}))
+        shown = loop["values"][0]
+        whole = shown["a"]["cases"] + shown["b"]["cases"]
+        return shown["value"], whole, [ok(await call(
+            "compare_cohorts", source=p, a={"attribute": "Age", "value": a},
+            b={"attribute": "Age", "value": b}))
+            for a, b in (("30", "31"), (shown["value"], "41"))
+            if a != b]
+    label, whole, (exact, ranged) = session(claims, steps)
+    assert exact["overall"]["a"]["cases"] == 5 and "(" in label
+    assert ranged["overall"]["a"]["cases"] == whole > 5
+    assert exact["overall"]["a"]["priced_cases"] == 5
+
+
 # ---- Tables ----------------------------------------------------------------
 
 def test_an_unclear_table_is_asked_about_and_not_guessed(tmp_path):

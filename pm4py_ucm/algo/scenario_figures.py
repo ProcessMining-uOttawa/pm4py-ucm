@@ -59,6 +59,8 @@ def element_figures(ucm: UCM, log_df: Any,
     if case_ids is not None:
         wanted = {str(c) for c in case_ids}
         log_df = log_df[log_df[case_id_col].astype(str).isin(wanted)]
+    if case_id_col != "case:concept:name":      # the one the replay reads
+        log_df = log_df.assign(**{"case:concept:name": log_df[case_id_col]})
     traversal = (compute_traversal_stats(tree, log_df)
                  if tree is not None and len(log_df) else None)
     elements = list(_elements(ucm))
@@ -69,7 +71,7 @@ def element_figures(ucm: UCM, log_df: Any,
         _performance.annotate_performance(
             ucm, log_df, node_metrics=(), edge_metrics=(),
             traversal=traversal, tree=tree,
-            parameters=dict(parameters or {}))
+            parameters={**(parameters or {}), "case_id_col": case_id_col})
         text = _svg.perf_tooltips(ucm, currency)
     finally:
         for e, metadata in kept:

@@ -7,6 +7,11 @@ the reasons an analyst would think of first. Each gets one of three answers:
 * ``not_supported``: the log had enough to show it, and does not;
 * ``cannot_be_judged``: too few waits, a missing column, or a faint pattern.
 
+Without start times nothing is judged: the time between two completions holds
+the work of the second step, and slow work looks like a queue. A case that
+waits here several times is judged on its first wait, since the waits of one
+case are not independent.
+
 ``supported`` is not a proof. Long waits and long queues go together when a
 step lacks capacity, and also when something else holds the cases and makes
 the queue; the text of each reason says what else would look the same. What
@@ -27,7 +32,7 @@ SUPPORTED = "supported"
 NOT_SUPPORTED = "not_supported"
 UNKNOWN = "cannot_be_judged"
 
-#: Fewer waits than this, and nothing is judged.
+#: Fewer cases that waited than this, and nothing is judged.
 MIN_WAITS = 30
 #: Smallest group (a performer, a value of an attribute) that is compared.
 MIN_GROUP = 5
@@ -64,36 +69,42 @@ class Reason:
 class WaitingExplanation:
     source: str
     target: str
-    #: Successions of the two activities, and those that waited (the others
-    #: overlap, or have no readable time).
+    #: Successions of the two activities, and those with readable times. As
+    #: everywhere (``docs/metrics.md`` §3), a step that began before the first
+    #: one ended waited 0; ``overlaps`` counts these. The reasons are looked
+    #: for among the others.
     occurrences: int
     waits: int
     cases: int
     median_s: Optional[float]
     p90_s: Optional[float]
-    total_s: float
+    total_s: Optional[float]
     #: Whether a wait ends at the *start* of the next step. If not, it
     #: includes that step's work.
     interval: bool
     reasons: List[Reason] = field(default_factory=list)
     #: What the log cannot tell, for the people who do the work.
     to_ask: List[str] = field(default_factory=list)
+    overlaps: int = 0
 
 
 def _successions(log_df: Any, source: str, target: str,
                  case_id_col: str) -> Tuple[Any, int, bool]:
-    """The waits between ``source`` and ``target``: one row each, with the
-    instants it began and ended; how many successions; interval log or not."""
+    """The readable waits between ``source`` and ``target``: one row each, with
+    the instants it began and ended (negative for an overlap); how many
+    successions; interval log or not."""
     import pandas as pd
 
     frame = log_df.reset_index(drop=True)
     end = pd.to_datetime(frame["time:timestamp"], errors="coerce", utc=True)
     interval = "start_timestamp" in frame.columns
+    begin = end
     if interval:
+        # A missing start is a missing wait, even when all are: the column
+        # says that the times it does not give are not the completions.
         start = pd.to_datetime(frame["start_timestamp"], errors="coerce",
                                utc=True)
-        interval = bool(start.notna().any())
-    begin = start.where(start <= end) if interval else end
+        begin = start.where(start <= end)
     ordered = frame.assign(_end=end, _begin=begin).sort_values(
         [case_id_col, "time:timestamp"], kind="stable")
     by_case = ordered.groupby(case_id_col, sort=False)
@@ -104,7 +115,7 @@ def _successions(log_df: Any, source: str, target: str,
     rows = ordered[here].assign(arrived=arrived[here])
     rows = rows.assign(started=rows["_begin"])
     rows["wait"] = (rows["started"] - rows["arrived"]).dt.total_seconds()
-    return rows[rows["wait"] >= 0], int(here.sum()), interval
+    return rows[rows["wait"].notna()], int(here.sum()), interval
 
 
 def _groups_effect(waits: Any, groups: Any) -> Optional[Dict[str, Any]]:
@@ -234,21 +245,30 @@ def _batches(rows: Any, calendar: Any) -> Reason:
         "arrivals are more even: the step may be done in batches.", figures)
 
 
-def _capacity(rows: Any) -> Reason:
+def _capacity(rows: Any, once: Any = slice(None)) -> Reason:
+    """``rows`` make the queue; ``once`` (a mask) are those judged."""
     import numpy as np
     from scipy.stats import spearmanr
     arrived = rows["arrived"].map(lambda t: t.timestamp()).to_numpy(float)
     started = rows["started"].map(lambda t: t.timestamp()).to_numpy(float)
     # Cases waiting here when this one arrives: arrived before, not started.
-    ahead = (np.searchsorted(np.sort(arrived), arrived, side="left")
-             - np.searchsorted(np.sort(started), arrived, side="right"))
-    ahead = np.maximum(ahead, 0)
+    # One that starts as it arrives never queued, and must not be counted as
+    # leaving the queue either.
+    queued = started > arrived
+    ahead = (np.searchsorted(np.sort(arrived[queued]), arrived, side="left")
+             - np.searchsorted(np.sort(started[queued]), arrived,
+                               side="right"))[once]
+    waits = rows["wait"].to_numpy(float)[once]
     figures: Dict[str, Any] = {"median_ahead": float(np.median(ahead))}
-    if len(np.unique(ahead)) < 3 or len(np.unique(rows["wait"])) < 3:
+    if not ahead.any():
         return Reason("capacity", NOT_SUPPORTED,
+                      "No case found another one waiting there.", figures)
+    if len(np.unique(ahead)) < 3 or len(np.unique(waits)) < 3:
+        return Reason("capacity", UNKNOWN,
                       "The number of cases waiting there hardly changes, or "
-                      "the wait does not.", figures)
-    got = spearmanr(ahead, rows["wait"].to_numpy(float))
+                      "the wait does not: there is nothing to compare.",
+                      figures)
+    got = spearmanr(ahead, waits)
     rho, p = float(got[0]), float(got[1])
     figures.update(correlation=rho, p=p)
     verdict = _judge(rho, p, QUEUE_EFFECT)
@@ -337,6 +357,28 @@ def _case_attributes(rows: Any, log_df: Any, case_id_col: str,
         "attribute": a, "attributes_compared": len(found), **best})
 
 
+#: Said of the reasons that cannot be looked at from completions alone.
+NO_START = ("The log has no start times: the time between two completions "
+            "includes the work, and slow work leaves the same pattern.")
+
+
+def _unclear(reason: Reason) -> Reason:
+    """A comparison of groups on a log without starts: its figures are true
+    of the time between completions, and say nothing of a wait."""
+    if "effect" not in reason.figures:
+        return reason
+    found = {
+        SUPPORTED: "The time between the two completions differs with "
+                   f"{reason.figures['attribute']}",
+        NOT_SUPPORTED: "The time between the two completions is similar in "
+                       "the groups compared",
+        UNKNOWN: "The time between the two completions differs somewhat with "
+                 f"{reason.figures['attribute']}"}[reason.verdict]
+    return Reason(reason.name, UNKNOWN,
+                  f"{found}. It includes the work of the second step, so this "
+                  "does not tell why cases wait.", reason.figures)
+
+
 def explain_waiting(log_df: Any, source: str, target: str, *,
                     calendar: Any = None,
                     performer_attributes: Sequence[str] = (
@@ -356,26 +398,42 @@ def explain_waiting(log_df: Any, source: str, target: str, *,
         log_df, source, target, case_id_col)
     if not occurrences:
         raise ValueError(f"{target!r} never comes right after {source!r}.")
-    waits = rows["wait"]
+    waits = rows["wait"].clip(lower=0)
     n = len(waits)
-    if n < MIN_WAITS:
-        few = f"Only {n} waits: at least {MIN_WAITS} are needed to judge."
+    waited = rows[rows["wait"] >= 0]
+    once = ~waited[case_id_col].duplicated().to_numpy()
+    first = waited[once]
+
+    def by_group() -> List[Reason]:
+        return [_performer(first, performer_attributes),
+                _case_attributes(first, log_df, case_id_col,
+                                 performer_attributes)]
+    if len(first) < MIN_WAITS:
+        few = (f"Only {len(first)} cases waited here: at least {MIN_WAITS} "
+               "are needed to judge.")
         reasons = [Reason(name, UNKNOWN, few) for name in (
             "calendar", "batches", "capacity", "performer",
             "case_attributes")]
-    elif math.isclose(float(waits.max()), 0.0, abs_tol=1e-9):
+    elif not interval:
+        reasons = [Reason(name, UNKNOWN, NO_START) for name in (
+            "calendar", "batches", "capacity")]
+        reasons += [_unclear(r) for r in by_group()]
+    elif math.isclose(float(waited["wait"].max()), 0.0, abs_tol=1e-9):
         reasons = []
     else:
-        reasons = [_calendar(rows, calendar), _batches(rows, calendar),
-                   _capacity(rows), _performer(rows, performer_attributes),
-                   _case_attributes(rows, log_df, case_id_col,
-                                    performer_attributes)]
+        reasons = [_calendar(waited, calendar), _batches(waited, calendar),
+                   _capacity(waited, once), *by_group()]
     ask = [f"Is there a rule or an agreed delay between {source!r} and "
            f"{target!r}?",
            "Does the case wait for someone outside the process, such as a "
            "customer or another organisation?",
            "Is something done in between that no system records?"]
-    if not any(r.verdict == SUPPORTED for r in reasons):
+    if not interval:
+        ask.insert(0, f"When does the work of {target!r} start? The log "
+                      "gives its end only.")
+    elif reasons and all(r.verdict == UNKNOWN for r in reasons):
+        pass
+    elif not any(r.verdict == SUPPORTED for r in reasons):
         ask.insert(0, "The log supports none of the usual reasons: what do "
                       "the people who do this step say holds it?")
     return WaitingExplanation(
@@ -383,5 +441,6 @@ def explain_waiting(log_df: Any, source: str, target: str, *,
         cases=int(rows[case_id_col].nunique()),
         median_s=float(waits.median()) if n else None,
         p90_s=float(waits.quantile(0.9)) if n else None,
-        total_s=float(waits.sum()), interval=interval, reasons=reasons,
-        to_ask=ask if reasons else [])
+        total_s=float(waits.sum()) if n else None, interval=interval,
+        reasons=reasons, to_ask=ask if reasons else [],
+        overlaps=n - len(waited))

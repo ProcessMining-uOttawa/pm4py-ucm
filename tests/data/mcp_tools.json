@@ -133,6 +133,7 @@
    "includes_the_next_steps_work",
    "median_seconds",
    "occurrences",
+   "overlaps",
    "p90_seconds",
    "reading",
    "reasons",

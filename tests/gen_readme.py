@@ -112,6 +112,7 @@ AREAS: dict[str, list[str]] = {
         "test_scenario_evidence.py",
         "test_hotspots.py",
         "test_cohorts.py",
+        "test_decision_evidence.py",
         "test_comparison_picture.py",
         "test_plain_conditions.py",
     ],

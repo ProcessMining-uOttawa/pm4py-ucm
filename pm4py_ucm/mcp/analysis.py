@@ -242,10 +242,11 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
 # -- where and why ----------------------------------------------------------
 
 WAITS_OVERLAP = (
-    "Totals over all the cases. The waits of activities that run at the same "
-    "time overlap, so their sum is longer than the cases last, and removing "
-    "one may gain nothing. A large total is a place to look at, not a cause "
-    "nor a saving.")
+    "Totals over all the cases. A wait is the time between two steps that "
+    "follow each other in the log, which does not show that the second needed "
+    "the first; steps done in parallel do too, and removing a wait may then "
+    "gain nothing. A large total is a place to look at, not a cause nor a "
+    "saving.")
 
 
 def hotspots(source: str, log: Any, ready: Any, config: Mapping[str, Any],
@@ -273,6 +274,7 @@ def hotspots(source: str, log: Any, ready: Any, config: Mapping[str, Any],
                 total=round(p.value, 2), share_of_total=round(p.share, 4),
                 occurrences=p.occurrences, cases=p.cases,
                 median=money(p.median), p90=money(p.p90),
+                repeating_cases=p.repeating_cases,
                 overlapping=p.overlaps, element_ids=list(p.elements))
                 for p in r.places[:top]],
             places_not_shown=max(0, len(r.places) - top)))
@@ -306,14 +308,17 @@ def waiting(source: str, log: Any, project_calendar: Any, first: str,
             figures=figures))
     return A.WaitingAnswer(
         source=source, from_activity=clip(first), to_activity=clip(second),
-        occurrences=got.occurrences, waits=got.waits, cases=got.cases,
+        occurrences=got.occurrences, waits=got.waits, overlaps=got.overlaps,
+        cases=got.cases,
         median_seconds=seconds(got.median_s), p90_seconds=seconds(got.p90_s),
-        total_seconds=round(got.total_s, 3),
+        total_seconds=seconds(got.total_s),
         includes_the_next_steps_work=not got.interval, reasons=reasons,
         to_ask=[clip(q, 400) for q in got.to_ask],
         reading="Supported means that the log shows the pattern the reason "
-                "would leave, not that it is the cause. Durations here are on "
-                "the wall clock.")
+                "would leave, not that it is the cause: something else can "
+                "leave the same one. Durations here are on the wall clock; an "
+                "overlap counts as a wait of 0 in them, and is left out when "
+                "looking for reasons.")
 
 
 def cohorts(source: str, log: Any, ready: Any, config: Mapping[str, Any],
@@ -328,7 +333,7 @@ def cohorts(source: str, log: Any, ready: Any, config: Mapping[str, Any],
         def side(s: Any) -> A.CohortSide:
             return A.CohortSide(
                 cases=s.cases, median_seconds=seconds(s.median_s),
-                measured_cases=s.measured,
+                measured_cases=s.measured, priced_cases=s.priced,
                 cost_per_case=money(s.cost_per_case))
         return A.CohortGap(
             value=clip(g.value), a=side(g.a), b=side(g.b),
@@ -336,13 +341,20 @@ def cohorts(source: str, log: Any, ready: Any, config: Mapping[str, Any],
             b_minus_a_cost_per_case=money(g.b_minus_a_cost),
             enough_cases=g.comparable)
     shown = [g for g in got.within if g.a.cases + g.b.cases >= MIN_SHARED]
-    reading = ("Two groups of cases side by side. A difference that persists "
-               "is not explained by this attribute; another one, or "
-               "something outside the log, may still explain it."
+    reading = ("Two groups of cases side by side. The verdict is about the "
+               "values with enough cases, which may be a small part of all. "
+               "A difference that persists in them is not explained by this "
+               "attribute alone; another one, or something outside the log, "
+               "may still explain it."
                if by else
                "Two groups of cases side by side: the difference is not the "
                "effect of what tells them apart. Compare within an attribute "
                "of the cases to see whether it persists.")
+    if any(s.priced < s.cases for g in (got.overall, *got.within)
+           for s in (g.a, g.b)) and ready.cost_columns:
+        reading += (" Some cases have no cost in the log (priced_cases counts "
+                    "the others): they count in the cost per case, which "
+                    "may then be too low.")
     return A.CohortsAnswer(
         source=source, a=clip(labels[0]), b=clip(labels[1]),
         overall=gap(got.overall), within=clip(got.by),

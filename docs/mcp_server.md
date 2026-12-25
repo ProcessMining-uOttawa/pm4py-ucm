@@ -441,6 +441,10 @@ a day and a dollar have no common unit, and weights would hide a judgement.
 - A measure that the log cannot give (no start times, no costs, no resources)
   is named as missing, with what it would take.
 - Each place has the ID of its element, so that it can be shown on a map.
+- A wait is between two steps that follow each other in the log. That does not
+  show that the second needed the first, and the answer says so.
+- For repetitions, the cases that repeat an activity are counted apart from all
+  those that perform it.
 
 **`explain_waiting`.** For one wait, a list of reasons and what the log says
 for or against each:
@@ -456,6 +460,19 @@ for or against each:
 
 A reason is *supported*, *not supported* or *cannot be judged*. The last row
 is never *supported*: it is what remains to ask.
+
+*Supported* means that the pattern is there, and not that nothing else leaves
+it: waits that grow with the queue fit a lack of capacity, and also a common
+release rule. Four limits, from the review of 2026-12-25 (§17):
+
+- an overlap counts as a wait of 0 in the figures, as in the hot spots, and is
+  counted apart; reasons are looked for among the others;
+- without start times, no reason is judged: slow work leaves the same pattern
+  as a queue. Differences between performers or kinds of cases are still told,
+  as differences in the time between two completions;
+- a case that waits there several times is judged on its first wait, since its
+  waits are not independent, and at least 30 cases are needed;
+- where nothing varies, nothing is judged.
 
 **`estimate_change`.** Arithmetic on the observed cases, not a simulation. It
 takes one change at a time: a wait capped at a length, an activity made faster
@@ -955,3 +972,15 @@ are fixed (see the tests). Of its proposals for the plan:
 | Ranking by missed service targets; one-page briefing | Asked in the trial. Targets were planned for stage 3 on 2026-12-25 |
 | UCM notation, performance and cost pictures | Later, each as its own picture and never mixed with the comparison's colours |
 | Conformance with an approved BPMN model | Stays in #159 |
+
+## 17. The third review
+
+Codex reviewed stage 2 on 2026-12-25, after its tools were built, with 11
+findings on what the figures rest on. All were reproduced and fixed
+(`tests/test_decision_evidence.py`). Three fixes differ from its patch:
+
+| Proposal | Decision |
+|---|---|
+| Judge no reason when any case waits twice at the place | Changed: each case is judged on its first wait. Otherwise one case that comes back would silence a log of thousands |
+| Say nothing without start times | Changed: no verdict, but the differences are told, for what they are |
+| Select a group by an exact value only | Changed: an exact value first, then a range that `compare_cohorts` has shown |

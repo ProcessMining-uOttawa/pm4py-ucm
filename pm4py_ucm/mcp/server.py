@@ -289,7 +289,13 @@ def _group(group: Group, log: Any, model: Optional[ModelData],
         if names.hidden(group.attribute):
             raise ToolError(HIDDEN)
         try:
-            values = case_values(log, group.attribute).dropna().astype(str)
+            # A value as describe_log gives it, or a range or Other as
+            # compare_cohorts does.
+            values = case_values(log, group.attribute,
+                                 grouped=False).dropna().astype(str)
+            if group.value not in set(values):
+                values = case_values(log,
+                                     group.attribute).dropna().astype(str)
         except (KeyError, ValueError):
             raise ToolError(_no_attribute(group.attribute)) from None
         found = values.index[values == group.value]

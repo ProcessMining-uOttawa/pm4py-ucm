@@ -63,6 +63,9 @@ class Place:
     #: ``id`` of the elements of the model, when one was given: the places of
     #: the activity, or of both activities of a wait.
     elements: Tuple[int, ...] = ()
+    #: Of a repetition: the cases that repeat the activity. ``cases`` are all
+    #: those that perform it.
+    repeating_cases: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -89,8 +92,9 @@ class Hotspots:
     events: int
     #: ``"wall"`` or ``"working"`` (a business calendar's time).
     clock: str
-    #: Whether events have a start as well as an end. Without one, a wait
-    #: includes the work of the step that follows.
+    #: Whether the log has a column of starts. Without one, a wait includes
+    #: the work of the step that follows; where it has no value, there is no
+    #: wait to measure.
     interval: bool
     #: One per measure of :data:`MEASURES`, in its order.
     rankings: Mapping[str, Ranking] = field(default_factory=dict)
@@ -159,7 +163,12 @@ def find_hotspots(log_df: Any, *, ucm: Optional[UCM] = None, tree: Any = None,
         log_df, case_id_col=case_id_col, cost_columns=cost_columns,
         resource_attribute=False, calendar=calendar)
     where = _element_ids(ucm)
-    interval = any("total_time" in e for e in stats.activity.values())
+    interval = "start_timestamp" in log_df.columns
+    worked = any("total_time" in e for e in stats.activity.values())
+    no_wait = "" if not interval or not stats.pairs or any(
+        "total_time" in e for e in stats.pairs.values()) else (
+        "The log has a column of start times, but none that can be read for "
+        "a step that follows another.")
 
     def activities(key: str, median: str = "", p90: str = "",
                    ) -> List[Dict[str, Any]]:
@@ -197,24 +206,32 @@ def find_hotspots(log_df: Any, *, ucm: Optional[UCM] = None, tree: Any = None,
                       "median": e.median_delay, "p90": e.p90_delay,
                       "overlaps": e.overlaps}
                      for pair, e in net.edges.items()]
-        if interval:
+        if worked:
             people = _performer_time(log_df, who, calendar, case_id_col)
 
     no_start = ("The events have one timestamp each: the time spent working "
                 "on a step needs its start as well.")
+    if interval:
+        no_start = "No event has both a readable start and an end after it."
+    repeats = activities("repeat_frequency")
+    counts = log_df.groupby([log_df["concept:name"].astype(str),
+                             log_df[case_id_col]], observed=True).size()
+    again = counts[counts > 1].groupby(level=0).size()
+    for r in repeats:
+        r["repeating_cases"] = int(again.get(r["name"][0], 0))
     rows: Dict[str, Tuple[List[Dict[str, Any]], str]] = {
-        "waiting_time": (waits, ""),
+        "waiting_time": (waits, no_wait),
         "service_time": (activities("total_time", "median_time", "p90_time"),
-                         "" if interval else no_start),
+                         "" if worked else no_start),
         "cost": (activities("cost_total", "cost_median", "cost_p90"),
                  "" if any("cost_total" in e for e in stats.activity.values())
                  else "No cost in the log: it needs a cost column, or a cost "
                       "model with the project."),
-        "repetitions": (activities("repeat_frequency"), ""),
+        "repetitions": (repeats, ""),
         "volume": (activities("frequency"), ""),
         "handover_delay": (handovers, "" if who else no_who),
         "performer_time": (people, no_who if not who
-                           else "" if interval else no_start),
+                           else "" if worked else no_start),
     }
     return Hotspots(
         cases=stats.total_cases, events=stats.n_events, clock=stats.clock,

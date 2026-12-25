@@ -358,6 +358,9 @@ class HotSpot(BaseModel):
     cases: int
     median: Optional[float] = None
     p90: Optional[float] = None
+    repeating_cases: Optional[int] = Field(None, description=(
+        "Of repetitions: the cases that repeat the activity. cases counts "
+        "all those that perform it."))
     overlapping: int = Field(
         0, description="Occurrences whose next step began before this one "
                        "ended. They count as a wait of 0.")
@@ -398,12 +401,15 @@ class WaitingAnswer(BaseModel):
     from_activity: str
     to_activity: str
     occurrences: int
-    waits: int = Field(description="Those with readable times that did not "
-                                   "overlap.")
+    waits: int = Field(description="Those with readable times, overlaps "
+                                   "included.")
+    overlaps: int = Field(description="Those where the second step began "
+                                      "before the first ended: they count as "
+                                      "a wait of 0.")
     cases: int
     median_seconds: Optional[float]
     p90_seconds: Optional[float]
-    total_seconds: float
+    total_seconds: Optional[float]
     includes_the_next_steps_work: bool
     reasons: List[ReasonAnswer]
     to_ask: List[str] = Field(
@@ -415,6 +421,8 @@ class CohortSide(BaseModel):
     cases: int
     median_seconds: Optional[float]
     measured_cases: int
+    priced_cases: int = Field(description="Cases with at least one cost. The "
+                                          "cost per case is over all cases.")
     cost_per_case: Optional[float] = None
 
 
@@ -425,7 +433,8 @@ class CohortGap(BaseModel):
     b_minus_a_median_seconds: Optional[float]
     b_minus_a_cost_per_case: Optional[float] = None
     enough_cases: bool = Field(
-        description="At least 10 measured cases on each side. If not, do not "
+        description="At least 10 cases measured on each side, and half of "
+                    "the side's cases. If not, do not "
                     "read the difference.")
 
 

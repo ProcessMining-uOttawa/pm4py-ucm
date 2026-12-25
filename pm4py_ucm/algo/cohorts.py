@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from .scenario_evidence import FEW_CASES
+from .scenario_evidence import DurationSummary
 
 #: A gap smaller than this share of the smaller median is no gap.
 SAME_WITHIN = 0.05
@@ -62,8 +62,11 @@ class Gap:
 
     @property
     def comparable(self) -> bool:
-        """Enough measured cases on both sides to read the difference."""
-        return min(self.a.measured, self.b.measured) >= FEW_CASES
+        """Enough measured cases on both sides to read the difference: the
+        rule of the scenarios
+        (:attr:`~pm4py_ucm.algo.scenario_evidence.DurationSummary.weakness`)."""
+        return not any(DurationSummary(s.cases, s.measured, s.median_s).weakness
+                       for s in (self.a, self.b))
 
     @property
     def direction(self) -> int:
@@ -110,10 +113,11 @@ def _direction_verdict(overall: Gap, within: Sequence[Gap]) -> str:
 
 
 def case_values(log_df: Any, attribute: str,
-                case_id_col: str = "case:concept:name") -> Any:
+                case_id_col: str = "case:concept:name", *,
+                grouped: bool = True) -> Any:
     """Each case's value of a case attribute, in groups that can be compared:
-    ranges for a number with many values, *Other* for rare ones. A Series by
-    case id. ``ValueError`` names the attributes there are."""
+    ranges for a number with many values, *Other* for rare ones; or, with
+    ``grouped=False``, as the log has it. A Series by case id. ``ValueError`` names the attributes there are."""
     import warnings
 
     from .discovery.families.advisor import _bucket
@@ -124,7 +128,8 @@ def case_values(log_df: Any, attribute: str,
         specs, raw = detect_case_attributes(log_df, case_id_col=case_id_col)
     spec = _resolve_spec(attribute, specs)
     assert raw is not None
-    values = _bucket(raw[spec.source_name], spec.type)
+    values = raw[spec.source_name]
+    values = _bucket(values, spec.type) if grouped else values.copy()
     values.index = values.index.astype(str)
     return values
 
@@ -144,7 +149,8 @@ def compare_cohorts(log_df: Any, a: Iterable[Any], b: Iterable[Any], *,
                     ) -> CohortComparison:
     """Compare the cases ``a`` with the cases ``b``: medians of the case
     duration, costs per case, and with ``by`` the same within each value of that
-    case attribute. The groups must not share a case (``ValueError``)."""
+    case attribute. The groups must not share a case, and case ids are compared
+    as text, so two that read the same are refused (``ValueError``)."""
     import pandas as pd
 
     from ..util.timing import case_durations
@@ -155,6 +161,9 @@ def compare_cohorts(log_df: Any, a: Iterable[Any], b: Iterable[Any], *,
         raise ValueError(f"The two groups share {len(set_a & set_b)} cases.")
     duration = case_durations(log_df, case_id_col, calendar=calendar)
     duration.index = duration.index.astype(str)
+    if not duration.index.is_unique:
+        raise ValueError("Two different case ids are the same once written "
+                         "as text.")
     cols = resolve_cost_columns(log_df, cost_columns) if cost_columns else []
     cost = None
     if cols:
