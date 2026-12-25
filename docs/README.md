@@ -112,7 +112,7 @@ app itself is described in [`web/README.md`](../web/README.md).
 |---|---|---|
 | [`ai_insights.md`](ai_insights.md) | Proposal, partly built | LLM-assisted analysis and recommendations, the grounding contract (the LLM never sources a number) and a provider-agnostic, local-first seam that the newer external-LLM route in `dashboard_suggestions.md` §3 has not been reconciled with. The two deterministic parts have shipped: the decomposition auto-tuner (`suggest_decomposition`, 0.7.7) and the partition advisor (`rank_partition_attributes`, 0.7.8). No LLM capability is built. |
 | [`goal_insights.md`](goal_insights.md) | Proposal, not built | Synthesising a GRL goal model from the mined UCM and its metrics — indicators, softgoals, contribution links, per-cohort strategies, traceable to the UCM — with optional LLM naming specified in `ai_insights.md`. |
-| [`mcp_server.md`](mcp_server.md) | Proposal, partly built (#164) | A local MCP server, so that an AI assistant can use the library: how to run it, a session as a saved project, the tools, how they follow the API, privacy limits and the stages. The first stage is built: open a log, find its scenarios, compare two, export the model. |
+| [`mcp_server.md`](mcp_server.md) | Proposal, partly built (#164) | A local MCP server, so that an AI assistant can use the library: how to run it, a session as a saved project, the tools, how they follow the API, privacy limits and the stages. The first stage is built: open a log, find its scenarios, compare two, export the model or a picture of the comparison. The plan goes on to hot spots, the reasons for waiting and estimates of a change. |
 
 ## Overviews
 

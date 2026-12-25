@@ -4,9 +4,9 @@
 and so are the two tools of stage 1.5; its trial with users is still to do.
 Everything else is design. Issue
 [#164](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/164),
-written 2026-12-23, revised the same day after a review by Codex, and
-revised again on 2026-12-24 after a second one, of stage 1 and of this plan
-(§16). To try it, see [Using what is built](#using-what-is-built).
+written 2026-12-23 and revised three times: the same day, after a review by
+Codex; on 2026-12-24, after a second one, of stage 1 and of this plan (§16);
+and on 2026-12-25, to help people find improvements (§5). To try it, see [Using what is built](#using-what-is-built).
 
 Related documents: [`sessions.md`](sessions.md) (the project document this
 design reuses), [`code_export.md`](code_export.md) (the Python export),
@@ -82,18 +82,31 @@ A generic miner can list frequent traces. PM4Py-UCM can group the different
 orders of concurrent work into one scenario, show the choices in a model, and
 hand a reviewer scenarios they can run in jUCMNav, without any assistant.
 
+The question that comes right after it, and often before it, is about what to
+do:
+
+> Where should I look first, why is it slow there, and what would a change be
+> worth?
+
+The plan was revised on 2026-12-25 for this second question (§5, *From hot
+spots to recommendations*).
+
 Goals, in order:
 
 1. **An analyst's assistant.** The common tasks of the web app, by
    conversation, on the user's own machine.
-2. **Reproducible work.** Whatever the assistant concluded can be opened in
+2. **Help in finding improvements.** Where time, money and effort go, what
+   explains it, and what a change could bring, each with its evidence.
+3. **Reproducible work.** Whatever the assistant concluded can be opened in
    the web app, or exported as a Python script.
-3. **Reach.** People who work through an assistant can find PM4Py-UCM there.
+4. **Reach.** People who work through an assistant can find PM4Py-UCM there.
 
 Not goals:
 
 - **General PM4Py features** (Petri nets, object-centric logs, alignments as
   such). Other servers cover them (§12), and a user can run both.
+- **Deciding.** The server returns evidence, estimates and their limits. The
+  assistant words a recommendation, and people decide.
 - **Running code.** No tool executes Python or a shell command, and the
   exported script is written, never run.
 - **A hosted service.** It is outside #164 (§10).
@@ -115,6 +128,8 @@ Taken by the maintainer on 2026-12-23:
 | Are performer names shown to the assistant? | Individual resources are hidden unless the user allows them; roles are shown |
 | What comes after the demonstration? | A picture for the process owner, a way to browse the scenarios, and a trial with a few people. Then the first supported release (2026-12-24) |
 | How are models drawn and exported? | Decomposed by default, as the web app starts; pictures in BPMN by default (2026-12-24) |
+| May a shared picture name performers? | Yes, as in the web app: a log that must not name people is anonymised before it is opened (2026-12-25) |
+| Are improvements in scope? | Yes. Hot spots and the reasons for waiting join the first release; estimates of a change follow (2026-12-25) |
 | Is all the project code moved before anything else? | No. A thin demonstration comes first, and code moves as each feature needs it (after Codex's review of this document) |
 
 ## 3. The session is a project
@@ -210,10 +225,16 @@ returns a result ID (§7).
 | `get_settings`, `update_settings` | Reads or changes the settings | first release |
 | `discover_model` | Mines the model without scenarios; its size, fit and main figures | first release |
 | `scenario_coverage` | What chosen scenarios cover of the model | first release |
+| `find_hotspots` | Where time, cost, rework and volume concentrate: activities, waits between two activities, hand-overs and components, ranked | first release |
+| `explain_waiting` | For one wait: which of the usual reasons the log supports, and which it does not | first release |
 | `get_result`, `cancel_job` | Collects or stops slow work (§8) | first release |
 | `suggest_split`, `mine_family` | Attributes worth splitting on; a model per value, with the HTML report | later |
-| `compare_cohorts` | Whether a gap between two scenarios persists within each value of an attribute (below) | first release |
-| `analyse_handover` | The hand-over of work between performers | later |
+| `compare_cohorts` | Whether a gap between two groups of cases, such as two scenarios or the cases with and without a loop, persists within each value of an attribute (below) | first release |
+| `estimate_change` | What one stated change would do to the durations or costs observed, with its assumptions | improve |
+| `compare_periods` | The same figures before and after a date, or against a target | improve |
+| `screen_automation` | Activities with the traits that make automation worth studying, and those that speak against it | improve |
+| `analyse_workload` | Work arriving, waiting and in progress over time, by role | improve |
+| `analyse_handover` | The hand-over of work between performers, in detail; the slowest ones are already in `find_hotspots` | later |
 | `suggest_dashboards`, `export_dashboards` | Proposed dashboards and their HTML file | later |
 
 ### What a comparison returns
@@ -226,7 +247,7 @@ Each kind of evidence is separate, with its own unit and denominator:
 | How long? | `case_durations`, grouped by scenario inside the server | Median and number of valid cases for each; the difference, B minus A, in seconds. A case without times is *unavailable*, not zero |
 | What differs? | `traverse_all` and `compare` on the same model | Steps only in A, only in B, in both; replay problems; loop limits |
 | How much of the model? | Coverage | Named *share of model elements*, never mixed with the share of cases |
-| What did it cost? (later) | The project's cost columns or model | Currency, and the cases without a price |
+| What did it cost? (once `find_hotspots` brings the costs) | The project's cost columns or model | Currency, and the cases without a price |
 
 **A difference is not a cause.** On the claims sample, scenario 3 performs two
 activities that scenario 1 lacks, *Amend Assessment* and *Request Customer
@@ -338,6 +359,98 @@ by claim type? The two groups of cases stay fixed and are compared within each
 value. Mining again per value would change what A and B mean; that is a model
 family, a different analysis. The library has no such function yet. It
 belongs there first, and in the web app as well.
+
+### From hot spots to recommendations
+
+Twelve questions a manager or an analyst could ask, and what each needs. The
+answers marked ● were worked out on the claims sample on 2026-12-25 with a
+throwaway script, not with the server: rough figures, on a log that looks
+simulated. They show what kind of answer is useful, and no more. The others
+have no worked answer.
+
+| # | Question | What a useful answer looks like | Needs |
+|---|---|---|---|
+| 1 | Where does the time go? | ● 88 % of the recorded time is waiting. 59 % of that is between *Approve Funding* and *Prepare for Funding*, 13 days at the median | `find_hotspots` |
+| 2 | Why do cases wait there? | ● All eight performers of that step show similar waits, and its starts are even over the weekdays. One slow person or a weekly batch is unlikely; a holding rule or something outside the log is worth asking about | `explain_waiting` |
+| 3 | Where does the money go? | ● *Approve Claim*, 24 % of the recorded cost | `find_hotspots`, with costs |
+| 4 | Who is overloaded, and when? | A role's open work by week, beside what arrives | `analyse_workload` |
+| 5 | Should this rework loop go? | ● 31 % of the cases take it, yet their median duration is that of the others (15.8 and 15.9 days). Removing it may save effort; the log does not suggest shorter claims | `compare_cohorts` |
+| 6 | What if that wait never exceeded two days? | ● The median of the funded claims goes from 15.1 to about 4.0 days, if nothing else changes: an upper estimate | `estimate_change` |
+| 7 | What could be automated? | ● *Verify Claim* is frequent, short (about 30 seconds) and never repeated: a candidate by its traits, with almost nothing to gain in time | `screen_automation` |
+| 8 | Do complex cases need a route of their own? | ● Approval takes about two hours at each complexity level, and costs 72 a claim at the high one against 50 at the low one | `compare_cohorts`, with costs |
+| 9 | Can these two approvals be merged? | ● One person already does both in 19 % of the funded claims: a saving, or a breach of the separation of duties, which the log cannot tell | The authorisation check of the library, extended to *not the same person* |
+| 10 | Which product first? | ● Pet claims are the slowest (18.8 days), but there are 89 of them; the wait of question 1 affects far more cases | `compare_cohorts`, then families |
+| 11 | Which cases will miss the target? | The step after which most late cases are already late | `compare_periods` with a target; a prediction is not planned |
+| 12 | Did the change work? | The wait fell, and did not move to the next step | `compare_periods` |
+
+Questions 5 and 7 are the reason for the rules below: the advice that comes
+to mind first would be wrong, or worth little.
+
+**Three kinds of statement, kept apart.** Every answer of these tools labels
+what it returns:
+
+1. *Observed*: counted or measured in the log, with the cases it covers.
+2. *Estimated*: computed from an assumption, which is stated beside it.
+3. *To check*: what the log cannot tell, as questions for the people who do
+   the work.
+
+This is the rule of [`ai_insights.md`](ai_insights.md) §2: figures come from
+the library only, and an explanation is a hypothesis until someone confirms
+it. The tools never return the word *recommendation*. The assistant words one,
+and the tool descriptions ask it to give all three parts.
+
+**`find_hotspots`.** One ranked list for each measure, never a combined score:
+a day and a dollar have no common unit, and weights would hide a judgement.
+
+- Measures: total and median waiting, total service time, cost, repetitions,
+  volume. Each with its share of the total and the number of cases.
+- Totals rank, since a long wait in few cases matters less than a moderate one
+  in all. The median and the 90th percentile are beside them.
+- Definitions are those of [`metrics.md`](metrics.md). Waits between
+  concurrent activities overlap, so their sum is not the time that a case
+  lasts, and the answer says so.
+- A measure that the log cannot give (no start times, no costs, no resources)
+  is named as missing, with what it would take.
+- Each place has the ID of its element, so that it can be shown on a map.
+
+**`explain_waiting`.** For one wait, a list of reasons and what the log says
+for or against each:
+
+| Reason | What is looked at |
+|---|---|
+| Calendar | The part of the wait outside working hours, when the project has a calendar |
+| Batches | Many starts close together after long gaps; starts on certain days or hours |
+| Capacity | Waits that grow with the open work in front of the step |
+| One performer | Waits that differ by performer or role |
+| Case attributes | Waits that differ by type of case |
+| Outside the log | None of the above explains it: a rule, a third party or a missing event |
+
+A reason is *supported*, *not supported* or *cannot be judged*. The last row
+is never *supported*: it is what remains to ask.
+
+**`estimate_change`.** Arithmetic on the observed cases, not a simulation. It
+takes one change at a time: a wait capped at a length, an activity made faster
+or removed, a loop limited to a number of rounds. It gives the figures before
+and after, the cases affected, and the assumptions, the first being that
+nothing else changes: no queue forms elsewhere and no quality is lost. The
+result is called an *upper estimate* where concurrent work could absorb the
+gain. A simulation that handles queues is another project.
+
+**`compare_periods`.** Two periods of the same log, or two logs, around a date
+the user gives. Cases are assigned by their start, and those that are not
+finished are counted apart, since a recent period lacks its long cases. The
+answer covers the whole route, so that a wait that moved is seen.
+
+**`screen_automation`.** It lists traits and gives no score: volume, regularity
+of the service time, repetitions, number of ways out, performers and cost.
+With each comes the total effort that could be saved at most. The log does not
+show judgement, paper or exceptions handled by telephone, and the answer says
+that these have to be checked.
+
+**Where they are built.** In the library first, like every figure, and then in
+the web app and the server. Costs, calendars, hand-overs and the authorisation
+check exist there; the ranking, the reasons for waiting, the estimate and the
+comparison of periods do not.
 
 ### Rules for all tools
 
@@ -733,9 +846,10 @@ resources, the `.mcpb` bundle, and very large logs.
 |---|---|---|
 | **1. Demonstration** (built, reviewed by Codex; scenarios 3 and 1 were run in jUCMNav by the maintainer, on the flat export and on the decomposed one) | Open the claims log, synthesize scenarios, compare two, export the `.jucm`. Moves only the project schema and the XES reader. Includes the option to leave case IDs out, result IDs, folder limits, and the `print` and error handling | An SDK client does it with the installed wheel, and a reviewer inspects both scenarios in jUCMNav |
 | **1.5. A picture to share** (tools built; trial to do) | The comparison picture and `list_scenarios` (§5). Then the trial below | Given only the picture, a process owner who does not know UCM can say which scenario is slower and by how much, where the two differ, which cases are left out, and that the longer duration is not explained by the picture |
-| **2. First release**, in this order | (a) Project open and save, Python export. (b) The comparison within fixed groups, and repetition observed in the log. (c) Settings, filters, tables, model, coverage, BPMN 2.0 export, slow work, privacy options, resources, prompts, README section | A comparison made by an assistant reopens in the web app and reruns as a script with the same figures |
-| **3. Later features**, one at a time | Families, costs, dashboards, hand-over. Each moves the computation it needs | Its known-answer and parity tests pass |
-| **4. Easier access** | `.mcpb` bundle, tried by people who do not program. Perhaps the interactive model inside the conversation, through the MCP Apps extension | A user without Python installs it and analyses the sample |
+| **2. First release**, in this order | (a) Project open and save, Python export. (b) `find_hotspots`, with costs and hand-overs where the log has them, then `explain_waiting`. (c) The comparison within fixed groups, and repetition observed in the log. (d) Settings, filters, tables, model, coverage, BPMN 2.0 export, slow work, privacy options, resources, prompts, README section | A comparison made by an assistant reopens in the web app and reruns as a script with the same figures. Asked where the time goes, an assistant names the largest wait of a log whose answer is known, and does not give a cause that the log does not support |
+| **3. Improve**, one at a time | `estimate_change`, `compare_periods` with targets, `screen_automation`, `analyse_workload`. The order follows the trial | On logs made with a known problem and a known change, each finds them; and on logs without, it finds nothing |
+| **4. Later features**, one at a time | Families, dashboards, hand-over in detail, the check of *not the same person*. Each moves the computation it needs | Its known-answer and parity tests pass |
+| **5. Easier access** | `.mcpb` bundle, tried by people who do not program. Perhaps the interactive model inside the conversation, through the MCP Apps extension | A user without Python installs it and analyses the sample |
 
 **Merging.** Stage 1 is to be merged as *experimental*, the maintainer having run
 the decomposed export in jUCMNav (2026-12-24). The README, the command and the changelog
@@ -748,10 +862,19 @@ process owner gets only the picture. We note the time taken, the wrong
 statements before any help, and what they ask for next. One reviewer gets the
 claims picture; another gets one where the slower scenario does *less*, and
 the differences are only in a sub-process. Three to five people can show what
-is misread, not how many would use it. Two questions decide later work: do
-they need cases compared with a **service target** (late or not), and is the
-picture enough, or do they want a **one-page briefing** with text around it?
-Neither is planned until they say so.
+is misread, not how many would use it.
+
+The trial also tells whether people want help with improvements more than
+comparisons. Before anyone sees the server, each says what they would ask about
+the claims process. Then they get prepared answers to questions 1, 2, 5 and 6
+of §5, computed by hand, and say what they would do next. We note whether they
+take an estimate for a promise, or an unexplained wait for a cause. If nobody
+asks where to look, (b) goes back behind (c) in stage 2.
+
+Two questions decide later work: do they need cases compared with a **service
+target** (late or not), and is the picture enough, or do they want a **one-page
+briefing** with text around it? The target is planned with `compare_periods`,
+in stage 3; the briefing is not, until they say so.
 
 **The issue.** #164 lists families and dashboards among its first tools, so
 stage 2 does not complete it. It should become an umbrella with one issue per
@@ -768,7 +891,11 @@ Open points, none of which blocks the next stage:
    decided.
 2. **Conformance (#159) and the dashboard brief (#163).** Both would make good
    tools. If they are built first, they join the list in §5.
-3. **The same option in the web app.** Should its `.jucm` export also offer to
+3. **Performers in improvement answers.** Some answers are about people, such
+   as whether one of them is slower. By default the assistant sees roles, and
+   `--show-performers` is to add names (§11). Should that default change, now
+   that anonymising is done before the log is opened (§2)?
+4. **The same option in the web app.** Should its `.jucm` export also offer to
    leave case IDs out when the privacy step is off (§11)?
 
 ## 16. The second review
@@ -786,6 +913,6 @@ are fixed (see the tests). Of its proposals for the plan:
 | Compare within fixed groups before the settings editor | Adopted, after project save and Python export |
 | Rework observed in the log | Adopted, stage 2 |
 | Format, notation and view arguments | Simplified to one list of files |
-| Ranking by missed service targets; one-page briefing | Not planned; asked in the trial |
+| Ranking by missed service targets; one-page briefing | Asked in the trial. Targets were planned for stage 3 on 2026-12-25 |
 | UCM notation, performance and cost pictures | Later, each as its own picture and never mixed with the comparison's colours |
 | Conformance with an approved BPMN model | Stays in #159 |
