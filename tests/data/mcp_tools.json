@@ -1,0 +1,383 @@
+{
+ "cancel_job": {
+  "answer": [
+   "answer",
+   "job",
+   "note",
+   "progress",
+   "status",
+   "tool"
+  ],
+  "arguments": [
+   "job"
+  ],
+  "required": [
+   "job"
+  ]
+ },
+ "compare_cohorts": {
+  "answer": [
+   "a",
+   "b",
+   "cases_without_value",
+   "clock",
+   "currency",
+   "overall",
+   "reading",
+   "source",
+   "values",
+   "values_not_shown",
+   "verdict",
+   "within"
+  ],
+  "arguments": [
+   "a",
+   "b",
+   "source",
+   "within"
+  ],
+  "required": [
+   "a",
+   "source"
+  ]
+ },
+ "compare_scenarios": {
+  "answer": [
+   "a",
+   "b",
+   "b_minus_a_cost_per_case",
+   "b_minus_a_median_seconds",
+   "cases",
+   "caution",
+   "clock",
+   "currency",
+   "max_loop_iterations",
+   "noise_threshold",
+   "repetitions_observed_in_the_log",
+   "result",
+   "scenarios_result",
+   "shared_step_count",
+   "steps_not_shown",
+   "steps_only_in_a",
+   "steps_only_in_b",
+   "steps_repeated_differently",
+   "traversal_complete",
+   "traversal_problems"
+  ],
+  "arguments": [
+   "result",
+   "scenario_a",
+   "scenario_b"
+  ],
+  "required": [
+   "result",
+   "scenario_a",
+   "scenario_b"
+  ]
+ },
+ "describe_log": {
+  "answer": [
+   "activities",
+   "activities_not_shown",
+   "attributes",
+   "cases",
+   "clock",
+   "cost_columns",
+   "distinct_sequences",
+   "events",
+   "first_event_utc",
+   "has_start_times",
+   "last_event_utc",
+   "median_case_seconds",
+   "p90_case_seconds",
+   "performers",
+   "project",
+   "quality_notes",
+   "revision"
+  ],
+  "arguments": [
+   "project"
+  ],
+  "required": [
+   "project"
+  ]
+ },
+ "discover_model": {
+  "answer": [
+   "activities_in_model",
+   "activities_left_out",
+   "cases",
+   "cases_fitting",
+   "cases_not_judged",
+   "choices",
+   "infrequent_paths_removed",
+   "maps",
+   "noise_threshold",
+   "note",
+   "parallel_blocks",
+   "project",
+   "result",
+   "revision"
+  ],
+  "arguments": [
+   "project"
+  ],
+  "required": [
+   "project"
+  ]
+ },
+ "explain_waiting": {
+  "answer": [
+   "cases",
+   "from_activity",
+   "includes_the_next_steps_work",
+   "median_seconds",
+   "occurrences",
+   "p90_seconds",
+   "reading",
+   "reasons",
+   "source",
+   "to_activity",
+   "to_ask",
+   "total_seconds",
+   "waits"
+  ],
+  "arguments": [
+   "from_activity",
+   "source",
+   "to_activity"
+  ],
+  "required": [
+   "from_activity",
+   "source",
+   "to_activity"
+  ]
+ },
+ "export_files": {
+  "answer": [
+   "current",
+   "files",
+   "folder",
+   "note",
+   "result"
+  ],
+  "arguments": [
+   "files",
+   "result"
+  ],
+  "required": [
+   "result"
+  ]
+ },
+ "find_hotspots": {
+  "answer": [
+   "cases",
+   "clock",
+   "kind_of_statement",
+   "measures",
+   "reading",
+   "source"
+  ],
+  "arguments": [
+   "scenario",
+   "source",
+   "top"
+  ],
+  "required": [
+   "source"
+  ]
+ },
+ "get_result": {
+  "answer": [
+   "answer",
+   "job",
+   "note",
+   "progress",
+   "status",
+   "tool"
+  ],
+  "arguments": [
+   "job"
+  ],
+  "required": [
+   "job"
+  ]
+ },
+ "get_settings": {
+  "answer": [
+   "cases_analysed",
+   "cases_in_log",
+   "closed_projects",
+   "dashboards_kept",
+   "events_analysed",
+   "kept_not_used",
+   "log",
+   "mining_may_be_slow",
+   "project",
+   "revision",
+   "settings",
+   "warnings"
+  ],
+  "arguments": [
+   "project"
+  ],
+  "required": [
+   "project"
+  ]
+ },
+ "list_scenarios": {
+  "answer": [
+   "cases",
+   "clock",
+   "matching",
+   "order",
+   "page",
+   "pages",
+   "result",
+   "scenario_count",
+   "scenarios"
+  ],
+  "arguments": [
+   "min_cases",
+   "min_measured_cases",
+   "order",
+   "page",
+   "page_size",
+   "result"
+  ],
+  "required": [
+   "result"
+  ]
+ },
+ "open_log": {
+  "answer": [
+   "activities",
+   "cases",
+   "closed_projects",
+   "columns_used",
+   "distinct_sequences",
+   "events",
+   "log",
+   "mining_may_be_slow",
+   "mining_note",
+   "performers_from",
+   "pictures_available",
+   "project",
+   "quality_notes"
+  ],
+  "arguments": [
+   "columns",
+   "path"
+  ],
+  "required": [
+   "path"
+  ]
+ },
+ "open_project": {
+  "answer": [
+   "cases_analysed",
+   "cases_in_log",
+   "closed_projects",
+   "dashboards_kept",
+   "events_analysed",
+   "kept_not_used",
+   "log",
+   "mining_may_be_slow",
+   "project",
+   "revision",
+   "settings",
+   "warnings"
+  ],
+  "arguments": [
+   "accept_other_log",
+   "log_path",
+   "path"
+  ],
+  "required": [
+   "path"
+  ]
+ },
+ "save_project": {
+  "answer": [
+   "contains_log",
+   "files",
+   "folder",
+   "note",
+   "project",
+   "revision"
+  ],
+  "arguments": [
+   "include_log",
+   "project",
+   "result"
+  ],
+  "required": []
+ },
+ "scenario_coverage": {
+  "answer": [
+   "activities_not_reached",
+   "by_kind",
+   "cases",
+   "result",
+   "scenarios",
+   "share_of_eligible_cases",
+   "share_of_model_elements",
+   "traversal_complete"
+  ],
+  "arguments": [
+   "result",
+   "scenarios"
+  ],
+  "required": [
+   "result"
+  ]
+ },
+ "synthesize_scenarios": {
+  "answer": [
+   "cases",
+   "clock",
+   "conditions",
+   "max_loop_iterations",
+   "noise_threshold",
+   "project",
+   "result",
+   "revision",
+   "scenario_count",
+   "scenarios"
+  ],
+  "arguments": [
+   "max_loop_iterations",
+   "noise_threshold",
+   "project",
+   "show"
+  ],
+  "required": [
+   "project"
+  ]
+ },
+ "update_settings": {
+  "answer": [
+   "cases_analysed",
+   "cases_in_log",
+   "closed_projects",
+   "dashboards_kept",
+   "events_analysed",
+   "kept_not_used",
+   "log",
+   "mining_may_be_slow",
+   "project",
+   "revision",
+   "settings",
+   "warnings"
+  ],
+  "arguments": [
+   "changes",
+   "expected_revision",
+   "project",
+   "reset"
+  ],
+  "required": [
+   "project"
+  ]
+ }
+}

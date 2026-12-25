@@ -110,6 +110,8 @@ AREAS: dict[str, list[str]] = {
         "test_scenario_traversal.py",
         "test_scenario_coverage.py",
         "test_scenario_evidence.py",
+        "test_hotspots.py",
+        "test_cohorts.py",
         "test_comparison_picture.py",
         "test_plain_conditions.py",
     ],
@@ -148,6 +150,8 @@ AREAS: dict[str, list[str]] = {
     ],
     "MCP server": [
         "test_mcp_server.py",
+        "test_mcp_first_release.py",
+        "test_mcp_capabilities.py",
     ],
     "Privacy & hosting": [
         "test_privacy.py",
@@ -421,10 +425,9 @@ HEAD_SECTIONS = [
     "[`test_sessions_registry.py`](test_sessions_registry.py) runs "
     "`tools/cache_audit.py` on the V7 package, `web/ucm_app` (by hand: "
     "`python tools/cache_audit.py web/ucm_app`). |",
-    "| Version sites | `GENERATOR_VERSION` in `web/sessions/codegen.py` "
-    "equals `pm4py_ucm.__version__` "
+    "| Version sites | The exported script names `pm4py_ucm.__version__` "
     "([`test_sessions_codegen.py`](test_sessions_codegen.py)); "
-    "`pyproject.toml` against the other two is checked by "
+    "`pyproject.toml` against it is checked by "
     "`tools/release_check.py`, not by the suite. |",
     "| [`test_workflows.py`](test_workflows.py) | Every action in "
     "`.github/workflows` is pinned by commit. |",

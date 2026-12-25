@@ -26,7 +26,19 @@ drops Python 3.10: the changelog opens with that. It is the version the ICPM
   library's selector, and the web app clears an earlier choice, so a change
   of `PM4PY_UCM_MINER` counts from the next run.
 
-**The MCP server (#164) is not in 0.10.3**: stage 1 is on `feat/mcp-server`.
+**The MCP server (#164) is in no release.** Stages 1 and 1.5 are on `main`
+(#370, #371), clicks and hover in the comparison picture are #372, and stage 2
+(the first release's tools) is `feat/mcp-stage2`. `docs/mcp_server.md` §15
+says what comes next; its trial with users is still to do. What to know:
+
+- `web/sessions/*` and the readers and filters of the app are now shims over
+  `pm4py_ucm/project/`. **Fix the library's module, not the shim.**
+- `project/compute.py` is the server's; the app has its own cached functions.
+  `tests/test_parity.py` holds the app, the script and the server together.
+- A new setting needs its `mcp` and `about` in `project/registry.py`. A new
+  public name needs a line in `tests/test_mcp_capabilities.py`. A changed tool
+  is recorded with `PM4PY_UCM_RECORD_MCP=1`.
+- After editing `docs/metrics.md`, copy it to `pm4py_ucm/mcp/documents/`.
 
 **Fast mining as the default** was measured on 2026-12-24: mining is about
 15 s of the 25 minutes of test time, so CI would not get faster.

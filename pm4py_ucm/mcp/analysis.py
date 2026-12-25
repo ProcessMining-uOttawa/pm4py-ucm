@@ -1,0 +1,395 @@
+"""What the tools compute, from a project to its answers (without MCP).
+
+The figures are the library's; this module picks what an answer says of them.
+"""
+from __future__ import annotations
+
+import os
+import tempfile
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from ..project import compute
+from . import answers as A
+from .jobs import step
+from .store import ModelData, Project, Result
+
+#: Fewer cases than this share a value: the value is not shown.
+MIN_SHARED = 5
+MAX_ACTIVITIES, MAX_ATTRIBUTES, MAX_VALUES = 50, 30, 20
+
+
+def seconds(value: Optional[float]) -> Optional[float]:
+    return None if value is None else round(float(value), 3)
+
+
+def money(value: Optional[float]) -> Optional[float]:
+    return None if value is None else round(float(value), 2)
+
+
+def analysed(project: Project, config: Mapping[str, Any]) -> Any:
+    step("filtering the log")
+    return compute.analysed_log(project.log, config)
+
+
+def clock_of(config: Mapping[str, Any]) -> str:
+    return "working" if (config["clock"] == "working"
+                         and config["business_calendar"]) else "wall"
+
+
+def _progress(message: str) -> Any:
+    """The library's ``progress_callback``, as steps of the job."""
+    def callback(*args: Any) -> None:
+        numbers = [a for a in args if isinstance(a, (int, float))]
+        done, total = (numbers + [0, 0])[:2]
+        step(message, int(done), int(total))
+    return callback
+
+
+def mine(project: Project, config: Mapping[str, Any],
+         engine: Mapping[str, str]) -> Tuple[Any, Any]:
+    """``(AnalysedLog, MinedTree)``."""
+    ready = analysed(project, config)
+    step("mining the model")
+    # The miner is named, so that the one recorded is the one that runs.
+    return ready, compute.mine_tree(ready.log, config, miner=engine["used"])
+
+
+def jucm_bytes(ucm: Any) -> bytes:
+    import pm4py_ucm
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "model.jucm")
+        pm4py_ucm.write_ucm(ucm, path)
+        with open(path, "rb") as fh:
+            return fh.read()
+
+
+def synthesize(project: Project, config: Mapping[str, Any],
+               engine: Mapping[str, str]) -> ModelData:
+    """The model, its scenarios, their runs and their durations."""
+    import pm4py_ucm
+
+    from ..algo.cost import scenario_cases
+    from ..algo.scenario_evidence import scenario_durations
+    ready, mined = mine(project, config, engine)
+    step("replaying the cases")
+    ucm, clustering = compute.scenarios(
+        mined, config, progress=_progress("replaying the cases"))
+    if not clustering.variants:
+        return ModelData(ucm, clustering, {}, {}, b"", engine, ready, mined)
+    step("running the scenarios")
+    runs = {r.scenario: r for r in pm4py_ucm.traverse_all(ucm)}
+    durations = scenario_durations(scenario_cases(ucm, clustering), mined.log,
+                                   calendar=ready.calendar)
+    return ModelData(ucm, clustering, runs, durations, jucm_bytes(ucm),
+                     engine, ready, mined)
+
+
+def discover(project: Project, config: Mapping[str, Any],
+             engine: Mapping[str, str]) -> ModelData:
+    ready, mined = mine(project, config, engine)
+    ucm = compute.model(mined, config)
+    return ModelData(ucm, None, {}, {}, jucm_bytes(ucm), engine, ready, mined)
+
+
+def replayed(model: ModelData) -> Any:
+    """The replay of the log on the tree, computed once."""
+    from ..algo.traversal import compute_traversal_stats
+    if "whole" not in model.replay:
+        step("replaying the cases")
+        model.replay["whole"] = compute_traversal_stats(
+            model.mined.tree, model.mined.log)
+    return model.replay["whole"]
+
+
+def model_figures(model: ModelData) -> Dict[str, Any]:
+    from ..objects.ucm.obj import UCM
+    stats = replayed(model)
+    names, choices, blocks = set(), 0, 0
+    for m in model.ucm.maps:
+        for n in m.nodes:
+            if isinstance(n, UCM.RespRef):
+                names.add(n.resp_def.name if n.resp_def else n.name)
+            choices += isinstance(n, UCM.OrFork)
+            blocks += isinstance(n, UCM.AndFork)
+    log = model.mined.log
+    return {"maps": len(model.ucm.maps), "activities_in_model": len(names),
+            "activities_left_out": sorted(
+                set(log["concept:name"].astype(str).unique()) - names),
+            "choices": choices, "parallel_blocks": blocks,
+            "cases": stats.total_cases, "cases_fitting": stats.fitting_cases,
+            "cases_not_judged": stats.unexplained_cases,
+            "infrequent_paths_removed": model.mined.pruned}
+
+
+# -- names of performers ----------------------------------------------------
+
+def performer_attribute(config: Mapping[str, Any], log: Any) -> Optional[str]:
+    """The first of the project's performer columns that the log has."""
+    from ..util.names import attribute_names
+    for name in attribute_names(config["resource_attribute"] or ""):
+        if name in log.columns and log[name].notna().any():
+            return name
+    return None
+
+
+class Performers:
+    """Names people as the options of the server allow: a role as it is, any
+    other performer as *Resource 1* (the busiest), *Resource 2*..."""
+
+    def __init__(self, log: Any, config: Mapping[str, Any],
+                 show: bool) -> None:
+        from ..project.privacy import privacy_of
+        from ..util.names import attribute_names
+        self._log, self._show = log, show
+        privacy = dict(privacy_of(config["filter_spec"]) or ())
+        #: Columns whose values are pseudonyms already.
+        self._masked = {c for c, how in dict(
+            privacy.get("attributes") or ()).items() if how != "keep"}
+        if privacy.get("resources", bool(privacy)):
+            self._masked.add("org:resource")
+        self._columns = {"org:resource", "org:group", *attribute_names(
+            config["resource_attribute"] or "")}
+        rates = (config["cost_model"] or {}).get("resource_column")
+        self._columns |= {rates} if rates else set()
+        self._columns.discard("org:role")
+        self._numbers: Dict[str, Dict[str, int]] = {}
+
+    def hidden(self, attribute: str) -> bool:
+        """Whether the values of this column are names to keep in."""
+        return not self._show and attribute not in self._masked and (
+            attribute in self._columns
+            or attribute.removeprefix("case:") in self._columns)
+
+    def name(self, attribute: str, value: Any) -> str:
+        if not self.hidden(attribute) or attribute not in self._log.columns:
+            return str(value)
+        if attribute not in self._numbers:
+            order = self._log[attribute].dropna().astype(str).value_counts()
+            self._numbers[attribute] = {
+                n: i for i, n in enumerate(sorted(
+                    order.index, key=lambda n: (-order[n], n)), 1)}
+        n = self._numbers[attribute].get(str(value))
+        return f"Resource {n}" if n else "a performer"
+
+
+# -- the log ----------------------------------------------------------------
+
+def describe(project: Project, config: Mapping[str, Any], show: bool,
+             clip: Any) -> A.LogDescription:
+    import warnings
+
+    import pandas as pd
+
+    from ..algo.complexity import profile_log
+    from ..algo.discovery.families.partition import detect_case_attributes
+    from ..algo.performance import compute_performance_stats
+    from ..util.data_quality import data_quality_report
+    from ..util.timing import case_durations
+    ready = analysed(project, config)
+    log = ready.log
+    step("describing the log")
+    stats = compute_performance_stats(log, resource_attribute=False)
+    lasting = case_durations(log, calendar=ready.calendar).dropna()
+    ends = pd.to_datetime(log["time:timestamp"], utc=True, errors="coerce")
+    ranked = sorted(stats.activity.items(),
+                    key=lambda kv: (-kv[1]["frequency"], kv[0]))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        specs, raw = detect_case_attributes(log)
+    names, attributes = Performers(log, config, show), []
+    for s in list(specs.values()):
+        if s.source_name.startswith("@@") or raw is None:
+            continue
+        values = raw[s.source_name].dropna()
+        counts = values.astype(str).value_counts()
+        attributes.append(A.AttributeRow(
+            attribute=clip(s.source_name), kind=str(s.type),
+            distinct_values=int(values.nunique()),
+            cases_with_a_value=len(values),
+            frequent_values=[] if names.hidden(s.source_name) else [
+                A.ValueRow(value=clip(v), cases=int(n))
+                for v, n in counts.items() if n >= MIN_SHARED][:8]))
+    notes = data_quality_report(log, performer=config["resource_attribute"]
+                                or None)
+    return A.LogDescription(
+        project=project.id, revision=project.revision,
+        cases=stats.total_cases, events=stats.n_events,
+        distinct_sequences=profile_log(log).seq_variants,
+        first_event_utc=str(ends.min())[:19] if ends.notna().any() else None,
+        last_event_utc=str(ends.max())[:19] if ends.notna().any() else None,
+        median_case_seconds=seconds(lasting.median())
+        if len(lasting) else None,
+        p90_case_seconds=seconds(lasting.quantile(0.9))
+        if len(lasting) else None,
+        clock=clock_of(config),
+        has_start_times=any("total_time" in e
+                            for e in stats.activity.values()),
+        cost_columns=[clip(c) for c in ready.cost_columns],
+        performers={c: int(log[c].nunique())
+                    for c in ("org:role", "org:resource", "org:group")
+                    if c in log.columns and log[c].notna().any()},
+        activities=[A.ActivityRow(
+            activity=clip(a), events=int(e["frequency"]),
+            cases=int(e["case_coverage"]),
+            starts_cases=stats.start_activities.get(a, 0),
+            ends_cases=stats.end_activities.get(a, 0))
+            for a, e in ranked[:MAX_ACTIVITIES]],
+        activities_not_shown=max(0, len(ranked) - MAX_ACTIVITIES),
+        attributes=attributes[:MAX_ATTRIBUTES],
+        quality_notes=[clip(n.message, 400) for n in notes])
+
+
+# -- where and why ----------------------------------------------------------
+
+WAITS_OVERLAP = (
+    "Totals over all the cases. The waits of activities that run at the same "
+    "time overlap, so their sum is longer than the cases last, and removing "
+    "one may gain nothing. A large total is a place to look at, not a cause "
+    "nor a saving.")
+
+
+def hotspots(source: str, log: Any, ready: Any, config: Mapping[str, Any],
+             model: Optional[ModelData], replay: Any, names: Performers,
+             top: int, clip: Any) -> A.HotspotsAnswer:
+    from ..algo.hotspots import find_hotspots
+    who = performer_attribute(config, log)
+    got = find_hotspots(
+        log, ucm=model.ucm if model else None,
+        tree=model.mined.tree if model else None,
+        traversal=replay,
+        cost_columns=list(ready.cost_columns) or None,
+        resource_attribute=who, calendar=ready.calendar)
+    measures = []
+    for r in got.rankings.values():
+        people = r.measure in ("handover_delay", "performer_time")
+        unit = (config["currency"] or "in the currency of the log"
+                if r.unit == "cost" else r.unit)
+        measures.append(A.Measure(
+            measure=r.measure, unit=unit, missing=r.missing,
+            total=None if r.missing else round(r.total, 2),
+            places=[A.HotSpot(
+                place=" -> ".join(clip(names.name(who, n) if people and who
+                                       else n) for n in p.name),
+                total=round(p.value, 2), share_of_total=round(p.share, 4),
+                occurrences=p.occurrences, cases=p.cases,
+                median=money(p.median), p90=money(p.p90),
+                overlapping=p.overlaps, element_ids=list(p.elements))
+                for p in r.places[:top]],
+            places_not_shown=max(0, len(r.places) - top)))
+    reading = WAITS_OVERLAP
+    if not got.interval:
+        reading += (" The log has no start times: a wait includes the work of "
+                    "the step that follows.")
+    return A.HotspotsAnswer(source=source, cases=got.cases, clock=got.clock,
+                            measures=measures, reading=reading)
+
+
+def waiting(source: str, log: Any, project_calendar: Any, first: str,
+            second: str, names: Performers, clip: Any) -> A.WaitingAnswer:
+    from ..algo.waiting import explain_waiting
+    got = explain_waiting(log, first, second, calendar=project_calendar)
+    reasons = []
+    for r in got.reasons:
+        figures: Dict[str, Any] = {}
+        for k, v in r.figures.items():
+            if k in ("shortest", "longest"):
+                label = names.name(str(r.figures["attribute"]), v[0])
+                figures[f"{k}_median"] = {"value": clip(label),
+                                          "seconds": seconds(v[1])}
+            else:
+                figures[k] = (float(f"{v:.4g}") if isinstance(v, float)
+                              else v)
+        reasons.append(A.ReasonAnswer(
+            reason=r.name,
+            verdict=r.verdict,  # type: ignore[arg-type]
+            finding=clip(r.finding, 400),
+            figures=figures))
+    return A.WaitingAnswer(
+        source=source, from_activity=clip(first), to_activity=clip(second),
+        occurrences=got.occurrences, waits=got.waits, cases=got.cases,
+        median_seconds=seconds(got.median_s), p90_seconds=seconds(got.p90_s),
+        total_seconds=round(got.total_s, 3),
+        includes_the_next_steps_work=not got.interval, reasons=reasons,
+        to_ask=[clip(q, 400) for q in got.to_ask],
+        reading="Supported means that the log shows the pattern the reason "
+                "would leave, not that it is the cause. Durations here are on "
+                "the wall clock.")
+
+
+def cohorts(source: str, log: Any, ready: Any, config: Mapping[str, Any],
+            sides: Any, labels: Tuple[str, str], by: Optional[str],
+            clip: Any) -> A.CohortsAnswer:
+    from ..algo.cohorts import compare_cohorts
+    got = compare_cohorts(log, *sides, by=by,
+                          cost_columns=list(ready.cost_columns) or None,
+                          calendar=ready.calendar)
+
+    def gap(g: Any) -> A.CohortGap:
+        def side(s: Any) -> A.CohortSide:
+            return A.CohortSide(
+                cases=s.cases, median_seconds=seconds(s.median_s),
+                measured_cases=s.measured,
+                cost_per_case=money(s.cost_per_case))
+        return A.CohortGap(
+            value=clip(g.value), a=side(g.a), b=side(g.b),
+            b_minus_a_median_seconds=seconds(g.b_minus_a_s),
+            b_minus_a_cost_per_case=money(g.b_minus_a_cost),
+            enough_cases=g.comparable)
+    shown = [g for g in got.within if g.a.cases + g.b.cases >= MIN_SHARED]
+    reading = ("Two groups of cases side by side. A difference that persists "
+               "is not explained by this attribute; another one, or "
+               "something outside the log, may still explain it."
+               if by else
+               "Two groups of cases side by side: the difference is not the "
+               "effect of what tells them apart. Compare within an attribute "
+               "of the cases to see whether it persists.")
+    return A.CohortsAnswer(
+        source=source, a=clip(labels[0]), b=clip(labels[1]),
+        overall=gap(got.overall), within=clip(got.by),
+        values=[gap(g) for g in shown[:MAX_VALUES]],
+        values_not_shown=len(got.within) - len(shown[:MAX_VALUES]),
+        cases_without_value=got.without_value, verdict=got.verdict,
+        clock=clock_of(config), currency=config["currency"] or "",
+        reading=reading)
+
+
+# -- costs and repetitions of two scenarios ---------------------------------
+
+def observed(result: Result, a: str, b: str, clip: Any) -> Dict[str, Any]:
+    """What a comparison says from the log beside the runs of the model."""
+    from ..algo.cohorts import observed_repetitions
+    from ..algo.cost import event_costs, scenario_cases, scenario_costs
+    model = result.model
+    groups = scenario_cases(model.ucm, model.clustering)
+    pair = {n: groups[n] for n in (a, b)}
+    log = model.mined.log
+    seen = observed_repetitions(pair, log)
+    rows: List[A.ObservedRepetition] = []
+    for act in dict.fromkeys([*seen[a], *seen[b]]):
+        ra, rb = seen[a].get(act), seen[b].get(act)
+        shares = [r.repeating if r else 0.0 for r in (ra, rb)]
+        if any(shares):
+            rows.append(A.ObservedRepetition(
+                activity=clip(act),
+                executions_per_case_in_a=round(ra.per_case if ra else 0, 3),
+                executions_per_case_in_b=round(rb.per_case if rb else 0, 3),
+                share_of_cases_repeating_in_a=round(shares[0], 4),
+                share_of_cases_repeating_in_b=round(shares[1], 4)))
+    rows.sort(key=lambda r: -max(r.share_of_cases_repeating_in_a,
+                                 r.share_of_cases_repeating_in_b))
+    out: Dict[str, Any] = {"repetitions": rows[:20], "costs": {},
+                           "unpriced": {}, "delta": None}
+    cols = list(model.analysed.cost_columns)
+    if cols:
+        costs = scenario_costs(pair, log, cols)
+        priced = event_costs(log, cols).groupby(
+            log["case:concept:name"].astype(str)).count()
+        for n, ids in pair.items():
+            if n in costs:
+                out["unpriced"][n] = sum(
+                    not priced.get(str(i), 0) for i in ids)
+                if out["unpriced"][n] < len(ids):
+                    out["costs"][n] = costs[n]["per_case"]
+        if len(out["costs"]) == 2:
+            out["delta"] = out["costs"][b] - out["costs"][a]
+    return out

@@ -9,16 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **A first MCP server for AI assistants, experimental** (#164, stage 1): the
-  command
-  `pm4py-ucm-mcp --workdir FOLDER`, with the extra `[mcp]`.
-  Its first tools: open an XES log, find its scenarios, compare two (cases,
-  median durations, the activities only one performs or repeats more) and
-  export the `.jucm` with a manifest. It reads and writes only in the folders
-  named when it starts, never replaces a file, and leaves out case IDs and
-  the values of `org:resource`. File names, activity labels and roles are
-  kept. Large models are decomposed, as in the web app.
-  See `docs/mcp_server.md`.
+- **An MCP server for AI assistants, experimental** (#164, stages 1 and 2):
+  the command `pm4py-ucm-mcp --workdir FOLDER`, with the extra `[mcp]`. An
+  assistant can open a log (XES, CSV, Excel, Parquet) or a project of the web
+  app, change its settings, find and compare scenarios, look for hot spots and
+  for what explains a wait, compare groups of cases, and export the `.jucm`,
+  BPMN 2.0, pictures, or a Python script or notebook that gives the same
+  figures. It reads and writes only in the folders named when it starts, never
+  replaces a file, and leaves out case IDs and, unless `--show-performers`, the
+  names of performers. `--protected` works on pseudonyms only. File names,
+  activity labels, roles and attribute values are otherwise kept. Slow work is
+  handed back and collected later. See `docs/mcp_server.md`.
+- **Where the time and the money go**: `pm4py_ucm.algo.hotspots` ranks waits,
+  work, cost, repetitions, volume and hand-overs, each on its own.
+  `pm4py_ucm.algo.waiting` says, for one wait, which usual reasons the log
+  supports, which it does not, and which it cannot tell.
+  `pm4py_ucm.algo.cohorts` compares two groups of cases, also within each value
+  of an attribute, and counts the repetitions observed in the log. The web app
+  does not show these yet.
 - **Two scenarios compared, on one page** (#164, stage 1.5). A self-contained
   BPMN-style SVG for someone who has no modelling tool: cases, medians, where the
   two differ, the maps with the differences marked by colour, line and words,
@@ -44,9 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Waiting times on scenario models.** The statistics of an arc now look past
   the loop counters that scenario synthesis adds, which used to hide them.
-- **The project document is in the library**, as `pm4py_ucm.project` (schema,
-  migrations, XES reading). The web app uses it from there; `sessions.schema`
-  and `sessions.migrate` still work, and project files do not change.
+- **The project code is in the library**, as `pm4py_ucm.project`: the document
+  and its settings, log reading, filters, bundles, and the Python export. The
+  web app uses it from there; the modules of `web/sessions` still work, and
+  project files do not change.
 
 ### Fixed
 

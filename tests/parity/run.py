@@ -1,4 +1,4 @@
-"""The three ways a project is computed, for the parity corpus (#265).
+"""The ways a project is computed, for the parity corpus (#265).
 
 * :func:`run_app` — the V7 app itself, in Streamlit's test harness: the
   project is opened as the Open window opens it, and what the run computed
@@ -8,6 +8,8 @@
 * resume — :func:`run_app` again, on the bundle the first run saved.
 * :func:`run_script` — the Python pipeline generated from the document the
   app would save, executed in a subprocess against this checkout.
+* :func:`run_server` — the MCP server (#164), on the project the app would
+  save, through its own tools.
 
 Each returns an :class:`Outputs`; ``tests/test_parity.py`` compares them.
 """
@@ -114,11 +116,13 @@ def _targets(dashboards, table):
 
 
 def run_app(doc, log_name: str, log_bytes: bytes, *, dashboards=None,
-            save: bool = True) -> Outputs:
+            save: bool = True, click: str = "",
+            state: Optional[Dict[str, Any]] = None) -> Outputs:
     """Open ``doc`` on ``log_bytes`` in the app and return what it
     computed. ``dashboards`` (a list of dashboard definitions) are checked
     on the app's own fact table; the app must then open on its Dashboards
-    view (``active_view``)."""
+    view (``active_view``). ``click`` is the key of a button to press once
+    the project is open, with ``state`` put in the session first."""
     from streamlit.testing.v1 import AppTest
     from sessions.io import load, save_bundle
     _patch_downloads()
@@ -130,11 +134,19 @@ def run_app(doc, log_name: str, log_bytes: bytes, *, dashboards=None,
         log_source="upload", csv_columns=loaded.log.csv_columns)
     at.run()
     assert not at.exception, [str(e.value) for e in at.exception]
+    if click:
+        for key, value in (state or {}).items():
+            at.session_state[key] = value
+        at.button(key=click).click().run()
+        assert not at.exception, [str(e.value) for e in at.exception]
     ss = at.session_state
     assert "p_jucm" in ss, "the app did not mine a model for this project"
     out = Outputs(config=ss["p_doc"]["config"], log=ss["p_log"],
                   jucm=strip_stamps(ss["p_jucm"]))
     out.extra["log_ref"] = ss["p_doc"]["log"]
+    out.extra["metrics"] = {m.label: m.value for m in at.metric}
+    for key in ("sim_a", "sim_b"):
+        out.extra[key] = ss[key] if key in ss else None
     if dashboards:
         table = ss["p_facts"]
         assert table is not None, (
@@ -160,6 +172,56 @@ def resume(bundle: bytes, *, dashboards=None) -> Outputs:
     out.extra["bundle_log_name"] = name
     out.extra["bundle_log"] = payload
     return out
+
+
+def strip_overlay(jucm: str) -> str:
+    """A ``.jucm`` without the figures shown on the model, which the server
+    leaves out of the file, nor the places of its elements: the app makes
+    room for these figures."""
+    from xml.etree import ElementTree
+    places = {"x", "y", "fx", "fy", "width", "height", "deltaX", "deltaY"}
+    return "\n".join(
+        f"{e.tag} {sorted((k, v) for k, v in e.attrib.items() if k not in places)}"
+        for e in ElementTree.fromstring(jucm.encode("utf-8")).iter()
+        if not (e.tag == "metadata"
+                and e.get("name", "").lstrip("_").startswith("perf")))
+
+
+def run_server(config: Dict[str, Any], log_ref: Dict[str, Any],
+               log_bytes: bytes, workdir: Path) -> Outputs:
+    """Open the project the app would save in the MCP server and discover
+    its model."""
+    import anyio
+    from mcp import Client
+    from pm4py_ucm.mcp.policy import Policy
+    from pm4py_ucm.mcp.server import build_server
+    from pm4py_ucm.mcp.store import Store
+    from sessions import LogRef, ProjectDoc
+    from sessions.io import save_settings
+    ref = LogRef(**{k: log_ref.get(k) for k in (
+        "source", "name", "kind", "sha256", "csv_columns")})
+    workdir.mkdir(parents=True, exist_ok=True)
+    (workdir / ref.name).write_bytes(log_bytes)
+    (workdir / "p.ucmproj.json").write_bytes(
+        save_settings(ProjectDoc(ref, dict(config))))
+    store = Store()
+
+    async def steps():
+        app = build_server(Policy.create(workdir), store, wait_s=120)
+        async with Client(app) as client:
+            async def call(tool, **arguments):
+                got = await client.call_tool(tool, arguments)
+                assert not got.is_error, got.content
+                return got.structured_content
+            opened = await call("open_project", path="p.ucmproj.json",
+                                log_path=ref.name)
+            made = await call("discover_model", project=opened["project"])
+            return opened, made
+    opened, made = anyio.run(steps)
+    result = store.result(made["result"])
+    return Outputs(
+        config=dict(result.settings), log=result.model.analysed.log,
+        jucm=strip_stamps(result.model.jucm), extra={"opened": opened})
 
 
 _DRIVER = """import json, runpy, sys

@@ -1,6 +1,6 @@
 """The folders the server may read and write, fixed when it starts.
 
-They are options of the command, never arguments of a tool: neither the
+With what it may say of the people in a log. They are options of the command, never arguments of a tool: neither the
 assistant nor a text inside a log can widen them.
 """
 from __future__ import annotations
@@ -35,14 +35,21 @@ class Policy:
     workdir: Path
     read: Tuple[Path, ...] = ()
     max_log_bytes: int = MAX_LOG_BYTES
+    #: Answers may name individual performers (``--show-performers``).
+    show_performers: bool = False
+    #: The privacy step is on for every log and cannot be turned off
+    #: (``--protected``).
+    protected: bool = False
 
     @classmethod
     def create(cls, workdir, read: Iterable = (),
-               max_log_bytes: int = MAX_LOG_BYTES) -> "Policy":
+               max_log_bytes: int = MAX_LOG_BYTES, *,
+               show_performers: bool = False,
+               protected: bool = False) -> "Policy":
         """The policy for these folders, resolved; they must exist."""
         return cls(_folder(workdir, "working folder"),
                    tuple(_folder(r, "folder to read") for r in read),
-                   max_log_bytes)
+                   max_log_bytes, show_performers, protected)
 
     @property
     def roots(self) -> Tuple[Path, ...]:
