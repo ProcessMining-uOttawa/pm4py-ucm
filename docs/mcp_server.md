@@ -4,9 +4,10 @@
 release yet. The trial with users is still to do, and stages 3 to 5 are
 design. Issue
 [#164](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/164),
-written 2026-12-23 and revised three times: the same day, after a review by
+written 2026-12-23 and revised four times: the same day, after a review by
 Codex; on 2026-12-24, after a second one, of stage 1 and of this plan (§16);
-and on 2026-12-25, to help people find improvements (§5). To try it, see
+and twice on 2026-12-25, to help people find improvements (§5), then after a
+third review and a research note by Codex (§17). To try it, see
 [Using what is built](#using-what-is-built).
 
 Related documents: [`sessions.md`](sessions.md) (the project document this
@@ -259,8 +260,9 @@ built; the others are design.
 | `get_result`, `cancel_job` | Collects or stops slow work (§8) | first release |
 | `suggest_split`, `mine_family` | Attributes worth splitting on; a model per value, with the HTML report | later |
 | `compare_cohorts` | Whether a gap between two groups of cases, such as two scenarios or the cases with and without a loop, persists within each value of an attribute (below) | first release |
-| `estimate_change` | What one stated change would do to the durations or costs observed, with its assumptions | improve |
+| `estimate_change` | For one stated change: the cases that would finish on time, those that gain less or nothing, and the time or cost saved, with its assumptions | improve |
 | `compare_periods` | The same figures before and after a date, or against a target | improve |
+| `check_redesign` | Whether a changed model still allows the scenarios its owner requires, and allows none of those they forbid | improve |
 | `screen_automation` | Activities with the traits that make automation worth studying, and those that speak against it | improve |
 | `analyse_workload` | Work arriving, waiting and in progress over time, by role | improve |
 | `analyse_handover` | The hand-over of work between performers, in detail; the slowest ones are already in `find_hotspots` | later |
@@ -386,12 +388,12 @@ answer says that these can identify someone (§11).
 **`compare_cohorts`** answers the natural next question: does the gap persist
 by claim type? The two groups of cases stay fixed and are compared within each
 value. Mining again per value would change what A and B mean; that is a model
-family, a different analysis. The library has no such function yet. It
-belongs there first, and in the web app as well.
+family, a different analysis. It is
+`pm4py_ucm.algo.cohorts`; the web app does not show it yet.
 
 ### From hot spots to recommendations
 
-Twelve questions a manager or an analyst could ask, and what each needs. The
+Fourteen questions a manager or an analyst could ask, and what each needs. The
 answers marked ● were worked out on the claims sample on 2026-12-25: rough
 figures, on a log that looks simulated. They show what kind of answer is
 useful, and no more. Those of questions 1, 2 and 3 are now the server's own; the
@@ -404,13 +406,15 @@ others come from a throwaway script. The rest have no worked answer.
 | 3 | Where does the money go? | ● *Approve Claim*, 24 % of the recorded cost | `find_hotspots`, with costs |
 | 4 | Who is overloaded, and when? | A role's open work by week, beside what arrives | `analyse_workload` |
 | 5 | Should this rework loop go? | ● 31 % of the cases take it, yet their median duration is that of the others (15.8 and 15.9 days). Removing it may save effort; the log does not suggest shorter claims | `compare_cohorts` |
-| 6 | What if that wait never exceeded two days? | ● The median of the funded claims goes from 15.1 to about 4.0 days, if nothing else changes: an upper estimate | `estimate_change` |
+| 6 | What if that wait never exceeded two days? | ● The median of the funded claims goes from 15.1 to about 4.0 days *at best*: it assumes that every later step needed this one and would move up with it, which nobody has confirmed. It is not 11 days saved on each claim | `estimate_change` |
 | 7 | What could be automated? | ● *Verify Claim* is frequent, short (about 30 seconds) and never repeated: a candidate by its traits, with almost nothing to gain in time | `screen_automation` |
 | 8 | Do complex cases need a route of their own? | ● Approval takes about two hours at each complexity level, and costs 72 a claim at the high one against 50 at the low one | `compare_cohorts`, with costs |
 | 9 | Can these two approvals be merged? | ● One person already does both in 19 % of the funded claims: a saving, or a breach of the separation of duties, which the log cannot tell | The authorisation check of the library, extended to *not the same person* |
 | 10 | Which product first? | ● Pet claims are the slowest (18.8 days), but there are 89 of them; the wait of question 1 affects far more cases | `compare_cohorts`, then families |
 | 11 | Which cases will miss the target? | The step after which most late cases are already late | `compare_periods` with a target; a prediction is not planned |
 | 12 | Did the change work? | The wait fell, and did not move to the next step | `compare_periods` |
+| 13 | We can speed up one step. Would more cases finish on time? | How many cross the deadline, how many gain without crossing it, how many gain nothing because another step holds them, and one example of each | `estimate_change` with a target |
+| 14 | What must the new process keep? | The rare route that its owner requires is still possible, and paying before the approval still is not | `check_redesign` |
 
 Questions 5 and 7 are the reason for the rules below: the advice that comes
 to mind first would be wrong, or worth little.
@@ -475,12 +479,66 @@ release rule. Four limits, from the review of 2026-12-25 (§17):
 - where nothing varies, nothing is judged.
 
 **`estimate_change`.** Arithmetic on the observed cases, not a simulation. It
-takes one change at a time: a wait capped at a length, an activity made faster
-or removed, a loop limited to a number of rounds. It gives the figures before
-and after, the cases affected, and the assumptions, the first being that
-nothing else changes: no queue forms elsewhere and no quality is lost. The
-result is called an *upper estimate* where concurrent work could absorb the
-gain. A simulation that handles queues is another project.
+takes one change, or several together: a wait capped at a length, an activity
+made faster or removed, a loop limited to a number of rounds. The assumptions
+come with the answer, the first being that nothing else changes: no queue
+forms elsewhere and no quality is lost. A simulation that handles queues is
+another project.
+
+- **Cases first.** With a target (a deadline for the whole case), the answer
+  counts the cases that go from late to on time, those that gain without
+  crossing, those that gain nothing, and those that cannot be evaluated, such as
+  unfinished ones. The last are counted apart, never as successes.
+- **Two totals, never one.** The time saved at the step, and the time saved at
+  the end. With two steps in parallel, the slower one decides, and the
+  difference between the totals is what the other absorbs.
+- **What depends on what is confirmed, not guessed.** One step following
+  another in the log does not show that it needed it. The user states which
+  steps a step waits for, and any date before which it cannot happen; this is
+  kept in the project, with who confirmed it. The model may *propose* these,
+  since it shows what runs in parallel, but does not confirm them.
+- **Without that confirmation, bounds and no estimate.** The gain at the end is
+  then between nothing and the time saved at the step.
+- **Together, not added.** Two changes can bring more than the sum of each
+  alone, since each may be held back by the other. They are computed together.
+- **An example that gains, and one that does not**, by scenario. The assistant is
+  asked to give both.
+
+A worked case serves as the known answer. A hundred claims need a verification
+and an authorization, done in parallel from day 0; the deadline is day 5.
+Verification ends on day 6. Authorization ends on day 4 for 40 claims, on day
+8 for 35 and on day 5 for 25.
+
+| Change | Days saved at the steps | Days saved at the end | Late to on time | No gain |
+|---|---|---|---|---|
+| Verification two days faster | 200 | 105 | 65 | 35 |
+| Authorization two days faster | 200 | 70 | 0 | 65 |
+| Both | 400 | 200 | 65 | 0 |
+| Any of them, when nothing is released before day 9 | 200 or 400 | 0 | 0 | 100 |
+
+**`check_redesign`.** An estimate says what a change could bring; this says what
+it must not break. A mined scenario shows that something happened. Whether it
+*must* stay possible is a decision of the process owner.
+
+1. **Decide.** The owner marks a scenario as *required*, *permitted* or
+   *forbidden*, with the reason, their role and the date. They can also describe
+   one that the log never showed. The assistant records these marks and never
+   makes them. They are kept in the project.
+2. **Check.** The changed model is a `.jucm`, edited in jUCMNav from the
+   exported one. The scenarios are run on the present model and on the changed
+   one. They are matched by their activities, not by generated names.
+3. **Report**, for each: *passes*, *fails*, *inconclusive* (a loop limit, a guard
+   or an activity that cannot be matched) or *not tested*. A failure comes with
+   the run that shows it.
+
+A forbidden scenario that no run reaches is *not found within the limits*,
+which does not prove it impossible. The check covers the order and the choice of
+activities. Rules about who does what belong to the authorisation check, and
+those about time to `estimate_change`. It is not conformance checking
+(#159), which compares a log with a model. Turning the approved scenarios into
+abstract tests, as Boulet, Amyot and Stepien did from UCM scenarios
+([2015](https://doi.org/10.1007/978-3-319-24912-4_14)), is a possible sequel,
+not planned here.
 
 **`compare_periods`.** Two periods of the same log, or two logs, around a date
 the user gives. Cases are assigned by their start, and those that are not
@@ -495,8 +553,8 @@ that these have to be checked.
 
 **Where they are built.** In the library first, like every figure:
 `pm4py_ucm.algo.hotspots`, `waiting` and `cohorts` exist, and the server uses
-them. The web app does not show them yet. The estimate, the comparison of
-periods and the two screens are still to do.
+them. The web app does not show them yet. The estimate, the check of a changed
+model, the comparison of periods and the two screens are still to do.
 
 ### Rules for all tools
 
@@ -901,7 +959,7 @@ resources, the `.mcpb` bundle, and very large logs.
 | **1. Demonstration** (built, reviewed by Codex; scenarios 3 and 1 were run in jUCMNav by the maintainer, on the flat export and on the decomposed one) | Open the claims log, synthesize scenarios, compare two, export the `.jucm`. Moves only the project schema and the XES reader. Includes the option to leave case IDs out, result IDs, folder limits, and the `print` and error handling | An SDK client does it with the installed wheel, and a reviewer inspects both scenarios in jUCMNav |
 | **1.5. A picture to share** (built; trial to do) | The comparison picture and `list_scenarios` (§5). Then the trial below | Given only the picture, a process owner who does not know UCM can say which scenario is slower and by how much, where the two differ, which cases are left out, and that the longer duration is not explained by the picture |
 | **2. First release** (built; in no release yet, and tried by no assistant's user), in this order | (a) Project open and save, Python export. (b) `find_hotspots`, with costs and hand-overs where the log has them, then `explain_waiting`. (c) The comparison within fixed groups, and repetition observed in the log. (d) Settings, filters, tables, model, coverage, BPMN 2.0 export, slow work, privacy options, resources, prompts, README section | A comparison made by an assistant reopens in the web app and reruns as a script with the same figures. Asked where the time goes, an assistant names the largest wait of a log whose answer is known, and does not give a cause that the log does not support |
-| **3. Improve**, one at a time | `estimate_change`, `compare_periods` with targets, `screen_automation`, `analyse_workload`. The order follows the trial | On logs made with a known problem and a known change, each finds them; and on logs without, it finds nothing |
+| **3. Improve**, one at a time | `estimate_change` with a target, `check_redesign`, `compare_periods`, `screen_automation`, `analyse_workload`. This order unless the trial says otherwise | On logs made with a known problem and a known change, each finds them; and on logs without, it finds nothing. `estimate_change` gives the table of §5, and only bounds when the dependencies are not confirmed. `check_redesign` finds a required scenario that a change removed and a forbidden one that it made possible, and a process owner agrees with its report |
 | **4. Later features**, one at a time | Families, dashboards, hand-over in detail, the check of *not the same person*. Each moves the computation it needs | Its known-answer and parity tests pass |
 | **5. Easier access** | `.mcpb` bundle, tried by people who do not program. Perhaps the interactive model inside the conversation, through the MCP Apps extension | A user without Python installs it and analyses the sample |
 
@@ -922,15 +980,17 @@ is misread, not how many would use it.
 The trial also tells whether people want help with improvements more than
 comparisons. Before anyone sees the server, each says what they would ask about
 the claims process. Then they get prepared answers to questions 1, 2, 5 and 6
-of §5, computed by hand, and say what they would do next. We note whether they
-take an estimate for a promise, or an unexplained wait for a cause. If nobody
+of §5, and say what they would do next. We note whether they
+take an estimate for a promise, or an unexplained wait for a cause. We also ask
+process owners which routes a change must keep: whether they can answer from
+the scenarios decides if `check_redesign` is worth building. If nobody
 asks where to look, stage 3 is to be reconsidered. Prepare the answers with
 the server: the first answer written by hand to question 2 missed the queue.
 
 Two questions decide later work: do they need cases compared with a **service
 target** (late or not), and is the picture enough, or do they want a **one-page
-briefing** with text around it? The target is planned with `compare_periods`,
-in stage 3; the briefing is not, until they say so.
+briefing** with text around it? The target is planned with `estimate_change`,
+in stage 3, and serves `compare_periods` too; the briefing is not, until they say so.
 
 **The issue.** #164 lists families and dashboards among its first tools, so
 stage 2 does not complete it. It should become an umbrella with one issue per
@@ -953,6 +1013,9 @@ Open points, none of which blocks the next stage:
    that anonymising is done before the log is opened (§2)?
 4. **The same option in the web app.** Should its `.jucm` export also offer to
    leave case IDs out when the privacy step is off (§11)?
+5. **How to write a scenario the log never showed** (`check_redesign`): as a
+   list of activities, or drawn in jUCMNav? A list is easier to say to an
+   assistant, but does not tell what runs in parallel.
 
 ## 16. The second review
 
@@ -984,3 +1047,16 @@ findings on what the figures rest on. All were reproduced and fixed
 | Judge no reason when any case waits twice at the place | Changed: each case is judged on its first wait. Otherwise one case that comes back would silence a log of thousands |
 | Say nothing without start times | Changed: no verdict, but the differences are told, for what they are |
 | Select a group by an exact value only | Changed: an exact value first, then a range that `compare_cohorts` has shown |
+
+A research note on decisions about process changes came with it. It has not
+been tested with people, and its account of the literature was not checked
+here. What it changed in stage 3:
+
+| Proposal | Decision |
+|---|---|
+| Count the cases helped, partly helped, not helped and unknown, against a deadline | Adopted in `estimate_change` |
+| Decline an estimate when dependencies are not confirmed | Changed: bounds instead, from nothing to the time saved at the step |
+| Its example of two parallel prerequisites | Adopted as the known answer |
+| Scenarios approved by the owner, as tests of a redesign | Adopted as `check_redesign` |
+| Generation of tests in TDL | Not planned |
+| A controlled study of decisions made with and without the tools | A research project of its own, outside #164 |
