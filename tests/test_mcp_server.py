@@ -310,7 +310,7 @@ def test_only_the_export_is_annotated_as_writing(workdir):
     async def steps(_call, client):
         return (await client.list_tools()).tools
     tools = {t.name: t for t in session(workdir, steps)}
-    assert len(tools) == 17
+    assert len(tools) == 18
     changing = {"export_files", "save_project", "update_settings",
                 "cancel_job"}
     for name, tool in tools.items():
