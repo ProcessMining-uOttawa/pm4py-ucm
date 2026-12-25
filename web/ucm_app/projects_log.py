@@ -15,6 +15,7 @@ import hashlib
 
 import streamlit as st
 
+from sessions.registry import CARRIED as _CARRIED
 from ucm_app.constants import _CSV_AUTOPICK
 from ucm_app.constants import _TABLE_KINDS
 from ucm_app.hosting import _CACHE_TTL
@@ -136,6 +137,10 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
     if new_hash != st.session_state.get("log_hash"):
         st.session_state.pop("flt_committed", None)
         st.session_state.pop("_filter_log_fh", None)
+        # What someone stated about the process of the log before, which no
+        # control of the app shows (a pending project restores its own).
+        for key in _CARRIED:
+            st.session_state.pop(key, None)
     st.session_state["log_bytes"] = payload
     st.session_state["log_name"] = name
     st.session_state["log_hash"] = new_hash

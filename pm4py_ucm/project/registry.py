@@ -72,6 +72,7 @@ class Setting:
     category: str          # "miner" | "transform" | "performers" | "overlay"
     #                        | "csv" | "scenarios" | "simulation" | "family"
     #                        | "compare" | "view" | "cost" | "handover"
+    #                        | "improve"
     default: Any = None
     #: Its constant in the exported script's CONFIG block, or
     #: :class:`NotExported` with the reason (None: not decided yet — the
@@ -345,6 +346,21 @@ REGISTRY: Tuple[Setting, ...] = (
             type=dict,
             mcp=NotExposed("the authorisation check is not a tool yet, and its rows can "
                            "name people")),
+    # What an estimate needs that the log does not say
+    # (pm4py_ucm.algo.estimate): how long a case should last, and what each
+    # step waits for, stated by someone who knows the process.
+    Setting("target", "improve", None,
+            export=NotExported("the exported script estimates no change"),
+            type=dict,
+            about="How long a case should last, and how it ends when it is "
+                  "finished.",
+            mcp=Exposed()),
+    Setting("dependencies", "improve", None,
+            export=NotExported("the exported script estimates no change"),
+            type=dict,
+            about="What the steps of the process wait for, which the log "
+                  "does not show. Record only what the user has stated.",
+            mcp=Exposed()),
     # Performance overlay.
     Setting("overlay_nodes", "overlay", [],
             export=Export(literal=_PY_LIST),

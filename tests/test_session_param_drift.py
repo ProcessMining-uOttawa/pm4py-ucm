@@ -34,7 +34,7 @@ from tests import ucm_sources as _ucm  # noqa: E402  (the ucm_app modules, #315)
 sys.path.insert(0, str(_ROOT / "web"))
 
 from sessions.registry import (  # noqa: E402
-    NOT_PERSISTED, WIDGET_PARAMS, bound, param_ids,
+    CARRIED, NOT_PERSISTED, WIDGET_PARAMS, bound, param_ids,
 )
 from tests.test_sessions_registry import FULL_VALUES  # noqa: E402
 
@@ -82,7 +82,8 @@ def test_the_widget_map_is_current():
             | set(re.findall(r'key="([a-z_]+)"', _SRC))
             | set(re.findall(r'\["([a-z_]+)"\] = ', _bar)))
     stale = sorted(k for k in list(WIDGET_PARAMS) + list(NOT_PERSISTED)
-                   if k not in keys)
+                   if k not in keys and k not in CARRIED)
+    assert not set(CARRIED) & keys, "the app edits it now: not only carried"
     assert not stale, f"registry maps widget key(s) no longer in the app: {stale}"
     ids = set(param_ids())
     unknown = sorted(set(WIDGET_PARAMS.values()) - ids)

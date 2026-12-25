@@ -197,6 +197,13 @@ Example entries — **not a catalogue**; the registry is the list:
   Save window), keeps their activities checked and records the count as
   `left_out`. The exported script carries them as `PERMISSIONS`. See
   [`metrics.md` §12](metrics.md).
+- `target` / `dependencies` — what an estimate of the MCP server needs and
+  the log does not say ([`mcp_server.md`](mcp_server.md) §5): `null`, or
+  `{"hours": …, "final_activities": […]}` and `{"confirmed_by": …, "rows":
+  [[activity, [what it waits for], hours or null], …]}`. No control of the
+  app edits them: it carries them from the project it opened to the one it
+  saves, and forgets them with the log. A bundle with pseudonyms keeps
+  that they were confirmed, and not by whom.
 - `privacy_min_group` — the export check's smallest group (5): values and
   variants shared by fewer cases are flagged in **Save…**
   ([`privacy.md`](privacy.md)). Not a filter: it changes no result.

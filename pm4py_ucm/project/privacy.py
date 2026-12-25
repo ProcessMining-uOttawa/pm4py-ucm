@@ -311,6 +311,10 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
     if cfg.get("cost_model"):
         cfg["cost_model"] = _translate_cost_model(
             cfg["cost_model"], mapping)
+    if (cfg.get("dependencies") or {}).get("confirmed_by"):
+        # Free text, which can name someone. That it was confirmed stays.
+        cfg["dependencies"] = {**cfg["dependencies"],
+                               "confirmed_by": "someone not named here"}
     if cfg.get("permissions"):
         # Permissions name real roles and people too (#349).
         from pm4py_ucm.util.privacy import translate_permissions

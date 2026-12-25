@@ -1,0 +1,133 @@
+# ruff: noqa: F811 - fixtures of the other file
+"""``estimate_change`` through the SDK's client: the worked case of
+``docs/mcp_server.md`` §5, and what a project keeps of it."""
+import json
+
+import pandas as pd
+import pytest
+
+pytest.importorskip("pm4py")
+
+from tests.test_mcp_first_release import ok  # noqa: E402
+from tests.test_mcp_server import (  # noqa: E402,F401
+    needs_sdk, session, stock_miner, workdir)
+
+pytestmark = needs_sdk
+DAY = 86400.0
+NEEDS = {"confirmed_by": "process owner", "steps": [
+    {"activity": "Fund", "waits_for": ["Verify", "Authorize"]},
+    {"activity": "Authorize", "waits_for": ["File"]},
+    {"activity": "Verify", "waits_for": ["File"]}]}
+FASTER = [{"faster": {"activity": "Verify", "hours_less": 48}}]
+
+
+@pytest.fixture
+def hundred(tmp_path):
+    rows = []
+    for i, a in enumerate([4] * 40 + [8] * 35 + [5] * 25):
+        t0 = pd.Timestamp("2026-01-05", tz="UTC") + pd.Timedelta(hours=i)
+        for act, s, e in (("File", 0, 0), ("Verify", 0, 6),
+                          ("Authorize", 0, a), ("Fund", max(6, a), max(6, a))):
+            rows.append({"Case": f"SECRET-{i}", "Activity": act,
+                         "Start": t0 + pd.Timedelta(days=s),
+                         "End": t0 + pd.Timedelta(days=e)})
+    pd.DataFrame(rows).to_csv(tmp_path / "log.csv", index=False)
+    return tmp_path
+
+
+def test_bounds_then_the_table_once_confirmed(hundred):
+    async def steps(call, _client):
+        p = ok(await call("open_log", path="log.csv"))["project"]
+        ok(await call("update_settings", project=p, changes={
+            "target": {"hours": 120, "final_activities": ["Fund"]}}))
+        r = ok(await call("synthesize_scenarios", project=p))["result"]
+        loose = ok(await call("estimate_change", source=r, changes=FASTER))
+        ok(await call("update_settings", project=p,
+                      changes={"dependencies": {**NEEDS,
+                                                "confirmed_by": ""}}))
+        proposed = ok(await call("estimate_change", source=r, changes=FASTER))
+        kept = ok(await call("update_settings", project=p,
+                             changes={"dependencies": NEEDS}))
+        # The earlier result is used with what was confirmed since.
+        firm = ok(await call("estimate_change", source=r, changes=FASTER))
+        both = ok(await call("estimate_change", source=p, changes=FASTER + [
+            {"faster": {"activity": "Authorize", "hours_less": 48}}]))
+        out = ok(await call("save_project", project=p, include_log=True))
+        again = ok(await call("open_project", path=out["files"][0]))
+        # Another clock or filter: the result keeps its own statements.
+        ok(await call("update_settings", project=p, changes={
+            "filter_spec": {"length_range": [1, 50]}}))
+        old = ok(await call("estimate_change", source=r, changes=FASTER))
+        return loose, proposed, kept, firm, both, again, old
+    loose, proposed, kept, firm, both, again, old = session(hundred, steps)
+    for bounds in (loose, proposed, old):
+        assert bounds["kind"] == "bounds"
+        assert bounds["saved_at_the_end_seconds"] == {
+            "least": 0, "most": 200 * DAY}
+        assert bounds["late_to_on_time"] == {"least": 0, "most": 65}
+    ask = {t["activity"]: set(t["proposed"]) for t in loose["to_confirm"]}
+    assert ask["Fund"] == {"Verify", "Authorize"}
+    assert "to_confirm" in loose["reading"]
+    assert kept["settings"]["dependencies"] == NEEDS
+    assert again["settings"]["dependencies"] == NEEDS
+    assert firm["kind"] == "estimate" and not firm["to_confirm"]
+    assert firm["saved_at_the_steps_seconds"] == 200 * DAY
+    assert firm["saved_at_the_end_seconds"] == {"least": 105 * DAY,
+                                                "most": 105 * DAY}
+    assert firm["late_to_on_time"] == {"least": 65, "most": 65}
+    assert firm["outcomes"] == {"becomes_on_time": 65, "no_gain": 35}
+    assert firm["example_that_gains"]["cases_so"] > 0
+    lost = firm["example_that_does_not"]
+    assert (lost["step"], lost["waits_for"]) == ("Fund", "Authorize")
+    assert lost["median_saved_at_the_end_seconds"] == 0
+    assert both["saved_at_the_end_seconds"]["least"] == 200 * DAY
+    assert both["outcomes"] == {"becomes_on_time": 65, "gains_still_late": 35}
+    assert "SECRET" not in json.dumps([loose, firm, both])
+
+
+def test_what_is_wrong_is_said(hundred):
+    async def steps(call, _client):
+        p = ok(await call("open_log", path="log.csv"))["project"]
+        bad = [await call("estimate_change", source=p, changes=c) for c in (
+            [{"faster": {"activity": "Nope", "hours_less": 1}}],
+            [{"faster": {"activity": "Fund"}}], [{}], [])]
+        bad += [await call("update_settings", project=p, changes=c) for c in (
+            {"target": {}},
+            {"dependencies": {"steps": [{"activity": "Nope",
+                                         "waits_for": []}]}},
+            {"dependencies": {"steps": [{"activity": "Fund",
+                                         "waits_for": []}] * 2}})]
+        none = ok(await call("estimate_change", source=p, changes=[
+            {"wait": {"from_activity": "Verify", "to_activity": "Fund",
+                      "at_most_hours": 500}}]))
+        return bad, none
+    bad, none = session(hundred, steps)
+    assert all(b[0] for b in bad)
+    assert "Nope" in bad[0][2] and "twice" in bad[-1][2]
+    # Nothing to find, nothing found.
+    assert none["cases_the_change_does_not_touch"] == 100
+    assert none["saved_at_the_end_seconds"] == {"least": 0, "most": 0}
+    assert none["kind"] == "estimate" and none["outcomes"] == {"no_gain": 100}
+
+
+def test_a_shared_bundle_does_not_say_who_confirmed():
+    from pm4py_ucm.project import privacy
+    from pm4py_ucm.project.bundle import read_bundle
+    from pm4py_ucm.project.io import loads
+    from pm4py_ucm.project.schema import LogRef, ProjectDoc
+    from pm4py_ucm.util.privacy import pseudonymise
+    log = pd.DataFrame({
+        "case:concept:name": ["1", "1"], "concept:name": ["A", "B"],
+        "time:timestamp": pd.to_datetime(["2026-01-01", "2026-01-02"],
+                                         utc=True), "org:resource": "ann"})
+    protected, mapping = pseudonymise(log, cases=True, resources=True)
+    doc = ProjectDoc(LogRef("upload", "l.xes", "xes", "h"), {
+        "dependencies": {"confirmed_by": "Ann Smith",
+                         "rows": [["B", ["A"], None]]},
+        "filter_spec": [["pseudonymise", [["cases", True],
+                                          ["resources", True]]]]})
+    project = loads(read_bundle(privacy.pseudonymised_bundle(
+        doc, protected, mapping, "l.xes"))[0])
+    kept = project.config["dependencies"]
+    assert kept["rows"] == [["B", ["A"], None]]
+    assert kept["confirmed_by"] and "Ann" not in kept["confirmed_by"]
