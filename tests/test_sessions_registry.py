@@ -195,16 +195,17 @@ def test_apply_project_config_restores_every_registry_param():
 
 def test_filter_spec_subkeys_restore_matches_the_transform():
     """The keys inside ``filter_spec`` are not registry params, so the guard
-    above misses them. The transform ``_apply_log_filters`` is their source of
+    above misses them. The transform ``apply_log_filters`` is their source of
     truth (it reads each with ``spec.get("key")``); assert the reverse-map
     ``_apply_filter_spec_to_state`` references every one, so a new pre-mining
     filter (e.g. the cycle-time ``duration_pct``) can't be saved-but-not-
     restored."""
     import re
 
-    src = _app_func_sources("_apply_log_filters",
-                            "_apply_filter_spec_to_state")
-    transform = src.get("_apply_log_filters", "")
+    import inspect
+    from pm4py_ucm.project.filters import apply_log_filters
+    src = _app_func_sources("_apply_filter_spec_to_state")
+    transform = inspect.getsource(apply_log_filters)
     restore = src.get("_apply_filter_spec_to_state", "")
     assert transform and restore, "could not find the filter functions"
     keys = set(re.findall(r'spec\.get\(\s*["\']([a-z_]+)["\']', transform))
@@ -212,7 +213,6 @@ def test_filter_spec_subkeys_restore_matches_the_transform():
     # Since #190 the window's filters are restored through filterwin.coerce
     # (the restore hands it the whole spec), so a key counts as restored
     # when either names it.
-    import inspect
     from ucm_app import filterwin
     assert "_fw.coerce(spec)" in restore, (
         "the restore no longer hands the spec to filterwin.coerce")

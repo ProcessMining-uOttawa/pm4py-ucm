@@ -1,0 +1,166 @@
+"""From a project's settings to its log, its model and its scenarios.
+
+What the exported script does, as functions (``docs/mcp_server.md`` §4): the
+log is priced, pseudonymised and filtered, the tree is mined and pruned. The
+MCP server computes with these. The web app has the same steps inside its
+cached wrappers, and the parity corpus holds the three to one another.
+
+``config`` is a project's ``config`` block with every setting present
+(:func:`complete`).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+
+from .costing import effective_columns, in_spec
+from .filters import apply_log_filters, as_hashable
+from .registry import as_dict, defaults
+
+
+def complete(config: Mapping[str, Any]) -> Dict[str, Any]:
+    """``config`` with the registry's defaults for what it lacks. Ids this
+    version does not know are kept."""
+    return {**defaults(), **config}
+
+
+@dataclass(frozen=True)
+class AnalysedLog:
+    """The log that everything is computed from."""
+
+    log: Any
+    #: The columns whose sum is the cost of an event; empty without costs.
+    cost_columns: Tuple[str, ...] = ()
+    #: The business calendar durations are counted on, or ``None``.
+    calendar: Any = None
+
+
+def _log_cost_columns(raw: Any, config: Mapping[str, Any]) -> List[str]:
+    from ..algo.cost import resolve_cost_columns
+    return resolve_cost_columns(raw, config["cost_columns"])
+
+
+def resolved(config: Mapping[str, Any], raw: Any) -> Dict[str, Any]:
+    """``config`` with what it leaves to be detected written out: the cost
+    columns. The exported script detects nothing (``None`` is no costs
+    there), so a project is resolved before it is saved or exported."""
+    out = dict(config)
+    if out["cost_columns"] is None:
+        out["cost_columns"] = _log_cost_columns(raw, config)
+    return out
+
+
+def analysed_log(raw: Any, config: Mapping[str, Any]) -> AnalysedLog:
+    """Price, pseudonymise, rename and filter ``raw``."""
+    from ..util.timing import calendar_from
+
+    spec = as_hashable(as_dict(config["filter_spec"]).items())
+    model = config["cost_model"]
+    calendar = config["business_calendar"]
+    own = _log_cost_columns(raw, config)
+    if model and model.get("source") in ("model", "both"):
+        spec = in_spec(spec, model, calendar)
+    on_clock = calendar if config["clock"] == "working" else None
+    privacy = dict(spec).get("pseudonymise")
+    if on_clock and privacy:
+        # The log below names pseudonyms, and its dates may have moved.
+        from ..util.privacy import pseudonymise, translate_calendar
+        keys = ("cases", "resources", "roles", "time_shift", "case_jitter",
+                "seed")
+        opts = dict(privacy)
+        _log, mapping = pseudonymise(
+            raw, attributes=dict(opts.get("attributes") or ()),
+            **{k: opts[k] for k in keys if k in opts})
+        on_clock = translate_calendar(on_clock, mapping)
+    return AnalysedLog(apply_log_filters(raw, spec),
+                       effective_columns(own, model),
+                       calendar_from(on_clock))
+
+
+def resource_parameters(config: Mapping[str, Any]) -> Dict[str, Any]:
+    """The library's ``parameters`` for the performers of the model."""
+    from ..util.names import attribute_names
+
+    names = attribute_names(config["resource_attribute"] or "")
+    if not names:
+        return {"resource_attribute": False}
+    return {"resource_attribute": names[0] if len(names) == 1 else names,
+            "resource_parameters": {
+                "min_support": float(config["min_support"])}}
+
+
+def decomposition(config: Mapping[str, Any]) -> Any:
+    """The setting (``"off"`` or pairs) as the library takes it."""
+    spec = config["decomposition"]
+    return "off" if spec in (None, "off", "", [], {}) else as_dict(spec)
+
+
+@dataclass(frozen=True)
+class MinedTree:
+    tree: Any
+    #: The log it stands for: without the cases that walked a pruned branch
+    #: when the settings drop them.
+    log: Any
+    #: Branches removed, and the cases that walked one (at least, at most).
+    pruned: int = 0
+    pruned_cases: Tuple[int, int] = (0, 0)
+    activities_removed: Sequence[str] = field(default_factory=tuple)
+
+
+def mine_tree(log: Any, config: Mapping[str, Any], *,
+              miner: Optional[str] = None) -> MinedTree:
+    """The process tree of an analysed log, its infrequent paths removed."""
+    from .. import prune_infrequent_paths
+    from ..algo.discovery.miner import discover_process_tree
+
+    tree = discover_process_tree(
+        log, noise_threshold=float(config["noise_threshold"]), miner=miner)
+    cases, share = config["prune_min_cases"], config["prune_min_share"]
+    if not (cases or share):
+        return MinedTree(tree, log)
+    got = prune_infrequent_paths(
+        tree, log, min_cases=int(cases), min_share=float(share),
+        drop_cases=bool(config["prune_drop_cases"]))
+    return MinedTree(got.tree, got.log, len(got.removed),
+                     tuple(got.affected_cases),
+                     tuple(got.removed_activities))
+
+
+def scenarios(mined: MinedTree, config: Mapping[str, Any], *,
+              progress: Optional[Callable[..., Any]] = None,
+              describe_case_ids: bool = False) -> Tuple[Any, Any]:
+    """``(ucm, clustering)``: the model with one scenario per variant."""
+    from .. import discover_scenarios
+    return discover_scenarios(
+        mined.log,
+        parameters={"process_tree": mined.tree,
+                    **resource_parameters(config)},
+        decomposition=decomposition(config),
+        condition_strategy=config["scenario_strategy"],
+        group_name=config["scenario_group_name"],
+        max_loop_iterations=int(config["scenario_max_loop_iterations"]),
+        decision_tree_max_depth=int(
+            config["scenario_decision_tree_max_depth"]),
+        progress_callback=progress, describe_case_ids=describe_case_ids)
+
+
+def model(mined: MinedTree, config: Mapping[str, Any]) -> Any:
+    """The model without scenarios: one map set, or with
+    ``split_attribute`` one part per value of it."""
+    import pm4py_ucm
+    split = config["split_attribute"]
+    if split:
+        prune = None
+        if config["prune_min_cases"] or config["prune_min_share"]:
+            prune = {"min_cases": config["prune_min_cases"],
+                     "min_share": config["prune_min_share"],
+                     "drop_cases": config["prune_drop_cases"]}
+        return pm4py_ucm.discover_ucm_by_attribute(
+            mined.log, split, decomposition=decomposition(config),
+            noise_threshold=float(config["noise_threshold"]),
+            node_metrics=(), edge_metrics=(),
+            parameters=resource_parameters(config), prune=prune)
+    return pm4py_ucm.discover_ucm_inductive(
+        mined.log, parameters={"process_tree": mined.tree,
+                               **resource_parameters(config)},
+        decomposition=decomposition(config))

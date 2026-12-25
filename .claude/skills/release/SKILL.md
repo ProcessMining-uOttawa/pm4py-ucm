@@ -78,12 +78,11 @@ written down in `tests/parity/corpus.py` with its reason.
 
 ## 3. Bump, on a release branch
 
-`git checkout -b release/<version>`, then **three** sites, kept in lock-step by
-a test:
+`git checkout -b release/<version>`, then **two** sites, kept in lock-step by a
+test:
 
 - `pyproject.toml` → `version`
 - `pm4py_ucm/__init__.py` → `__version__`
-- `web/sessions/codegen.py` → `GENERATOR_VERSION`
 
 Retitle `## [Unreleased]` to `## [<version>] — <date>` and open a fresh empty
 `## [Unreleased]` above it.
@@ -99,8 +98,9 @@ hand and only touch what the release actually changed:
 - **The READMEs** (root, `web/`, `demo/`, `tests/`) — only if the release
   changed what they describe. The guards catch a *wrong* claim, not a *missing*
   one.
-- **Save/resume** — a new session parameter needs a `Param` in
-  `web/sessions/registry.py`, a gather and a restore in the app, and a mention
+- **Save/resume** — a new session parameter needs a `Setting` in
+  `pm4py_ucm/project/registry.py` (and its widget in
+  `web/sessions/registry.py`), a gather and a restore in the app, and a mention
   in `docs/sessions.md` if it is worth an example. Tests enforce the first
   three; §5 of that document is an example list, not a catalogue, so not every
   parameter belongs there.

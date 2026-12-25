@@ -7,16 +7,29 @@ from __future__ import annotations
 import hashlib
 import io
 import re
-import zipfile
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List
 
 import pandas as pd
 import streamlit as st
 
-from pm4py_ucm.project.logs import (
-    extract_xes_from_zip as _extract_xes_from_zip,  # noqa: F401
-    plain_xes_bytes as _plain_xes_bytes,  # noqa: F401
+from pm4py_ucm.project.logs import (  # noqa: F401 - the app's names
+    extract_xes_from_zip as _extract_xes_from_zip,
+    plain_xes_bytes as _plain_xes_bytes,
+)
+from pm4py_ucm.project import tables as _tables
+from pm4py_ucm.project.tables import (  # noqa: F401 - the app's names
+    csv_read_options as _csv_read_options,
+    engine_missing as _engine_missing,
+    mapped_sheet as _csv_sheet,
+    mapped_start as _csv_start_col,
+    mapping_tuple as _csv_mapping_tuple,
+    read_csv_bytes as _read_csv_bytes,
+    read_table_bytes as _read_table_bytes,
+    table_kind as _table_kind_of,
+    text_or_missing,
+    dayfirst_ambiguous,
+    zip_table_member as _zip_table_member,
 )
 
 from ucm_app.hosting import _CACHE_TTL
@@ -25,17 +38,7 @@ from ucm_app.constants import (
     _LOG_SUFFIXES,
     _NONE_OPT,
     _SAMPLES_DIR,
-    _TABLE_SUFFIXES,
 )
-
-
-def _table_kind_of(name: str) -> "Optional[str]":
-    """``"csv"`` / ``"xlsx"`` / ``"parquet"`` from a file name, or None."""
-    low = (name or "").lower()
-    for suffix, kind in _TABLE_SUFFIXES.items():
-        if low.endswith(suffix):
-            return kind
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -62,42 +65,10 @@ def _safe_download_name(stem: str, ext: str) -> str:
     return f"{cleaned}{ext}"
 
 
-def _zip_table_member(zip_bytes: bytes):
-    """``(name, bytes)`` of the first table file in a zip, or None.
-
-    A zip holding one ``.csv``, ``.xlsx`` or ``.parquet`` is unwrapped on
-    upload (see :func:`_accept_log_bytes`), the way a ``.csv.gz`` is, so
-    every table reader sees the file itself. Same guards as
-    :func:`_extract_xes_from_zip`: no traversal, no Finder twins.
-    """
-    try:
-        zf = zipfile.ZipFile(io.BytesIO(zip_bytes), "r")
-    except zipfile.BadZipFile:
-        return None
-    with zf:
-        for info in zf.infolist():
-            if info.is_dir():
-                continue
-            name = info.filename
-            parts = Path(name).parts
-            if name.startswith("/") or ".." in parts:
-                continue
-            if "__MACOSX" in parts or Path(name).name.startswith("._"):
-                continue
-            if _table_kind_of(name):
-                return Path(name).name, zf.read(info)
-    return None
-
-
 def _autopick_column(columns, candidates, *, include_none, fallback_index):
-    lower = {c.lower(): c for c in columns}
-    for cand in candidates:
-        hit = lower.get(cand.lower())
-        if hit is not None:
-            return hit
-    if include_none:
-        return _NONE_OPT
-    return columns[min(fallback_index, len(columns) - 1)]
+    return _tables.autopick_column(
+        columns, candidates, include_none=include_none,
+        fallback_index=fallback_index, none=_NONE_OPT)
 
 
 def _seed_csv_selectors(columns):
@@ -110,183 +81,6 @@ def _seed_csv_selectors(columns):
     if st.session_state["csv_start"] == st.session_state["csv_timestamp"]:
         st.session_state["csv_start"] = _NONE_OPT
     st.session_state["csv_dayfirst"] = False
-
-
-def _csv_mapping_tuple(case_col, activity_col, ts_col, role_col, resource_col,
-                       dayfirst=False, start_col="", sheet=""):
-    """The ``csv_columns`` value for a mapping, in its shortest form.
-
-    Five names; a sixth element (``True``) only when dates are read
-    day-first; a seventh (the start-timestamp column) only when one is
-    mapped, the sixth then being the day-first flag either way; an eighth
-    (the worksheet of an Excel workbook with several sheets) only when one
-    was chosen, the sixth and seventh then being present either way. The
-    optional tail keeps a mapping saved before an option existed equal to
-    the one the panel rebuilds for it, so an old project does not reopen on
-    "unapplied changes", and an older app reading a newer project still
-    finds what it knows at the positions it knows.
-    """
-    cols = (case_col, activity_col, ts_col, role_col or "", resource_col or "")
-    if sheet:
-        return cols + (bool(dayfirst), start_col or "", sheet)
-    if start_col:
-        return cols + (bool(dayfirst), start_col)
-    if dayfirst:
-        return cols + (True,)
-    return cols
-
-
-def _csv_sheet(csv_columns) -> str:
-    """The worksheet of a ``csv_columns`` mapping, or ``""`` (the first)."""
-    if csv_columns and len(csv_columns) > 7 and csv_columns[7]:
-        return str(csv_columns[7])
-    return ""
-
-
-def _csv_start_col(csv_columns) -> str:
-    """The start-timestamp column of a ``csv_columns`` mapping, or ``""``."""
-    if csv_columns and len(csv_columns) > 6 and csv_columns[6]:
-        return str(csv_columns[6])
-    return ""
-
-
-def _csv_read_options(csv_bytes: bytes) -> Dict[str, str]:
-    """Encoding and delimiter for ``pd.read_csv``, sniffed from the file.
-
-    pandas defaults to UTF-8 and a comma. Real exports are not so tidy: Excel
-    on a French-Canadian locale writes ``;``-separated cp1252, "Unicode text"
-    is UTF-16 with tabs, and a BOM is common. Left to the defaults, the header
-    reader returned one column called ``case;activity;timestamp`` and the
-    full read raised ``UnicodeDecodeError`` from the cost screen. Every CSV
-    read in the app goes through these options, so header, mapping check and
-    mining all see the same table.
-    """
-    import codecs
-    import csv as _csv
-    head = csv_bytes[:65536]
-    if head.startswith(codecs.BOM_UTF8):
-        encoding = "utf-8-sig"
-    elif head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-        encoding = "utf-16"
-    else:
-        try:
-            head.decode("utf-8")
-            encoding = "utf-8"
-        except UnicodeDecodeError:
-            encoding = "cp1252"
-    try:
-        text = head.decode(encoding, errors="replace")
-    except LookupError:
-        text = head.decode("utf-8", errors="replace")
-    first_lines = "\n".join(text.splitlines()[:20])
-    sep = ","
-    if first_lines:
-        try:
-            sep = _csv.Sniffer().sniff(first_lines, delimiters=",;\t|").delimiter
-        except _csv.Error:
-            # Sniffer gives up on a single-column file or a lone header row;
-            # pick the most frequent candidate on the header line instead.
-            header = first_lines.splitlines()[0]
-            counts = {d: header.count(d) for d in ",;\t|"}
-            best = max(counts, key=counts.get)
-            sep = best if counts[best] else ","
-    return {"encoding": encoding, "sep": sep}
-
-
-def text_or_missing(column):
-    """A text column read with ``keep_default_na=False`` (every cell as
-    written, empty ones as ``""``), with only the empty cells made missing.
-
-    pandas reads ``NA``, ``null``, ``N/A`` … as missing even in a ``str``
-    column, and from pandas 3.1 before any converter sees the cell, so the
-    one version-proof way to keep a case named ``NA`` is to read that column
-    without the default tokens."""
-    return column.where(column.str.strip() != "", None)
-
-
-def _read_csv_bytes(csv_bytes: bytes, **kwargs):
-    """``pd.read_csv`` over the uploaded bytes with the sniffed options."""
-    opts = _csv_read_options(csv_bytes)
-    opts.update(kwargs)
-    return pd.read_csv(io.BytesIO(csv_bytes), low_memory=False, **opts)
-
-
-_TABLE_ENGINES = {
-    "xlsx": ("openpyxl", "an Excel workbook", "pm4py-ucm[excel]"),
-    "parquet": ("pyarrow", "a Parquet file", "pm4py-ucm[parquet]"),
-}
-
-
-def _engine_missing(log_kind: str, exc: Exception) -> ImportError:
-    engine, what, extra = _TABLE_ENGINES[log_kind]
-    return ImportError(
-        f"Reading {what} needs the `{engine}` package, which is not "
-        f"installed here: `pip install {extra}` (or `pip install "
-        f"{engine}`). ({exc})")
-
-
-def _read_table_bytes(log_bytes: bytes, log_kind: str, sheet: str = "",
-                      nrows: "Optional[int]" = None, usecols=None,
-                      text_cols=(), label_cols=()):
-    """The uploaded table as a raw DataFrame, whatever its format.
-
-    One reader for the three table kinds, so the mapping panel, the mapping
-    check and the mine all see the same frame. A CSV is read with the
-    sniffed encoding and delimiter; an Excel workbook through pandas'
-    ``openpyxl`` engine (``sheet`` names the worksheet, the first by
-    default); a Parquet file through ``pyarrow``. The two engines are
-    optional extras of the package: when one is missing the error names it
-    and the extra that installs it. Column names are strings: a workbook
-    without a header row would otherwise hand the mapping integers.
-
-    ``text_cols`` names the columns a CSV must give back as written: the
-    case id. Left to pandas, a column of ``001`` and ``1`` is read as the
-    integers 1 and 1, and two cases become one; and ``NA``, ``null`` or
-    ``N/A`` are read as missing, so a case of that name is dropped. Only
-    an empty cell is a missing id (:func:`text_or_missing`). The other
-    kinds carry their own types and are read as they are.
-
-    ``label_cols`` (the activity, role and resource) are read as text too,
-    so performers ``007`` and ``7`` stay two people with two rates; unlike
-    the case id they keep pandas' missing-value words (an export's ``N/A``
-    performer is nobody).
-    """
-    if log_kind == "csv":
-        kwargs = {}
-        text = [c for c in text_cols if c]
-        labels = [c for c in label_cols if c and c not in text]
-        if text or labels:
-            kwargs["dtype"] = {c: str for c in text + labels}
-        if nrows is not None:
-            kwargs["nrows"] = nrows
-        if usecols is not None:
-            kwargs["usecols"] = usecols
-        df = _read_csv_bytes(log_bytes, **kwargs)
-        # The text columns again, as written (see text_or_missing).
-        text = [c for c in text if c in df.columns]
-        if text:
-            raw = _read_csv_bytes(log_bytes, usecols=text, dtype=str,
-                                  keep_default_na=False, nrows=nrows)
-            for c in text:
-                df[c] = text_or_missing(raw[c]).to_numpy()
-        return df
-    try:
-        if log_kind == "xlsx":
-            kwargs = {"sheet_name": sheet or 0}
-            if nrows is not None:
-                kwargs["nrows"] = nrows
-            if usecols is not None:
-                kwargs["usecols"] = list(usecols)
-            df = pd.read_excel(io.BytesIO(log_bytes), **kwargs)
-        else:
-            df = pd.read_parquet(io.BytesIO(log_bytes), columns=(
-                list(usecols) if usecols is not None else None))
-            if nrows is not None:
-                df = df.head(nrows)
-    except ImportError as exc:
-        raise _engine_missing(log_kind, exc) from exc
-    df.columns = [str(c) for c in df.columns]
-    return df
 
 
 @st.cache_data(show_spinner=False, ttl=_CACHE_TTL)
@@ -335,24 +129,7 @@ def _csv_dayfirst_ambiguous(csv_bytes: bytes, log_kind: str, sheet: str,
     day-first switch. ISO stamps (``2024-06-03``) parse identically either
     way and never trigger this.
     """
-    try:
-        head = _read_table_bytes(csv_bytes, log_kind, sheet, nrows=2000,
-                                 usecols=[ts_col])
-        raw = head[ts_col].dropna()
-        if pd.api.types.is_datetime64_any_dtype(raw) or \
-                pd.api.types.is_numeric_dtype(raw):
-            return False     # already dates, or serials / epochs: no locale
-        text = raw.astype(str).str.strip()
-        if text.empty:
-            return False
-        mf = _parse_stamps(text, dayfirst=False)
-        dfst = _parse_stamps(text, dayfirst=True)
-        ok = mf.notna() & dfst.notna()
-        if ok.sum() < 0.5 * len(text):
-            return False
-        return bool((mf[ok] != dfst[ok]).any())
-    except Exception:
-        return False
+    return dayfirst_ambiguous(csv_bytes, log_kind, sheet, ts_col)
 
 
 @st.cache_data(show_spinner="Checking the column mapping...", ttl=_CACHE_TTL)
@@ -435,5 +212,4 @@ def _arg_fingerprint(*args) -> str:
 # every definition so either module can be imported first (#196).
 from ucm_app.tables import (
     _format_csv_df,
-    _parse_stamps,
 )

@@ -1,0 +1,335 @@
+"""A bundle that ships a **pseudonymised** log (#186).
+
+When the Privacy step is on, the bundle must not carry the original log
+plus the settings to pseudonymise it — anyone opening it would have the
+originals. It carries the log *after* the privacy step (and before every
+other filter, so the other filters still work on reopening), written as a
+plain CSV with pm4py's standard column names, and a project whose filter
+spec no longer contains the privacy step (it has been applied). The mapping
+never goes in.
+
+Pure (no Streamlit): tested headless.
+"""
+from __future__ import annotations
+
+import copy
+import hashlib
+from pathlib import PurePath
+from typing import Any, Dict, List, Optional
+
+from .bundle import write_bundle
+from .io import dumps
+from .schema import LogRef, ProjectDoc
+
+__all__ = ["pseudonymised_bundle", "pseudonymised_log_name",
+           "strip_privacy", "privacy_of"]
+
+_STD = ("case:concept:name", "concept:name", "time:timestamp")
+
+
+def pseudonymised_log_name(log_name: str) -> str:
+    """``claims.xes.gz`` → ``claims-pseudonymised.csv``."""
+    stem = PurePath(log_name or "log").name
+    for ext in (".gz", ".zip", ".xes", ".csv", ".tsv", ".xlsx", ".xlsm",
+                ".xls", ".parquet"):
+        if stem.lower().endswith(ext):
+            stem = stem[: -len(ext)]
+    return f"{stem or 'log'}-pseudonymised.csv"
+
+
+def strip_privacy(spec) -> List:
+    """A saved ``filter_spec`` (pairs) without the privacy step, including
+    inside a one-click variant reduction's base spec."""
+    out = []
+    for key, value in (spec or ()):
+        if key == "pseudonymise":
+            continue
+        if key == "variant_cap" and value:
+            lo, hi, base = value
+            value = [lo, hi, [list(p) for p in (base or ())
+                              if p[0] != "pseudonymise"]]
+        out.append([key, value])
+    return out
+
+
+def _translate_family_values(values, mapping) -> Any:
+    """``family_include_values`` (``[[attribute, value], …]``) in
+    pseudonyms."""
+    if not values or mapping is None or len(mapping) == 0:
+        return values
+    table: Dict[str, Dict[str, str]] = {}
+    for col, o, p in mapping[["column", "original", "pseudonym"]].itertuples(
+            index=False):
+        table.setdefault(col, {})[o] = p
+        if col.startswith("case:"):
+            table.setdefault(col[5:], {})[o] = p
+    out = []
+    for pair in values:
+        try:
+            attr, val = pair[0], pair[1]
+        except (TypeError, IndexError, KeyError):
+            out.append(pair)
+            continue
+        t = table.get(str(attr), {})
+        # The app saves a LIST of labels per attribute; translate each one
+        # (a single label, from older files, too). Looking the whole list
+        # up as one string found nothing and shipped the original labels.
+        if isinstance(val, (list, tuple)):
+            out.append([attr, [t.get(str(v), v) for v in val]])
+        else:
+            out.append([attr, t.get(str(val), val)])
+    return out
+
+
+def _translate_cost_model(model, mapping) -> Any:
+    """A cost model (#175 stage 1) whose role and resource rows name
+    pseudonyms: rates are typed against the real names, and the shared
+    log no longer has them. Names without a pseudonym (roles kept as
+    they are) stay."""
+    if not model or mapping is None or len(mapping) == 0:
+        return model
+    from pm4py_ucm.util.privacy import pseudonym_lookup
+    from pm4py_ucm.util.names import name_key
+    table = pseudonym_lookup(mapping)
+    cols = {"role": model.get("role_column") or "org:role",
+            "resource": model.get("resource_column") or "org:resource"}
+    out = dict(model)
+    rows = []
+    for r in model.get("rows") or ():
+        r = list(r)
+        if r[0] in cols:
+            aliases = table.get(cols[r[0]], {})
+            for alias in aliases.get(name_key(r[1]) or "", [r[1]]):
+                rows.append([r[0], alias, *r[2:]])
+        else:
+            rows.append(r)
+    out["rows"] = rows
+    if out.get("working_hours"):
+        # The model's own copy of the calendar names people too.
+        from pm4py_ucm.util.privacy import translate_calendar
+        out["working_hours"] = translate_calendar(out["working_hours"],
+                                                  mapping)
+    return out
+
+
+def _dates_moved(mapping) -> bool:
+    """Whether the privacy step shifted the dates (the whole log, or each
+    case on its own)."""
+    attrs = dict(getattr(mapping, "attrs", None) or {})
+    return bool(attrs.get("weeks")) or bool(attrs.get("case_jitter"))
+
+
+def _freeze_prices(cfg, log_df, original_log):
+    """``log_df`` with the cost model's prices, computed on
+    ``original_log`` (the log before the privacy step, row for row), in
+    the model's column, and the model marked ``priced_in_log``. Pricing
+    precedes privacy (docs/metrics.md §11.4): once the dates are shifted,
+    pricing the shared log again would read other rates, holidays and
+    clock changes, so the shared project keeps the prices instead."""
+    import json
+
+    from pm4py_ucm.algo.cost_model import (MODEL_COST_COLUMN, CostModel,
+                                           apply_cost_model)
+    model = dict(cfg["cost_model"])
+    calendar = cfg.get("business_calendar")
+    if model.get("hours") == "calendar" and calendar:
+        model["working_hours"] = calendar
+    elif model.get("hours") == "24/7":
+        model["working_hours"] = None
+    rename = dict(cfg.get("filter_spec") or ()).get("rename_map")
+    priced = apply_cost_model(original_log, CostModel.from_dict(model),
+                              rename_map=rename)[MODEL_COST_COLUMN]
+    out = log_df.copy()
+    out[MODEL_COST_COLUMN] = priced.to_numpy()
+    frozen = dict(cfg["cost_model"])
+    frozen["priced_in_log"] = True
+    json.dumps(frozen)  # stays plain data
+    return out, frozen
+
+
+def bundle_log(doc: ProjectDoc, log_df, mapping, original_log=None):
+    """``(log, frozen_model)``: the log a pseudonymised bundle writes, and
+    the cost model with its prices frozen (``None`` when they are not).
+
+    It is ``log_df`` (the log after the privacy step only), with the cost
+    model's prices in a column of their own when the step shifted the
+    dates (see :func:`_freeze_prices`). Whatever describes the bundle's
+    contents (the export check) must read this, not ``log_df``."""
+    cfg0 = dict(doc.config or {})
+    model0 = cfg0.get("cost_model") or {}
+    freeze = (bool(model0) and model0.get("source", "model") != "log"
+              and _dates_moved(mapping))
+    if not freeze:
+        return log_df, None
+    if original_log is None:
+        raise ValueError(
+            "the privacy step shifts the dates and a cost model prices "
+            "the events: pass original_log so the prices are computed "
+            "before the shift")
+    return _freeze_prices(cfg0, log_df, original_log)
+
+
+def _limit_people(cfg, mapping, privacy):
+    """Discard rate, shift and permission references without a target in
+    protected columns."""
+    options = dict(privacy)
+    protected = {col for col, action in options.get("attributes", ())
+                 if action != "keep"}
+    if options.get("resources", True):
+        protected.add("org:resource")
+    if options.get("roles", False):
+        protected.add("org:role")
+    from pm4py_ucm.util.privacy import pseudonym_lookup
+    from pm4py_ucm.util.names import name_key
+    known = pseudonym_lookup(mapping)
+
+    dropped: List[int] = []
+
+    def limit(source, key):
+        out = dict(source)
+        def keep(row):
+            kind, name = row[:2]
+            if kind not in ("role", "resource"):
+                return True
+            col = out.get(kind + "_column") or "org:" + kind
+            return col not in protected or name_key(name) in known.get(col, {})
+        if out.get(key):
+            kept = [r for r in out[key] if keep(r)]
+            dropped.append(len(out[key]) - len(kept))
+            out[key] = kept
+        if out.get("working_hours"):
+            out["working_hours"] = limit(out["working_hours"], "assign")
+        return out
+
+    if cfg.get("business_calendar"):
+        cfg["business_calendar"] = limit(cfg["business_calendar"], "assign")
+    if cfg.get("cost_model"):
+        cfg["cost_model"] = limit(cfg["cost_model"], "rows")
+    if cfg.get("permissions"):
+        # The authorisation check's rows (#349), by the library's own rule
+        # (translate_permissions): a row naming someone a protected column
+        # does not hold is left out, its activity stays checked, and the
+        # permissions say how many rows went, for the recipient.
+        from pm4py_ucm.algo.authorisation import Permissions
+        from pm4py_ucm.util.privacy import translate_permissions
+        perms = Permissions.coerce(cfg["permissions"])
+        gone: List = []
+        if mapping is not None:
+            mapping = mapping.copy()
+            mapping.attrs = dict(getattr(mapping, "attrs", None) or {})
+            mapping.attrs["protected"] = sorted(protected)
+            translate_permissions(perms.to_dict(), mapping, left_out=gone)
+        else:
+            gone = [list(r) for r in perms.rows
+                    if "org:" + r[1] in protected]
+        drop = {tuple(r[:3]) for r in gone}
+        kept = Permissions(
+            rows=[r for r in perms.rows if tuple(r[:3]) not in drop],
+            checked=perms.activities(),
+            left_out=perms.left_out + len(gone))
+        dropped.append(len(gone))
+        cfg["permissions"] = kept.to_dict()
+        cfg["_permissions_left_out"] = [list(r) for r in gone]
+    return sum(dropped)
+
+
+def left_out(doc: ProjectDoc, mapping) -> Dict[str, Any]:
+    """What a protected bundle of ``doc`` does not carry, for the sender
+    to be told before the download: the number of ``dashboards``, and the
+    number of rates, shift assignments and permissions (``people``) that
+    name someone the protected log does not hold; of them, the
+    ``permissions`` (rows) and ``uncovered`` (the activities left with no
+    permitted row, which the bundle still checks: every event of theirs
+    with a known role is a violation there).
+
+    Dashboards are left out whole. Their filters and segments hold values
+    typed against the original log (a performer's name, a case id): kept
+    as they are they would put those values back beside a log that no
+    longer has them, and would match nothing; translated blindly they
+    could be wrong, since a value such as ``Resource 1`` may be a
+    pseudonym or a real name. They stay in the sender's browser."""
+    cfg = copy.deepcopy(dict(doc.config or {}))
+    privacy = privacy_of(cfg.get("filter_spec"))
+    people = _limit_people(cfg, mapping, privacy) if privacy else 0
+    registry = (doc.dashboards or {}).get("registry") or {}
+    boards = registry.get("dashboards") or ()
+    gone = cfg.get("_permissions_left_out") or []
+    uncovered: List[str] = []
+    if gone:
+        from pm4py_ucm.algo.authorisation import Permissions
+        before = Permissions.coerce(doc.config.get("permissions"))
+        after = Permissions.coerce(cfg.get("permissions"))
+        had = {a for a, *_ in before.grants()}
+        has = {a for a, *_ in after.grants()}
+        uncovered = [a for a in before.activities()
+                     if a in had and a not in has]
+    return {"dashboards": len(boards), "people": int(people),
+            "permissions": len(gone), "uncovered": uncovered}
+
+
+def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
+                         log_name: str, original_log=None) -> bytes:
+    """The bundle bytes: ``log_df`` (the log after the privacy step only)
+    as CSV, with ``doc`` pointed at it. ``mapping`` translates the values
+    the project names (family values, rates, calendars); it is not written.
+
+    When the privacy step shifted the dates and a cost model prices the
+    events, pass ``original_log`` (the log before the privacy step, row for
+    row): the prices are computed on it and shipped in the log, so the
+    shared project costs what the original did (see :func:`_freeze_prices`).
+    Without it such a bundle refuses, rather than share other prices."""
+    log_df, frozen_model = bundle_log(doc, log_df, mapping, original_log)
+    freeze = frozen_model is not None
+    cols = list(log_df.columns)
+    role = "org:role" if "org:role" in cols else ""
+    res = "org:resource" if "org:resource" in cols else ""
+    start = "start_timestamp" if "start_timestamp" in cols else ""
+    csv_columns: List[str] = [*_STD, role, res]
+    if start:
+        csv_columns += ["", start]
+    # Every other column keeps its name; ISO timestamps read back exactly.
+    data = log_df.to_csv(index=False).encode("utf-8")
+    name = pseudonymised_log_name(log_name)
+    new = copy.deepcopy(doc)
+    new.log = LogRef(source="upload", name=name, kind="csv",
+                     sha256=hashlib.sha256(data).hexdigest()[:16],
+                     csv_columns=csv_columns)
+    cfg: Dict[str, Any] = dict(new.config or {})
+    if freeze:
+        cfg["cost_model"] = frozen_model
+    privacy = privacy_of(cfg.get("filter_spec"))
+    if privacy:
+        _limit_people(cfg, mapping, privacy)
+    cfg.pop("_permissions_left_out", None)
+    if "filter_spec" in cfg:
+        cfg["filter_spec"] = strip_privacy(cfg["filter_spec"])
+    if "csv_columns" in cfg:
+        cfg["csv_columns"] = csv_columns
+    if cfg.get("family_include_values"):
+        cfg["family_include_values"] = _translate_family_values(
+            cfg["family_include_values"], mapping)
+    if cfg.get("cost_model"):
+        cfg["cost_model"] = _translate_cost_model(
+            cfg["cost_model"], mapping)
+    if cfg.get("permissions"):
+        # Permissions name real roles and people too (#349).
+        from pm4py_ucm.util.privacy import translate_permissions
+        cfg["permissions"] = translate_permissions(cfg["permissions"],
+                                                   mapping)
+    if cfg.get("business_calendar"):
+        # Calendars per role and resource name real people too (#175).
+        from pm4py_ucm.util.privacy import translate_calendar
+        cfg["business_calendar"] = translate_calendar(
+            cfg["business_calendar"], mapping)
+    new.config = cfg
+    # Dashboards name values of the original log: left out (see left_out).
+    new.dashboards = None
+    return write_bundle(dumps(new), name, data)
+
+
+def privacy_of(spec) -> Optional[Any]:
+    """The ``pseudonymise`` entry of a filter spec, or ``None``."""
+    for key, value in (spec or ()):
+        if key == "pseudonymise":
+            return value
+    return None

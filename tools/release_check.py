@@ -51,7 +51,6 @@ def version_sites() -> dict:
     for path, pattern in (
         ("pyproject.toml", r'^version\s*=\s*"([^"]+)"'),
         ("pm4py_ucm/__init__.py", r'^__version__\s*=\s*"([^"]+)"'),
-        ("web/sessions/codegen.py", r'^GENERATOR_VERSION\s*=\s*"([^"]+)"'),
     ):
         text = (ROOT / path).read_text(encoding="utf-8")
         m = re.search(pattern, text, re.M)

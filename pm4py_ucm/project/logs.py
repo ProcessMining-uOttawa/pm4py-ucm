@@ -1,7 +1,7 @@
 """Reading an event log from the bytes of a file, whatever wrapper it came in.
 
-Shared by the web app (``web/ucm_app/logio.py``) and the MCP server. XES so
-far; the readers of tables are still the app's.
+XES here; tables (CSV, Excel, Parquet) are read by :mod:`~pm4py_ucm.project.
+tables`. Shared by the web app (``web/ucm_app/logio.py``) and the MCP server.
 """
 from __future__ import annotations
 
