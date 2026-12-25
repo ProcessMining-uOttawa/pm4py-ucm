@@ -151,17 +151,19 @@ def _mine(log, settings) -> ModelData:
     """Mine the model and its scenarios, as the web app does."""
     import pm4py_ucm
     from pm4py_ucm.algo.cost import scenario_cases
+    from pm4py_ucm.algo.discovery import miner
     from pm4py_ucm.algo.scenario_evidence import scenario_durations
 
     role = settings["resource_attribute"]
     engine = _miner()
+    # The miner is named, so that the one recorded is the one that runs.
+    tree = miner.discover_process_tree(
+        log, noise_threshold=settings["noise_threshold"],
+        miner=engine["used"])
     ucm, clustering = pm4py_ucm.discover_scenarios(
         log,
         parameters={
-            "discovery_parameters": {
-                "noise_threshold": settings["noise_threshold"],
-                # Named, so that the one recorded is the one that runs.
-                "miner": engine["used"]},
+            "process_tree": tree,
             "resource_attribute": role,
             "resource_parameters": {"min_support": settings["min_support"]},
         },
@@ -193,7 +195,8 @@ def _mine(log, settings) -> ModelData:
         pm4py_ucm.write_ucm(ucm, path)
         with open(path, "rb") as fh:
             jucm = fh.read()
-    return ModelData(ucm, clustering, results, durations, jucm, engine)
+    return ModelData(ucm, clustering, results, durations, jucm, engine,
+                     log, tree)
 
 
 def _pick(model: ModelData, name: str) -> str:
@@ -228,7 +231,6 @@ def _can_draw() -> bool:
     return shutil.which("dot") is not None
 
 
-
 def _rows(model: ModelData) -> List[A.ListedScenario]:
     """Every scenario of a model, most frequent first."""
     eligible = _case_counts(model.clustering, 0).eligible
@@ -242,6 +244,21 @@ def _rows(model: ModelData) -> List[A.ListedScenario]:
             zip(model.durations.items(), model.clustering.variants), 1)]
 
 
+def _figures(model: ModelData, names: List[str], settings) -> Dict[str, Any]:
+    """The hover text of the scenarios ``names`` and of the whole log. Kept
+    with the model: the next picture has the log's already."""
+    from pm4py_ucm.algo.cost import scenario_cases
+    from pm4py_ucm.algo.scenario_figures import element_figures
+    groups: Dict[str, Any] = scenario_cases(model.ucm, model.clustering)
+    for name in [*names, ""]:
+        if name not in model.figures:
+            model.figures[name] = element_figures(
+                model.ucm, model.log, groups[name] if name else None,
+                tree=model.tree, parameters={
+                    "resource_attribute": settings["resource_attribute"]})
+    return {name: model.figures[name] for name in [*names, ""]}
+
+
 def _picture(result: Result) -> bytes:
     """The comparison as an SVG page, drawn from the stored runs."""
     from pm4py_ucm.algo.scenario_evidence import case_assignment
@@ -252,7 +269,9 @@ def _picture(result: Result) -> bytes:
         model.traversals[asked["scenario_b"]], model.durations,
         case_assignment(model.clustering),
         max_loop_iterations=result.settings["scenario_max_loop_iterations"],
-        reference=result.id).encode("utf-8")
+        reference=result.id, figures=_figures(
+            model, [asked["scenario_a"], asked["scenario_b"]],
+            result.settings)).encode("utf-8")
 
 
 def _case_counts(clustering, not_shown: int) -> A.CaseCounts:
@@ -538,9 +557,12 @@ def build_server(policy: Policy, store: "Store | None" = None) -> MCPServer:
             result=made.id, folder=str(folder),
             files=[str(f) for f in paths],
             current=store.revision_now(made.project_id) == made.revision,
-            note="The files list no case id and no org:resource value. They "
-                 "keep activity labels and roles, and the manifest the log's "
-                 "file name; these can name someone.")
+            note="The files list no case id. They keep activity labels and "
+                 "who performs them, and the manifest the log's file name; "
+                 "these can name someone."
+                 + (" In the picture, pointing at a step, a path or a role "
+                    "shows its figures, and clicking a [+] step opens its "
+                    "map." if "svg" in files else ""))
 
     return app
 

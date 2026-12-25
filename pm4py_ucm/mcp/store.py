@@ -92,6 +92,11 @@ class ModelData:
     jucm: bytes
     #: ``asked``, ``used`` and, when they differ, ``reason``.
     miner: Mapping[str, str]
+    #: What the hover text of a picture is computed from, on demand.
+    log: Any = None
+    tree: Any = None
+    #: That text once computed, by scenario; ``""`` is the whole log.
+    figures: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
