@@ -8,15 +8,16 @@ the delay it had after the last thing it waited for, no queue forms or empties
 elsewhere, and quality is not looked at.
 
 **What a step waits for is stated, not guessed** (:class:`Dependencies`). One
-step following another in the log does not show that it needed it. In a case
-where a step after the change has no confirmed dependency, or began before
-what it is said to need, the gain at the end is only known to lie between
-nothing and the time saved at the steps changed, and that is what is
-returned. :func:`propose_dependencies` reads candidates from a process tree,
+step following another in the log does not show that it needed it. Where a
+step after the change has no confirmed dependency, has no start time, or began
+before what it is said to need, the case is scheduled twice, as early and as
+late as what is missing allows, and both gains are returned. Whatever is
+confirmed later falls between them. :func:`propose_dependencies` reads candidates from a process tree,
 for someone who knows the process to confirm.
 """
 from __future__ import annotations
 
+import math
 from collections import Counter
 from dataclasses import dataclass, field
 from typing import (
@@ -32,14 +33,16 @@ WAS_ON_TIME = "gains_was_on_time"
 #: Gains, when there is no target to compare with.
 GAINS = "gains"
 NO_GAIN = "no_gain"
-#: Between nothing and the time saved: a dependency is not confirmed.
+#: Only known to lie between two values: what a step waits for is not known.
 BOUNDED = "bounded"
 UNFINISHED = "unfinished"
 UNREADABLE = "unreadable"
+#: The change removes the step that says the case is finished.
+ENDPOINT_REMOVED = "endpoint_removed"
 OUTCOMES = (BECOMES_ON_TIME, STILL_LATE, WAS_ON_TIME, GAINS, NO_GAIN, BOUNDED,
-            UNFINISHED, UNREADABLE)
+            UNFINISHED, UNREADABLE, ENDPOINT_REMOVED)
 #: Nothing is known of these, so no total includes them.
-NOT_EVALUATED = (UNFINISHED, UNREADABLE)
+NOT_EVALUATED = (UNFINISHED, UNREADABLE, ENDPOINT_REMOVED)
 
 #: What holds a step that waits for a time and not for another step.
 RELEASE = "(not before its time)"
@@ -145,14 +148,27 @@ class Estimate:
     becomes_on_time: Optional[Tuple[int, int]]
     #: ``(step, what it still waits for, cases)``, the most frequent first.
     held: List[Tuple[str, str, int]]
-    #: Activities after a change with no confirmed dependency: ``(name,
-    #: cases)``.
+    #: Activities with no confirmed dependency, where a case has a range for
+    #: that: ``(name, cases)``.
     unconfirmed: List[Tuple[str, int]]
+    #: The same for those whose start the log does not give: no statement can
+    #: be checked there.
+    no_start: List[Tuple[str, int]]
     #: ``(step, needed, cases)`` where the step began before the other
     #: ended: the statement does not hold there.
     contradicted: List[Tuple[str, str, int]]
-    #: Recorded cost of the executions removed; ``None`` without costs.
+    #: Executions removed, and those of them without a recorded cost.
+    removed: int
+    unpriced: int
+    #: Recorded cost of the executions removed; ``None`` when there is none to
+    #: give, or when it is not known for all.
     cost_saved: Optional[float]
+    #: The part of it that is recorded, when some have none.
+    cost_recorded: Optional[float]
+    #: Cases where the wait before a removed step, within ``saved_s``, was
+    #: counted from the event before it, since what it waited for is not
+    #: known.
+    saved_assumed: int
     #: Whether steps have start times. Without them, a wait includes the work
     #: of the step that follows.
     interval: bool
@@ -197,9 +213,14 @@ class _Case:
     acts: List[str]
     start: List[float]
     end: List[float]
-    #: Whether the start is known.
+    #: Whether the start is known. If not, it is taken as the end.
     timed: List[bool]
+    #: ``NaN`` where the log gives none.
     cost: List[float]
+    #: The same instants on the wall clock: working time puts a whole night
+    #: at one instant, and what overlapped there no longer seems to.
+    began_at: List[Any]
+    ended_at: List[Any]
 
 
 @dataclass
@@ -208,19 +229,91 @@ class _Outcome:
     least: float = 0.0
     most: float = 0.0
     touched: bool = False
-    readable: bool = True
+    #: Set when the case cannot be evaluated: :data:`UNREADABLE` or
+    #: :data:`ENDPOINT_REMOVED`.
+    lost: str = ""
     held: Optional[Tuple[str, str]] = None
-    cost: float = 0.0
+    #: Cost of each execution removed.
+    removed: List[float] = field(default_factory=list)
+    #: The wait before a removed step was counted from the event before it.
+    assumed: bool = False
     unconfirmed: Set[str] = field(default_factory=set)
+    no_start: Set[str] = field(default_factory=set)
     contradicted: Set[Tuple[str, str]] = field(default_factory=set)
 
 
-def _reschedule(c: _Case, changes: Sequence[Change],
-                needs: Mapping[str, Needs], interval: bool) -> _Outcome:
-    out = _Outcome()
+def _in_order(c: _Case, needs: Mapping[str, Needs]) -> List[List[int]]:
+    """The events by their start, so that what a step waited for comes before
+    it. Those that take no time at one instant make a group, in which any could
+    have waited for any other: there, what is needed comes first, whatever the
+    order of the rows."""
+    left = sorted(range(len(c.acts)),
+                  key=lambda i: (c.began_at[i], c.ended_at[i], i))
+    out: List[List[int]] = []
+    while left:
+        at = (c.began_at[left[0]], c.ended_at[left[0]])
+        n = 1
+        while n < len(left) and at[0] == at[1] and at == (
+                c.began_at[left[n]], c.ended_at[left[n]]):
+            n += 1
+        here, left = left[:n], left[n:]
+        out.append([])
+        while here:
+            names = Counter(c.acts[i] for i in here)
+            free = next((i for i in here if c.acts[i] not in needs or not any(
+                names[x] for x in needs[c.acts[i]].activities
+                if x != c.acts[i])), here[0])
+            here.remove(free)
+            out[-1].append(free)
+    return out
+
+
+def _waited_for(c: _Case, needs: Mapping[str, Needs], order: Sequence[int],
+                interval: bool) -> Tuple[List[Optional[List[int]]],
+                                         List[List[str]]]:
+    """For each event, the events it waited for, or ``None`` when that is not
+    known; and what contradicts the statement in this case."""
     n = len(c.acts)
-    began = min(c.start)
-    last = max(c.end)
+    place = {i: p for p, i in enumerate(order)}
+    of: Dict[str, List[int]] = {}
+    for i in order:
+        of.setdefault(c.acts[i], []).append(i)
+    known: List[Optional[List[int]]] = [None] * n
+    clash: List[List[str]] = [[] for _ in range(n)]
+    for i, a in enumerate(c.acts):
+        need = needs.get(a)
+        if need is None or interval and not c.timed[i]:
+            continue
+        needed: List[int] = []
+        for x in need.activities:
+            others = [j for j in of.get(x, ()) if j != i]
+            done = [j for j in others if place[j] < place[i]
+                    and c.ended_at[j] <= c.began_at[i]]
+            if done:
+                needed.append(max(done, key=lambda j: (c.ended_at[j],
+                                                       place[j])))
+            after = [j for j in others if c.ended_at[j] > c.began_at[i]]
+            if any(c.began_at[j] <= c.began_at[i] for j in after):
+                clash[i].append(x)                      # it was running
+            elif after and not done:
+                # Only later. In a loop, it serves the next round; else this
+                # step did not wait for it.
+                served = place[after[0]] < place[of[a][-1]]
+                if not served or interval and not c.timed[after[0]]:
+                    clash[i].append(x)
+        if need.not_before_s is not None and \
+                c.start[i] < min(c.start) + need.not_before_s - _EPS:
+            clash[i].append(RELEASE)
+        if not clash[i] and (needed or not need.activities):
+            known[i] = needed
+    return known, clash
+
+
+def _cuts(c: _Case, changes: Sequence[Change], interval: bool,
+          ) -> Optional[Tuple[List[bool], List[float], List[float]]]:
+    """The events removed, and the time cut from the wait before each and from
+    its work. ``None`` when a time that is needed is missing."""
+    n = len(c.acts)
     removed = [False] * n
     cut_wait, cut_work = [0.0] * n, [0.0] * n
     for ch in changes:
@@ -237,8 +330,7 @@ def _reschedule(c: _Case, changes: Sequence[Change],
                         or removed[i] or removed[i - 1]:
                     continue
                 if interval and not c.timed[i]:
-                    out.readable = False
-                    return out
+                    return None
                 cut_wait[i] = max(cut_wait[i], c.start[i] - c.end[i - 1]
                                   - ch.seconds)
         elif isinstance(ch, Faster):
@@ -246,98 +338,138 @@ def _reschedule(c: _Case, changes: Sequence[Change],
                 if a != ch.activity or removed[i]:
                     continue
                 if not c.timed[i]:
-                    out.readable = False
-                    return out
+                    return None
                 work = c.end[i] - c.start[i]
                 left = work - cut_work[i]
                 cut_work[i] += min(left, ch.seconds + ch.share * left)
-    touched = [i for i in range(n)
-               if removed[i] or cut_wait[i] > _EPS or cut_work[i] > _EPS]
-    if not touched:
+    return removed, cut_wait, cut_work
+
+
+def _ends_with(c: _Case, final: Set[str], among: Sequence[int]) -> bool:
+    """Whether one of the last events ``among`` those of the case is final. Of
+    several that end together, any will do."""
+    if not among:
+        return False
+    last = max(c.ended_at[i] for i in among)
+    return not final or any(c.acts[i] in final and c.ended_at[i] == last
+                            for i in among)
+
+
+def _reschedule(c: _Case, changes: Sequence[Change],
+                needs: Mapping[str, Needs], interval: bool,
+                final: Set[str]) -> _Outcome:
+    """The case with the changes, twice: as early and as late as what is not
+    known allows. A step that nothing is known of may have waited for any step
+    begun before it, or for a date; the two schedules hold every such case, and
+    are the same when all is known."""
+    out = _Outcome()
+    cuts = _cuts(c, changes, interval)
+    if cuts is None:
+        out.lost = UNREADABLE
+        return out
+    removed, cut_wait, cut_work = cuts
+    n = len(c.acts)
+    if not any(removed[i] or cut_wait[i] > _EPS or cut_work[i] > _EPS
+               for i in range(n)):
         return out
     out.touched = True
-    out.cost = sum(c.cost[i] for i in touched if removed[i])
+    stay = [i for i in range(n) if not removed[i]]
+    if not _ends_with(c, final, stay):
+        out.lost = ENDPOINT_REMOVED
+        return out
+    out.removed = [c.cost[i] for i in range(n) if removed[i]]
+    groups = _in_order(c, needs)
+    order = [i for g in groups for i in g]
+    waits_for, clash = _waited_for(c, needs, order, interval)
 
-    # The last execution of each activity, as the case goes on; for each
-    # event, what it waited for: None when that is not known.
-    where: Dict[str, int] = {}
-    waits_for: List[Optional[List[int]]] = [None] * n
-    floor: List[Optional[float]] = [None] * n
-    for i, a in enumerate(c.acts):
-        need = needs.get(a)
-        if need is not None:
-            needed = [where[x] for x in need.activities if x in where]
-            clash = [c.acts[j] for j in needed
-                     if c.end[j] > c.start[i] + _EPS]
-            if need.not_before_s is not None:
-                floor[i] = began + need.not_before_s
-                if c.start[i] < began + need.not_before_s - _EPS:
-                    clash.append(RELEASE)
-            if i > touched[0] or i == touched[0] and not cut_work[i]:
-                out.contradicted.update((a, x) for x in clash)
-            if not clash and (needed or not need.activities):
-                waits_for[i] = needed
-        where[a] = i
+    began, last = min(c.start), max(c.end)
+    early, late = list(c.end), list(c.end)
 
-    end = list(c.end)
-    # The end of the last step removed whose wait is not known: what follows
-    # it could then start up to that much earlier, from the case's beginning.
-    reach = began
-    known = True
-    for i in range(touched[0], n):
-        a = c.acts[i]
-        work = c.end[i] - c.start[i]
-        before = waits_for[i]
-        # The first step changed starts as it did, if only its work changes.
-        as_was = (i == touched[0] and not removed[i] and not cut_wait[i])
-        if before is None and not as_was:
-            known = False
-            if a not in {x for x, _ in out.contradicted}:
-                out.unconfirmed.add(a)
-            out.saved += cut_wait[i] + cut_work[i]
-            if removed[i]:
-                reach = max(reach, c.end[i])
-                out.saved += work + max(
-                    0.0, c.start[i] - (c.end[i - 1] if i else began))
-            continue
-        release = floor[i]
-        fixed = as_was or not before and release is None
-        lowest = began if release is None else release
-        ready = max([c.end[j] for j in before or ()] + [lowest])
-        now = max([end[j] for j in before or ()] + [lowest])
-        wait = c.start[i] - ready
-        if removed[i]:
-            out.saved += wait + work
-            end[i] = now
-            continue
-        out.saved += cut_wait[i] + cut_work[i]
-        if fixed:
-            begins = c.start[i] - (cut_wait[i] if not as_was else 0.0)
+    def lowest(i: int) -> float:
+        need = needs.get(c.acts[i])
+        if need is None or need.not_before_s is None or RELEASE in clash[i]:
+            return began
+        return began + need.not_before_s
+
+    def place(i: int, moved: float) -> None:
+        """``moved``: the most that a step it may have waited for gains."""
+        before, least = waits_for[i], lowest(i)
+        left = c.end[i] - c.start[i] - cut_work[i]
+        if before is not None:
+            wait = c.start[i] - max([c.end[j] for j in before] + [least])
+            for end in (early, late):
+                now = max([end[j] for j in before] + [least])
+                end[i] = now if removed[i] else (
+                    now + max(0.0, wait - cut_wait[i]) + left)
+        elif removed[i]:
+            early[i], late[i] = least, c.start[i]
         else:
-            begins = now + max(0.0, wait - cut_wait[i])
-        end[i] = begins + work - cut_work[i]
-        moved = [j for j in before or () if end[j] < c.end[j] - _EPS]
-        # Less than what it waited for gained, or than its wait was cut.
-        asked = cut_wait[i] + max([c.end[j] - end[j] for j in moved] or [0.0])
-        if (out.held is None and not fixed
-                and begins > c.start[i] - asked + _EPS):
-            holds = [(end[j], c.acts[j]) for j in before or ()]
+            early[i] = max(least, c.start[i] - cut_wait[i] - moved) + left
+            late[i] = c.start[i] + left
+
+    moved = 0.0
+    for g in groups:
+        # At one instant, a gain can pass from any to any: as many rounds.
+        for _ in g:
+            was = [early[i] for i in g]
+            for i in g:
+                place(i, max([moved] + [c.end[j] - early[j]
+                                        for j in g if j != i]))
+            if was == [early[i] for i in g]:
+                break
+        moved = max([moved] + [c.end[i] - early[i] for i in g])
+    for i in order:
+        a, before = c.acts[i], waits_for[i]
+        out.saved += cut_wait[i] + cut_work[i]
+        if removed[i]:
+            since = (max([c.end[j] for j in before] + [lowest(i)])
+                     if before is not None else c.end[i - 1] if i else began)
+            out.saved += c.end[i] - min(since, c.start[i])
+            out.assumed = out.assumed or before is None
+        if before is None and late[i] - early[i] > _EPS:
+            out.contradicted.update((a, x) for x in clash[i])
+            if interval and not c.timed[i]:
+                out.no_start.add(a)
+            elif not clash[i]:
+                out.unconfirmed.add(a)
+    out.least = max(0.0, last - max(late[i] for i in stay))
+    out.most = max(out.least, last - max(early[i] for i in stay))
+    if out.most - out.least > _EPS:
+        return out
+    # What is not known changes nothing here: there is nothing to ask.
+    out.unconfirmed, out.no_start = set(), set()
+    out.held = _held(c, order, waits_for, needs, removed, cut_wait, cut_work,
+                     early, late)
+    if out.held is None and out.least < out.saved - _EPS:
+        out.held = ("the end of the case",
+                    c.acts[max(stay, key=lambda k: late[k])])
+    return out
+
+
+def _held(c: _Case, order: Sequence[int],
+          waits_for: Sequence[Optional[List[int]]],
+          needs: Mapping[str, Needs], removed: Sequence[bool],
+          cut_wait: Sequence[float], cut_work: Sequence[float],
+          early: Sequence[float], late: Sequence[float],
+          ) -> Optional[Tuple[str, str]]:
+    """The first step that gains less than what it waited for, or than its own
+    wait was cut, and what holds it."""
+    for i in order:
+        before = waits_for[i]
+        need = needs.get(c.acts[i])
+        release = (None if need is None or need.not_before_s is None
+                   else min(c.start) + need.not_before_s)
+        if before is None or removed[i] or not before and release is None \
+                or any(late[j] - early[j] > _EPS for j in before):
+            continue
+        begins = late[i] - (c.end[i] - c.start[i] - cut_work[i])
+        gained = max([c.end[j] - late[j] for j in before] or [0.0])
+        if begins > c.start[i] - cut_wait[i] - gained + _EPS:
+            holds = [(late[j], c.acts[j]) for j in before]
             if release is not None:
                 holds.append((release, RELEASE))
-            out.held = (a, max(holds, key=lambda x: x[0])[1])
-    if not known:
-        out.most = min(last - began, max(out.saved, reach - began + sum(
-            cut_wait[i] + cut_work[i] for i in range(n) if not removed[i])
-            if reach > began else 0.0))
-        out.held = None
-        return out
-    stay = [i for i in range(n) if not removed[i]]
-    final = max((end[i] for i in stay), default=began)
-    out.least = out.most = max(0.0, last - final)
-    if out.held is None and out.least < out.saved - _EPS and stay:
-        i = max(stay, key=lambda k: end[k])
-        out.held = ("the end of the case", c.acts[i])
-    return out
+            return c.acts[i], max(holds, key=lambda x: x[0])[1]
+    return None
 
 
 def _cases(log_df: Any, calendar: Any, case_id_col: str,
@@ -349,6 +481,12 @@ def _cases(log_df: Any, calendar: Any, case_id_col: str,
     from ..util.timing import clock_seconds
     from .cost import event_costs
     frame = log_df.reset_index(drop=True)
+    ids = frame[case_id_col]
+    if ids.isna().any():
+        raise ValueError("Some events have no case id.")
+    if ids.nunique() != ids.astype(str).nunique():
+        raise ValueError("Two different case ids are the same once written "
+                         "as text.")
     end = pd.to_datetime(frame["time:timestamp"], errors="coerce", utc=True)
     interval = "start_timestamp" in frame.columns
     start = end
@@ -358,19 +496,18 @@ def _cases(log_df: Any, calendar: Any, case_id_col: str,
                                utc=True)
         timed = given <= end
         start = given.where(timed, end)
-    cost = (event_costs(frame, list(cost_columns)).fillna(0.0)
-            if cost_columns else pd.Series(0.0, index=frame.index))
     flat = pd.DataFrame({
-        "case": frame[case_id_col].astype(str), "t": end,
+        "case": ids.astype(str), "t": end, "b": start,
         "act": frame["concept:name"].astype(str),
         "s": clock_seconds(start, calendar), "e": clock_seconds(end, calendar),
-        "timed": timed, "cost": cost}).sort_values(["case", "t"],
-                                                   kind="stable")
+        "timed": timed, "cost": event_costs(frame, list(cost_columns)),
+    }).sort_values(["case", "t"], kind="stable")
     out: Dict[str, Optional[_Case]] = {}
     for case, g in flat.groupby("case", sort=False):
         out[str(case)] = None if g["e"].isna().any() else _Case(
             g["act"].tolist(), g["s"].tolist(), g["e"].tolist(),
-            g["timed"].tolist(), g["cost"].tolist())
+            g["timed"].tolist(), g["cost"].tolist(), g["b"].tolist(),
+            g["t"].tolist())
     return out, interval
 
 
@@ -407,8 +544,9 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
     """Apply ``changes``, together, to every case of the log.
 
     ``target_s`` is the longest a case should last. A case is finished when it
-    ends with one of ``final_activities``; without them, every case counts as
-    finished. With ``calendar``, every duration, given or returned, is in its
+    ends with one of ``final_activities`` (of several steps that end together
+    at the last, any will do); without them, every case counts as finished. A
+    case that the change leaves without such an end is not evaluated. With ``calendar``, every duration, given or returned, is in its
     working time. ``ValueError`` says what cannot be computed.
     """
     import pandas as pd
@@ -428,7 +566,9 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
     held: Counter = Counter()
     unconfirmed: Counter = Counter()
     contradicted: Counter = Counter()
-    cost, untouched = 0.0, 0
+    no_start: Counter = Counter()
+    prices: List[float] = []
+    untouched = assumed = 0
     for case, c in cases.items():
         row: Dict[str, Any] = {
             "case": case, "outcome": UNREADABLE, "before_s": None,
@@ -439,14 +579,17 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
             continue
         before = max(c.end) - min(c.start)
         row["before_s"] = before
-        if final and c.acts[-1] not in final:
+        if not _ends_with(c, final, range(len(c.acts))):
             row["outcome"] = UNFINISHED
             continue
-        got = _reschedule(c, changes, confirmed, interval)
-        if not got.readable:
+        got = _reschedule(c, changes, confirmed, interval, final)
+        if got.lost:
+            row["outcome"] = got.lost
             continue
         untouched += not got.touched
-        cost += got.cost
+        assumed += got.assumed
+        prices += got.removed
+        no_start.update(got.no_start)
         unconfirmed.update(got.unconfirmed)
         contradicted.update(got.contradicted)
         row.update(saved_s=got.saved, gain_least_s=got.least,
@@ -478,6 +621,8 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
         assert target_s is not None
         return int(((was > target_s + _EPS)
                     & (was - known[gain] <= target_s + _EPS)).sum())
+    priced = [p for p in prices if not math.isnan(p)]
+    recorded = sum(priced) if priced else None
     return Estimate(
         cases=table,
         outcomes={o: int(counts[o]) for o in OUTCOMES if o in counts},
@@ -496,4 +641,7 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
         unconfirmed=unconfirmed.most_common(),
         contradicted=[(a, b, n) for (a, b), n
                       in contradicted.most_common()],
-        cost_saved=cost if columns else None, interval=interval)
+        no_start=no_start.most_common(), removed=len(prices),
+        unpriced=len(prices) - len(priced), saved_assumed=assumed,
+        cost_saved=recorded if len(priced) == len(prices) else None,
+        cost_recorded=recorded, interval=interval)

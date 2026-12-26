@@ -445,7 +445,8 @@ def estimate(source: str, log: Any, ready: Any, config: Mapping[str, Any],
         "Nothing else changes: no queue forms or empties elsewhere, no one "
         "is busier, and no quality is lost.", _KEPT,
         (f"A case is finished when it ends with one of: "
-         f"{', '.join(map(clip, final))}." if final else
+         f"{', '.join(map(clip, final))}. Of steps that end together at the "
+         "last, one is enough." if final else
          "Every case counts as finished, whatever it ends with. Set "
          "final_activities in target if some are still open.")]
     if deps.confirmed_by:
@@ -454,28 +455,56 @@ def estimate(source: str, log: Any, ready: Any, config: Mapping[str, Any],
     if removes:
         assumptions.append("A step removed was not needed: what it checked or "
                            "corrected does not have to be done elsewhere.")
+    if got.saved_assumed:
+        assumptions.append(
+            f"In {got.saved_assumed} cases, what a removed step waited for is "
+            "not known: the time saved at the steps counts its wait from the "
+            "event before it.")
     if not got.interval:
         assumptions.append("The log has no start times: a wait here includes "
                            "the work of the step that follows.")
     reading = (
         "Arithmetic on past cases, not a forecast. Give both totals: what is "
         "saved at the steps is not what cases gain at the end. ")
-    if ranged:
+    names = ", ".join(clip(a) for a, _ in got.no_start[:MAX_VALUES])
+    if not got.evaluated:
+        reading = ("No case could be evaluated: this says nothing for or "
+                   "against the change. Tell the user why, from "
+                   "cases_not_evaluated. ")
+    elif ranged and got.unconfirmed:
         reading += (
             "Some or all cases have a range only. State both ends, then ask "
             "the user what the activities of to_confirm wait for, propose "
             "the model's reading if there is one, record the answer with "
             "update_settings (dependencies, with who confirmed it) and "
             "estimate again.")
+    elif ranged:
+        reading += ("Some or all cases have a range only: state both ends. "
+                    "No statement is missing; the log itself does not settle "
+                    "these cases.")
     else:
         reading += ("Give one example that gains and one that does not, if "
                     "there are.")
+    if names:
+        reading += (f" The log lacks some starts of {names}, so nothing can "
+                    "be checked there and those cases have a range.")
+    if E.ENDPOINT_REMOVED in got.outcomes:
+        reading += (" Cases that the change leaves without a final activity "
+                    "are not evaluated: ask the user what would then end the "
+                    "case, and set final_activities in target.")
+    priced = bool(removes and ready.cost_columns and got.removed)
+    if priced and got.unpriced:
+        reading += (f" {got.unpriced} of the {got.removed} executions removed "
+                    "have no recorded cost, so no saving is given"
+                    + ("." if got.cost_recorded is None else
+                       f"; the others cost {money(got.cost_recorded)}."))
     if got.contradicted:
         reading += (" In the cases of not_as_stated the log shows the step "
                     "starting before what it is said to wait for: tell the "
                     "user, since the statement may need an exception.")
     return A.EstimateAnswer(
-        source=source, kind="bounds" if ranged else "estimate",
+        source=source, kind=("not_evaluated" if not got.evaluated else
+                             "bounds" if ranged else "estimate"),
         changes=[clip(said_change(c), 400) for c in changes],
         dependencies_confirmed_by=clip(deps.confirmed_by),
         cases_evaluated=got.evaluated,
@@ -484,13 +513,16 @@ def estimate(source: str, log: Any, ready: Any, config: Mapping[str, Any],
         cases_the_change_does_not_touch=got.untouched,
         outcomes={k: v for k, v in got.outcomes.items()
                   if k not in E.NOT_EVALUATED},
-        target_hours=hours, late_before=got.late_before,
+        target_hours=hours,
+        late_before=got.late_before if got.evaluated else None,
         late_to_on_time=(A.Range(least=got.becomes_on_time[0],
                                  most=got.becomes_on_time[1])
-                         if got.becomes_on_time else None),
-        saved_at_the_steps_seconds=round(got.saved_s, 3),
-        saved_at_the_end_seconds=A.Range(least=seconds(got.gain_s[0]),
-                                         most=seconds(got.gain_s[1])),
+                         if got.becomes_on_time and got.evaluated else None),
+        saved_at_the_steps_seconds=(round(got.saved_s, 3) if got.evaluated
+                                    else None),
+        saved_at_the_end_seconds=(
+            A.Range(least=seconds(got.gain_s[0]), most=seconds(got.gain_s[1]))
+            if got.evaluated else None),
         median_duration_before_seconds=seconds(got.median_before_s),
         median_duration_after_seconds=A.Range(
             least=seconds(got.median_after_s[0]),
@@ -505,7 +537,8 @@ def estimate(source: str, log: Any, ready: Any, config: Mapping[str, Any],
                                      cases=n)
                        for a, b, n in got.contradicted[:MAX_VALUES]],
         example_that_gains=gains, example_that_does_not=does_not,
-        cost_saved=money(got.cost_saved) if removes else None,
+        executions_removed=got.removed,
+        cost_saved=money(got.cost_saved) if priced else None,
         currency=config["currency"] or "", clock=clock_of(config),
         assumptions=assumptions, reading=reading)
 

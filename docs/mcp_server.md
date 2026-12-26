@@ -499,8 +499,9 @@ another project.
   steps a step waits for, and any date before which it cannot happen; this is
   kept in the project, with who confirmed it. The model may *propose* these,
   since it shows what runs in parallel, but does not confirm them.
-- **Without that confirmation, bounds and no estimate.** The gain at the end is
-  then between nothing and the time saved at the step.
+- **Without that confirmation, bounds and no estimate.** Each case is scheduled
+  twice, as late and as early as what is missing allows. Whatever is confirmed
+  later must give an answer within that range.
 - **Together, not added.** Two changes can bring more than the sum of each
   alone, since each may be held back by the other. They are computed together.
 - **An example that gains, and one that does not**, by scenario. The assistant is
@@ -529,15 +530,35 @@ As built (`pm4py_ucm.algo.estimate`):
 - `confirmed_by` is a role, as the user gives it. Left empty, the dependencies
   are proposals and the answer stays a range. The server cannot tell whether
   the assistant asked: its instructions say that it must.
-- The statement is checked against each case. Where a step began before what
-  it is said to wait for had ended, that case has a range, and the answer names
-  the two steps.
-- A step after the change that has no dependency gives a range to the cases
-  that perform it, and to no other.
-- Removing a step whose own wait is not known has a wider range: up to the
-  time from the start of the case to the end of that step.
-- The cost saved is the recorded cost of the executions removed. A faster
-  activity is not priced again.
+- The statement is checked against each case, on the wall clock even when
+  durations are in working time: two steps that overlap after closing hours do
+  overlap. Where a step began before what it is said to wait for had ended,
+  that case has a range, and the answer names the two steps. So does a case
+  where the step needed comes only later, unless it serves a next round of a
+  loop. One that the case never performs is ignored.
+- A step that nothing is known of may have waited for any step begun before it,
+  or for a date. Its earliest schedule takes the best of these, its latest one
+  does not move. No step moves before the start of its case. In the worked case
+  this gives 0 to 105 days for the faster verification, and only *Fund* to ask
+  about: an authorization of eight days began with its case, so nothing makes
+  that case end sooner.
+- A later step without a start time, or with one after its end, gives a range
+  too: no statement can be checked there. The case is not left out, since logs
+  that record some steps as moments would then have nothing to evaluate.
+- A case is finished when one of its last steps is among `final_activities`; of
+  several that end together, any will do. A case that the change leaves without
+  such an end is counted apart (*endpoint_removed*): what would then end it is
+  for the user to say.
+- When no case can be evaluated, the answer is *not_evaluated*, with empty
+  figures rather than zeros.
+- The time saved at a removed step whose own wait is not known counts that wait
+  from the event before it. The answer says for how many cases.
+- The cost saved is the recorded cost of the executions removed. When one of
+  them has none, no total is given; the answer says how many, and what the
+  others cost. A row with several cost columns counts as priced from the first
+  one filled. A faster activity is not priced again.
+- A capped wait looks at the event just before. When two events end together,
+  that is the order of the rows.
 - Without start times, a wait includes the work of the next step, and an
   activity cannot be made faster.
 
@@ -1105,3 +1126,25 @@ findings on stage 2 were reproduced and fixed:
 |---|---|
 | A rare-value group shown as *Other* could not be selected again when the log has a value of that name: the smaller group was taken without a word | The group of the rare values gets a name that the log does not have. A frequent value called "Other" is also no longer merged with the rare ones |
 | The calendar and the batches were still judged on every wait, so one case that comes back three times decided for thirty | Judged on the first wait of each case. The share over every wait is told beside it. When cases wait only on coming back, nothing is judged |
+
+Its eight findings on `estimate_change` were reproduced and fixed too
+(`tests/test_estimate.py`). A random test now confirms statements one step at a
+time, over loops, overlaps, ties, removals and missing starts, and checks that
+each answer stays within the one before it.
+
+| Finding | Decision |
+|---|---|
+| The upper bound could leave out the confirmed answer, after two steps removed | Changed: the earliest and latest schedules, instead of its ceiling. The range is narrower and still holds every confirmed answer |
+| A step needed and still running was taken as absent | Fixed, for every execution and not only the first |
+| Working time hid an overlap | Fixed: order is read on the wall clock |
+| A missing or wrong start gave a definite answer | Changed: a range, where its patch leaves the case out |
+| Removing the final step counted as a success | Fixed. A final step repeated less often still ends the case |
+| A removed execution without a price counted as zero | Fixed, with the number missing and the cost of the others |
+| Two case ids alike as text were one case | Refused, as in the comparison of groups |
+| No case evaluated looked like an estimate of zero | A separate kind of answer |
+
+Four of its suggestions add something, and are not decided: estimate within a
+group of cases already compared; put two proposals and their combination side
+by side on the same cases; say which unconfirmed dependency could change the
+choice; and give a page to share with one scenario that gains and one that does
+not.

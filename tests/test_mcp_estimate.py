@@ -63,7 +63,7 @@ def test_bounds_then_the_table_once_confirmed(hundred):
     for bounds in (loose, proposed, old):
         assert bounds["kind"] == "bounds"
         assert bounds["saved_at_the_end_seconds"] == {
-            "least": 0, "most": 200 * DAY}
+            "least": 0, "most": 105 * DAY}
         assert bounds["late_to_on_time"] == {"least": 0, "most": 65}
     ask = {t["activity"]: set(t["proposed"]) for t in loose["to_confirm"]}
     assert ask["Fund"] == {"Verify", "Authorize"}
@@ -83,6 +83,42 @@ def test_bounds_then_the_table_once_confirmed(hundred):
     assert both["saved_at_the_end_seconds"]["least"] == 200 * DAY
     assert both["outcomes"] == {"becomes_on_time": 65, "gains_still_late": 35}
     assert "SECRET" not in json.dumps([loose, firm, both])
+
+
+def test_no_case_evaluated_and_no_price_are_not_zeros(hundred):
+    log = pd.read_csv(hundred / "log.csv")
+    log["Cost"] = 5.0
+    log.loc[log["Activity"].eq("Verify") & log["Case"].eq("SECRET-3"),
+            "Cost"] = None
+    log.to_csv(hundred / "log.csv", index=False)
+
+    async def steps(call, _client):
+        p = ok(await call("open_log", path="log.csv"))["project"]
+        ok(await call("update_settings", project=p, changes={
+            "cost_columns": ["Cost"], "dependencies": NEEDS}))
+        drop = [{"limit": {"activities": ["Verify"], "at_most_times": 0}}]
+        cost = ok(await call("estimate_change", source=p, changes=drop))
+        ok(await call("update_settings", project=p, changes={
+            "target": {"hours": 120, "final_activities": ["Fund"]}}))
+        none = [ok(await call("estimate_change", source=p, changes=[
+            {"limit": {"activities": ["Fund"], "at_most_times": 0}}]))]
+        ok(await call("update_settings", project=p, changes={
+            "target": {"hours": 120, "final_activities": ["File"]}}))
+        none.append(ok(await call("estimate_change", source=p,
+                                  changes=FASTER)))
+        return cost, none
+    cost, (removed, open_) = session(hundred, steps)
+    assert (cost["executions_removed"], cost["cost_saved"]) == (100, None)
+    assert "1 of the 100" in cost["reading"] and "495" in cost["reading"]
+    assert removed["cases_not_evaluated"] == {"endpoint_removed": 100}
+    assert "what would then end" in removed["reading"]
+    assert open_["cases_not_evaluated"] == {"unfinished": 100}
+    for got in (removed, open_):
+        assert got["kind"] == "not_evaluated" and got["cost_saved"] is None
+        for key in ("late_before", "late_to_on_time",
+                    "saved_at_the_steps_seconds", "saved_at_the_end_seconds"):
+            assert got[key] is None, key
+        assert "says nothing" in got["reading"]
 
 
 def test_what_is_wrong_is_said(hundred):

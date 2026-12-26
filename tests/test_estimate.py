@@ -68,11 +68,13 @@ def test_the_table_of_the_design(changes, saved, end, crossing, none, day):
 def test_unconfirmed_dependencies_give_bounds_and_not_an_estimate(given):
     got = E.estimate_change(claims(), [V], target_s=5 * DAY,
                             dependencies=given)
-    assert [g / DAY for g in got.gain_s] == pytest.approx([0, 200])
-    # The 35 finish on day 8: two days less are still too late.
+    # At most what the confirmed statement gives: an authorization that ends on
+    # day 8 began with the case, so nothing makes that case end sooner.
+    assert [g / DAY for g in got.gain_s] == pytest.approx([0, 105])
     assert got.becomes_on_time == (0, 65)
-    assert got.outcomes == {E.BOUNDED: 100} and not got.held
-    assert dict(got.unconfirmed) == {"Fund": 100, "Authorize": 35}
+    assert got.outcomes == {E.BOUNDED: 65, E.NO_GAIN: 35}
+    assert dict(got.unconfirmed) == {"Fund": 65}
+    assert got.held == [("the end of the case", "Authorize", 35)]
 
 
 def test_a_statement_that_the_log_contradicts_is_told():
@@ -199,6 +201,201 @@ def test_random_schedules_agree_with_a_forward_pass_and_stay_in_bounds():
     loose = E.estimate_change(log, changes).cases.loc[got.index]
     assert (loose["gain_most_s"] >= got["gain_most_s"] - 1e-3).all()
     assert (got["gain_most_s"] <= got["saved_s"] + 1e-3).all()
+
+
+# ---- What is missing widens the answer, and never moves it out ------------
+
+def one(events, needs, changes, target=None, **kw):
+    """``needs``: {step: what it waits for}, with an optional day."""
+    rows = [(a, list(n[0]) if isinstance(n, tuple) else list(n),
+             24 * n[1] if isinstance(n, tuple) else None)
+            for a, n in needs.items()]
+    log = events if isinstance(events, pd.DataFrame) else log_of([events])
+    got = E.estimate_change(log, changes, dependencies=deps(rows),
+                            target_s=None if target is None else target * DAY,
+                            **kw)
+    return got, tuple(round(g / DAY, 6) for g in got.gain_s)
+
+
+def test_a_chain_of_removed_steps_stays_within_the_range():
+    events = [("A", 0, 1), ("X", 9, 10), ("Y", 10, 15), ("F", 15, 16)]
+    drop = [E.AtMostTimes(("X", "Y"))]
+    loose, wide = one(events, {"Y": "X", "F": "Y"}, drop, 1)
+    firm, exact = one(events, {"X": "", "Y": "X", "F": "Y"}, drop, 1)
+    assert exact == (15, 15) and firm.becomes_on_time == (1, 1)
+    # Their own six days are gained whatever they waited for.
+    assert wide == (6, 15) and loose.becomes_on_time == (0, 1)
+    # What waited before X is not known, so what is saved there is assumed.
+    assert (loose.saved_assumed, firm.saved_assumed) == (1, 0)
+
+
+@pytest.mark.parametrize("events, known, most", [
+    # B was running when J began; then absent; then only after it.
+    ([("A", 0, 4), ("J", 4, 5), ("B", 0, 8), ("F", 10, 11)], False, 2),
+    ([("A", 0, 4), ("J", 4, 5), ("F", 10, 11)], True, 2),
+    ([("A", 0, 4), ("J", 4, 5), ("B", 6, 8), ("F", 10, 11)], False, 2),
+    # In a loop, a B that comes later serves the next round, which waits
+    # for it and gains nothing.
+    ([("A", 0, 4), ("J", 4, 5), ("B", 6, 7), ("J", 7, 8), ("F", 10, 11)],
+     True, 0),
+    # An earlier B is not enough while another one runs.
+    ([("A", 0, 4), ("B", 0, 1), ("B", 2, 6), ("J", 4, 5), ("F", 10, 11)],
+     False, 2)])
+def test_a_step_that_did_not_wait_for_what_it_needs(events, known, most):
+    got, gain = one(events, {"B": "", "J": "AB", "F": "J"},
+                    [E.Faster("A", 2 * DAY)], 9)
+    assert got.contradicted == ([] if known else [("J", "B", 1)])
+    assert gain == (most if known else 0, most)
+    assert got.becomes_on_time == (int(known and most > 0), int(most > 0))
+
+
+def test_an_overlap_at_night_is_still_an_overlap():
+    from pm4py_ucm import BusinessCalendar
+    from pm4py_ucm.util.timing import parse_week
+    cal = BusinessCalendar(parse_week("Mon-Sun 08:00-16:00"))
+    got, _ = one([("A", 14 / 24, 18 / 24), ("B", 17 / 24, 34 / 24)],
+                 {"B": "A"}, [E.Faster("A", 3600)], 3 / 24, calendar=cal)
+    assert got.contradicted == [("B", "A", 1)]
+    assert got.becomes_on_time == (0, 1)
+
+
+@pytest.mark.parametrize("start", [pd.NaT, T0 + pd.Timedelta(days=8)])
+def test_a_later_step_without_a_start_gives_a_range(start):
+    log = log_of([[("A", 0, 4), ("B", 4, 6)]])
+    log.loc[1, "start_timestamp"] = start
+    got, gain = one(log, {"B": "A"}, [E.Faster("A", 2 * DAY)], 5)
+    assert gain == (0, 2) and got.becomes_on_time == (0, 1)
+    # A statement is there: it is the start that is missing.
+    assert got.no_start == [("B", 1)] and not got.unconfirmed
+
+
+def test_a_case_that_loses_its_end_is_no_success():
+    got, _ = one([("A", 0, 1), ("F", 3, 4)], {"F": "A"},
+                 [E.AtMostTimes(("F",))], 2, final_activities=["F"])
+    assert got.outcomes == {E.ENDPOINT_REMOVED: 1} and got.evaluated == 0
+    assert got.becomes_on_time == (0, 0) and got.late_before == 0
+    # A final step done again, and once with the change, still ends the case.
+    again, gain = one([("F", 0, 1), ("R", 1, 3), ("F", 3, 4)],
+                      {"R": "F", "F": "R"},
+                      [E.AtMostTimes(("F",), 1), E.AtMostTimes(("R",))],
+                      2, final_activities=["F"])
+    assert again.becomes_on_time == (1, 1) and gain == (3, 3)
+    # Another step was the last one then: that is not an end.
+    other, _ = one([("F", 0, 1), ("R", 1, 3), ("F", 3, 4)],
+                   {"R": "F", "F": "R"}, [E.AtMostTimes(("F",), 1)],
+                   2, final_activities=["F"])
+    assert other.outcomes == {E.ENDPOINT_REMOVED: 1}
+
+
+def test_steps_that_end_together_do_not_depend_on_the_rows():
+    tail = [("B", 0, 6), ("F", 4, 6)]
+    for order in (tail, tail[::-1]):
+        got, gain = one([("A", 0, 4)] + order, {"F": "A", "B": ""},
+                        [E.Faster("A", 2 * DAY)], final_activities=["F"])
+        assert got.evaluated == 1 and gain == (0, 0)
+    # Dates only: two steps at one instant, the needed one written second.
+    for order in ([("X", 4, 4), ("Y", 4, 4)], [("Y", 4, 4), ("X", 4, 4)]):
+        got, gain = one([("A", 0, 4)] + order, {"X": "A", "Y": "X"},
+                        [E.Faster("A", 2 * DAY)])
+        assert gain == (2, 2) and not got.contradicted
+
+
+def test_a_missing_price_is_not_a_saving_of_nothing():
+    log = log_of([[("A", 0, 4), ("B", 4, 6), ("B", 6, 7), ("F", 7, 8)]])
+    for prices, saved, recorded, missing in (
+            ([0, 0], 0, 0, 0), ([22, 3], 25, 25, 0),
+            ([22, None], None, 22, 1), ([None, None], None, None, 2)):
+        log["cost"] = pd.Series([20, *prices, 10], dtype=float)
+        got, _ = one(log, {"B": "A", "F": "B"}, [E.AtMostTimes(("B",))],
+                     cost_columns=["cost"])
+        assert (got.cost_saved, got.cost_recorded, got.removed,
+                got.unpriced) == (saved, recorded, 2, missing)
+
+
+def test_case_ids_that_read_the_same_are_refused():
+    log = log_of([[("A", 0, 4), ("F", 4, 6)]])
+    for ids, said in (([1, "1"], "written as text"), (["1", None], "no case")):
+        log["case:concept:name"] = pd.Series(ids, dtype=object)
+        with pytest.raises(ValueError, match=said):
+            one(log, {"F": "A"}, [E.Faster("A", DAY)])
+
+
+def test_every_way_to_complete_a_statement_stays_within_the_range():
+    """Random cases with loops, overlaps, ties and missing starts; random
+    changes; statements confirmed one step at a time. Each answer lies within
+    the one before it, and the order of the rows changes nothing."""
+    rng = random.Random(11)
+    acts, narrowed = "ABCDEF", 0
+    for _ in range(120):
+        cases = []
+        for _ in range(8):
+            events, t = [], 0
+            for _ in range(rng.randint(3, 8)):
+                s = max(0, t + rng.choice([-3, -1, 0, 0, 1, 4]))
+                t = s + rng.choice([0, 1, 2, 5])
+                events.append((rng.choice(acts), s, t))
+            cases.append(events)
+        log = log_of(cases)
+        log.loc[log.sample(frac=.04, random_state=rng.randrange(999)).index,
+                "start_timestamp"] = pd.NaT
+        here = sorted(set(log["concept:name"]))
+        x, y = rng.choice(here), rng.choice(here)
+        changes = rng.sample([E.Faster(x, 1.5 * DAY), E.AtMostTimes((y,)),
+                              E.AtMostTimes((x, y), 1), E.Faster(y, share=.5),
+                              ], rng.randint(1, 2))
+        needs = {a: (rng.sample(acts, rng.randint(0, 2)),
+                     rng.choice([None, None, None, 2, 6])) for a in acts}
+        rows = [(a, n, d and 24 * d) for a, (n, d) in needs.items()]
+        rng.shuffle(rows)
+        before = None
+        for k in range(len(rows) + 1):
+            got = E.estimate_change(log, changes, target_s=4 * DAY,
+                                    dependencies=deps(rows[:k]))
+            now = got.cases
+            assert (now["gain_least_s"] <= now["gain_most_s"]).all()
+            if before is not None:
+                assert (now["gain_least_s"]
+                        >= before["gain_least_s"] - 1e-3).all()
+                assert (now["gain_most_s"]
+                        <= before["gain_most_s"] + 1e-3).all()
+                narrowed += (now["outcome"] != before["outcome"]).any()
+            before = now
+        mixed = log.sample(frac=1, random_state=3)
+        again = E.estimate_change(mixed, changes, target_s=4 * DAY,
+                                  dependencies=deps(rows)).cases
+        if len(log.drop_duplicates(["case:concept:name", "concept:name",
+                                    "time:timestamp"])) == len(log):
+            assert again.loc[before.index, "gain_most_s"].tolist() == \
+                pytest.approx(before["gain_most_s"].tolist(), abs=1e-3)
+    assert narrowed > 50
+
+
+def test_random_removals_agree_with_a_schedule_built_again():
+    """As for the faster steps: a removed step ends when it could have begun,
+    and what follows keeps its delay after that."""
+    rng = random.Random(5)
+    needs = {"A": [], "B": ["A"], "C": ["A"], "D": ["B", "C"], "F": ["D"]}
+    before, want = [], []
+    for _ in range(150):
+        work = {a: rng.uniform(.1, 5) for a in needs}
+        wait = {a: rng.uniform(0, 3) * (a != "A") for a in needs}
+        ends = []
+        for gone in ("", "BD"):
+            end, events = {}, []
+            for a in needs:
+                ready = max([end[x] for x in needs[a]] or [0])
+                s = ready if a in gone else ready + wait[a]
+                end[a] = s if a in gone else s + work[a]
+                events.append((a, s, end[a]))
+            ends.append(end["F"])
+            if not gone:
+                before.append(events)
+        want.append(ends[0] - ends[1])
+    got = E.estimate_change(log_of(before), [E.AtMostTimes(("B", "D"))],
+                            dependencies=deps([(a, n, None) for a, n
+                                               in needs.items()])).cases
+    assert (got.loc[[f"c{i}" for i in range(150)], "gain_least_s"]
+            / DAY).tolist() == pytest.approx(want, abs=1e-5)
 
 
 def test_candidates_come_from_the_tree():

@@ -501,16 +501,17 @@ class EstimateExample(BaseModel):
 
 class EstimateAnswer(BaseModel):
     source: str
-    kind: Literal["estimate", "bounds"] = Field(description=(
+    kind: Literal["estimate", "bounds", "not_evaluated"] = Field(description=(
         "bounds: for some cases or all, what the later steps wait for is not "
-        "confirmed, and only a range is known. Do not present its best end "
-        "as the result."))
+        "known, and only a range is. Do not present its best end as the "
+        "result. not_evaluated: no case could be, so there is no result."))
     changes: List[str]
     dependencies_confirmed_by: str
     cases_evaluated: int
     cases_not_evaluated: Dict[str, int] = Field(description=(
-        "Unfinished, or with a time that cannot be read. They are neither "
-        "successes nor failures."))
+        "unfinished; unreadable: a time that is needed is missing; "
+        "endpoint_removed: the change removes the step that ends the case. "
+        "They are neither successes nor failures: say how many."))
     cases_the_change_does_not_touch: int
     outcomes: Dict[str, int] = Field(description=(
         "The cases evaluated, each counted once. bounded: only a range is "
@@ -518,10 +519,10 @@ class EstimateAnswer(BaseModel):
     target_hours: Optional[float]
     late_before: Optional[int]
     late_to_on_time: Optional[Range] = Field(description="Cases.")
-    saved_at_the_steps_seconds: float = Field(description=(
-        "Over all cases. Not what the cases gain."))
-    saved_at_the_end_seconds: Range = Field(description=(
-        "Over all cases: what they finish earlier."))
+    saved_at_the_steps_seconds: Optional[float] = Field(description=(
+        "Over the cases evaluated. Not what the cases gain."))
+    saved_at_the_end_seconds: Optional[Range] = Field(description=(
+        "Over the cases evaluated: what they finish earlier."))
     median_duration_before_seconds: Optional[float]
     median_duration_after_seconds: Range
     what_holds_cases: List[HeldCases]
@@ -529,9 +530,10 @@ class EstimateAnswer(BaseModel):
     not_as_stated: List[NotAsStated]
     example_that_gains: Optional[EstimateExample]
     example_that_does_not: Optional[EstimateExample]
+    executions_removed: int
     cost_saved: Optional[float] = Field(description=(
-        "Recorded cost of the executions removed; empty when none is, or "
-        "without costs."))
+        "Recorded cost of the executions removed; empty when none is, "
+        "without costs, or when one of them has no recorded cost."))
     currency: str
     clock: str
     assumptions: List[str]
