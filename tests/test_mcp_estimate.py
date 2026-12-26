@@ -160,6 +160,10 @@ def test_a_shared_bundle_does_not_say_who_confirmed():
     doc = ProjectDoc(LogRef("upload", "l.xes", "xes", "h"), {
         "dependencies": {"confirmed_by": "Ann Smith",
                          "rows": [["B", ["A"], None]]},
+        "route_rules": {"rules": [
+            {"name": "order", "status": "required", "activities": ["A", "B"],
+             "reason": "Ann Smith asked", "decided_by": "Ann Smith"},
+            {"name": "idea", "status": "forbidden", "activities": ["B"]}]},
         "filter_spec": [["pseudonymise", [["cases", True],
                                           ["resources", True]]]]})
     project = loads(read_bundle(privacy.pseudonymised_bundle(
@@ -167,3 +171,6 @@ def test_a_shared_bundle_does_not_say_who_confirmed():
     kept = project.config["dependencies"]
     assert kept["rows"] == [["B", ["A"], None]]
     assert kept["confirmed_by"] and "Ann" not in kept["confirmed_by"]
+    order, idea = project.config["route_rules"]["rules"]
+    assert order["activities"] == ["A", "B"] and order["decided_by"]
+    assert "Ann" not in str(order) and not idea["decided_by"]

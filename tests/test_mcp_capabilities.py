@@ -13,7 +13,7 @@ SETTINGS, HOT = "update_settings", "find_hotspots"
 #: name -> the tools through which an assistant reaches it
 BY_TOOL = {
     "write_ucm": EXPORT, "write_bpmn": EXPORT, "convert_to_bpmn_xml": EXPORT,
-    "save_vis_ucm": EXPORT,
+    "save_vis_ucm": EXPORT, "read_ucm": "check_redesign",
     "discover_ucm_inductive": MODEL, "bind_performers": MODEL,
     "discover_resources": MODEL, "discover_components": MODEL,
     "convert_to_ucm": MODEL, "compute_traversal_stats": MODEL,
@@ -47,7 +47,6 @@ NOT_OFFERED = {
     "check_traversal": _HELPER, "required_max_hit_count": _HELPER,
     "validate_ucm": _HELPER, "check_ucm": _HELPER,
     "format_data_quality": _HELPER, "repeat_summary": _HELPER,
-    "read_ucm": "the server starts from logs, not from models",
     "view_ucm": "it opens a window; export_files writes the picture",
     "write_variants_report": _LISTS, "write_case_variant_map": _LISTS,
     "filter_log_by_variants": _LISTS,

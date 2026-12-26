@@ -110,6 +110,9 @@ class ScenariosAnswer(BaseModel):
 class ListedScenario(Scenario):
     rank_by_cases: int = Field(description="1 is the most frequent.")
     weak_evidence: bool = Field(description=WEAK)
+    route: List[str] = Field(default_factory=list, description=(
+        "With with_routes: its activities in one order that it allows. Steps "
+        "in parallel can come in another."))
 
 
 class ScenarioListAnswer(BaseModel):
@@ -386,7 +389,29 @@ class HotspotsAnswer(BaseModel):
     measures: List[Measure] = Field(
         description="One ranking for each. They have different units: do not "
                     "add or average them.")
+    late: Optional["LateCases"] = Field(None, description=(
+        "With the setting target: where cases are when the deadline passes."))
     reading: str
+
+
+class LatePlace(BaseModel):
+    place: str = Field(description=(
+        "An activity, being performed when the deadline passed, or two, while "
+        "waiting between them."))
+    cases: int
+
+
+class LateCases(BaseModel):
+    """Where the finished cases that are late become so. The time can have
+    been lost before."""
+
+    target_hours: float
+    finished: int
+    late: int
+    unfinished: int
+    unfinished_and_already_late: int
+    places: List[LatePlace]
+    places_not_shown: int
 
 
 class ReasonAnswer(BaseModel):
@@ -506,6 +531,7 @@ class EstimateAnswer(BaseModel):
         "known, and only a range is. Do not present its best end as the "
         "result. not_evaluated: no case could be, so there is no result."))
     changes: List[str]
+    cases_considered: str = Field(description="all, or the group.")
     dependencies_confirmed_by: str
     cases_evaluated: int
     cases_not_evaluated: Dict[str, int] = Field(description=(
@@ -537,6 +563,256 @@ class EstimateAnswer(BaseModel):
     currency: str
     clock: str
     assumptions: List[str]
+    reading: str
+
+
+# -- improving --------------------------------------------------------------
+
+class ProposalOutcome(BaseModel):
+    """A proposal, on the cases that can be evaluated in all of them."""
+
+    proposal: str
+    late_to_on_time: Optional[Range] = Field(description="Cases.")
+    saved_at_the_end_seconds: Range
+    still_over_the_target_seconds: Optional[Range] = Field(description=(
+        "By how much the cases exceed the target, in all."))
+    median_duration_after_seconds: Range
+    cases_it_does_not_touch: int
+    cases_where_something_else_holds_the_end: int
+    cases_with_a_range_only: int
+    executions_removed: int
+    cost_saved: Optional[float] = Field(description=(
+        "As in estimate_change. Not net of what the change costs."))
+
+
+class SupposedChoice(BaseModel):
+    """What the figures would be if every step waited for what the model
+    suggests. Nobody confirmed that: it is not a result, and serves to choose
+    what to ask."""
+
+    outcomes: List[ProposalOutcome]
+    ahead: str
+    equal: bool
+
+
+class ChangesComparison(BaseModel):
+    source: str
+    cases_considered: str
+    cases: int
+    cases_compared: int = Field(description=(
+        "Those that can be evaluated in every proposal: every figure is of "
+        "these."))
+    late_before: Optional[int]
+    over_the_target_before_seconds: Optional[float]
+    median_duration_before_seconds: Optional[float]
+    compared_on: Literal["on_time", "gain"] = Field(description=(
+        "on_time: cases brought within the target. gain: time saved at the "
+        "end, when there is no target."))
+    proposals: Dict[str, List[str]]
+    outcomes: List[ProposalOutcome] = Field(description=(
+        "Each proposal, then all together."))
+    ahead: str = Field(description=(
+        "The one ahead whatever remains to be confirmed. Empty: none is for "
+        "sure."))
+    equal: bool
+    if_the_model_is_right: Optional[SupposedChoice]
+    choice_hangs_on: List[str] = Field(description=(
+        "Activities: what each waits for is not confirmed, and settles the "
+        "choice if the rest is as the model suggests."))
+    to_confirm: List[str]
+    dependencies_confirmed_by: str
+    currency: str
+    clock: str
+    reading: str
+
+
+class DrawnCase(BaseModel):
+    before_seconds: Optional[float]
+    after_seconds: Optional[float]
+    saved_at_its_steps_seconds: Optional[float]
+    step: str = Field(description="What stays where it was, if anything.")
+    waits_for: str
+    cases_like_it: int
+    steps_not_drawn: int
+
+
+class ChangePictureAnswer(BaseModel):
+    source: str
+    folder: str
+    files: List[str]
+    changes: List[str]
+    case_that_gains: Optional[DrawnCase]
+    case_that_does_not: Optional[DrawnCase]
+    note: str
+
+
+class PeriodSide(BaseModel):
+    cases: int
+    finished: int
+    still_open: int = Field(description=(
+        "At the end of the period: they count as lasting at least as long as "
+        "they were seen."))
+    median_duration_seconds: Optional[float]
+    share_within_target: Optional[float]
+    cases_started_per_week: Optional[float]
+
+
+class PeriodStep(BaseModel):
+    what: Literal["wait", "work", "share_of_cases"] = Field(description=(
+        "wait and work: medians in seconds, the first time in each case. "
+        "share_of_cases: the share of the cases that perform it."))
+    place: str
+    verdict: str
+    before: Optional[float]
+    after: Optional[float]
+    cases_before: int
+    cases_after: int
+    per_case_before_seconds: Optional[float] = Field(description=(
+        "Over all the cases of the period, every time counted."))
+    per_case_after_seconds: Optional[float]
+
+
+class MixValue(BaseModel):
+    value: str
+    share_before: float
+    share_after: float
+
+
+class MixRow(BaseModel):
+    attribute: str
+    values: List[MixValue]
+
+
+class PeriodsAnswer(BaseModel):
+    source: str
+    cases_considered: str
+    change_date: str
+    kind_of_statement: str = "observed"
+    before: PeriodSide
+    after: PeriodSide
+    verdict: Literal["longer", "shorter", "no_clear_difference",
+                     "cannot_be_judged"]
+    before_the_date: str = Field(description=(
+        "The second half of the earlier period against its first: whether "
+        "durations were moving already."))
+    open_on_the_date: int
+    what_changed: List[PeriodStep] = Field(description=(
+        "Clear and large enough to matter, given how many places were "
+        "looked at. A wait that moved shows as one shorter, one longer."))
+    changes_not_shown: int
+    places_without_clear_difference: int
+    places_that_cannot_be_judged: int
+    other_kinds_of_cases: List[MixRow]
+    attributes_compared: int
+    clock: str
+    reading: str
+
+
+class AutomationRow(BaseModel):
+    activity: str
+    executions: int
+    cases: int
+    speaks_for: List[str]
+    speaks_against: List[str]
+    cannot_be_judged: List[str]
+    figures: Dict[str, float]
+    work_seconds: Optional[float] = Field(description=(
+        "Recorded work, all of it: the most there is to save at this step."))
+    median_work_seconds: Optional[float]
+    performers: Optional[int]
+    cost: Optional[float]
+    may_be_automatic_already: bool
+
+
+class AutomationAnswer(BaseModel):
+    source: str
+    kind_of_statement: str = "observed"
+    cases: int
+    work_seconds: Optional[float]
+    activities: List[AutomationRow]
+    activities_not_shown: int
+    too_rare: List[str]
+    too_rare_count: int
+    what_the_figures_are: Dict[str, str]
+    to_ask: List[str]
+    currency: str
+    clock: str
+    reading: str
+
+
+class Peak(BaseModel):
+    begins: str
+    waiting: int
+    arrived: int
+    ended: int
+
+
+class WorkRow(BaseModel):
+    name: str
+    pieces_of_work: int
+    waiting_work: Literal["grows", "falls", "steady", "cannot_be_judged"]
+    median_wait_seconds: Optional[float]
+    p90_wait_seconds: Optional[float]
+    most_waiting: List[Peak]
+    arrived: List[int] = Field(description="One for each of periods.")
+    ended: List[int]
+    waiting_at_the_end: List[int]
+    performers: Optional[List[int]] = Field(description=(
+        "Those who ended work in the period, not those available."))
+    not_complete_from: Optional[str] = Field(description=(
+        "From this period on, work that was waiting may be missing from the "
+        "log."))
+
+
+class WorkloadAnswer(BaseModel):
+    source: str
+    kind_of_statement: str = "observed"
+    by: str
+    every: str
+    time_zone: str
+    periods: List[str] = Field(description="The day each one begins.")
+    earlier_periods_not_shown: int
+    rows: List[WorkRow]
+    rows_not_shown: int
+    work_without_value: int
+    clock: str
+    reading: str
+
+
+class RouteFound(BaseModel):
+    route: Literal["possible", "impossible", "unknown"]
+    example: List[str] = Field(description=(
+        "A shortest run that shows it, from the start."))
+    conditions_on_it: List[str] = Field(description=(
+        "Those of the choices it takes, not evaluated. Conditions that "
+        "PM4Py-UCM generated to steer its scenarios are left out."))
+    because: str
+
+
+class RuleRow(BaseModel):
+    rule: str
+    status: Literal["required", "permitted", "forbidden"]
+    activities: List[str]
+    without_before: List[str]
+    whole_route: bool
+    verdict: Literal["passes", "fails", "inconclusive", "not_judged"]
+    in_the_changed_model: Optional[RouteFound]
+    today: Optional[RouteFound] = Field(description=(
+        "The same in the present model; empty when the source has none."))
+    decided_by: str
+    reason: str
+
+
+class RedesignAnswer(BaseModel):
+    source: str
+    changed_model: str
+    present_model_checked: bool
+    rules: List[RuleRow]
+    activities_removed: List[str]
+    activities_added: List[str]
+    scenarios_run: int = Field(description=(
+        "Scenarios stored in the changed model."))
+    scenarios_that_no_longer_run: List[str]
     reading: str
 
 

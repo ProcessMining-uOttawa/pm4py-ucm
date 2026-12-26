@@ -36,6 +36,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server has it as `estimate_change`. A project has two new settings for it,
   `target` and `dependencies`. The web app keeps them in the project and does
   not show them yet.
+- **Choosing, checking and following up an improvement** (#164, stage 3), as
+  library modules and as tools of the MCP server. The web app does not show
+  them yet.
+  - `algo.proposals` (`compare_changes`): several changes, alone and together,
+    on the same cases. It names one as ahead only if that holds whatever is
+    still to be confirmed, and otherwise says what to ask first.
+  - `algo.change_picture` (`export_change_picture`): an SVG of one case that a
+    change helps and of one that it does not, before and after.
+  - `algo.periods` (`compare_periods`): the cases started before and after a
+    date. Open cases are counted as such, and changes under way before the
+    date, waits that moved and other kinds of cases are told.
+  - `algo.automation` (`screen_automation`): what speaks for and against
+    automating each activity, without a score.
+  - `algo.workload` (`analyse_workload`): work arriving, waiting and done, by
+    period and by role or activity.
+  - `algo.redesign` (`check_redesign`): whether a changed `.jucm` still allows
+    the routes that are required, and none that is forbidden. The rules are a
+    new project setting, `route_rules`.
+  - `find_hotspots` says where late cases pass the deadline, `estimate_change`
+    takes a group of cases, a group can be a period, and `list_scenarios` can
+    give the route of each scenario.
 - **Two scenarios compared, on one page** (#164, stage 1.5). A self-contained
   BPMN-style SVG for someone who has no modelling tool: cases, medians, where the
   two differ, the maps with the differences marked by colour, line and words,

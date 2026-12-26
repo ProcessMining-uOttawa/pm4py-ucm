@@ -29,8 +29,9 @@ drops Python 3.10: the changelog opens with that. It is the version the ICPM
 **The MCP server (#164) is in no release.** Stages 1 and 1.5 are on `main`
 (#370, #371), clicks and hover in the comparison picture are #372, and stage 2
 (the first release's tools) is `feat/mcp-stage2` (#373). `estimate_change`, the
-first tool of stage 3, is `feat/mcp-estimate`, on top of it. `docs/mcp_server.md` §15
-says what comes next; its trial with users is still to do. What to know:
+first tool of stage 3, is `feat/mcp-estimate` (#374), on top of it. The rest of
+stage 3 is `feat/mcp-improve`, on top of that. `docs/mcp_server.md` §15 says what
+comes next; its trial with users is still to do. What to know:
 
 - `web/sessions/*` and the readers and filters of the app are now shims over
   `pm4py_ucm/project/`. **Fix the library's module, not the shim.**
@@ -39,8 +40,12 @@ says what comes next; its trial with users is still to do. What to know:
 - A new setting needs its `mcp` and `about` in `project/registry.py`. A new
   public name needs a line in `tests/test_mcp_capabilities.py`. A changed tool
   is recorded with `PM4PY_UCM_RECORD_MCP=1`.
-- The settings `target` and `dependencies` have no control in the app. It
+- The settings `target`, `dependencies` and `route_rules` have no control in the app. It
   carries them (`CARRIED` in `web/sessions/registry.py`) until it shows them.
+- `algo/redesign.py` searches the whole model, so "impossible" is a proof
+  within the paths. Anything it does not understand must add a *doubt*, which
+  turns that answer into *unknown*. `tests/test_redesign.py` compares it with
+  the language of process trees; keep that test when touching the search.
 - After editing `docs/metrics.md`, copy it to `pm4py_ucm/mcp/documents/`.
 
 **Fast mining as the default** was measured on 2026-12-24: mining is about

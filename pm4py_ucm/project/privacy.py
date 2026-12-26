@@ -315,6 +315,11 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
         # Free text, which can name someone. That it was confirmed stays.
         cfg["dependencies"] = {**cfg["dependencies"],
                                "confirmed_by": "someone not named here"}
+    if (cfg.get("route_rules") or {}).get("rules"):
+        cfg["route_rules"] = {"rules": [
+            {**r, "reason": "", "decided_by": "someone not named here"
+             if r.get("decided_by") else ""}
+            for r in cfg["route_rules"]["rules"]]}
     if cfg.get("permissions"):
         # Permissions name real roles and people too (#349).
         from pm4py_ucm.util.privacy import translate_permissions

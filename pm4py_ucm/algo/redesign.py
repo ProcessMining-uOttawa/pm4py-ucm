@@ -316,13 +316,13 @@ def find_route(ucm: UCM, rule: RouteRule, *, max_states: int = MAX_STATES,
         return Found(UNKNOWN if doubts else IMPOSSIBLE, why=doubts)
     run: List[str] = []
     conditions: List[str] = []
-    state: Any = goal
-    while state is not None:
-        state, move = came[state]
-        if move is not None and move.label is not None:
-            run.append(move.label)
-        if move is not None and move.condition:
-            conditions.append(move.condition)
+    here: Any = goal
+    while here is not None:
+        here, by = came[here]
+        if by is not None and by.label is not None:
+            run.append(by.label)
+        if by is not None and by.condition:
+            conditions.append(by.condition)
     return Found(POSSIBLE, run[::-1], list(dict.fromkeys(conditions[::-1])))
 
 
