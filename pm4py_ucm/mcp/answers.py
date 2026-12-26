@@ -618,6 +618,8 @@ class ChangesComparison(BaseModel):
     cases_compared: int = Field(description=(
         "Those that can be evaluated in every proposal: every figure is of "
         "these."))
+    cases_without_a_start: int = Field(description=(
+        "As in estimate_change: none is counted as surely on time."))
     late_before: Optional[int]
     over_the_target_before_seconds: Optional[float]
     median_duration_before_seconds: Optional[float]

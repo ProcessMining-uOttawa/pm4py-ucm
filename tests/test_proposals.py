@@ -78,3 +78,15 @@ def test_equal_proposals_are_tied_and_names_are_checked():
     for wrong in ([V], [V, V], [V, Proposal(TOGETHER, A.changes)]):
         with pytest.raises(ValueError):
             compare_changes(claims(), wrong)
+
+
+def test_a_case_of_unknown_start_puts_no_proposal_ahead():
+    """The check would bring them on time, if they began when recorded."""
+    log = log_of([[("File", None, 0), ("Verify", 0, 6), ("Authorize", 0, 4),
+                   ("Fund", 6, 6)]] * 20)
+    kw = dict(dependencies=STATED, target_s=5 * DAY)
+    got = compare_changes(log, [V, A], **kw)
+    assert got.start_unknown == 20 and not got.observed.ahead
+    assert of(got.observed)["faster check"].becomes_on_time == (0, 20)
+    said = compare_changes(log, [V, A], starts_when_recorded=True, **kw)
+    assert said.observed.ahead == "faster check" and not said.start_unknown

@@ -55,3 +55,13 @@ def test_a_removed_step_and_a_long_case():
     assert "removed by the change" in got.svg
     assert got.gains.steps_not_drawn == 4 and got.unchanged is None
     assert len(re.findall("None among", got.svg)) == 1
+
+
+def test_a_case_of_unknown_start_is_not_drawn():
+    """Its times would be counted from a start that nobody recorded."""
+    log = log_of([[("Z", None, 0), *FREE]])
+    with pytest.raises(ValueError, match="no start time"):
+        change_picture(log, CAP, says=["x"], dependencies=NEEDS)
+    got = change_picture(log, CAP, says=["x"], dependencies=NEEDS,
+                         starts_when_recorded=True)
+    assert got.gains.before_s == 7 * DAY

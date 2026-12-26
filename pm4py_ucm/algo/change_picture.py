@@ -66,16 +66,19 @@ def change_picture(log_df: Any, changes: Sequence[E.Change], *,
                    dependencies: Optional[E.Dependencies] = None,
                    target_s: Optional[float] = None,
                    final_activities: Sequence[str] = (),
+                   starts_when_recorded: bool = False,
                    calendar: Any = None,
                    case_id_col: str = "case:concept:name") -> ChangePicture:
     """Draw them as SVG. ``says`` is the change in words; the rest is as in
     :func:`~pm4py_ucm.algo.estimate.estimate_change`. Only cases whose
-    estimate is exact are drawn: ``ValueError`` when there is none."""
+    estimate is exact, and whose start is known, are drawn: ``ValueError``
+    when there is none."""
     ready = E._ready(log_df, None, calendar, case_id_col)
     needs = dict(dependencies.needs) if dependencies \
         and dependencies.confirmed_by else {}
-    got = E._estimate(ready, changes, needs, target_s, final_activities)
-    t = got.cases
+    got = E._estimate(ready, changes, needs, target_s, final_activities,
+                      starts_when_recorded)
+    t = got.cases[got.cases["start_known"].astype(bool)]
     gains = t[t["outcome"].isin([E.BECOMES_ON_TIME] if (
         t["outcome"] == E.BECOMES_ON_TIME).any() else [
             E.GAINS, E.STILL_LATE, E.WAS_ON_TIME])]
@@ -85,7 +88,9 @@ def change_picture(log_df: Any, changes: Sequence[E.Change], *,
         raise ValueError(
             "No case has an exact estimate in which this change saves time at "
             "a step, so none can be drawn. Confirm what the steps wait for "
-            "first.")
+            "first."
+            + (" The cases whose first event has no start time are not drawn."
+               if got.start_unknown else ""))
     page = _Page(_WIDTH)
     page.y = 20
     page.paragraph("What the change would do to a case", 24, bold=True)

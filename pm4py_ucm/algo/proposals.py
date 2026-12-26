@@ -81,6 +81,9 @@ class Comparison:
     #: Activities with nothing confirmed: ``(name, cases)``, over the
     #: proposals.
     unconfirmed: List[Tuple[str, int]]
+    #: Shared cases whose first event has no start: they lasted at least what
+    #: is recorded, so that whether they were late is not always known.
+    start_unknown: int = 0
     #: Each proposal on its own cases.
     estimates: Mapping[str, E.Estimate] = field(default_factory=dict)
 
@@ -98,8 +101,7 @@ def _on(shared: Any, name: str, got: E.Estimate,
         name=name,
         gain_s=(float(t["gain_least_s"].sum()), float(t["gain_most_s"].sum())),
         becomes_on_time=None if target_s is None else (
-            _crossing(was, after["least"], target_s),
-            _crossing(was, after["most"], target_s)),
+            int(t["crosses"].sum()), int(t["may_cross"].sum())),
         excess_after_s=None if target_s is None else (
             float(late["most"].sum()), float(late["least"].sum())),
         median_after_s=(float(after["most"].median()) if n else None,
@@ -110,11 +112,6 @@ def _on(shared: Any, name: str, got: E.Estimate,
         removed=removed, unpriced=unpriced,
         cost_saved=(float(t["cost"].sum()) if removed and not unpriced
                     else None))
-
-
-def _crossing(was: Any, after: Any, target_s: float) -> int:
-    late = target_s + 1e-6
-    return int(((was > late) & (after <= late)).sum())
 
 
 def _choose(outcomes: List[Outcome], measure: str) -> Choice:
@@ -136,6 +133,7 @@ def compare_changes(log_df: Any, proposals: Sequence[Proposal], *,
                     proposed: Optional[Mapping[str, Sequence[str]]] = None,
                     target_s: Optional[float] = None,
                     final_activities: Sequence[str] = (),
+                    starts_when_recorded: bool = False,
                     together: bool = True, cost_columns: Any = None,
                     calendar: Any = None,
                     case_id_col: str = "case:concept:name") -> Comparison:
@@ -164,8 +162,9 @@ def compare_changes(log_df: Any, proposals: Sequence[Proposal], *,
 
     def run(needs: Mapping[str, E.Needs], which: Sequence[Proposal],
             ) -> Dict[str, E.Estimate]:
-        return {p.name: E._estimate(log, p.changes, needs, target_s,
-                                    final_activities) for p in which}
+        return {p.name: E._estimate(
+            log, p.changes, needs, target_s, final_activities,
+            starts_when_recorded) for p in which}
 
     def shared_by(got: Mapping[str, E.Estimate]) -> Any:
         keep = None
@@ -197,8 +196,8 @@ def compare_changes(log_df: Any, proposals: Sequence[Proposal], *,
                 then = choice(run(left, proposals))
                 if (then.ahead, then.tied) != (supposed.ahead, supposed.tied):
                     decides.append(a)
-    was = next(iter(estimates.values())).cases.loc[shared, "before_s"].astype(
-        float)
+    any_of = next(iter(estimates.values())).cases.loc[shared]
+    was = any_of["before_s"].astype(float)
     return Comparison(
         cases=len(log.cases), shared=len(shared),
         late_before=None if target_s is None else int(
@@ -208,4 +207,5 @@ def compare_changes(log_df: Any, proposals: Sequence[Proposal], *,
         median_before_s=float(was.median()) if len(was) else None,
         measure=measure, observed=observed, supposed=supposed,
         decides=decides, unconfirmed=[(a, missing[a]) for a in order],
+        start_unknown=int((~any_of["start_known"].astype(bool)).sum()),
         estimates=estimates)

@@ -64,6 +64,10 @@ def add_tools(app: MCPServer, srv: "_Server") -> None:
     _redesign_tools(app, srv)
 
 
+def _from_record(config: Dict[str, Any]) -> bool:
+    return bool((config["target"] or {}).get("starts_when_recorded"))
+
+
 def _statements(config: Dict[str, Any]) -> Tuple[Any, Optional[float],
                                                  List[str]]:
     """Dependencies, target in seconds and final activities."""
@@ -120,6 +124,8 @@ def _proposal_tools(app: MCPServer, srv: "_Server") -> None:
                     dependencies=deps, target_s=target,
                     proposed=E.propose_dependencies(tree)
                     if tree is not None else None,
+                    starts_when_recorded=_from_record(
+                        srv.stated(source, config)),
                     final_activities=final, calendar=ready.calendar,
                     cost_columns=list(ready.cost_columns) or None)
             except ValueError as exc:
@@ -166,6 +172,8 @@ def _proposal_tools(app: MCPServer, srv: "_Server") -> None:
                         [f"Among the cases of this group: {label}."]
                         if label else []),
                     dependencies=deps, target_s=target,
+                    starts_when_recorded=_from_record(
+                        srv.stated(source, config)),
                     final_activities=final, calendar=ready.calendar)
             except ValueError as exc:
                 raise ToolError(clip(exc, 400)) from None
@@ -223,6 +231,9 @@ def _compared(source: str, label: str, got: Any,
                    + ", whatever remains to be confirmed.")
     elif now.tied:
         reading = "The best proposals give the same. Nothing separates them."
+    elif not got.unconfirmed:
+        reading = ("None is ahead for sure: do not name a best one. No "
+                   "statement is missing; the log does not settle it.")
     else:
         reading = ("None is ahead for sure: do not name a best one. "
                    + ("Ask the user first what the activities of "
@@ -230,12 +241,18 @@ def _compared(source: str, label: str, got: Any,
                       "choice." if got.decides else
                       "Ask the user what the activities of to_confirm wait "
                       "for, the first one first."))
+    if got.start_unknown and got.measure == "on_time":
+        reading += (
+            f" In {got.start_unknown} cases the first event has no start time, "
+            "so whether they were late is not always known. If the user says "
+            "that a case begins when its first event is recorded, set "
+            "starts_when_recorded in target.")
     reading += (" Several changes together are not the sum of each alone. "
                 "What each costs to make, and what it risks, is not in the "
                 "log.")
     return A.ChangesComparison(
         source=source, cases_considered=label or "all", cases=got.cases,
-        cases_compared=got.shared,
+        cases_compared=got.shared, cases_without_a_start=got.start_unknown,
         late_before=got.late_before,
         over_the_target_before_seconds=seconds(got.excess_before_s),
         median_duration_before_seconds=seconds(got.median_before_s),
