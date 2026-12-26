@@ -264,6 +264,9 @@ class ActivityRow(BaseModel):
 class ValueRow(BaseModel):
     value: str
     cases: int
+    value_ref: str = Field("", description=(
+        "Given when the value is shortened here: use it to select these "
+        "cases."))
 
 
 class AttributeRow(BaseModel):
@@ -428,6 +431,9 @@ class CohortSide(BaseModel):
 
 class CohortGap(BaseModel):
     value: str
+    value_ref: str = Field("", description=(
+        "Selects exactly the cases of the log with this value, in a group: "
+        "attribute and value_ref."))
     a: CohortSide
     b: CohortSide
     b_minus_a_median_seconds: Optional[float]

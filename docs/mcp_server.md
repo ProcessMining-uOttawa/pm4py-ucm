@@ -545,6 +545,16 @@ As built (`pm4py_ucm.algo.estimate`):
 - A later step without a start time, or with one after its end, gives a range
   too: no statement can be checked there. The case is not left out, since logs
   that record some steps as moments would then have nothing to evaluate.
+- When the *first* event of a case has no start time, the case began at an
+  unknown time. What it gains at the end is still known, but its duration is at
+  least the recorded one, so it is never counted as surely on time; removing
+  that event cannot be evaluated. If the target means "from the first record",
+  the user says so (`starts_when_recorded`). A log without any start time is
+  read that way. A later step without a start is taken to have begun within its
+  case.
+- Steps at one instant are put in the order that their statements allow. When
+  each needs another, or several could come first, the order is unknown. If it
+  matters to the change, the case is counted apart (*circular*).
 - A case is finished when one of its last steps is among `final_activities`; of
   several that end together, any will do. A case that the change leaves without
   such an end is counted apart (*endpoint_removed*): what would then end it is
@@ -557,6 +567,10 @@ As built (`pm4py_ucm.algo.estimate`):
   them has none, no total is given; the answer says how many, and what the
   others cost. A row with several cost columns counts as priced from the first
   one filled. A faster activity is not priced again.
+- A capped wait is a cut of the wait *observed*: what it has beyond the cap. It
+  is not a limit on the new schedule, where the wait can be longer if the first
+  step moves and something else holds the second. The answer counts the cases
+  where that happens, or may.
 - A capped wait looks at the event just before. When two events end together,
   that is the order of the rows.
 - Without start times, a wait includes the work of the next step, and an
@@ -1148,3 +1162,16 @@ group of cases already compared; put two proposals and their combination side
 by side on the same cases; say which unconfirmed dependency could change the
 choice; and give a page to share with one scenario that gains and one that does
 not.
+
+### Recheck of 2026-12-26
+
+| Finding | Decision |
+|---|---|
+| A value too long to show is shortened, and the short form can be another value of the log: selecting it took the other cases without a word | `compare_cohorts` gives each value a `value_ref`, and `describe_log` gives one where it shortens. It stands for those very cases, so other filters make it invalid instead of changing what it means. A shown value still selects its cases when only one value can be meant, and is refused when two can |
+| The first event of a case had no start time, and the case was still said to become on time for sure | Never for sure, unless the user says that cases begin when they are recorded. Its proposal, with a setting to keep the other reading |
+| Steps at one instant that need each other: the order of the rows decided, and a statement more could widen the range | Ordered as the statements allow; else the case is counted apart when the order matters |
+| A capped wait can be longer than the cap once other steps move | Said to be a cut of the observed wait, with the number of cases that end above the cap |
+
+It also suggests to report every contradiction between the statements and the
+log, even one that changes nothing in the estimate. Not done: today the answer
+only names those that matter to the change asked about.

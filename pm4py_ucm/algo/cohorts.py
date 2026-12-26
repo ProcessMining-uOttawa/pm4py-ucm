@@ -93,6 +93,9 @@ class CohortComparison:
     #: be compared), ``varies``, ``no_gap`` (none overall), or
     #: ``cannot_be_judged``. Empty without an attribute.
     verdict: str = ""
+    #: ``{value: value_ref}`` of every case of the log with that value, those
+    #: in neither group included.
+    refs: Mapping[str, str] = field(default_factory=dict)
 
 
 def _direction_verdict(overall: Gap, within: Sequence[Gap]) -> str:
@@ -134,6 +137,24 @@ def case_values(log_df: Any, attribute: str,
     values = _bucket(values, spec.type) if grouped else values.copy()
     values.index = values.index.astype(str)
     return values
+
+
+def value_ref(cases: Iterable[Any]) -> str:
+    """A short name for the cases with one value of an attribute. It stands for
+    these very cases: a value can be too long to show, two can look the
+    same once shortened, and the cases of a range or of the rare values change
+    with the filters."""
+    import hashlib
+    import json
+    text = json.dumps(sorted(map(str, cases)))
+    return "g-" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def cases_by_value(values: Any) -> Dict[str, List[str]]:
+    """``{value: case ids}`` from :func:`case_values`, as texts."""
+    known = values.dropna()
+    return {str(v): [str(c) for c in g.index]
+            for v, g in known.groupby(known.map(str), sort=False)}
 
 
 def cases_with(log_df: Any, activity: str, *, times: int = 1,
@@ -191,14 +212,17 @@ def compare_cohorts(log_df: Any, a: Iterable[Any], b: Iterable[Any], *,
     overall = gap("", frame)
     if not by:
         return CohortComparison(overall)
-    frame["value"] = case_values(log_df, by, case_id_col).reindex(frame.index)
+    values = case_values(log_df, by, case_id_col)
+    frame["value"] = values.reindex(frame.index)
     known = frame[frame["value"].notna()]
     order = known["value"].map(str).value_counts()
     within = [gap(v, known[known["value"].map(str) == v])
               for v in sorted(order.index, key=lambda v: (-order[v], v))]
     return CohortComparison(
         overall, by, within, without_value=len(frame) - len(known),
-        verdict=_direction_verdict(overall, within))
+        verdict=_direction_verdict(overall, within),
+        refs={v: value_ref(ids)
+              for v, ids in cases_by_value(values).items()})
 
 
 @dataclass(frozen=True)
