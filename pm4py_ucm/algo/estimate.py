@@ -131,7 +131,9 @@ class Estimate:
 
     #: One row per case, by case id: ``outcome``, ``before_s``, ``saved_s``
     #: (at the steps changed), ``gain_least_s``, ``gain_most_s`` (at the
-    #: end), ``step`` and ``held_by`` (what absorbs the rest).
+    #: end), ``step`` and ``held_by`` (what absorbs the rest), ``touched``,
+    #: ``removed`` and ``unpriced`` (executions) and ``cost`` (of those
+    #: removed that have one).
     cases: Any
     #: Cases by outcome, those of :data:`OUTCOMES` that occur.
     outcomes: Mapping[str, int]
@@ -240,6 +242,12 @@ class _Outcome:
     unconfirmed: Set[str] = field(default_factory=set)
     no_start: Set[str] = field(default_factory=set)
     contradicted: Set[Tuple[str, str]] = field(default_factory=set)
+    #: For each event: its earliest and latest end with the changes, how long
+    #: it then takes, and whether it is removed.
+    early: List[float] = field(default_factory=list)
+    late: List[float] = field(default_factory=list)
+    takes: List[float] = field(default_factory=list)
+    gone: List[bool] = field(default_factory=list)
 
 
 def _in_order(c: _Case, needs: Mapping[str, Needs]) -> List[List[int]]:
@@ -432,6 +440,8 @@ def _reschedule(c: _Case, changes: Sequence[Change],
                 out.no_start.add(a)
             elif not clash[i]:
                 out.unconfirmed.add(a)
+    out.early, out.late, out.gone = early, late, removed
+    out.takes = [c.end[i] - c.start[i] - cut_work[i] for i in range(n)]
     out.least = max(0.0, last - max(late[i] for i in stay))
     out.most = max(out.least, last - max(early[i] for i in stay))
     if out.most - out.least > _EPS:
@@ -535,6 +545,29 @@ def _check(changes: Sequence[Change], here: Set[str], timed: bool) -> None:
             raise ValueError("times cannot be negative.")
 
 
+@dataclass
+class _Ready:
+    """A log read once, for several estimates."""
+
+    cases: Dict[str, Optional[_Case]]
+    interval: bool
+    here: Set[str]
+    timed: bool
+
+
+def _ready(log_df: Any, cost_columns: Any, calendar: Any,
+           case_id_col: str) -> _Ready:
+    from ..util.timing import calendar_from
+    from .cost import resolve_cost_columns
+    columns = (resolve_cost_columns(log_df, cost_columns) if cost_columns
+               else [])
+    cases, interval = _cases(log_df, calendar_from(calendar), case_id_col,
+                             columns)
+    known = [c for c in cases.values() if c]
+    return _Ready(cases, interval, {a for c in known for a in c.acts},
+                  any(any(c.timed) for c in known))
+
+
 def estimate_change(log_df: Any, changes: Sequence[Change], *,
                     dependencies: Optional[Dependencies] = None,
                     target_s: Optional[float] = None,
@@ -546,21 +579,22 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
     ``target_s`` is the longest a case should last. A case is finished when it
     ends with one of ``final_activities`` (of several steps that end together
     at the last, any will do); without them, every case counts as finished. A
-    case that the change leaves without such an end is not evaluated. With ``calendar``, every duration, given or returned, is in its
-    working time. ``ValueError`` says what cannot be computed.
+    case that the change leaves without such an end is not evaluated. With
+    ``calendar``, every duration, given or returned, is in its working time.
+    ``ValueError`` says what cannot be computed.
     """
+    return _estimate(
+        _ready(log_df, cost_columns, calendar, case_id_col), changes,
+        dependencies.needs if dependencies and dependencies.confirmed_by
+        else {}, target_s, final_activities)
+
+
+def _estimate(log: _Ready, changes: Sequence[Change],
+              confirmed: Mapping[str, Needs], target_s: Optional[float],
+              final_activities: Sequence[str]) -> Estimate:
     import pandas as pd
 
-    from ..util.timing import calendar_from
-    from .cost import resolve_cost_columns
-    calendar = calendar_from(calendar)
-    columns = (resolve_cost_columns(log_df, cost_columns) if cost_columns
-               else [])
-    cases, interval = _cases(log_df, calendar, case_id_col, columns)
-    here = {a for c in cases.values() if c for a in c.acts}
-    _check(changes, here, any(any(c.timed) for c in cases.values() if c))
-    confirmed = (dependencies.needs if dependencies
-                 and dependencies.confirmed_by else {})
+    _check(changes, log.here, log.timed)
     final = set(map(str, final_activities))
     rows: List[Dict[str, Any]] = []
     held: Counter = Counter()
@@ -569,11 +603,12 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
     no_start: Counter = Counter()
     prices: List[float] = []
     untouched = assumed = 0
-    for case, c in cases.items():
+    for case, c in log.cases.items():
         row: Dict[str, Any] = {
             "case": case, "outcome": UNREADABLE, "before_s": None,
             "saved_s": 0.0, "gain_least_s": 0.0, "gain_most_s": 0.0,
-            "step": None, "held_by": None}
+            "step": None, "held_by": None, "touched": False, "removed": 0,
+            "unpriced": 0, "cost": 0.0}
         rows.append(row)
         if c is None:
             continue
@@ -582,7 +617,7 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
         if not _ends_with(c, final, range(len(c.acts))):
             row["outcome"] = UNFINISHED
             continue
-        got = _reschedule(c, changes, confirmed, interval, final)
+        got = _reschedule(c, changes, confirmed, log.interval, final)
         if got.lost:
             row["outcome"] = got.lost
             continue
@@ -592,8 +627,11 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
         no_start.update(got.no_start)
         unconfirmed.update(got.unconfirmed)
         contradicted.update(got.contradicted)
+        prices_here = [p for p in got.removed if not math.isnan(p)]
         row.update(saved_s=got.saved, gain_least_s=got.least,
-                   gain_most_s=got.most)
+                   gain_most_s=got.most, touched=got.touched,
+                   removed=len(got.removed), cost=sum(prices_here),
+                   unpriced=len(got.removed) - len(prices_here))
         if got.held:
             held[got.held] += 1
             row["step"], row["held_by"] = got.held
@@ -644,4 +682,4 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
         no_start=no_start.most_common(), removed=len(prices),
         unpriced=len(prices) - len(priced), saved_assumed=assumed,
         cost_saved=recorded if len(priced) == len(prices) else None,
-        cost_recorded=recorded, interval=interval)
+        cost_recorded=recorded, interval=log.interval)

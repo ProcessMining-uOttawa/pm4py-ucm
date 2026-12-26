@@ -237,3 +237,56 @@ def find_hotspots(log_df: Any, *, ucm: Optional[UCM] = None, tree: Any = None,
         cases=stats.total_cases, events=stats.n_events, clock=stats.clock,
         interval=interval,
         rankings={m: _ranking(m, *rows[m]) for m in MEASURES})
+
+
+@dataclass(frozen=True)
+class LatePlaces:
+    """Where the cases that end late pass the deadline."""
+
+    #: Finished cases, and those of them that end after the deadline.
+    finished: int
+    late: int
+    #: Cases not finished, and those of them past it already.
+    unfinished: int
+    unfinished_late: int
+    #: ``(place, cases)``, the most cases first. A place is an activity (the
+    #: deadline passed while it was worked on) or two (while waiting between
+    #: them).
+    places: List[Tuple[Tuple[str, ...], int]] = field(default_factory=list)
+
+
+def find_late_places(log_df: Any, target_s: float, *,
+                     final_activities: Sequence[str] = (),
+                     calendar: Any = None,
+                     case_id_col: str = "case:concept:name") -> LatePlaces:
+    """Where each case that lasts longer than ``target_s`` passes that time.
+
+    It is the place where a case is when it becomes late, not what made it
+    late: the time may have been lost before. A case is finished as in
+    :func:`~pm4py_ucm.algo.estimate.estimate_change`. Without start times, the
+    work of a step is part of the wait before it.
+    """
+    from collections import Counter
+
+    from ..util.timing import calendar_from
+    from .estimate import _cases, _ends_with
+    cases, interval = _cases(log_df, calendar_from(calendar), case_id_col, ())
+    final = set(map(str, final_activities))
+    counts = {"finished": 0, "late": 0, "unfinished": 0, "unfinished_late": 0}
+    places: Counter = Counter()
+    for c in cases.values():
+        if c is None:
+            continue
+        due = min(c.start) + target_s + 1e-6
+        done = _ends_with(c, final, range(len(c.acts)))
+        counts["finished" if done else "unfinished"] += 1
+        if max(c.end) <= due:
+            continue
+        counts["late" if done else "unfinished_late"] += 1
+        if not done:
+            continue
+        i = next(i for i, e in enumerate(c.end) if e > due)
+        waited = i and (c.start[i] > due or not interval or not c.timed[i])
+        places[(c.acts[i - 1], c.acts[i]) if waited else (c.acts[i],)] += 1
+    return LatePlaces(places=sorted(places.items(),
+                                    key=lambda x: (-x[1], x[0])), **counts)
