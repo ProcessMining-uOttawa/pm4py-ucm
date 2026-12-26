@@ -22,7 +22,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import answers as A
 from . import jobs as J
@@ -43,6 +43,10 @@ compare_scenarios on two of the scenarios it returns.
 these places: explain_waiting.
 - Whether a difference between two groups of cases persists for each type of \
 case: compare_cohorts.
+- What a stated change would do to the cases, against a deadline or not: \
+estimate_change. The user states the change, the deadline and what the steps \
+wait for (update_settings: target, dependencies); you can propose, not \
+confirm.
 - Other settings, such as filters, costs or a calendar: get_settings and \
 update_settings.
 - Files for other people: export_files. For a process owner, or anyone \
@@ -116,6 +120,80 @@ class Group(BaseModel):
     value_ref: Optional[str] = Field(None, description=(
         "Instead of value: the reference that compare_cohorts or describe_log "
         "gives beside it. It selects the very cases counted there."))
+
+
+class WaitCapped(BaseModel):
+    """The wait between two activities, one right after the other. What the
+    observed wait has beyond at_most_hours is cut; the new wait can still be
+    longer when another change moves the first activity and not the second."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_activity: str
+    to_activity: str
+    at_most_hours: float = Field(ge=0)
+
+
+class ActivityFaster(BaseModel):
+    """Give hours_less or percent_less."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    activity: str
+    hours_less: Optional[float] = Field(None, gt=0)
+    percent_less: Optional[float] = Field(None, gt=0, le=100)
+
+
+class TimesLimited(BaseModel):
+    """The later executions of each activity are removed from a case."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    activities: List[str] = Field(min_length=1, description=(
+        "For a loop, all the activities of a round."))
+    at_most_times: int = Field(ge=0, description=(
+        "0 removes them altogether; 1 leaves no repetition."))
+
+
+class StatedChange(BaseModel):
+    """One change. Give exactly one of the three."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    wait: Optional[WaitCapped] = None
+    faster: Optional[ActivityFaster] = None
+    limit: Optional[TimesLimited] = None
+
+    @model_validator(mode="after")
+    def _one(self) -> "StatedChange":
+        if sum(x is not None for x in (self.wait, self.faster,
+                                       self.limit)) != 1:
+            raise ValueError("give exactly one of wait, faster and limit")
+        if self.faster and (self.faster.hours_less is None) == (
+                self.faster.percent_less is None):
+            raise ValueError("give hours_less or percent_less")
+        return self
+
+    def activities(self) -> List[str]:
+        if self.wait:
+            return [self.wait.from_activity, self.wait.to_activity]
+        if self.faster:
+            return [self.faster.activity]
+        assert self.limit is not None
+        return self.limit.activities
+
+    def of_library(self) -> Any:
+        from ..algo import estimate as E
+        if self.wait:
+            return E.CapWait(self.wait.from_activity, self.wait.to_activity,
+                             3600 * self.wait.at_most_hours)
+        if self.faster:
+            return E.Faster(self.faster.activity,
+                            3600 * (self.faster.hours_less or 0.0),
+                            (self.faster.percent_less or 0.0) / 100)
+        assert self.limit is not None
+        return E.AtMostTimes(tuple(self.limit.activities),
+                             self.limit.at_most_times)
 
 
 def clip(text: Any, limit: int = MAX_LABEL) -> str:
@@ -453,6 +531,21 @@ class _Server:
         config, _revision = self.config(project)
         ready = analysis.analysed(project, config)
         return ready.log, ready, config, None
+
+    def stated(self, handle: str, config: Dict[str, Any]) -> Dict[str, Any]:
+        """``config`` with the target and the dependencies of the project as
+        they are now. They are statements about the process and change no
+        result, so an earlier result can be used with them, unless the
+        project now renames, filters or times it otherwise."""
+        if not handle.startswith("r-"):
+            return config
+        try:
+            now = self.store.project(self.store.result(handle).project_id)
+        except NotFound:
+            return config
+        ours = {k: now.doc.config.get(k) for k in ("target", "dependencies")}
+        return ({**config, **ours} if {**now.doc.config, **ours}
+                == {**config, **ours} else config)
 
     def performers(self, log: Any, config: Dict[str, Any]) -> Any:
         from .analysis import Performers
@@ -1287,6 +1380,45 @@ def _analysis_tools(app: MCPServer, srv: _Server) -> None:
         return srv.run(ctx, "compare_cohorts", [
             _state(srv, source), a.model_dump(),
             b.model_dump() if b else None, within], work)
+
+    @app.tool(annotations=_READ_ONLY)
+    @expected_errors
+    def estimate_change(
+        ctx: Context,
+        source: SourceArg,
+        changes: Annotated[List[StatedChange], Field(
+            min_length=1, max_length=10, description=(
+                "What changes. Several are computed together, which is not "
+                "the sum of each alone. Hours are on the project's clock."))],
+    ) -> A.EstimateAnswer:
+        """What a change stated by the user would do to the cases observed.
+
+        Counts the cases that go from late to on time, gain less or gain
+        nothing, and the time saved at the steps and at the end. The deadline
+        and what each step waits for are the settings target and
+        dependencies of the project. Without confirmed dependencies the
+        answer is a range. For examples and proposals, give the result of
+        synthesize_scenarios as source.
+        """
+        def work() -> A.EstimateAnswer:
+            from . import analysis
+            log, ready, config, model = srv.source(source)
+            for change in changes:
+                for activity in change.activities():
+                    _known_activity(log, activity)
+            J.step("applying the change to each case")
+            try:
+                return analysis.estimate(
+                    source, log, ready, srv.stated(source, config), model,
+                    [c.of_library() for c in changes], clip)
+            except ValueError as exc:
+                raise ToolError(clip(exc, 400)) from None
+        config = (dict(srv.store.result(source).settings)
+                  if source.startswith("r-") else {})
+        said = srv.stated(source, config)
+        return srv.run(ctx, "estimate_change", [
+            _state(srv, source), said.get("target"), said.get("dependencies"),
+            [c.model_dump() for c in changes]], work)
 
 
 def _state(srv: _Server, handle: str) -> Any:

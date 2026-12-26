@@ -369,6 +369,209 @@ def cohorts(source: str, log: Any, ready: Any, config: Mapping[str, Any],
         reading=reading)
 
 
+# -- what a change would do -------------------------------------------------
+
+_KEPT = ("Each later step keeps the delay it had after the last thing it "
+         "waited for.")
+
+
+def _hours(value: float) -> str:
+    return f"{value / 3600:g} h"
+
+
+def said_change(change: Any) -> str:
+    from ..algo import estimate as E
+    if isinstance(change, E.CapWait):
+        return (f"the wait between {change.source} and {change.target}, when "
+                f"one comes right after the other, cut to "
+                f"{_hours(change.seconds)}")
+    if isinstance(change, E.Faster):
+        less = (f"{change.share:.0%}" if change.share
+                else _hours(change.seconds))
+        return f"{change.activity} takes {less} less"
+    names = ", ".join(change.activities)
+    if not change.times:
+        return f"{names} removed"
+    return f"{names} at most {change.times} time(s) in a case"
+
+
+def estimate(source: str, log: Any, ready: Any, config: Mapping[str, Any],
+             model: Optional[ModelData], changes: Any,
+             clip: Any) -> A.EstimateAnswer:
+    from ..algo import estimate as E
+    target = config["target"] or {}
+    hours, final = target.get("hours"), target.get("final_activities") or []
+    deps = E.Dependencies.from_dict(config["dependencies"])
+    got = E.estimate_change(
+        log, changes, dependencies=deps,
+        target_s=None if hours is None else 3600.0 * hours,
+        final_activities=final, calendar=ready.calendar,
+        starts_when_recorded=bool(target.get("starts_when_recorded")),
+        cost_columns=list(ready.cost_columns) or None)
+    tree = getattr(model.mined, "tree", None) if model else None
+    proposed = E.propose_dependencies(tree) if tree is not None else {}
+    removes = any(isinstance(c, E.AtMostTimes) for c in changes)
+
+    def examples() -> List[Optional[A.EstimateExample]]:
+        if model is None or model.clustering is None:
+            return [None, None]
+        from ..algo.cost import scenario_cases
+        groups = scenario_cases(model.ucm, model.clustering)
+        out: List[Optional[A.EstimateExample]] = []
+        # Without a target, a gain is a gain.
+        first = ([E.BECOMES_ON_TIME] if E.BECOMES_ON_TIME in got.outcomes
+                 else [E.GAINS, E.STILL_LATE, E.WAS_ON_TIME])
+        for wanted in (first, [E.NO_GAIN]):
+            so = got.cases[got.cases["outcome"].isin(wanted)]
+            # One that the change reaches says more than one it does not.
+            if wanted == [E.NO_GAIN] and (so["saved_s"] > 0).any():
+                so = so[so["saved_s"] > 0]
+            best = max(((len(so.index.intersection(ids)), name)
+                        for name, ids in groups.items()),
+                       key=lambda x: x[0], default=(0, ""))
+            if not best[0]:
+                out.append(None)
+                continue
+            n, name = best
+            rows = so.loc[so.index.intersection(groups[name])]
+            held = rows.dropna(subset=["step"]).groupby(
+                ["step", "held_by"]).size()
+            step, by = held.idxmax() if len(held) else ("", "")
+            out.append(A.EstimateExample(
+                scenario=clip(name), cases_in_scenario=len(groups[name]),
+                cases_so=n, step=clip(step), waits_for=clip(by),
+                median_saved_at_the_steps_seconds=seconds(
+                    rows["saved_s"].median()),
+                median_saved_at_the_end_seconds=seconds(
+                    rows["gain_least_s"].median())))
+        return out
+    gains, does_not = examples()
+    ranged = E.BOUNDED in got.outcomes
+    assumptions = [
+        "Nothing else changes: no queue forms or empties elsewhere, no one "
+        "is busier, and no quality is lost.", _KEPT,
+        (f"A case is finished when it ends with one of: "
+         f"{', '.join(map(clip, final))}. Of steps that end together at the "
+         "last, one is enough." if final else
+         "Every case counts as finished, whatever it ends with. Set "
+         "final_activities in target if some are still open.")]
+    if deps.confirmed_by:
+        assumptions.append(f"What the steps wait for was confirmed by "
+                           f"{clip(deps.confirmed_by)}, not by the log.")
+    if removes:
+        assumptions.append("A step removed was not needed: what it checked or "
+                           "corrected does not have to be done elsewhere.")
+    if got.saved_assumed:
+        assumptions.append(
+            f"In {got.saved_assumed} cases, what a removed step waited for is "
+            "not known: the time saved at the steps counts its wait from the "
+            "event before it.")
+    if not got.interval:
+        assumptions.append("The log has no start times: a wait here includes "
+                           "the work of the step that follows.")
+    reading = (
+        "Arithmetic on past cases, not a forecast. Give both totals: what is "
+        "saved at the steps is not what cases gain at the end. ")
+    names = ", ".join(clip(a) for a, _ in got.no_start[:MAX_VALUES])
+    if not got.evaluated:
+        reading = ("No case could be evaluated: this says nothing for or "
+                   "against the change. Tell the user why, from "
+                   "cases_not_evaluated. ")
+    elif ranged and got.unconfirmed:
+        reading += (
+            "Some or all cases have a range only. State both ends, then ask "
+            "the user what the activities of to_confirm wait for, propose "
+            "the model's reading if there is one, record the answer with "
+            "update_settings (dependencies, with who confirmed it) and "
+            "estimate again.")
+    elif ranged and not got.no_start and not got.contradicted \
+            and got.start_unknown:
+        reading += "Some or all cases have a range only: state both ends. "
+    elif ranged:
+        reading += ("Some or all cases have a range only: state both ends. "
+                    "No statement is missing; the log itself does not settle "
+                    "these cases.")
+    else:
+        reading += ("Give one example that gains and one that does not, if "
+                    "there are.")
+    if names:
+        reading += (f" The log lacks some starts of {names}, so nothing can "
+                    "be checked there and those cases have a range.")
+    if got.start_unknown and hours is not None:
+        reading += (
+            f" In {got.start_unknown} cases the first event has no start time: "
+            "they began before what is recorded, so none is counted as surely "
+            f"on time, and {got.maybe_late} more may have been late. If the "
+            "user says that a case begins when its first event is recorded, "
+            "set starts_when_recorded in target.")
+    if got.circular:
+        steps = ", ".join(clip(a) for a in got.circular[0][0])
+        reading += (
+            f" In {got.outcomes[E.CIRCULAR]} cases, steps at the same instant "
+            f"are each said to wait for another ({steps}), and the log does "
+            "not tell their order: ask the user which comes first.")
+    if got.over_cap:
+        reading += (
+            f" In {got.over_cap} cases a capped wait is, or may be, longer "
+            "than the cap in the end, because the step before it moves and "
+            "the one after is held by something else: say so.")
+    if E.ENDPOINT_REMOVED in got.outcomes:
+        reading += (" Cases that the change leaves without a final activity "
+                    "are not evaluated: ask the user what would then end the "
+                    "case, and set final_activities in target.")
+    priced = bool(removes and ready.cost_columns and got.removed)
+    if priced and got.unpriced:
+        reading += (f" {got.unpriced} of the {got.removed} executions removed "
+                    "have no recorded cost, so no saving is given"
+                    + ("." if got.cost_recorded is None else
+                       f"; the others cost {money(got.cost_recorded)}."))
+    if got.contradicted:
+        reading += (" In the cases of not_as_stated the log shows the step "
+                    "starting before what it is said to wait for: tell the "
+                    "user, since the statement may need an exception.")
+    return A.EstimateAnswer(
+        source=source, kind=("not_evaluated" if not got.evaluated else
+                             "bounds" if ranged else "estimate"),
+        changes=[clip(said_change(c), 400) for c in changes],
+        dependencies_confirmed_by=clip(deps.confirmed_by),
+        cases_evaluated=got.evaluated,
+        cases_not_evaluated={k: got.outcomes[k] for k in E.NOT_EVALUATED
+                             if k in got.outcomes},
+        cases_the_change_does_not_touch=got.untouched,
+        outcomes={k: v for k, v in got.outcomes.items()
+                  if k not in E.NOT_EVALUATED},
+        target_hours=hours,
+        late_before=got.late_before if got.evaluated else None,
+        cases_without_a_start=got.start_unknown,
+        cases_over_a_cap=got.over_cap,
+        late_to_on_time=(A.Range(least=got.becomes_on_time[0],
+                                 most=got.becomes_on_time[1])
+                         if got.becomes_on_time and got.evaluated else None),
+        saved_at_the_steps_seconds=(round(got.saved_s, 3) if got.evaluated
+                                    else None),
+        saved_at_the_end_seconds=(
+            A.Range(least=seconds(got.gain_s[0]), most=seconds(got.gain_s[1]))
+            if got.evaluated else None),
+        median_duration_before_seconds=seconds(got.median_before_s),
+        median_duration_after_seconds=A.Range(
+            least=seconds(got.median_after_s[0]),
+            most=seconds(got.median_after_s[1])),
+        what_holds_cases=[A.HeldCases(step=clip(s), waits_for=clip(w), cases=n)
+                          for s, w, n in got.held[:MAX_VALUES]],
+        to_confirm=[A.ToConfirm(
+            activity=clip(a), cases=n,
+            proposed=[clip(p) for p in proposed.get(a, ())[:MAX_VALUES]])
+            for a, n in got.unconfirmed[:MAX_ACTIVITIES]],
+        not_as_stated=[A.NotAsStated(activity=clip(a), began_before=clip(b),
+                                     cases=n)
+                       for a, b, n in got.contradicted[:MAX_VALUES]],
+        example_that_gains=gains, example_that_does_not=does_not,
+        executions_removed=got.removed,
+        cost_saved=money(got.cost_saved) if priced else None,
+        currency=config["currency"] or "", clock=clock_of(config),
+        assumptions=assumptions, reading=reading)
+
+
 # -- costs and repetitions of two scenarios ---------------------------------
 
 def observed(result: Result, a: str, b: str, clip: Any) -> Dict[str, Any]:

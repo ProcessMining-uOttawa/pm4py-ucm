@@ -1421,6 +1421,7 @@ pm4py_ucm/
 ├── algo/
 │   ├── hotspots.py                        # where time, cost, rework and volume concentrate
 │   ├── waiting.py                         # which reasons for a wait the log supports
+│   ├── estimate.py                        # what a stated change would do to the cases observed
 │   ├── cohorts.py                         # two groups of cases compared, also within an attribute's values
 │   ├── scenario_evidence.py               # two scenarios compared: cases, durations, steps
 │   ├── scenario_picture.py                # the same comparison, as one SVG page

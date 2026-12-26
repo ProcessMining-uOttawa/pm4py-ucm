@@ -27,6 +27,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `pm4py_ucm.algo.cohorts` compares two groups of cases, also within each value
   of an attribute, and counts the repetitions observed in the log. The web app
   does not show these yet.
+- **What a change would do to the cases observed** (#164, stage 3):
+  `pm4py_ucm.algo.estimate` caps a wait, makes an activity faster, or removes
+  or limits activities, one or several together. It counts the cases that go
+  from late to on time, gain less or gain nothing, and gives the time saved at
+  the steps and at the end apart. The gain is estimated only where someone
+  confirmed what the later steps wait for; elsewhere it is a range. A case
+  whose first event has no start time is never counted as surely on time,
+  unless the target says that cases begin when they are recorded. The MCP
+  server has it as `estimate_change`. A project has two new settings for it,
+  `target` and `dependencies`. The web app keeps them in the project and does
+  not show them yet.
 - **Two scenarios compared, on one page** (#164, stage 1.5). A self-contained
   BPMN-style SVG for someone who has no modelling tool: cases, medians, where the
   two differ, the maps with the differences marked by colour, line and words,

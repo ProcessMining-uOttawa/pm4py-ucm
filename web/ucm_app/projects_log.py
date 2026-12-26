@@ -15,6 +15,7 @@ import hashlib
 
 import streamlit as st
 
+from sessions.registry import CARRIED as _CARRIED
 from ucm_app.constants import _CSV_AUTOPICK
 from ucm_app.constants import _TABLE_KINDS
 from ucm_app.hosting import _CACHE_TTL
@@ -29,6 +30,14 @@ from ucm_app.logio import _zip_table_member
 _WINDOW_WORK = ("_cm_", "_cal_", "_auth_")
 _WINDOW_KEEP = ("_cm_gen", "_cal_gen", "_auth_gen", "_cm_requested",
                 "_cal_requested", "_auth_requested")
+
+
+def _forget_the_log_before(state) -> None:
+    """Drop the filters of the log before, and what someone stated about its
+    process, which no control of the app shows (a pending project restores
+    its own)."""
+    for key in ("flt_committed", "_filter_log_fh", *_CARRIED):
+        state.pop(key, None)
 
 
 def _forget_window_work(state) -> None:
@@ -134,8 +143,7 @@ def _accept_log_bytes(name: str, payload: bytes) -> None:
     # old log's filters now, after the protected-settings cleanup above.
     # A pending project's restore installs its own filters afterwards.
     if new_hash != st.session_state.get("log_hash"):
-        st.session_state.pop("flt_committed", None)
-        st.session_state.pop("_filter_log_fh", None)
+        _forget_the_log_before(st.session_state)
     st.session_state["log_bytes"] = payload
     st.session_state["log_name"] = name
     st.session_state["log_hash"] = new_hash

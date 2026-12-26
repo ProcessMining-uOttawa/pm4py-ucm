@@ -64,6 +64,7 @@ example:
 | `find_hotspots` | Where waiting, work, cost, repetitions, volume and hand-over delays concentrate, one ranking for each |
 | `explain_waiting` | For one wait: which usual reasons the log supports, which it does not, and what is left to ask |
 | `compare_cohorts` | Two groups of cases (a scenario, an attribute's value, the cases that perform or repeat an activity), overall and within each value of another attribute |
+| `estimate_change` | What a change you state would do to the cases: a wait capped, an activity faster, removed or done fewer times. Cases that become on time, gain less or nothing, and the time saved. A range until you confirm what the steps wait for |
 | `export_files` | A new folder with `manifest.json` and what was asked for: `.jucm` (the default), BPMN 2.0, SVG, PNG, the Python script or the notebook. The pictures need Graphviz |
 | `get_result`, `cancel_job` | Collects or stops slow work |
 
@@ -260,7 +261,7 @@ built; the others are design.
 | `get_result`, `cancel_job` | Collects or stops slow work (§8) | first release |
 | `suggest_split`, `mine_family` | Attributes worth splitting on; a model per value, with the HTML report | later |
 | `compare_cohorts` | Whether a gap between two groups of cases, such as two scenarios or the cases with and without a loop, persists within each value of an attribute (below) | first release |
-| `estimate_change` | For one stated change: the cases that would finish on time, those that gain less or nothing, and the time or cost saved, with its assumptions | improve |
+| `estimate_change` | For one stated change: the cases that would finish on time, those that gain less or nothing, and the time or cost saved, with its assumptions | improve (built) |
 | `compare_periods` | The same figures before and after a date, or against a target | improve |
 | `check_redesign` | Whether a changed model still allows the scenarios its owner requires, and allows none of those they forbid | improve |
 | `screen_automation` | Activities with the traits that make automation worth studying, and those that speak against it | improve |
@@ -406,7 +407,7 @@ others come from a throwaway script. The rest have no worked answer.
 | 3 | Where does the money go? | ● *Approve Claim*, 24 % of the recorded cost | `find_hotspots`, with costs |
 | 4 | Who is overloaded, and when? | A role's open work by week, beside what arrives | `analyse_workload` |
 | 5 | Should this rework loop go? | ● 31 % of the cases take it, yet their median duration is that of the others (15.8 and 15.9 days). Removing it may save effort; the log does not suggest shorter claims | `compare_cohorts` |
-| 6 | What if that wait never exceeded two days? | ● The median of the funded claims goes from 15.1 to about 4.0 days *at best*: it assumes that every later step needed this one and would move up with it, which nobody has confirmed. It is not 11 days saved on each claim | `estimate_change` |
+| 6 | What if that wait never exceeded two days? | ● The median of the funded claims goes from 15.1 to between 4.0 and 15.1 days. It is 4.0 only if every later step needed this one and would move up with it, which nobody has confirmed. It is not 11 days saved on each claim | `estimate_change` |
 | 7 | What could be automated? | ● *Verify Claim* is frequent, short (about 30 seconds) and never repeated: a candidate by its traits, with almost nothing to gain in time | `screen_automation` |
 | 8 | Do complex cases need a route of their own? | ● Approval takes about two hours at each complexity level, and costs 72 a claim at the high one against 50 at the low one | `compare_cohorts`, with costs |
 | 9 | Can these two approvals be merged? | ● One person already does both in 19 % of the funded claims: a saving, or a breach of the separation of duties, which the log cannot tell | The authorisation check of the library, extended to *not the same person* |
@@ -498,8 +499,9 @@ another project.
   steps a step waits for, and any date before which it cannot happen; this is
   kept in the project, with who confirmed it. The model may *propose* these,
   since it shows what runs in parallel, but does not confirm them.
-- **Without that confirmation, bounds and no estimate.** The gain at the end is
-  then between nothing and the time saved at the step.
+- **Without that confirmation, bounds and no estimate.** Each case is scheduled
+  twice, as late and as early as what is missing allows. Whatever is confirmed
+  later must give an answer within that range.
 - **Together, not added.** Two changes can bring more than the sum of each
   alone, since each may be held back by the other. They are computed together.
 - **An example that gains, and one that does not**, by scenario. The assistant is
@@ -516,6 +518,64 @@ Verification ends on day 6. Authorization ends on day 4 for 40 claims, on day
 | Authorization two days faster | 200 | 70 | 0 | 65 |
 | Both | 400 | 200 | 65 | 0 |
 | Any of them, when nothing is released before day 9 | 200 or 400 | 0 | 0 | 100 |
+
+As built (`pm4py_ucm.algo.estimate`):
+
+- A step keeps the delay it had after the last thing it waited for. A step
+  said to wait for nothing in the process stays where it is.
+- The target and the dependencies are two settings of the project, `target`
+  and `dependencies`. A result computed before they were given can be used with
+  them, as long as the other settings of the project are the same. The web app
+  keeps them and does not show them yet.
+- `confirmed_by` is a role, as the user gives it. Left empty, the dependencies
+  are proposals and the answer stays a range. The server cannot tell whether
+  the assistant asked: its instructions say that it must.
+- The statement is checked against each case, on the wall clock even when
+  durations are in working time: two steps that overlap after closing hours do
+  overlap. Where a step began before what it is said to wait for had ended,
+  that case has a range, and the answer names the two steps. So does a case
+  where the step needed comes only later, unless it serves a next round of a
+  loop. One that the case never performs is ignored.
+- A step that nothing is known of may have waited for any step begun before it,
+  or for a date. Its earliest schedule takes the best of these, its latest one
+  does not move. No step moves before the start of its case. In the worked case
+  this gives 0 to 105 days for the faster verification, and only *Fund* to ask
+  about: an authorization of eight days began with its case, so nothing makes
+  that case end sooner.
+- A later step without a start time, or with one after its end, gives a range
+  too: no statement can be checked there. The case is not left out, since logs
+  that record some steps as moments would then have nothing to evaluate.
+- When the *first* event of a case has no start time, the case began at an
+  unknown time. What it gains at the end is still known, but its duration is at
+  least the recorded one, so it is never counted as surely on time; removing
+  that event cannot be evaluated. If the target means "from the first record",
+  the user says so (`starts_when_recorded`). A log without any start time is
+  read that way. A later step without a start is taken to have begun within its
+  case. Durations that only describe the log, here and in the other tools, stay
+  those recorded.
+- Steps at one instant are put in the order that their statements allow. When
+  each needs another, or several could come first, the order is unknown. If it
+  matters to the change, the case is counted apart (*circular*).
+- A case is finished when one of its last steps is among `final_activities`; of
+  several that end together, any will do. A case that the change leaves without
+  such an end is counted apart (*endpoint_removed*): what would then end it is
+  for the user to say.
+- When no case can be evaluated, the answer is *not_evaluated*, with empty
+  figures rather than zeros.
+- The time saved at a removed step whose own wait is not known counts that wait
+  from the event before it. The answer says for how many cases.
+- The cost saved is the recorded cost of the executions removed. When one of
+  them has none, no total is given; the answer says how many, and what the
+  others cost. A row with several cost columns counts as priced from the first
+  one filled. A faster activity is not priced again.
+- A capped wait is a cut of the wait *observed*: what it has beyond the cap. It
+  is not a limit on the new schedule, where the wait can be longer if the first
+  step moves and something else holds the second. The answer counts the cases
+  where that happens, or may.
+- A capped wait looks at the event just before. When two events end together,
+  that is the order of the rows.
+- Without start times, a wait includes the work of the next step, and an
+  activity cannot be made faster.
 
 **`check_redesign`.** An estimate says what a change could bring; this says what
 it must not break. A mined scenario shows that something happened. Whether it
@@ -903,6 +963,14 @@ Stage 2, on the same log, through the SDK's client (2026-12-25):
 | Does the exported script give the same comparison? | Yes: 523 and 1,157 cases, and B minus A of 69,623.943 s |
 | Does a saved comparison reopen in the web app? | Yes, on a small log: the same pair, cases and costs once the scenarios are synthesized (`tests/test_parity.py`) |
 
+**`estimate_change`** (2026-12-25). It gives the table of §5, and a range for
+each row when the dependencies are not confirmed. On the claims sample, with
+the wait of question 1 capped at two days, 2,911 of the 5,600 claims change.
+The median of the 3,604 funded claims goes from 15.15 to 3.95 days if each
+later step waits for the one before it, the same figure as by subtracting the
+excess wait from each claim. Without that, the answer is between 3.95 and
+15.15 days. An answer takes about 3 seconds. No user or assistant has tried it.
+
 Not checked: other platforms, how each assistant handles long calls or
 resources, the `.mcpb` bundle, and very large logs.
 
@@ -920,6 +988,8 @@ resources, the `.mcpb` bundle, and very large logs.
     minus A 10,800 seconds, and the sign flips when the pair is reversed;
   - a noisy, filtered log whose counts add up, and a log with a single
     scenario, where no pair is invented.
+  - the hundred claims of §5 for `estimate_change`, and 200 random schedules
+    whose estimate is the schedule computed again with the change.
 - **The comparison picture** (stage 1.5). Reversing A and B swaps the marks
   and the sign, and nothing else. Its figures are those of the manifest, and
   drawing it does not mine again. A log with a loop and a real activity called
@@ -960,7 +1030,7 @@ resources, the `.mcpb` bundle, and very large logs.
 | **1. Demonstration** (built, reviewed by Codex; scenarios 3 and 1 were run in jUCMNav by the maintainer, on the flat export and on the decomposed one) | Open the claims log, synthesize scenarios, compare two, export the `.jucm`. Moves only the project schema and the XES reader. Includes the option to leave case IDs out, result IDs, folder limits, and the `print` and error handling | An SDK client does it with the installed wheel, and a reviewer inspects both scenarios in jUCMNav |
 | **1.5. A picture to share** (built; trial to do) | The comparison picture and `list_scenarios` (§5). Then the trial below | Given only the picture, a process owner who does not know UCM can say which scenario is slower and by how much, where the two differ, which cases are left out, and that the longer duration is not explained by the picture |
 | **2. First release** (built; in no release yet, and tried by no assistant's user), in this order | (a) Project open and save, Python export. (b) `find_hotspots`, with costs and hand-overs where the log has them, then `explain_waiting`. (c) The comparison within fixed groups, and repetition observed in the log. (d) Settings, filters, tables, model, coverage, BPMN 2.0 export, slow work, privacy options, resources, prompts, README section | A comparison made by an assistant reopens in the web app and reruns as a script with the same figures. Asked where the time goes, an assistant names the largest wait of a log whose answer is known, and does not give a cause that the log does not support |
-| **3. Improve**, one at a time | `estimate_change` with a target, `check_redesign`, `compare_periods`, `screen_automation`, `analyse_workload`. This order unless the trial says otherwise | On logs made with a known problem and a known change, each finds them; and on logs without, it finds nothing. `estimate_change` gives the table of §5, and only bounds when the dependencies are not confirmed. `check_redesign` finds a required scenario that a change removed and a forbidden one that it made possible, and a process owner agrees with its report |
+| **3. Improve**, one at a time (`estimate_change` is built) | `estimate_change` with a target, `check_redesign`, `compare_periods`, `screen_automation`, `analyse_workload`. This order unless the trial says otherwise | On logs made with a known problem and a known change, each finds them; and on logs without, it finds nothing. `estimate_change` gives the table of §5, and only bounds when the dependencies are not confirmed. `check_redesign` finds a required scenario that a change removed and a forbidden one that it made possible, and a process owner agrees with its report |
 | **4. Later features**, one at a time | Families, dashboards, hand-over in detail, the check of *not the same person*. Each moves the computation it needs | Its known-answer and parity tests pass |
 | **5. Easier access** | `.mcpb` bundle, tried by people who do not program. Perhaps the interactive model inside the conversation, through the MCP Apps extension | A user without Python installs it and analyses the sample |
 
@@ -1072,8 +1142,37 @@ findings on stage 2 were reproduced and fixed:
 | A rare-value group shown as *Other* could not be selected again when the log has a value of that name: the smaller group was taken without a word | The group of the rare values gets a name that the log does not have. A frequent value called "Other" is also no longer merged with the rare ones |
 | The calendar and the batches were still judged on every wait, so one case that comes back three times decided for thirty | Judged on the first wait of each case. The share over every wait is told beside it. When cases wait only on coming back, nothing is judged |
 
+Its eight findings on `estimate_change` were reproduced and fixed too
+(`tests/test_estimate.py`). A random test now confirms statements one step at a
+time, over loops, overlaps, ties, removals and missing starts, and checks that
+each answer stays within the one before it.
+
+| Finding | Decision |
+|---|---|
+| The upper bound could leave out the confirmed answer, after two steps removed | Changed: the earliest and latest schedules, instead of its ceiling. The range is narrower and still holds every confirmed answer |
+| A step needed and still running was taken as absent | Fixed, for every execution and not only the first |
+| Working time hid an overlap | Fixed: order is read on the wall clock |
+| A missing or wrong start gave a definite answer | Changed: a range, where its patch leaves the case out |
+| Removing the final step counted as a success | Fixed. A final step repeated less often still ends the case |
+| A removed execution without a price counted as zero | Fixed, with the number missing and the cost of the others |
+| Two case ids alike as text were one case | Refused, as in the comparison of groups |
+| No case evaluated looked like an estimate of zero | A separate kind of answer |
+
+Four of its suggestions add something, and are not decided: estimate within a
+group of cases already compared; put two proposals and their combination side
+by side on the same cases; say which unconfirmed dependency could change the
+choice; and give a page to share with one scenario that gains and one that does
+not.
+
 ### Recheck of 2026-12-26
 
 | Finding | Decision |
 |---|---|
 | A value too long to show is shortened, and the short form can be another value of the log: selecting it took the other cases without a word | `compare_cohorts` gives each value a `value_ref`, and `describe_log` gives one where it shortens. It stands for those very cases, so other filters make it invalid instead of changing what it means. A shown value still selects its cases when only one value can be meant, and is refused when two can |
+| The first event of a case had no start time, and the case was still said to become on time for sure | Never for sure, unless the user says that cases begin when they are recorded. Its proposal, with a setting to keep the other reading |
+| Steps at one instant that need each other: the order of the rows decided, and a statement more could widen the range | Ordered as the statements allow; else the case is counted apart when the order matters |
+| A capped wait can be longer than the cap once other steps move | Said to be a cut of the observed wait, with the number of cases that end above the cap |
+
+It also suggests to report every contradiction between the statements and the
+log, even one that changes nothing in the estimate. Not done: today the answer
+only names those that matter to the change asked about.

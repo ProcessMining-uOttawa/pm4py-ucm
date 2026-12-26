@@ -43,6 +43,8 @@ FULL_VALUES = {
     "business_calendar": {"week": {"0": [["09:00", "12:00"], ["13:00", "17:00"]], "5": [["10:00", "14:00"]]}, "holidays": [["2024-12-25", "2024-12-26", "Christmas"]], "timezone": "Europe/Paris"},
     "clock": "working",
     "permissions": {"rows": [["Pay", "role", "Clerk"], ["Pay", "resource", "ann"]]},
+    "target": {"hours": 120.0, "final_activities": ["Pay"]},
+    "dependencies": {"confirmed_by": "process owner", "rows": [["Pay", ["Check"], None]]},
     "resource_attribute": "org:resource",
     "overlay_nodes": ["frequency", "sojourn_median_time"],
     "overlay_edges": ["percentage", "frequency"],

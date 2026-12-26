@@ -126,6 +126,46 @@
    "project"
   ]
  },
+ "estimate_change": {
+  "answer": [
+   "assumptions",
+   "cases_evaluated",
+   "cases_not_evaluated",
+   "cases_over_a_cap",
+   "cases_the_change_does_not_touch",
+   "cases_without_a_start",
+   "changes",
+   "clock",
+   "cost_saved",
+   "currency",
+   "dependencies_confirmed_by",
+   "example_that_does_not",
+   "example_that_gains",
+   "executions_removed",
+   "kind",
+   "late_before",
+   "late_to_on_time",
+   "median_duration_after_seconds",
+   "median_duration_before_seconds",
+   "not_as_stated",
+   "outcomes",
+   "reading",
+   "saved_at_the_end_seconds",
+   "saved_at_the_steps_seconds",
+   "source",
+   "target_hours",
+   "to_confirm",
+   "what_holds_cases"
+  ],
+  "arguments": [
+   "changes",
+   "source"
+  ],
+  "required": [
+   "changes",
+   "source"
+  ]
+ },
  "explain_waiting": {
   "answer": [
    "cases",

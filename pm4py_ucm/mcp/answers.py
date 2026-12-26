@@ -463,6 +463,99 @@ class CohortsAnswer(BaseModel):
     reading: str
 
 
+class Range(BaseModel):
+    """Least and most. The two are equal when every case is estimated."""
+
+    least: Optional[float]
+    most: Optional[float]
+
+
+class HeldCases(BaseModel):
+    """Cases where something else takes back part of the time saved."""
+
+    step: str
+    waits_for: str
+    cases: int
+
+
+class ToConfirm(BaseModel):
+    activity: str
+    cases: int
+    proposed: List[str] = Field(description=(
+        "What comes just before it in the model: a proposal to put to the "
+        "user, not a fact. Empty without a model."))
+
+
+class NotAsStated(BaseModel):
+    activity: str
+    began_before: str = Field(description=(
+        "What it is said to wait for, and began before the end of."))
+    cases: int
+
+
+class EstimateExample(BaseModel):
+    """The scenario where this happens to the most cases."""
+
+    scenario: str
+    cases_in_scenario: int
+    cases_so: int = Field(description="Of them, those it happens to.")
+    median_saved_at_the_steps_seconds: Optional[float]
+    median_saved_at_the_end_seconds: Optional[float]
+    step: str = Field(description="What takes back the rest, if anything.")
+    waits_for: str
+
+
+class EstimateAnswer(BaseModel):
+    source: str
+    kind: Literal["estimate", "bounds", "not_evaluated"] = Field(description=(
+        "bounds: for some cases or all, what the later steps wait for is not "
+        "known, and only a range is. Do not present its best end as the "
+        "result. not_evaluated: no case could be, so there is no result."))
+    changes: List[str]
+    dependencies_confirmed_by: str
+    cases_evaluated: int
+    cases_not_evaluated: Dict[str, int] = Field(description=(
+        "unfinished; unreadable: a time that is needed is missing; "
+        "endpoint_removed: the change removes the step that ends the case; "
+        "circular: steps at the same instant are each said to wait for "
+        "another of them. "
+        "They are neither successes nor failures: say how many."))
+    cases_the_change_does_not_touch: int
+    outcomes: Dict[str, int] = Field(description=(
+        "The cases evaluated, each counted once. bounded: only a range is "
+        "known."))
+    target_hours: Optional[float]
+    late_before: Optional[int]
+    cases_without_a_start: int = Field(description=(
+        "Of the cases evaluated: the first event has no start time, so they "
+        "lasted at least what is recorded. None is counted as surely on "
+        "time."))
+    late_to_on_time: Optional[Range] = Field(description="Cases.")
+    saved_at_the_steps_seconds: Optional[float] = Field(description=(
+        "Over the cases evaluated. Not what the cases gain."))
+    saved_at_the_end_seconds: Optional[Range] = Field(description=(
+        "Over the cases evaluated: what they finish earlier."))
+    median_duration_before_seconds: Optional[float]
+    median_duration_after_seconds: Range
+    what_holds_cases: List[HeldCases]
+    cases_over_a_cap: int = Field(description=(
+        "A cap cuts what the observed wait has beyond it. In these cases the "
+        "wait is, or may be, longer than the cap once the other steps have "
+        "moved."))
+    to_confirm: List[ToConfirm]
+    not_as_stated: List[NotAsStated]
+    example_that_gains: Optional[EstimateExample]
+    example_that_does_not: Optional[EstimateExample]
+    executions_removed: int
+    cost_saved: Optional[float] = Field(description=(
+        "Recorded cost of the executions removed; empty when none is, "
+        "without costs, or when one of them has no recorded cost."))
+    currency: str
+    clock: str
+    assumptions: List[str]
+    reading: str
+
+
 class JobAnswer(BaseModel):
     job: str
     tool: str

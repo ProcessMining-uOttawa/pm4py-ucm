@@ -15,7 +15,8 @@ from typing import (
     Annotated, Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple,
     Union)
 
-from pydantic import BaseModel, ConfigDict, Field, create_model
+from pydantic import (
+    BaseModel, ConfigDict, Field, create_model, model_validator)
 
 from ..project import costing
 from ..project.registry import (
@@ -152,6 +153,49 @@ class Calendar(_Strict):
                           "default.")
 
 
+class Target(_Strict):
+    """What a case should reach. Give one of the two, or both."""
+
+    hours: Optional[float] = Field(None, gt=0, description=(
+        "The longest a case should last, on the project's clock: with clock "
+        "working, in working hours."))
+    final_activities: List[str] = Field(default_factory=list, description=(
+        "A case is finished when it ends with one of these. The others are "
+        "then counted apart. Every case is finished by default."))
+    starts_when_recorded: bool = Field(False, description=(
+        "A case begins when its first event is recorded, even if that event "
+        "has no start time. Set it only if the user says that this is how the "
+        "target is meant: otherwise such a case may have begun earlier, and "
+        "is not said to be on time."))
+
+    @model_validator(mode="after")
+    def _something(self) -> "Target":
+        if self.hours is None and not self.final_activities:
+            raise ValueError("give hours, final_activities or both")
+        return self
+
+
+class StepNeeds(_Strict):
+    activity: str
+    waits_for: List[str] = Field(description=(
+        "The activities that must have ended before it can start. Empty when "
+        "it waits for nothing in the process."))
+    not_before_hours: Optional[float] = Field(None, ge=0, description=(
+        "Nor can it start before this long after the case began, on the "
+        "project's clock."))
+
+
+class Needs(_Strict):
+    """What steps wait for. All the steps that come after a change count; one
+    left out makes the estimate a range for the cases that perform it."""
+
+    confirmed_by: str = Field("", max_length=200, description=(
+        "The role of who confirmed it, as told by the user (such as process "
+        "owner). Leave it empty for what you only propose: nothing is "
+        "estimated from it."))
+    steps: List[StepNeeds] = Field(min_length=1)
+
+
 class Decomposition(_Strict):
     max_leaves_per_map: Union[int, Literal["auto"]] = "auto"
     min_leaves_to_decompose: Union[int, Literal["auto"]] = "auto"
@@ -166,6 +210,7 @@ class Decomposition(_Strict):
 STRUCTURED: Dict[str, Any] = {
     "filter_spec": Filters, "cost_model": Costs, "business_calendar": Calendar,
     "decomposition": Union[Literal["auto", "off"], Decomposition],
+    "target": Target, "dependencies": Needs,
 }
 
 #: Entries of ``filter_spec`` the web app makes with one click, which name the
@@ -294,6 +339,21 @@ def _show_costs(stored: Mapping[str, Any]) -> Dict[str, Any]:
                      for r in rows]}
 
 
+def _store_needs(n: Needs) -> Dict[str, Any]:
+    from ..algo.estimate import Dependencies
+    return Dependencies.from_dict({
+        "confirmed_by": n.confirmed_by,
+        "rows": [[s.activity, s.waits_for, s.not_before_hours]
+                 for s in n.steps]}).to_dict()
+
+
+def _show_needs(stored: Mapping[str, Any]) -> Dict[str, Any]:
+    return {"confirmed_by": stored.get("confirmed_by") or "", "steps": [
+        {"activity": a, "waits_for": list(needed),
+         **({} if hours is None else {"not_before_hours": hours})}
+        for a, needed, hours in stored.get("rows") or ()]}
+
+
 def _store(setting_id: str, value: Any, before: Any) -> Any:
     if isinstance(value, Filters):
         return _store_filters(value, before)
@@ -301,6 +361,10 @@ def _store(setting_id: str, value: Any, before: Any) -> Any:
         return _store_calendar(value)
     if isinstance(value, Costs):
         return _store_costs(value)
+    if isinstance(value, Needs):
+        return _store_needs(value)
+    if isinstance(value, Target):
+        return value.model_dump()
     if setting_id == "decomposition":
         if value == "auto":
             return APP_START["decomposition"]
@@ -321,6 +385,8 @@ def shown(config: Mapping[str, Any],
             v = _show_filters(v)
         elif s.id == "business_calendar" and v:
             v = _show_calendar(v)
+        elif s.id == "dependencies" and v:
+            v = _show_needs(v)
         elif s.id == "cost_model" and v:
             v = _show_costs(v)
             named = [r for r in v["rows"] if r["kind"] == "resource"]
@@ -433,6 +499,11 @@ def problems(config: Mapping[str, Any], log: Any) -> List[str]:
     repeats = spec.get("collapse_repeats")
     if repeats:
         absent(repeats[0], renamed, "collapse_repeats")
+    absent((config["target"] or {}).get("final_activities"), renamed,
+           "target")
+    for activity, needed, _hours in (config["dependencies"] or {}).get(
+            "rows") or ():
+        absent([activity, *needed], renamed, "dependencies")
     for key in ("length_range", "activity_ranks", "variant_ranks",
                 "duration_pct"):
         if spec.get(key):
@@ -491,6 +562,12 @@ def checked_stored(config: Mapping[str, Any]) -> List[str]:
                     {k: v for k, v in seen.items() if k not in CARRIED})
             elif s.id == "business_calendar":
                 BusinessCalendar.from_dict(value)
+            elif s.id == "target":
+                Target.model_validate(value)
+            elif s.id == "dependencies":
+                from ..algo.estimate import Dependencies
+                Dependencies.from_dict(value)
+                Needs.model_validate(_show_needs(value))
             elif s.id == "cost_model":
                 from ..algo.cost_model import CostModel
                 CostModel.from_dict(value)
