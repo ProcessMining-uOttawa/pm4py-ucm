@@ -162,6 +162,11 @@ class Target(_Strict):
     final_activities: List[str] = Field(default_factory=list, description=(
         "A case is finished when it ends with one of these. The others are "
         "then counted apart. Every case is finished by default."))
+    starts_when_recorded: bool = Field(False, description=(
+        "A case begins when its first event is recorded, even if that event "
+        "has no start time. Set it only if the user says that this is how the "
+        "target is meant: otherwise such a case may have begun earlier, and "
+        "is not said to be on time."))
 
     @model_validator(mode="after")
     def _something(self) -> "Target":

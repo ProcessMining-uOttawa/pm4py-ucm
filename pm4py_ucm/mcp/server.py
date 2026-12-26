@@ -123,7 +123,9 @@ class Group(BaseModel):
 
 
 class WaitCapped(BaseModel):
-    """The wait between two activities, one right after the other."""
+    """The wait between two activities, one right after the other. What the
+    observed wait has beyond at_most_hours is cut; the new wait can still be
+    longer when another change moves the first activity and not the second."""
 
     model_config = ConfigDict(extra="forbid")
 
