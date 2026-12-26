@@ -143,6 +143,48 @@ class DecisionEvidence(unittest.TestCase):
         self.assertIn("start", why.to_ask[0])
         self.assertFalse(any("none of the usual" in q for q in why.to_ask))
 
+    def test_one_case_that_comes_back_does_not_decide_the_calendar(self):
+        """Thirty short waits in opening hours; one case then waits three
+        nights. Most of the time is closed time, and is of one case."""
+        from pm4py_ucm.util.timing import BusinessCalendar, parse_week
+
+        def wait(case, at, hours):
+            return [{ID: case, "concept:name": n, "start_timestamp": T + s,
+                     END: T + s} for n, s in (
+                         ("A", at), ("B", at + pd.Timedelta(hours=hours)))]
+        h = pd.Timedelta(hours=1)
+        rows = [r for i in range(30) for r in wait(str(i), 9 * h, 1 / 6)]
+        nights = [r for d in range(3) for r in wait("0", (16 + 24 * d) * h, 16)]
+        cal = BusinessCalendar(parse_week("Mon-Sun 08:00-16:00"))
+        for extra in ([], nights):
+            why = waiting.explain_waiting(pd.DataFrame(rows + extra), "A",
+                                          "B", calendar=cal)
+            got = reason(why, "calendar")
+            self.assertEqual(got.verdict, waiting.NOT_SUPPORTED)
+            self.assertEqual("first wait of each case" in got.finding,
+                             bool(extra))
+        self.assertGreater(got.figures["share_outside_hours_all_waits"], 0.9)
+        self.assertEqual(why.total_s, 30 * 600 + 3 * 16 * 3600)
+        # Nobody waits the first time: silence, not "no wait to explain".
+        none = [r for i in range(30) for r in wait(str(i), 9 * h, 0)]
+        why = waiting.explain_waiting(pd.DataFrame(none + nights), "A", "B",
+                                      calendar=cal)
+        self.assertEqual({r.verdict for r in why.reasons}, {waiting.UNKNOWN})
+        self.assertIn("came back", why.reasons[0].finding)
+
+    def test_the_group_of_rare_values_can_be_selected_again(self):
+        for own in (5, 25):         # the log's own "Other": rare, then not
+            sites = sum(([str(i)] * 20 for i in range(8)), [])
+            sites += ["Other"] * own + ["R"] * 8 + ["S"] * 9
+            log = pairs([1] * len(sites))
+            log["case:site"] = [s for s in sites for _ in range(2)]
+            raw = cohorts.case_values(log, "site", grouped=False).astype(str)
+            shown = cohorts.case_values(log, "site").astype(str)
+            for label, n in shown.value_counts().items():
+                use = raw if label in set(raw) else shown
+                self.assertEqual((use == label).sum(), n, label)
+            self.assertEqual((shown == "Other").sum(), 25 if own == 25 else 0)
+
     def test_a_queue_that_never_changes_says_nothing(self):
         log = pairs([5 + i / 100 for i in range(40)])
         rows, _, _ = waiting._successions(log, "A", "B", ID)
