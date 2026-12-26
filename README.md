@@ -1355,19 +1355,30 @@ see [`docs/privacy.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/
 `pm4py-ucm-mcp` is a local [Model Context
 Protocol](https://modelcontextprotocol.io) server: your own assistant asks,
 the library computes. It is **experimental**: its tools and answers may still
-change. This first version opens an XES log, finds and
-lists its scenarios, compares two of them, and exports the `.jucm` or a
-BPMN-style picture of the comparison that opens in any browser:
+change.
 
 ```bash
 python -m pip install ".[mcp]"      # from a checkout: in no release yet
 pm4py-ucm-mcp --workdir C:/Users/me/process-mining
 ```
 
+You can then ask, in plain words:
+
+- *Where does the time go in this log, and why do cases wait there?*
+- *Compare the two most common scenarios, and make me a picture I can send.*
+- *Do the claims that loop take longer, at each level of complexity?*
+- *Save this as a project for the web app, with a Python script.*
+
+It opens XES, CSV, Excel and Parquet logs and the projects of the web app, and
+writes `.jucm`, BPMN 2.0, SVG, PNG, Python and notebooks. It says what the log
+supports and what it cannot tell; it recommends nothing by itself.
+
 The log stays on your machine, but what the tools answer goes to your
-assistant's model provider. Case IDs and individual resources are left out;
-file names, activity labels and roles are not. The configuration, the tools
-and the limits are in [`docs/mcp_server.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/mcp_server.md).
+assistant's model provider. Case IDs are left out, and so are the names of
+performers unless you start it with `--show-performers`; file names, activity
+labels, roles and attribute values are not. With `--protected`, performers,
+roles and attribute values become pseudonyms. The configuration, the tools and
+the limits are in [`docs/mcp_server.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/mcp_server.md).
 
 ## Module layout
 
@@ -1391,14 +1402,26 @@ pm4py_ucm/
 ├── project/                               # what an analysis is made from, shared by the web app and the server
 │   ├── schema.py                          # the project document (a log reference and settings)
 │   ├── migrate.py                         # older project files → the current version
-│   └── logs.py                            # XES logs from bytes (.xes, .xes.gz, .zip)
+│   ├── registry.py                        # every setting: its default, checks and description
+│   ├── logs.py, tables.py                 # logs from bytes: XES; CSV, Excel and Parquet
+│   ├── filters.py, costing.py             # the log analysed: filters, renaming, costs
+│   ├── compute.py                         # from a log and settings to a model or scenarios
+│   ├── bundle.py, io.py                   # reading and writing project files and bundles
+│   ├── codegen.py                         # the exported Python script and notebook
+│   └── privacy.py, dashboards.py          # pseudonymised bundles; saved dashboards
 ├── mcp/                                   # the MCP server for AI assistants (extra [mcp])
 │   ├── cli.py                             # the pm4py-ucm-mcp command and its checks
 │   ├── server.py                          # the tools
+│   ├── settings.py, logs.py               # the settings and files an assistant may name
+│   ├── analysis.py, exports.py            # from the library's figures to answers and files
+│   ├── jobs.py                            # slow work: progress, collecting, cancelling
 │   ├── answers.py                         # what each tool returns
 │   ├── store.py                           # open projects, and results that never change
 │   └── policy.py                          # the folders it may read and write
 ├── algo/
+│   ├── hotspots.py                        # where time, cost, rework and volume concentrate
+│   ├── waiting.py                         # which reasons for a wait the log supports
+│   ├── cohorts.py                         # two groups of cases compared, also within an attribute's values
 │   ├── scenario_evidence.py               # two scenarios compared: cases, durations, steps
 │   ├── scenario_picture.py                # the same comparison, as one SVG page
 │   ├── scenario_figures.py                # the hover statistics of some of the cases

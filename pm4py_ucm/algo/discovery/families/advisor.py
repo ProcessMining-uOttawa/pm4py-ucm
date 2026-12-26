@@ -130,7 +130,9 @@ def _bucket(series, attr_type: str):
     """Collapse a raw attribute series onto the bounded axis the family would
     partition on: top ``_MAX_VALUES`` + ``"Other"`` for categoricals, ``_BINS``
     quantiles for a genuinely continuous numeric (a low-cardinality numeric is
-    kept discrete). Missing stays missing."""
+    kept discrete). Missing stays missing. Where the log has a value of its
+    own called "Other", the group of the rare ones gets another name: the two
+    are not the same cases."""
     import pandas as pd
 
     if attr_type == "integer":
@@ -144,7 +146,12 @@ def _bucket(series, attr_type: str):
             return num.astype("object")
     s = series.astype("object").where(series.notna())
     top = set(s.value_counts().index[:_MAX_VALUES])
-    return s.map(lambda v: v if (pd.isna(v) or v in top) else "Other")
+    other, taken = "Other", set(s.dropna().astype(str))
+    if other in taken:
+        other = "Other (rare values)"
+        while other in taken:
+            other += "*"
+    return s.map(lambda v: v if (pd.isna(v) or v in top) else other)
 
 
 # ---------------------------------------------------------------------------

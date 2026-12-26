@@ -19,8 +19,10 @@ NOTICE = (
     "pm4py-ucm-mcp: logs are read and computed on this machine, but what the "
     "tools answer goes to your assistant's model provider. So can any file "
     "exported to the working folder, if your assistant is allowed to read "
-    "files. Case ids and org:resource values are left out; file names, "
-    "activity labels and roles are not, and can name someone.")
+    "files. Case ids and the names of individual performers are left out of "
+    "the answers (the second unless --show-performers is given); file names, "
+    "activity labels, attributes of the cases and roles are not, and can "
+    "name someone.")
 
 #: The SDK versions the server runs on, as in the ``[mcp]`` extra.
 SDK_MIN, SDK_BELOW = (2, 4), (3,)
@@ -61,6 +63,17 @@ def parser() -> argparse.ArgumentParser:
         metavar="MB",
         help="the largest log to open, once decompressed (default: "
              "%(default)s). It takes several times that in memory.")
+    p.add_argument(
+        "--show-performers", action="store_true",
+        help="let the answers name individual performers (org:resource). "
+             "Without it they read Resource 1, Resource 2; roles are always "
+             "shown.")
+    p.add_argument(
+        "--protected", action="store_true",
+        help="replace case ids, performers, roles and the attributes of "
+             "every log by pseudonyms before anything is computed. The "
+             "assistant cannot turn it off. Activity labels and file names "
+             "stay.")
     return p
 
 
@@ -72,7 +85,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     try:
         policy = Policy.create(args.workdir, args.read,
-                               args.max_log_mb * 1024 ** 2)
+                               args.max_log_mb * 1024 ** 2,
+                               show_performers=args.show_performers,
+                               protected=args.protected)
     except PolicyError as exc:
         print(f"pm4py-ucm-mcp: {exc}", file=sys.stderr)
         return 2

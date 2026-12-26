@@ -9,7 +9,6 @@ whatever happened to the project since.
 """
 from __future__ import annotations
 
-import copy
 import hashlib
 import threading
 import uuid
@@ -23,27 +22,6 @@ from ..project.schema import LogRef, ProjectDoc
 MAX_RESULTS = 20
 #: Logs kept in memory, likewise.
 MAX_PROJECTS = 5
-
-#: The settings the server computes with and their defaults: those of the
-#: web app, under the same names, so a project means the same thing in both.
-#: They are what the app *starts* with. The registry's defaults
-#: (``web/sessions/registry.py``) are what a project file means when it lacks
-#: a setting; the two differ for the decomposition, off there.
-DEFAULT_SETTINGS: Dict[str, Any] = {
-    "noise_threshold": 0.2,
-    # Maps fitted to the size of the model, as pairs: the form a project
-    # stores (the app cannot restore the word "auto").
-    "decomposition": [
-        ["balance_ratio", 0.2], ["max_leaves_per_map", "auto"],
-        ["min_leaves_to_decompose", "auto"], ["on_alternative", True],
-        ["on_loop", True], ["on_parallel", True],
-        ["on_root_sequence", True]],
-    "resource_attribute": "org:role",
-    "min_support": 0.0,
-    "scenario_strategy": "variant",
-    "scenario_group_name": "MinedScenarios",
-    "scenario_max_loop_iterations": 2,
-}
 
 
 class NotFound(KeyError):
@@ -59,30 +37,37 @@ class Project:
     doc: ProjectDoc
     log: Any                    # the event log, a DataFrame
     profile: Any                # complexity.LogProfile
-    sha256: str                 # of the file, whole (LogRef keeps a prefix)
+    sha256: str                 # of the log, whole (LogRef keeps a prefix)
     #: Which file it was opened from (a digest of its path). A copy of the
     #: same log under another name is another project, so that no answer
     #: about one names the other.
     source_key: str = ""
+    #: The file itself, to put it in a bundle.
+    file: Any = None
+    #: Digest of the file on disk: another than ``sha256`` when the log is a
+    #: table inside a zip.
+    file_sha256: str = ""
+    #: What the raw table looked like (``data_quality.TableProfile``).
+    table: Any = None
     revision: int = 1
 
-    def update(self, changes: Mapping[str, Any]) -> bool:
-        """Change settings; a new revision if any value differs."""
-        unknown = set(changes) - set(DEFAULT_SETTINGS)
-        if unknown:
-            raise KeyError(f"not settings of the server: {sorted(unknown)}")
-        config = {**self.doc.config, **changes}
-        if config == self.doc.config:
+    def use(self, config: Mapping[str, Any]) -> bool:
+        """Compute with ``config`` from now on; a new revision if it
+        differs."""
+        if dict(config) == self.doc.config:
             return False
-        self.doc.config = config
+        self.doc.config = dict(config)
         self.revision += 1
         return True
 
 
 @dataclass(frozen=True)
 class ModelData:
-    """What one scenario synthesis produced, shared by the results built on
-    it (a comparison keeps it alive after the synthesis is evicted)."""
+    """What one mining produced, shared by the results built on it (a
+    comparison keeps it alive after the synthesis is evicted).
+
+    A model without scenarios has no ``clustering``, ``traversals`` nor
+    ``durations``."""
 
     ucm: Any
     clustering: Any
@@ -92,9 +77,12 @@ class ModelData:
     jucm: bytes
     #: ``asked``, ``used`` and, when they differ, ``reason``.
     miner: Mapping[str, str]
-    #: What the hover text of a picture is computed from, on demand.
-    log: Any = None
-    tree: Any = None
+    #: The log, the costs and the clock it was mined from, and the tree
+    #: (``compute.AnalysedLog``, ``compute.MinedTree``).
+    analysed: Any = None
+    mined: Any = None
+    #: The replay of the whole log on the tree, once something needed it.
+    replay: Dict[str, Any] = field(default_factory=dict)
     #: That text once computed, by scenario; ``""`` is the whole log.
     figures: Dict[str, Any] = field(default_factory=dict)
 
@@ -102,7 +90,7 @@ class ModelData:
 @dataclass(frozen=True)
 class Result:
     id: str
-    kind: str                           # "scenarios" | "comparison"
+    kind: str                      # "model" | "scenarios" | "comparison"
     project_id: str
     revision: int
     log: LogRef
@@ -135,23 +123,29 @@ class Store:
         """The open project on this file, if its contents have not changed."""
         with self._lock:
             for p in self._projects.values():
-                if p.sha256 == sha256 and p.source_key == source_key:
+                if (p.file_sha256 or p.sha256) == sha256 \
+                        and p.source_key == source_key:
                     self._projects.move_to_end(p.id)
                     return p
         return None
 
     def add_project(self, name: str, kind: str, sha256: str, log, profile,
-                    source_key: str = ""
-                    ) -> "tuple[Project, List[str]]":
+                    source_key: str = "", *, config: Mapping[str, Any],
+                    doc: Optional[ProjectDoc] = None,
+                    csv_columns: Optional[List[Any]] = None, file: Any = None,
+                    file_sha256: str = "", table: Any = None) -> "tuple[Project, List[str]]":
         """The new project, and the handles closed to make room for it."""
         # The first 16 digits, as the web app writes and compares them.
         ref = LogRef(source="upload", name=name, kind=kind,
-                     sha256=sha256[:16])
-        doc = ProjectDoc(log=ref, config=copy.deepcopy(DEFAULT_SETTINGS))
+                     sha256=sha256[:16], csv_columns=csv_columns)
+        if doc is None:
+            doc = ProjectDoc(log=ref)
+        doc.log, doc.config = ref, dict(config)
         with self._lock:
             # Opaque: a closed project is named in later answers.
             pid = f"p-{uuid.uuid4().hex[:8]}"
-            project = Project(pid, doc, log, profile, sha256, source_key)
+            project = Project(pid, doc, log, profile, sha256, source_key,
+                              file, file_sha256, table)
             self._projects[pid] = project
             closed = []
             while len(self._projects) > self._max_projects:
@@ -186,7 +180,7 @@ class Store:
                 raise NotFound(
                     f"No result {result_id[:80]!r}: it never existed, the "
                     f"server restarted, or newer results replaced it. "
-                    f"Compute it again with synthesize_scenarios.") from None
+                    f"Compute it again on its project.") from None
 
     def revision_now(self, project_id: str) -> Optional[int]:
         """The project's present revision; None once it is closed."""

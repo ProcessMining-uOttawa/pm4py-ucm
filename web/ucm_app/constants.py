@@ -8,6 +8,13 @@ from pathlib import Path
 
 
 #: The ``web/`` directory (this package's parent).
+
+from pm4py_ucm.project.tables import (  # noqa: F401 - the app's names
+    COLUMN_CANDIDATES as _CSV_AUTOPICK,
+    TABLE_KINDS as _TABLE_KINDS,
+    TABLE_SUFFIXES as _TABLE_SUFFIXES,
+)
+
 _WEB_DIR = Path(__file__).resolve().parent.parent
 
 _SAMPLES_DIR = _WEB_DIR / "samples"
@@ -51,30 +58,6 @@ _NONE_OPT = "(none)"
 # a loaded project against it, and that runs long before the views are built.
 _SIM_MODES = {"coverage": "Coverage", "compare": "Compare A vs B"}
 
-# (session key, candidate names, include_none flag). Used by the CSV
-# column auto-detection. The first five rows are, in order, the first five
-# elements of ``csv_columns``; the start timestamp is the optional seventh
-# (see ``_csv_mapping_tuple``).
-_CSV_AUTOPICK = [
-    ("csv_case",      ("case:concept:name", "case_id", "case", "caseid"),            False),
-    ("csv_activity",  ("concept:name", "activity", "activityname", "event", "task"), False),
-    ("csv_timestamp", ("time:timestamp", "timestamp", "time", "datetime", "date",
-                       "complete timestamp", "complete_timestamp",
-                       "end_timestamp", "end timestamp", "end_time", "end"),         False),
-    ("csv_role",      ("org:role", "role"),                                          True),
-    ("csv_resource",  ("org:resource", "resource", "user", "performer"),             True),
-    ("csv_start",     ("start_timestamp", "start timestamp", "start_time",
-                       "start time", "starttime", "start"),                          True),
-]
-
-# The log kinds that go through the column-mapping panel. A ``csv_columns``
-# mapping applies to all three; the readers differ (see _read_table_bytes).
-_TABLE_KINDS = ("csv", "xlsx", "parquet")
-_TABLE_SUFFIXES = {
-    ".csv": "csv", ".tsv": "csv", ".txt": "csv",
-    ".xlsx": "xlsx", ".xlsm": "xlsx", ".xls": "xlsx",
-    ".parquet": "parquet", ".pq": "parquet",
-}
 _LOG_SUFFIXES = (".xes.gz", ".xes", ".zip", ".gz") + tuple(_TABLE_SUFFIXES)
 
 

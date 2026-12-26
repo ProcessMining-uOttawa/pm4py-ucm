@@ -1,11 +1,12 @@
 """What the tools return: the output schema an assistant sees.
 
 Figures carry their unit in their name, and a share names what it is a
-share of. No field holds a case id or a performer's name.
+share of. No field holds a case id; a performer's name is only given when the
+server was started with ``--show-performers``.
 """
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -22,6 +23,17 @@ class LogAnswer(BaseModel):
     pictures_available: bool = Field(
         description="Whether export_files can draw comparison.svg here. "
                     "False if Graphviz is not installed; all else works.")
+    columns_used: Dict[str, str] = Field(
+        default_factory=dict,
+        description="For a table: which column was read as what. Tell the "
+                    "user, who can correct it.")
+    performers_from: str = Field(
+        "", description="Column saying who performs each activity in the "
+                        "models; empty when the log has none.")
+    quality_notes: List[str] = Field(
+        default_factory=list,
+        description="What was left out or changed when reading the file, and "
+                    "what to know before using a figure.")
     mining_may_be_slow: bool
     mining_note: str
     closed_projects: List[str] = Field(
@@ -53,7 +65,8 @@ WEAK = ("The median is over fewer than 10 cases, or over less than half of the "
 
 
 class Duration(BaseModel):
-    """Case duration: earliest start to latest completion, wall clock."""
+    """Case duration: earliest start to latest completion, on the clock the
+    answer names."""
 
     median_seconds: Optional[float] = Field(
         description="Median over the measured cases; null if unavailable, "
@@ -83,6 +96,12 @@ class ScenariosAnswer(BaseModel):
     revision: int
     noise_threshold: float
     max_loop_iterations: int
+    clock: str = Field(description="wall, or working: only the hours of the "
+                                   "project's calendar count.")
+    conditions: str = Field(
+        description="How the scenarios' choices are written in the model: "
+                    "variant (by the scenario's name) or data-driven (by "
+                    "conditions learned on the attributes of the cases).")
     cases: CaseCounts
     scenario_count: int
     scenarios: List[Scenario] = Field(description="Most frequent first.")
@@ -95,6 +114,7 @@ class ListedScenario(Scenario):
 
 class ScenarioListAnswer(BaseModel):
     result: str
+    clock: str
     order: str
     scenario_count: int = Field(description="All scenarios of the result.")
     matching: int = Field(description="Those with enough cases.")
@@ -110,6 +130,9 @@ class ComparedScenario(BaseModel):
     share_of_eligible_cases: float = Field(description="Between 0 and 1.")
     duration: Duration
     weak_evidence: bool = Field(description=WEAK)
+    cost_per_case: Optional[float] = Field(
+        None, description="Null when the project has no costs.")
+    cases_without_a_price: Optional[int] = None
 
 
 class StepAnswer(BaseModel):
@@ -125,6 +148,16 @@ class RepeatedStepAnswer(BaseModel):
     element_id: int = Field(description="Its id in the exported .jucm.")
     visits_in_a: int
     visits_in_b: int
+
+
+class ObservedRepetition(BaseModel):
+    """How often the cases of the log performed an activity."""
+
+    activity: str
+    executions_per_case_in_a: float
+    executions_per_case_in_b: float
+    share_of_cases_repeating_in_a: float
+    share_of_cases_repeating_in_b: float
 
 
 class ComparisonAnswer(BaseModel):
@@ -145,6 +178,14 @@ class ComparisonAnswer(BaseModel):
                     "the scenarios are run on the model, where a loop is "
                     "repeated at most max_loop_iterations times. Not how "
                     "often the cases of the log repeated them.")
+    repetitions_observed_in_the_log: List[ObservedRepetition] = Field(
+        description="Activities that some cases of A or B repeated, as "
+                    "counted in the log: another figure than "
+                    "steps_repeated_differently. At most 20.")
+    b_minus_a_cost_per_case: Optional[float] = Field(
+        None, description="Null when the project has no costs.")
+    currency: str = ""
+    clock: str
     steps_not_shown: int
     shared_step_count: int = Field(
         description="Distinct steps both perform, at least once each.")
@@ -169,3 +210,264 @@ class ExportAnswer(BaseModel):
                     "result, or the project was closed: the files still hold "
                     "this result.")
     note: str
+
+
+# -- projects and settings --------------------------------------------------
+
+class SettingKept(BaseModel):
+    setting: str
+    reason: str
+
+
+class ProjectAnswer(BaseModel):
+    project: str = Field(description="Handle to pass to the other tools.")
+    revision: int
+    log: str = Field(description="File name of the log.")
+    cases_in_log: int
+    cases_analysed: int = Field(
+        description="Cases left by the filters: what is computed from.")
+    events_analysed: int
+    settings: Dict[str, Any] = Field(
+        description="The settings that can be changed, with their values.")
+    kept_not_used: List[SettingKept] = Field(
+        default_factory=list,
+        description="Settings of the opened project that this server does not "
+                    "use. They are saved with it. Tell the user.")
+    dashboards_kept: int = Field(
+        0, description="Dashboards of the project: kept, not used here.")
+    warnings: List[str] = Field(
+        default_factory=list,
+        description="What in these settings does not suit this log.")
+    mining_may_be_slow: bool
+    closed_projects: List[str] = Field(default_factory=list)
+
+
+class SavedAnswer(BaseModel):
+    project: str
+    revision: int
+    folder: str
+    files: List[str]
+    contains_log: bool
+    note: str
+
+
+# -- the log ----------------------------------------------------------------
+
+class ActivityRow(BaseModel):
+    activity: str
+    events: int
+    cases: int
+    starts_cases: int = Field(description="Cases it is the first event of.")
+    ends_cases: int = Field(description="Cases it is the last event of.")
+
+
+class ValueRow(BaseModel):
+    value: str
+    cases: int
+    value_ref: str = Field("", description=(
+        "Given when the value is shortened here: use it to select these "
+        "cases."))
+
+
+class AttributeRow(BaseModel):
+    attribute: str
+    kind: str = Field(description="enumeration, integer (any number), or "
+                                  "boolean.")
+    distinct_values: int
+    cases_with_a_value: int
+    frequent_values: List[ValueRow] = Field(
+        description="At most 8, each held by 5 cases or more.")
+
+
+class LogDescription(BaseModel):
+    project: str
+    revision: int
+    cases: int
+    events: int
+    distinct_sequences: int
+    first_event_utc: Optional[str]
+    last_event_utc: Optional[str]
+    median_case_seconds: Optional[float]
+    p90_case_seconds: Optional[float]
+    clock: str = Field(description="wall, or working: only the hours of the "
+                                   "project's calendar count.")
+    has_start_times: bool = Field(
+        description="Whether events say when they began. If not, the time "
+                    "worked on a step cannot be told from the wait.")
+    cost_columns: List[str] = Field(
+        description="What the cost of an event is the sum of.")
+    performers: Dict[str, int] = Field(
+        description="Distinct values of each column saying who worked.")
+    activities: List[ActivityRow] = Field(description="Most frequent first.")
+    activities_not_shown: int
+    attributes: List[AttributeRow] = Field(
+        description="Attributes of the cases, for filters and comparisons.")
+    quality_notes: List[str] = Field(
+        description="What to know about the data before using a figure.")
+
+
+# -- models -----------------------------------------------------------------
+
+class ModelAnswer(BaseModel):
+    result: str = Field(description="Handle for export_files, "
+                                    "find_hotspots and compare_cohorts.")
+    project: str
+    revision: int
+    noise_threshold: float
+    maps: int = Field(description="The root map and its sub-maps.")
+    activities_in_model: int
+    activities_left_out: List[str] = Field(
+        description="In the log and not in the model: noise, or an "
+                    "infrequent path that the settings remove.")
+    choices: int
+    parallel_blocks: int
+    cases: int
+    cases_fitting: int = Field(
+        description="Cases the model can replay as they are.")
+    cases_not_judged: int = Field(
+        description="Those whose replay ran out of budget.")
+    infrequent_paths_removed: int
+    note: str = ""
+
+
+class CoverageRow(BaseModel):
+    kind: str
+    covered: int
+    total: int
+
+
+class CoverageAnswer(BaseModel):
+    result: str
+    scenarios: List[str]
+    share_of_model_elements: float = Field(
+        description="Of the places and connections of the model, those one of "
+                    "the scenarios passes. Not a share of the cases.")
+    cases: int = Field(description="Cases these scenarios stand for.")
+    share_of_eligible_cases: float
+    by_kind: List[CoverageRow]
+    activities_not_reached: List[str]
+    traversal_complete: bool = Field(
+        description="False when running one met a problem: what it lacks may "
+                    "only not have been reached.")
+
+
+# -- where and why ----------------------------------------------------------
+
+class HotSpot(BaseModel):
+    place: str
+    total: float
+    share_of_total: float = Field(description="Between 0 and 1.")
+    occurrences: int
+    cases: int
+    median: Optional[float] = None
+    p90: Optional[float] = None
+    repeating_cases: Optional[int] = Field(None, description=(
+        "Of repetitions: the cases that repeat the activity. cases counts "
+        "all those that perform it."))
+    overlapping: int = Field(
+        0, description="Occurrences whose next step began before this one "
+                       "ended. They count as a wait of 0.")
+    element_ids: List[int] = Field(
+        default_factory=list, description="In the exported .jucm.")
+
+
+class Measure(BaseModel):
+    measure: str
+    unit: str
+    total: Optional[float] = None
+    places: List[HotSpot] = Field(
+        default_factory=list, description="Largest total first.")
+    places_not_shown: int = 0
+    missing: str = Field("", description="Why the log cannot give it.")
+
+
+class HotspotsAnswer(BaseModel):
+    source: str = Field(description="The result or project looked at.")
+    cases: int
+    clock: str
+    kind_of_statement: str = "observed"
+    measures: List[Measure] = Field(
+        description="One ranking for each. They have different units: do not "
+                    "add or average them.")
+    reading: str
+
+
+class ReasonAnswer(BaseModel):
+    reason: str
+    verdict: Literal["supported", "not_supported", "cannot_be_judged"]
+    finding: str
+    figures: Dict[str, Any]
+
+
+class WaitingAnswer(BaseModel):
+    source: str
+    from_activity: str
+    to_activity: str
+    occurrences: int
+    waits: int = Field(description="Those with readable times, overlaps "
+                                   "included.")
+    overlaps: int = Field(description="Those where the second step began "
+                                      "before the first ended: they count as "
+                                      "a wait of 0.")
+    cases: int
+    median_seconds: Optional[float]
+    p90_seconds: Optional[float]
+    total_seconds: Optional[float]
+    includes_the_next_steps_work: bool
+    reasons: List[ReasonAnswer]
+    to_ask: List[str] = Field(
+        description="What the log cannot tell. Put these to the user.")
+    reading: str
+
+
+class CohortSide(BaseModel):
+    cases: int
+    median_seconds: Optional[float]
+    measured_cases: int
+    priced_cases: int = Field(description="Cases with at least one cost. The "
+                                          "cost per case is over all cases.")
+    cost_per_case: Optional[float] = None
+
+
+class CohortGap(BaseModel):
+    value: str
+    value_ref: str = Field("", description=(
+        "Selects exactly the cases of the log with this value, in a group: "
+        "attribute and value_ref."))
+    a: CohortSide
+    b: CohortSide
+    b_minus_a_median_seconds: Optional[float]
+    b_minus_a_cost_per_case: Optional[float] = None
+    enough_cases: bool = Field(
+        description="At least 10 cases measured on each side, and half of "
+                    "the side's cases. If not, do not "
+                    "read the difference.")
+
+
+class CohortsAnswer(BaseModel):
+    source: str
+    a: str
+    b: str
+    overall: CohortGap
+    within: str = Field(description="The attribute compared within, or "
+                                    "empty.")
+    values: List[CohortGap] = Field(description="Most frequent value first.")
+    values_not_shown: int
+    cases_without_value: int
+    verdict: str = Field(description=(
+        "Whether the difference in duration is there within the values: "
+        "persists, disappears, reverses, varies, no_gap (none overall), "
+        "cannot_be_judged; empty without an attribute."))
+    clock: str
+    currency: str
+    reading: str
+
+
+class JobAnswer(BaseModel):
+    job: str
+    tool: str
+    status: Literal["running", "done", "failed", "cancelled"]
+    progress: str = Field(description="What it is doing.")
+    answer: Optional[Dict[str, Any]] = Field(
+        None, description="When done: what the tool would have answered.")
+    note: str = ""

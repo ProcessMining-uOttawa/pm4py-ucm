@@ -7,5 +7,7 @@ recursive-include pm4py_ucm *.py
 # The dashboard engine/renderer ship with the package: the HTML export is
 # built by pm4py_ucm and must be self-contained wherever it is installed.
 recursive-include pm4py_ucm/algo/dashboards/assets *.js *.css
+# What the MCP server offers an assistant to read.
+recursive-include pm4py_ucm/mcp/documents *.md
 recursive-exclude tests *
 recursive-exclude examples *

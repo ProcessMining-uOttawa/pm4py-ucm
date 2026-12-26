@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "web"))
 
 from sessions import LogRef, ProjectDoc, collect, dumps, loads  # noqa: E402
 from sessions.registry import (  # noqa: E402
-    NONE_OPT, REGISTRY, Param, bound, defaults, gather_bound, param_ids,
+    NONE_OPT, REGISTRY, Widget, bound, defaults, gather_bound, param_ids,
     restore_bound,
 )
 from tests.ucm_sources import literal as _ucm_literal  # noqa: E402
@@ -54,9 +54,9 @@ def test_most_parameters_are_bound():
 
 def test_a_bound_param_needs_a_widget_and_a_known_bind():
     with pytest.raises(ValueError):
-        Param("x", "miner", 0, bind="sticky")
+        Widget(bind="sticky")
     with pytest.raises(ValueError):
-        Param("x", "miner", 0, "cfg_x", "sideways")
+        Widget("cfg_x", "sideways")
 
 
 def test_gather_with_nothing_set_gives_the_defaults():

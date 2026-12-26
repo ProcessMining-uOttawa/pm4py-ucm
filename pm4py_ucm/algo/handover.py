@@ -81,6 +81,8 @@ class HandoverEdge:
     #: Hand-offs whose receiving event started before the handing one
     #: completed. Their delay counts as 0 in the statistics above.
     overlaps: int = 0
+    #: The sum of the measured delays, in seconds, on the same clock.
+    total_delay: Optional[float] = None
 
     @property
     def cost_per_handover(self) -> Optional[float]:
@@ -672,6 +674,7 @@ def discover_handover(
         d = edge_delays.get(key)
         if d:
             d_sorted = sorted(d)
+            edge.total_delay = float(sum(d_sorted))
             edge.mean_delay = float(statistics.fmean(d_sorted))
             edge.median_delay = float(statistics.median(d_sorted))
             edge.p90_delay = float(_quantile(d_sorted, 0.9))

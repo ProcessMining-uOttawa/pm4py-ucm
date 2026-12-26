@@ -1,6 +1,6 @@
 # Test suite
 
-**3678 tests** in **144 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
+**3774 tests** in **149 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
 
 ## Running it
 
@@ -36,7 +36,7 @@ Tests that hold a rule of the code base rather than a behaviour. Each exists bec
 | [`test_docs_pages.py`](test_docs_pages.py) | The architecture and goal pages in `docs/` are up to date with their sources (`tools/architecture_page.py --check`, `tools/goals_page.py --check`), and the goal model reads in jUCMNav. |
 | [`test_architecture_layers.py`](test_architecture_layers.py) | The package's imports point down its five layers; the ten known exceptions are frozen. |
 | [`test_release_consistency.py`](test_release_consistency.py) | Every local link in the docs and READMEs resolves; the root README has no relative link; the docs name no removed session parameter; `tools/release_check.py` and `tools/cache_audit.py` are present and run. [`test_sessions_registry.py`](test_sessions_registry.py) runs `tools/cache_audit.py` on the V7 package, `web/ucm_app` (by hand: `python tools/cache_audit.py web/ucm_app`). |
-| Version sites | `GENERATOR_VERSION` in `web/sessions/codegen.py` equals `pm4py_ucm.__version__` ([`test_sessions_codegen.py`](test_sessions_codegen.py)); `pyproject.toml` against the other two is checked by `tools/release_check.py`, not by the suite. |
+| Version sites | The exported script names `pm4py_ucm.__version__` ([`test_sessions_codegen.py`](test_sessions_codegen.py)); `pyproject.toml` against it is checked by `tools/release_check.py`, not by the suite. |
 | [`test_workflows.py`](test_workflows.py) | Every action in `.github/workflows` is pinned by commit. |
 
 ## Testing the web app
@@ -132,13 +132,16 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_quick_reductions.py`](test_quick_reductions.py) | V6's one-click reductions record what they selected, and hold. | 12 |
 |  | [`test_replay_budget.py`](test_replay_budget.py) | Tests for telling a truncated replay apart from a trace that cannot fit. | 7 |
 | | _Cost screening & log reduction subtotal_ | | **38** |
-| **Scenarios (synthesis, simulation, coverage)** | [`test_comparison_picture.py`](test_comparison_picture.py) | The comparison of two scenarios as one page (``algo. | 39 |
+| **Scenarios (synthesis, simulation, coverage)** | [`test_cohorts.py`](test_cohorts.py) | Two groups of cases within each kind of case, and what they really repeated (``algo.cohorts``), on logs whose answer is built in. | 5 |
+|  | [`test_comparison_picture.py`](test_comparison_picture.py) | The comparison of two scenarios as one page (``algo. | 39 |
+|  | [`test_decision_evidence.py`](test_decision_evidence.py) | What the figures of hot spots, waits and groups rest on: overlaps, missing starts, repeated cases, coverage, prices (from an external review of the MCP server, 2026-12-25, #373). | 17 |
+|  | [`test_hotspots.py`](test_hotspots.py) | Where the time goes and why cases wait (``algo.hotspots``, ``algo.waiting``), on small logs whose answer is built in. | 14 |
 |  | [`test_plain_conditions.py`](test_plain_conditions.py) | The mined OR-fork conditions in plain language (issue #351). | 18 |
 |  | [`test_scenario_coverage.py`](test_scenario_coverage.py) | Coverage over a set of scenarios, and the A/B comparison. | 29 |
 |  | [`test_scenario_evidence.py`](test_scenario_evidence.py) | What a comparison of two scenarios rests on (``algo.scenario_evidence``), on logs small enough to know the answers, and scenario descriptions that name no case. | 13 |
 |  | [`test_scenario_synthesis.py`](test_scenario_synthesis.py) | End-to-end smoke tests for variant clustering + scenario synthesis. | 64 |
 |  | [`test_scenario_traversal.py`](test_scenario_traversal.py) | Offline simulation of jUCMNav's scenario traversal. | 56 |
-| | _Scenarios (synthesis, simulation, coverage) subtotal_ | | **219** |
+| | _Scenarios (synthesis, simulation, coverage) subtotal_ | | **255** |
 | **Model families & comparison** | [`test_compare_notes.py`](test_compare_notes.py) | What the Compare view says beside its figures (#263): a side with few cases is named with its number, and durations with their clock. | 7 |
 |  | [`test_family.py`](test_family.py) | Tests for attribute-based model families. | 53 |
 |  | [`test_family_id.py`](test_family_id.py) | One identity for a mined family (#337). | 23 |
@@ -166,7 +169,10 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_sessions_codegen.py`](test_sessions_codegen.py) | Tests for the Python code exporter (``web/sessions/codegen.py``). | 79 |
 |  | [`test_sessions_registry.py`](test_sessions_registry.py) | Tests for the Session Parameter Registry (``web/sessions/registry.py``). | 17 |
 | | _Projects: save, share, resume, export subtotal_ | | **140** |
-| **MCP server** | [`test_mcp_server.py`](test_mcp_server.py) | The MCP server (#164, ``docs/mcp_server.md``): its tools through the SDK's client, in process and over standard input and output, its folders, and what its answers and files must never contain. | 39 |
+| **MCP server** | [`test_mcp_capabilities.py`](test_mcp_capabilities.py) | Every public name of the library has a decision about the MCP server (``docs/mcp_server.md`` §6): a tool gives it, or a reason says why not. | 2 |
+|  | [`test_mcp_first_release.py`](test_mcp_first_release.py) | The first release of the MCP server (#164, ``docs/mcp_server.md`` §15, stage 2): projects, settings, tables, hot spots, groups of cases, exported programs, slow work and the privacy options, through the SDK's client. | 29 |
+|  | [`test_mcp_server.py`](test_mcp_server.py) | The MCP server (#164, ``docs/mcp_server.md``): its tools through the SDK's client, in process and over standard input and output, its folders, and what its answers and files must never contain. | 39 |
+| | _MCP server subtotal_ | | **70** |
 | **Privacy & hosting** | [`test_accessibility.py`](test_accessibility.py) | Accessibility changes that followed the audit (docs/accessibility.md). | 34 |
 |  | [`test_export_check.py`](test_export_check.py) | The export check (#264): what a log about to be shared would show its recipient, and what in it could still point to a person. | 22 |
 |  | [`test_hosted_privacy.py`](test_hosted_privacy.py) | What a shared deployment does with an uploaded log. | 23 |
@@ -209,8 +215,8 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_review_round3.py`](test_review_round3.py) | Regression examples from Codex's review of a2435fc (round 3): typed identities through the privacy step, a protected column the log lacks, blank performers, lifecycle starts with no completion, rates and shifts in a protected project, and the permitted flag's accepted values. | 21 |
 | | _Regressions from external reviews and rechecks subtotal_ | | **54** |
 | **Parity corpus & benchmark (opt-in / tooling)** | [`test_benchmark_tool.py`](test_benchmark_tool.py) | tools/benchmark.py (#266): its synthetic logs have the shapes they claim, its comparison with a baseline reads right, and one tiny run goes from the log to the bundle. | 7 |
-|  | [`test_parity.py`](test_parity.py) | The parity corpus (#265): each tiny project computed three ways — the V7 app, the bundle it saves reopened in a fresh app, and the Python pipeline it exports — must give the same filtered log, the same model and the same dashboard figures. | 141 |
-| | _Parity corpus & benchmark (opt-in / tooling) subtotal_ | | **148** |
+|  | [`test_parity.py`](test_parity.py) | The parity corpus (#265): each tiny project computed in several ways — the V7 app, the bundle it saves reopened in a fresh app, the Python pipeline it exports and the MCP server (#164) — must give the same filtered log, the same model and the same dashboard figures. | 170 |
+| | _Parity corpus & benchmark (opt-in / tooling) subtotal_ | | **177** |
 | **Browser journeys (opt-in)** | [`browser/test_comparison_picture_playwright.py`](browser/test_comparison_picture_playwright.py) | The comparison picture is a file that people open by itself. | 1 |
 |  | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 25 |
 |  | [`browser/test_journeys_safari.py`](browser/test_journeys_safari.py) | The browser journeys in the real Safari (macOS), through Selenium and ``safaridriver``. | 2 |
@@ -235,7 +241,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 3 |
 |  | [`test_web_miner_choice.py`](test_web_miner_choice.py) | How the web app chooses its inductive miner (``ucm_app/miner_choice.py``). | 17 |
 | | _Other subtotal_ | | **121** |
-| | **Total** | | **3678** |
+| | **Total** | | **3774** |
 
 [`docs/metrics.md`](../docs/metrics.md) holds the metric definitions the validation tests enforce.
 

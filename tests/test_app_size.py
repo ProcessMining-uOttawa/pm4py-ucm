@@ -77,9 +77,6 @@ LONG_FUNCTIONS = {
     ("scenarios_ui.py", "_scenarios_view"):
         "the Scenarios view: its settings, three tabs and the Export menu",
     # Modules moved out of V6 as they were (#196).
-    ("logdata.py", "_apply_log_filters"):
-        "every filter stage in its order, which a test holds to the "
-        "window's tabs and to the exported script",
     ("mining.py", "_mine"): "the cached mining, with its replay and progress",
 }
 #: Module-level values that a module itself changes, with the reason each

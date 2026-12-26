@@ -545,9 +545,10 @@ def test_emitted_transform_covers_all_app_filter_keys():
     nearly was). This is the §6a drift guard: the transform is inlined, so it has
     to track the app by test rather than by import."""
     # The deployed app (the one ``streamlit_app.py`` shims), not the
-    # superseded V5: the function now lives in web/ucm_app/logdata.py.
-    from tests.ucm_sources import definition
-    body = definition("_apply_log_filters")
+    # superseded V5: the function now lives in the library (#164).
+    import inspect
+    from pm4py_ucm.project.filters import apply_log_filters
+    body = inspect.getsource(apply_log_filters)
     assert body, "could not locate _apply_log_filters in the app"
     app_keys = set(re.findall(r'spec\.get\(\s*["\']([a-z_]+)["\']', body))
     assert "duration_pct" in app_keys, "sanity: the app reads the cycle-time key"
@@ -555,7 +556,7 @@ def test_emitted_transform_covers_all_app_filter_keys():
     missing = sorted(k for k in app_keys if k not in gen)
     assert not missing, (
         f"emitted apply_log_filters is missing app filter key(s): {missing} — "
-        "mirror the app's _apply_log_filters in web/sessions/codegen.py")
+        "mirror pm4py_ucm/project/filters.py in pm4py_ucm/project/codegen.py")
 
 
 def test_heatmap_config_emitted_and_wired_into_render_calls():

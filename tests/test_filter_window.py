@@ -75,23 +75,16 @@ def test_the_window_knows_every_library_mode():
 
 
 def _pipelines():
-    """The app's ``_apply_log_filters`` and the exporter's emitted
-    ``apply_log_filters``, both exec'd from source: ``ucm_app.logdata``
-    imports Streamlit, which CI does not install."""
-    import typing
+    """The library's ``apply_log_filters``, which the app uses, and the one
+    the exporter emits."""
     import pm4py
+    from pm4py_ucm.project.filters import apply_log_filters
     from sessions import codegen
-    src = (Path(__file__).resolve().parent.parent / "web" / "ucm_app"
-           / "logdata.py").read_text(encoding="utf-8")
-    app_ns = {"pd": pd, "pm4py": pm4py, **vars(typing)}
-    exec(compile(src[src.index("def _apply_rename("):
-                     src.index("def _filter_summary(")],
-                 "<logdata slice>", "exec"), app_ns)
     h = codegen._HELPERS
     gen_ns = {"pd": pd, "pm4py": pm4py}
     exec(compile(h[h.index("def apply_rename("):h.index("def resource_params(")],
                  "<codegen._HELPERS>", "exec"), gen_ns)
-    return app_ns["_apply_log_filters"], gen_ns["apply_log_filters"]
+    return apply_log_filters, gen_ns["apply_log_filters"]
 
 
 @pytest.mark.parametrize("which", [0, 1], ids=["app", "export"])
@@ -392,8 +385,8 @@ def test_tabs_follow_the_order_filters_apply_in():
         prev = stage
     assert fw.ORDER["collapse_repeats"] == fw.REPEATS_STAGE
     root = Path(__file__).resolve().parent.parent
-    app = _read_order((root / "web" / "ucm_app" / "logdata.py")
-                      .read_text(encoding="utf-8"), "_apply_log_filters")
+    app = _read_order((root / "pm4py_ucm" / "project" / "filters.py")
+                      .read_text(encoding="utf-8"), "apply_log_filters")
     gen = _read_order(codegen._HELPERS, "apply_log_filters")
     assert app == gen, (app, gen)
     ranks = [fw.ORDER[k] for k in app if k in fw.ORDER]

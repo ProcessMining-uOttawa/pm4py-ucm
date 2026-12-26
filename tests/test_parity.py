@@ -1,6 +1,6 @@
-"""The parity corpus (#265): each tiny project computed three ways — the
-V7 app, the bundle it saves reopened in a fresh app, and the Python
-pipeline it exports — must give the same filtered log, the same model and
+"""The parity corpus (#265): each tiny project computed in several ways — the
+V7 app, the bundle it saves reopened in a fresh app, the Python pipeline it
+exports and the MCP server (#164) — must give the same filtered log, the same model and
 the same dashboard figures.
 
 Four external reviews of 0.10 found defects where these three drift apart
@@ -125,6 +125,25 @@ def test_the_script_fills_the_dashboards_as_the_app_does(three):
     assert "behaviour" not in script.facts["buffers"]
 
 
+# ---- the app against the MCP server ------------------------------------------
+
+@pytest.fixture(scope="module")
+def server(three, tmp_path_factory):
+    pytest.importorskip("mcp")
+    fx, app, _resumed, _script = three
+    return run.run_server(app.config, app.extra["log_ref"], fx.log_bytes,
+                          tmp_path_factory.mktemp(f"{fx.id}-server"))
+
+
+def test_the_server_filters_the_log_as_the_app_does(three, server):
+    _same_log(three[1].log, server.log, "app vs server")
+    assert not server.extra["opened"]["warnings"]
+
+
+def test_the_server_mines_the_model_the_app_shows(three, server):
+    assert run.strip_overlay(three[1].jucm) == run.strip_overlay(server.jucm)
+
+
 # ---- the app against its own saved bundle, reopened --------------------------
 
 def test_a_resumed_bundle_shows_the_same_log(three):
@@ -244,3 +263,33 @@ def test_the_script_holds_only_what_it_is_meant_to(three):
             assert name in script.source, name
         else:
             assert name not in script.source, name
+
+
+# ---- a comparison made by the MCP server, reopened in the app ----------------
+
+def test_a_comparison_of_the_server_reopens_in_the_app(tmp_path):
+    """The pair, its cases and its costs are what the assistant was told."""
+    pytest.importorskip("mcp")
+    from sessions.io import load
+
+    from tests.test_mcp_first_release import _claims, ok, session
+    pd.DataFrame(_claims()).to_csv(tmp_path / "claims.csv", index=False)
+
+    async def steps(call, _client):
+        p = ok(await call("open_log", path="claims.csv"))["project"]
+        scn = ok(await call("synthesize_scenarios", project=p))
+        cmp = ok(await call("compare_scenarios", result=scn["result"],
+                            scenario_a="v2", scenario_b="v1"))
+        return cmp, ok(await call("save_project", result=cmp["result"],
+                                  include_log=True))
+    cmp, saved = session(tmp_path, steps)
+    from pathlib import Path
+    doc, (name, data) = load(Path(saved["files"][0]).read_bytes())
+    out = run.run_app(doc, name, data, save=False, click="run_synth",
+                      state={"_view_tab::Scenarios": "Simulation"})
+    for side in "ab":
+        assert out.extra[f"sim_{side}"] == cmp[side]["name"]
+        shown = out.extra["metrics"][
+            f"{side.upper()} · {cmp[side]['cases']:,} cases"]
+        assert float(shown.strip("$ ").replace(",", "")) == pytest.approx(
+            cmp[side]["cost_per_case"], abs=1)

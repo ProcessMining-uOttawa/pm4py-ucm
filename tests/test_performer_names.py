@@ -45,6 +45,6 @@ def test_the_app_and_the_script_read_the_setting_the_same_way():
     root = Path(__file__).resolve().parent.parent
     for rel in ("web/ucm_app/mining.py", "web/ucm_app/scenarios_ui.py",
                 "web/ucm_app/family_ui.py", "web/ucm_app/model_ui.py",
-                "web/sessions/codegen.py", "pm4py_ucm/algo/cost.py"):
+                "pm4py_ucm/project/codegen.py", "pm4py_ucm/algo/cost.py"):
         src = (root / rel).read_text(encoding="utf-8")
         assert '.replace(",", " ").split()' not in src, rel

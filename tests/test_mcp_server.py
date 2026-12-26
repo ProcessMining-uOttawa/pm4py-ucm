@@ -96,9 +96,10 @@ def session(workdir, steps, **kwargs):
     from pm4py_ucm.mcp.store import Store
 
     async def main():
-        app = build_server(Policy.create(workdir, kwargs.pop("read", ()),
-                                         **kwargs.pop("policy", {})),
-                           Store(**kwargs))
+        policy = Policy.create(workdir, kwargs.pop("read", ()),
+                               **kwargs.pop("policy", {}))
+        app = build_server(policy, wait_s=kwargs.pop("wait_s", 60),
+                           store=Store(**kwargs))
         async with Client(app) as client:
             async def call(tool, **arguments):
                 r = await client.call_tool(tool, arguments)
@@ -219,6 +220,7 @@ def test_nothing_answered_or_exported_names_a_case_or_a_person(workdir):
 @needs_sdk
 def test_errors_reach_the_assistant_and_say_what_to_do(workdir):
     (workdir / "table.csv").write_text("a,b\n1,2\n")
+    (workdir / "log.txt.bak").write_text("SECRETTEXT")
     (workdir / "broken.xes").write_text("<log>SECRETTEXT")
 
     async def steps(call, _client):
@@ -237,6 +239,7 @@ def test_errors_reach_the_assistant_and_say_what_to_do(workdir):
                 ("synthesize_scenarios", dict(project=scn["project"],
                                               noise_threshold=7)),
                 ("open_log", dict(path="table.csv")),
+                ("open_log", dict(path="log.txt.bak")),
                 ("open_log", dict(path="broken.xes"))):
             error, _s, text = await call(tool, **args)
             assert error, (tool, args)
@@ -244,8 +247,9 @@ def test_errors_reach_the_assistant_and_say_what_to_do(workdir):
         return out
     texts = session(workdir, steps)
     for text, wanted in zip(texts, (
-            "open_log", "synthesize_scenarios", "No scenario 'v7'",
-            "two different", "less than or equal to 1", "XES logs only",
+            "open_log", "Compute it again", "No scenario 'v7'",
+            "two different", "less than or equal to 1", "`columns`",
+            "Not a log",
             "could not be read")):
         assert wanted in text
     assert "SECRETTEXT" not in texts[-1]
@@ -306,10 +310,12 @@ def test_only_the_export_is_annotated_as_writing(workdir):
     async def steps(_call, client):
         return (await client.list_tools()).tools
     tools = {t.name: t for t in session(workdir, steps)}
-    assert set(tools) == {"open_log", "list_scenarios", "synthesize_scenarios",
-                          "compare_scenarios", "export_files"}
+    assert len(tools) == 17
+    changing = {"export_files", "save_project", "update_settings",
+                "cancel_job"}
     for name, tool in tools.items():
-        assert tool.annotations.read_only_hint is (name != "export_files")
+        assert tool.annotations.read_only_hint is (name not in changing)
+        assert tool.annotations.destructive_hint is not True
         assert tool.output_schema, name
 
 
@@ -431,9 +437,8 @@ def test_a_picture_that_cannot_be_made_writes_nothing(workdir, monkeypatch):
 
     async def steps(call, _client):
         _log, scn, cmp = await _compared(call)
-        monkeypatch.setattr(server, "_can_draw", lambda: True)
-        early = await call("export_files", result=scn["result"],
-                           files=["svg"])
+        early = await call("compare_scenarios", result="r-gone",
+                           scenario_a="v1", scenario_b="v2")
         monkeypatch.setattr(server, "_can_draw", lambda: False)
         both = await call("export_files", result=cmp["result"],
                           files=["svg", "jucm"])
@@ -444,7 +449,7 @@ def test_a_picture_that_cannot_be_made_writes_nothing(workdir, monkeypatch):
         log = await call("open_log", path="routes.xes")
         return early, both, none, before, model, log
     early, both, none, before, model, log = session(workdir, steps)
-    assert early[0] and "compare_scenarios" in early[2]
+    assert early[0] and "Compute it again" in early[2]
     assert both[0] and "Graphviz" in both[2] and '["jucm"]' in both[2]
     assert none[0]
     assert before == ["routes.xes"], "no folder is left behind"
@@ -471,10 +476,10 @@ def test_every_scenario_is_listed_in_the_order_asked(tmp_path, monkeypatch):
     from pm4py_ucm.algo import scenario_evidence as ev
     real = ev.scenario_durations
 
-    def without_t(groups, log):
+    def without_t(groups, log, **more):
         return {k: (ev.DurationSummary(d.cases, 0, None)
                     if d.median_s == 0 else d)
-                for k, d in real(groups, log).items()}
+                for k, d in real(groups, log, **more).items()}
     monkeypatch.setattr(ev, "scenario_durations", without_t)
 
     async def steps(call, _client):
@@ -546,7 +551,7 @@ def test_a_copy_under_another_name_does_not_name_the_first(workdir, xes):
 
 @needs_sdk
 def test_a_failed_mining_changes_nothing(workdir, monkeypatch):
-    from pm4py_ucm.mcp import server
+    from pm4py_ucm.mcp import analysis, server
 
     async def steps(call, _client):
         log, scn, _cmp = await _compared(call)
@@ -554,7 +559,7 @@ def test_a_failed_mining_changes_nothing(workdir, monkeypatch):
         def fail(*_args):
             raise server.ToolError("no model")
         with monkeypatch.context() as patch:
-            patch.setattr(server, "_mine", fail)
+            patch.setattr(analysis, "synthesize", fail)
             error, _s, _t = await call(
                 "synthesize_scenarios", project=log["project"],
                 noise_threshold=0.9)
@@ -593,24 +598,16 @@ def test_a_zip_with_several_logs_is_refused(workdir, xes):
     (4, 0, 0.0, "None of the 4 cases fit", False),
     (4, 0, 0.2, "None of the 4 cases fit", True),
     (0, 0, 0.2, "No cases", False)])
-def test_no_scenario_says_why(monkeypatch, cases, undetermined, threshold,
-                              said, advised):
+def test_no_scenario_says_why(cases, undetermined, threshold, said, advised):
     """Cases whose replay ran out of budget are not said to misfit, and a
     lower threshold is advised only where there is one."""
-    import pm4py_ucm
-    from pm4py_ucm.algo.discovery import miner
     from pm4py_ucm.algo.discovery.variants.clustering import ClusteringResult
     from pm4py_ucm.mcp import server
-    from pm4py_ucm.mcp.store import DEFAULT_SETTINGS
     ids = [f"SECRET-{i}" for i in range(cases)]
-    monkeypatch.setattr(
-        pm4py_ucm, "discover_scenarios", lambda *a, **k: (
-            None, ClusteringResult([], ids, cases, cases, ids[:undetermined])))
-    monkeypatch.setattr(miner, "discover_process_tree", lambda *a, **k: None)
-    with pytest.raises(server.ToolError) as err:
-        server._mine(None, {**DEFAULT_SETTINGS, "noise_threshold": threshold})
-    assert said in str(err.value) and "SECRET" not in str(err.value)
-    assert ("lower noise_threshold" in str(err.value)) is advised
+    text = str(server._no_scenario(ClusteringResult(
+        [], ids, cases, cases, ids[:undetermined]), threshold))
+    assert said in text and "SECRET" not in text
+    assert ("lower noise_threshold" in text) is advised
 
 
 def test_a_partial_file_of_another_program_is_left_alone(tmp_path):
@@ -668,14 +665,15 @@ def test_the_settings_are_the_web_apps_defaults():
     from sessions.registry import defaults
     from ucm_app import decomp
 
-    from pm4py_ucm.mcp.store import DEFAULT_SETTINGS
+    from pm4py_ucm.mcp.settings import start_config
+    start = start_config()
     # The app starts on "auto"; the registry says what a file without the
     # setting means, which is "off".
     app = {**defaults(),
            "decomposition": [list(p) for p in decomp.candidate({}, "auto")]}
-    assert DEFAULT_SETTINGS == {k: app[k] for k in DEFAULT_SETTINGS}
+    assert start == app
     # A project saved by the server opens in the app with the same choice.
-    assert decomp.restore({}, DEFAULT_SETTINGS["decomposition"]) == "auto"
+    assert decomp.restore({}, start["decomposition"]) == "auto"
     rail = (ROOT / "web/ucm_app/rail_ui.py").read_text(encoding="utf-8")
     assert '_seed_choice("cfg_decomp_preset", _decomp.OPTIONS, "auto")' in rail
 
@@ -686,15 +684,18 @@ def test_a_large_model_is_exported_as_several_maps(workdir):
     flat map, and a file that is read back whole."""
     import pm4py_ucm
     from pm4py_ucm.algo import scenario_evidence as ev
-    from pm4py_ucm.mcp import server
-    from pm4py_ucm.mcp.store import DEFAULT_SETTINGS
+    from pm4py_ucm.mcp import analysis, server
+    from pm4py_ucm.mcp.settings import start_config
+    from pm4py_ucm.mcp.store import Project
     from pm4py_ucm.project.logs import read_xes
     log = read_xes((ROOT / "web/samples/ClaimsPaymentLog.zip").read_bytes(),
                    "zip")
     got = {}
     for name, spec in (("flat", "off"),
-                       ("maps", DEFAULT_SETTINGS["decomposition"])):
-        model = server._mine(log, {**DEFAULT_SETTINGS, "decomposition": spec})
+                       ("maps", start_config()["decomposition"])):
+        model = analysis.synthesize(
+            Project("p", None, log, None, ""),
+            {**start_config(), "decomposition": spec}, server._miner())
         names = list(model.durations)
         cmp = ev.compare_scenarios(
             model.ucm, model.traversals[names[2]], model.traversals[names[0]],
