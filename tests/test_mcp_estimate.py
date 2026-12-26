@@ -121,6 +121,57 @@ def test_no_case_evaluated_and_no_price_are_not_zeros(hundred):
         assert "says nothing" in got["reading"]
 
 
+def test_an_unknown_start_a_circle_and_a_cap_passed_are_told(tmp_path):
+    """Three logs of one kind of case each, ten times."""
+    def write(name, events):
+        t0 = pd.Timestamp("2026-01-05", tz="UTC")
+        pd.DataFrame([
+            {"Case": i, "Activity": a, "End": t0 + pd.Timedelta(days=i + e),
+             "Start": None if s is None else t0 + pd.Timedelta(days=i + s)}
+            for i in range(10) for a, s, e in events]).to_csv(
+                tmp_path / name, index=False)
+    write("start.csv", [("A", None, 2), ("B", 2, 6), ("F", 6, 7)])
+    write("tie.csv", [("A", 0, 4), ("X", 4, 4), ("Y", 4, 4)])
+    write("cap.csv", [("A", 0, 4), ("B", 6, 7)])
+
+    def needs(**of):
+        return {"confirmed_by": "owner", "steps": [
+            {"activity": a, "waits_for": list(b)} for a, b in of.items()]}
+
+    def faster(a):
+        return {"faster": {"activity": a, "hours_less": 48}}
+
+    async def steps(call, _client):
+        async def ask(log, target, deps, *changes):
+            p = ok(await call("open_log", path=log))["project"]
+            ok(await call("update_settings", project=p, changes={
+                "target": target, "dependencies": deps}))
+            return ok(await call("estimate_change", source=p,
+                                 changes=list(changes)))
+        said = {"hours": 96}
+        chain = needs(B="A", F="B")
+        return [await ask("start.csv", said, chain, faster("B")),
+                await ask("start.csv", {**said, "starts_when_recorded": True},
+                          chain, faster("B")),
+                await ask("tie.csv", said, needs(X="AY", Y="X"), faster("A")),
+                await ask("cap.csv", said, needs(A="", B=""), faster("A"),
+                          {"wait": {"from_activity": "A", "to_activity": "B",
+                                    "at_most_hours": 48}})]
+    lost, recorded, tie, cap = session(tmp_path, steps)
+    assert lost["kind"] == "bounds" and lost["cases_without_a_start"] == 10
+    assert lost["late_to_on_time"] == {"least": 0, "most": 10}
+    assert lost["saved_at_the_end_seconds"] == {"least": 20 * DAY,
+                                                "most": 20 * DAY}
+    assert "starts_when_recorded" in lost["reading"]
+    assert "to_confirm" not in lost["reading"]
+    assert recorded["kind"] == "estimate"
+    assert recorded["late_to_on_time"] == {"least": 10, "most": 10}
+    assert tie["kind"] == "not_evaluated"
+    assert tie["cases_not_evaluated"] == {"circular": 10}
+    assert "X, Y" in tie["reading"] and "comes first" in tie["reading"]
+    assert cap["cases_over_a_cap"] == 10 and "longer than" in cap["reading"]
+
+
 def test_what_is_wrong_is_said(hundred):
     async def steps(call, _client):
         p = ok(await call("open_log", path="log.csv"))["project"]

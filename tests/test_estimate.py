@@ -12,9 +12,11 @@ DAY = 86400.0
 
 
 def log_of(cases, interval=True):
-    """``cases``: lists of (activity, start, end) in days."""
+    """``cases``: lists of (activity, start, end) in days; a start of
+    ``None`` is lost."""
     rows = [{"case:concept:name": f"c{i}", "concept:name": a,
-             "start_timestamp": T0 + pd.Timedelta(days=s),
+             "start_timestamp": (
+                 pd.NaT if s is None else T0 + pd.Timedelta(days=s)),
              "time:timestamp": T0 + pd.Timedelta(days=e), "cost": 10.0}
             for i, events in enumerate(cases) for a, s, e in events]
     df = pd.DataFrame(rows)
@@ -358,6 +360,10 @@ def test_every_way_to_complete_a_statement_stays_within_the_range():
                         >= before["gain_least_s"] - 1e-3).all()
                 assert (now["gain_most_s"]
                         <= before["gain_most_s"] + 1e-3).all()
+                both = ~(now["outcome"].isin(E.NOT_EVALUATED)
+                         | before["outcome"].isin(E.NOT_EVALUATED))
+                assert (now["crosses"] >= before["crosses"])[both].all()
+                assert (now["may_cross"] <= before["may_cross"])[both].all()
                 narrowed += (now["outcome"] != before["outcome"]).any()
             before = now
         mixed = log.sample(frac=1, random_state=3)
@@ -368,6 +374,109 @@ def test_every_way_to_complete_a_statement_stays_within_the_range():
             assert again.loc[before.index, "gain_most_s"].tolist() == \
                 pytest.approx(before["gain_most_s"].tolist(), abs=1e-3)
     assert narrowed > 50
+
+
+def test_a_case_that_began_at_an_unknown_time_is_not_surely_on_time():
+    """A ended on day 2 and nobody recorded when it began: the case lasted at
+    least 5 days, and perhaps 7 or 17."""
+    needs = {"B": "A", "F": "B"}
+    rest = [("B", 2, 6), ("F", 6, 7)]
+    faster = [E.Faster("B", 2 * DAY)]
+    lost = [("A", None, 2), *rest]
+    for target, before, late in ((4, 1, 0), (5, 0, 1), (2.5, 1, 0)):
+        got, gain = one(lost, needs, faster, target)
+        # The gain is known; whether the case was late, or no longer is, not.
+        assert gain == (2, 2) and got.start_unknown == 1
+        assert (got.late_before, got.maybe_late) == (before, late)
+        assert got.becomes_on_time == (0, int(target > 2.5))
+        assert got.outcomes == {
+            E.BOUNDED if target > 2.5 else E.STILL_LATE: 1}
+        assert not got.unconfirmed and not got.no_start
+        # Unless the first record is what begins a case.
+        said, _g = one(lost, needs, faster, target, starts_when_recorded=True)
+        assert said.becomes_on_time == (int(target == 4),) * 2
+        assert said.start_unknown == 0
+    # As it is in a log without any start time.
+    whole = E.estimate_change(log_of([lost], interval=False),
+                              [E.CapWait("A", "B", 2 * DAY)],
+                              dependencies=deps([("B", ["A"], None),
+                                                 ("F", ["B"], None)]),
+                              target_s=4 * DAY)
+    assert whole.becomes_on_time == (1, 1) and whole.start_unknown == 0
+    # How long A took is what removing it would save.
+    got, _g = one(lost, needs, [E.AtMostTimes(("A",))], 4)
+    assert got.outcomes == {E.UNREADABLE: 1} and got.evaluated == 0
+    # A date counted from the start of the case is unknown with it.
+    got, gain = one(lost, {"B": ("A", 9), "F": "B"}, faster)
+    assert gain == (2, 2)
+    assert not got.contradicted and not got.unconfirmed
+
+
+def test_a_lost_first_start_stays_within_the_range():
+    """Random cases whose first start is lost, against the same with a start
+    put back."""
+    rng = random.Random(7)
+    acts, needs = "ABCF", {"A": "", "B": "A", "C": ("A", 3), "F": "BC"}
+    seen = 0
+    for _ in range(60):
+        cut = rng.choice([[E.Faster("B", 1.5 * DAY)], [E.AtMostTimes(("B",))],
+                          [E.AtMostTimes(("A",))], [E.CapWait("A", "C", DAY)],
+                          [E.AtMostTimes(("A", "B"))]])
+        known = {a: needs[a] for a in acts if rng.random() < .7}
+        begins = -rng.choice([0, 1, 4, 20])
+        b, c = 2 + rng.randint(0, 3), max(2, begins + 3) + rng.randint(0, 4)
+        b2, c2 = b + rng.randint(0, 4), c + rng.randint(0, 3)
+        f = max(b2, c2) + rng.randint(0, 2)
+        rest = [("B", b, b2), ("C", c, c2), ("F", f, f + 1)]
+        target = rng.randint(3, 14)
+        lost, wide = one([("A", None, 2), *rest], known, cut, target)
+        true, (low, high) = one([("A", begins, 2), *rest], needs, cut, target)
+        assert low == high and true.evaluated
+        if lost.evaluated:
+            seen += 1
+            assert wide[0] - 1e-6 <= low <= wide[1] + 1e-6
+            least, most = lost.becomes_on_time
+            assert least <= true.becomes_on_time[0] <= most
+            assert lost.late_before <= true.late_before <= \
+                lost.late_before + lost.maybe_late
+    assert seen > 25
+
+
+def test_steps_at_one_instant_that_need_each_other_have_no_order():
+    a, x, y = ("A", 0, 4), ("X", 4, 4), ("Y", 4, 4)
+    for rows in ([a, x, y], [a, y, x]):
+        got, gain = one(rows, {"X": "AY", "Y": "X"}, [E.Faster("A", 2 * DAY)],
+                        3)
+        assert got.outcomes == {E.CIRCULAR: 1} and gain == (0, 0)
+        assert got.circular == [(("X", "Y"), 1)] and not got.evaluated
+        # It does not matter to a change that does not reach them.
+        got, gain = one([*rows, ("Z", 5, 9)], {"X": "AY", "Y": "X"},
+                        [E.Faster("Z", DAY)])
+        assert got.evaluated and gain == (1, 1)
+    rows = [("A", 0, 1), ("C", 3, 3), ("D", 3, 3)]
+    gone = [E.AtMostTimes(("C",))]
+    assert one(rows, {"A": "", "C": "D"}, gone)[1] == (0, 0)
+    assert one(rows, {"A": "", "C": "D", "D": "C"}, gone)[0].circular
+    # Rounds of a loop: B has its A from before, and comes first.
+    for tied in ([("B", 3, 3), ("A", 3, 3)], [("A", 3, 3), ("B", 3, 3)]):
+        got, gain = one([("A", 0, 2), *tied, ("F", 5, 6)],
+                        {"A": "B", "B": "A", "F": "A"}, [E.Faster("A", DAY)])
+        assert got.evaluated and gain == (1, 1), got
+    # Both have what they need from before: either could be first.
+    twice = [("A", 0, 1), ("B", 1, 2), ("A", 4, 4), ("B", 4, 4), ("F", 5, 6)]
+    got, _g = one(twice, {"A": "B", "B": "A", "F": "AB"},
+                  [E.Faster("B", DAY)])
+    assert got.outcomes == {E.CIRCULAR: 1}
+
+
+def test_a_cap_cuts_the_wait_observed_and_says_when_it_is_passed():
+    """B keeps its date, so once A ends earlier the wait is 4, not 2."""
+    both = [E.Faster("A", 2 * DAY), E.CapWait("A", "B", 2 * DAY)]
+    events = [("A", 0, 4), ("B", 6, 7)]
+    got, gain = one(events, {"A": "", "B": ""}, both)
+    assert gain == (0, 0) and got.over_cap == 1
+    got, gain = one(events, {"A": "", "B": "A"}, both)
+    assert gain == (2, 2) and got.over_cap == 0
 
 
 def test_random_removals_agree_with_a_schedule_built_again():

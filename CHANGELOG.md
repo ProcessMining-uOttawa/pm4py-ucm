@@ -32,7 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or limits activities, one or several together. It counts the cases that go
   from late to on time, gain less or gain nothing, and gives the time saved at
   the steps and at the end apart. The gain is estimated only where someone
-  confirmed what the later steps wait for; elsewhere it is a range. The MCP
+  confirmed what the later steps wait for; elsewhere it is a range. A case
+  whose first event has no start time is never counted as surely on time,
+  unless the target says that cases begin when they are recorded. The MCP
   server has it as `estimate_change`. A project has two new settings for it,
   `target` and `dependencies`. The web app keeps them in the project and does
   not show them yet.

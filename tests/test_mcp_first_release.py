@@ -761,17 +761,22 @@ def test_the_packaged_definitions_are_those_of_the_docs():
         "utf-8") == (ROOT / "docs/metrics.md").read_text("utf-8")
 
 
-def test_a_group_as_shown_can_be_given_back(tmp_path):
-    """The log has a site called Other, and rare sites grouped under a name:
-    each group shown selects its own cases again."""
-    sites = [str(i) for i in range(8) for _ in range(20)]
-    sites += ["Other"] * 5 + ["R"] * 8 + ["S"] * 9
+def _sites(folder, sites):
+    """One case per item of ``sites``, alternately in two halves."""
     t = pd.Timestamp("2026-03-02", tz="UTC")
     pd.DataFrame([
         {"Case": i, "Activity": a, "End": t + pd.Timedelta(hours=i + h),
          "case:Site": s, "case:Half": "x" if i % 2 else "y"}
         for i, s in enumerate(sites) for a, h in (("A", 0), ("B", 2))
-    ]).to_csv(tmp_path / "log.csv", index=False)
+    ]).to_csv(folder / "log.csv", index=False)
+
+
+def test_a_group_as_shown_can_be_given_back(tmp_path):
+    """The log has a site called Other, and rare sites grouped under a name:
+    each group shown selects its own cases again."""
+    sites = [str(i) for i in range(8) for _ in range(20)]
+    sites += ["Other"] * 5 + ["R"] * 8 + ["S"] * 9
+    _sites(tmp_path, sites)
 
     async def steps(call, _client):
         p = ok(await call("open_log", path="log.csv"))["project"]
@@ -788,3 +793,50 @@ def test_a_group_as_shown_can_be_given_back(tmp_path):
         return sizes, again
     sizes, again = session(tmp_path, steps)
     assert again == sizes and sizes["Other (rare values)"] == 22
+
+
+HALVES = {"a": {"attribute": "Half", "value": "y"},
+          "b": {"attribute": "Half", "value": "x"}}
+
+
+def test_two_values_that_look_the_same_are_not_mixed_up(tmp_path):
+    """A long site is shown shortened, which is the whole name of another:
+    each group shown selects its own cases, and the name alone is refused."""
+    short, long, plain = "x" * 119 + "…", "x" * 119 + "-long", "z" * 130
+    _sites(tmp_path, [long] * 20 + [short] * 10 + [plain] * 12 + ["Q"] * 8)
+
+    async def steps(call, _client):
+        p = ok(await call("open_log", path="log.csv"))["project"]
+        shown = ok(await call("compare_cohorts", source=p, within="Site",
+                              **HALVES))["values"]
+        rows = [a for a in ok(await call("describe_log", project=p))[
+            "attributes"] if a["attribute"].endswith("Site")][0]["frequent_values"]
+
+        async def pick(**kw):
+            return await call("compare_cohorts", source=p,
+                              a={"attribute": "Site", **kw},
+                              b={"attribute": "Site", "value": "Q"})
+        again = [ok(await pick(value_ref=g["value_ref"]))["overall"]["a"][
+            "cases"] for g in shown if g["value"] != "Q"]
+        listed = [ok(await pick(value_ref=r["value_ref"]))["overall"]["a"][
+            "cases"] for r in rows if r["value_ref"]]
+        by_name = ok(await pick(value=plain[:119] + "…"))
+        errors = [await pick(value=short), await pick(value_ref="g-0"),
+                  await pick(), await pick(value="Q", value_ref="g-0"),
+                  await call("compare_cohorts", source=p,
+                             a={"performs": "A", "value": "Q"})]
+        # A filter changes which cases a value has.
+        ok(await call("update_settings", project=p, changes={
+            "filter_spec": {
+                "attr_expr": 'attr("Half") == "x"'}}))
+        errors.append(await pick(value_ref=shown[0]["value_ref"]))
+        return shown, rows, again, listed, by_name, errors
+    shown, rows, again, listed, by_name, errors = session(tmp_path, steps)
+    assert [g["value"] for g in shown].count(short) == 2
+    assert again == [20, 12, 10] and listed == [20, 12]
+    assert [r["value"] for r in rows if not r["value_ref"]] == [short, "Q"]
+    assert by_name["overall"]["a"]["cases"] == 12
+    for (error, _s, text), wanted in zip(errors, (
+            "2 values of Site", "Call compare_cohorts", "value or value_ref",
+            "value or value_ref", "go with attribute", "other filters")):
+        assert error and wanted in text, text

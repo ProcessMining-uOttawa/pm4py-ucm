@@ -180,6 +180,7 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
 
     import pandas as pd
 
+    from ..algo.cohorts import value_ref
     from ..algo.complexity import profile_log
     from ..algo.discovery.families.partition import detect_case_attributes
     from ..algo.performance import compute_performance_stats
@@ -207,7 +208,9 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
             distinct_values=int(values.nunique()),
             cases_with_a_value=len(values),
             frequent_values=[] if names.hidden(s.source_name) else [
-                A.ValueRow(value=clip(v), cases=int(n))
+                A.ValueRow(value=clip(v), cases=int(n), value_ref=(
+                    "" if clip(v) == v else value_ref(
+                        values.index[values.astype(str) == v])))
                 for v, n in counts.items() if n >= MIN_SHARED][:8]))
     notes = data_quality_report(log, performer=config["resource_attribute"]
                                 or None)
@@ -352,7 +355,8 @@ def cohorts(source: str, log: Any, ready: Any, config: Mapping[str, Any],
                 measured_cases=s.measured, priced_cases=s.priced,
                 cost_per_case=money(s.cost_per_case))
         return A.CohortGap(
-            value=clip(g.value), a=side(g.a), b=side(g.b),
+            value=clip(g.value), value_ref=got.refs.get(g.value, ""),
+            a=side(g.a), b=side(g.b),
             b_minus_a_median_seconds=seconds(g.b_minus_a_s),
             b_minus_a_cost_per_case=money(g.b_minus_a_cost),
             enough_cases=g.comparable)
@@ -394,8 +398,9 @@ def _hours(value: float) -> str:
 def said_change(change: Any) -> str:
     from ..algo import estimate as E
     if isinstance(change, E.CapWait):
-        return (f"{change.target} starts at most {_hours(change.seconds)} "
-                f"after {change.source}, when it comes right after it")
+        return (f"the wait between {change.source} and {change.target}, when "
+                f"one comes right after the other, cut to "
+                f"{_hours(change.seconds)}")
     if isinstance(change, E.Faster):
         less = (f"{change.share:.0%}" if change.share
                 else _hours(change.seconds))
@@ -417,6 +422,7 @@ def estimate(source: str, log: Any, ready: Any, config: Mapping[str, Any],
         log, changes, dependencies=deps,
         target_s=None if hours is None else 3600.0 * hours,
         final_activities=final, calendar=ready.calendar,
+        starts_when_recorded=bool(target.get("starts_when_recorded")),
         cost_columns=list(ready.cost_columns) or None)
     tree = getattr(model.mined, "tree", None) if model else None
     proposed = E.propose_dependencies(tree) if tree is not None else {}
@@ -494,6 +500,9 @@ def estimate(source: str, log: Any, ready: Any, config: Mapping[str, Any],
             "the model's reading if there is one, record the answer with "
             "update_settings (dependencies, with who confirmed it) and "
             "estimate again.")
+    elif ranged and not got.no_start and not got.contradicted \
+            and got.start_unknown:
+        reading += "Some or all cases have a range only: state both ends. "
     elif ranged:
         reading += ("Some or all cases have a range only: state both ends. "
                     "No statement is missing; the log itself does not settle "
@@ -504,6 +513,24 @@ def estimate(source: str, log: Any, ready: Any, config: Mapping[str, Any],
     if names:
         reading += (f" The log lacks some starts of {names}, so nothing can "
                     "be checked there and those cases have a range.")
+    if got.start_unknown and hours is not None:
+        reading += (
+            f" In {got.start_unknown} cases the first event has no start time: "
+            "they began before what is recorded, so none is counted as surely "
+            f"on time, and {got.maybe_late} more may have been late. If the "
+            "user says that a case begins when its first event is recorded, "
+            "set starts_when_recorded in target.")
+    if got.circular:
+        steps = ", ".join(clip(a) for a in got.circular[0][0])
+        reading += (
+            f" In {got.outcomes[E.CIRCULAR]} cases, steps at the same instant "
+            f"are each said to wait for another ({steps}), and the log does "
+            "not tell their order: ask the user which comes first.")
+    if got.over_cap:
+        reading += (
+            f" In {got.over_cap} cases a capped wait is, or may be, longer "
+            "than the cap in the end, because the step before it moves and "
+            "the one after is held by something else: say so.")
     if E.ENDPOINT_REMOVED in got.outcomes:
         reading += (" Cases that the change leaves without a final activity "
                     "are not evaluated: ask the user what would then end the "
@@ -532,6 +559,8 @@ def estimate(source: str, log: Any, ready: Any, config: Mapping[str, Any],
                   if k not in E.NOT_EVALUATED},
         target_hours=hours,
         late_before=got.late_before if got.evaluated else None,
+        cases_without_a_start=got.start_unknown,
+        cases_over_a_cap=got.over_cap,
         late_to_on_time=(A.Range(least=got.becomes_on_time[0],
                                  most=got.becomes_on_time[1])
                          if got.becomes_on_time and got.evaluated else None),

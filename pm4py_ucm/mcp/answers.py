@@ -267,6 +267,9 @@ class ActivityRow(BaseModel):
 class ValueRow(BaseModel):
     value: str
     cases: int
+    value_ref: str = Field("", description=(
+        "Given when the value is shortened here: use it to select these "
+        "cases."))
 
 
 class AttributeRow(BaseModel):
@@ -453,6 +456,9 @@ class CohortSide(BaseModel):
 
 class CohortGap(BaseModel):
     value: str
+    value_ref: str = Field("", description=(
+        "Selects exactly the cases of the log with this value, in a group: "
+        "attribute and value_ref."))
     a: CohortSide
     b: CohortSide
     b_minus_a_median_seconds: Optional[float]
@@ -536,7 +542,9 @@ class EstimateAnswer(BaseModel):
     cases_evaluated: int
     cases_not_evaluated: Dict[str, int] = Field(description=(
         "unfinished; unreadable: a time that is needed is missing; "
-        "endpoint_removed: the change removes the step that ends the case. "
+        "endpoint_removed: the change removes the step that ends the case; "
+        "circular: steps at the same instant are each said to wait for "
+        "another of them. "
         "They are neither successes nor failures: say how many."))
     cases_the_change_does_not_touch: int
     outcomes: Dict[str, int] = Field(description=(
@@ -544,6 +552,10 @@ class EstimateAnswer(BaseModel):
         "known."))
     target_hours: Optional[float]
     late_before: Optional[int]
+    cases_without_a_start: int = Field(description=(
+        "Of the cases evaluated: the first event has no start time, so they "
+        "lasted at least what is recorded. None is counted as surely on "
+        "time."))
     late_to_on_time: Optional[Range] = Field(description="Cases.")
     saved_at_the_steps_seconds: Optional[float] = Field(description=(
         "Over the cases evaluated. Not what the cases gain."))
@@ -552,6 +564,10 @@ class EstimateAnswer(BaseModel):
     median_duration_before_seconds: Optional[float]
     median_duration_after_seconds: Range
     what_holds_cases: List[HeldCases]
+    cases_over_a_cap: int = Field(description=(
+        "A cap cuts what the observed wait has beyond it. In these cases the "
+        "wait is, or may be, longer than the cap once the other steps have "
+        "moved."))
     to_confirm: List[ToConfirm]
     not_as_stated: List[NotAsStated]
     example_that_gains: Optional[EstimateExample]
