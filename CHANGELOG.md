@@ -48,6 +48,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it: the loop then ran too few times, in the traversal and in the `.jucm`.
   The counter now takes another name. A file already saved is not repaired:
   export it again.
+- **An extra, unreachable map in decomposed models.** When the size cap moved a
+  part of the model that already held a sub-map, such as a loop in the body of
+  another loop, the inner sub-map was built twice and no stub led to the second
+  copy (`loop C 2`). It is now built once. Models without such a copy do not
+  change.
+- **Silent steps inside a sequence** of a hand-written process tree, such as
+  `->('A', tau, 'B')`, no longer raise "structurally invalid UCM". The step is
+  left out. Next to a stub or a fork nothing was raised, but the model kept an
+  arc to a deleted point. Mined trees have no such steps.
 
 ## [0.10.3] — 2026-12-24
 
