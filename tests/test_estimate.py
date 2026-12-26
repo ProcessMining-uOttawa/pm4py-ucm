@@ -417,7 +417,7 @@ def test_a_lost_first_start_stays_within_the_range():
     put back."""
     rng = random.Random(7)
     acts, needs = "ABCF", {"A": "", "B": "A", "C": ("A", 3), "F": "BC"}
-    outside = seen = 0
+    seen = 0
     for _ in range(60):
         cut = rng.choice([[E.Faster("B", 1.5 * DAY)], [E.AtMostTimes(("B",))],
                           [E.AtMostTimes(("A",))], [E.CapWait("A", "C", DAY)],

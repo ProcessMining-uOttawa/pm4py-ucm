@@ -659,7 +659,8 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
     at the last, any will do); without them, every case counts as finished. A
     case that the change leaves without such an end is not evaluated.
     ``starts_when_recorded``: a case begins when its first event is recorded,
-    even if that event has no start time (see the module). With ``calendar``, every duration, given or returned, is in its working time.
+    even if that event has no start time (see the module). With ``calendar``,
+    every duration, given or returned, is in its working time.
     ``ValueError`` says what cannot be computed.
     """
     return _estimate(

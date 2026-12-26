@@ -551,7 +551,8 @@ As built (`pm4py_ucm.algo.estimate`):
   that event cannot be evaluated. If the target means "from the first record",
   the user says so (`starts_when_recorded`). A log without any start time is
   read that way. A later step without a start is taken to have begun within its
-  case.
+  case. Durations that only describe the log, here and in the other tools, stay
+  those recorded.
 - Steps at one instant are put in the order that their statements allow. When
   each needs another, or several could come first, the order is unknown. If it
   matters to the change, the case is counted apart (*circular*).
