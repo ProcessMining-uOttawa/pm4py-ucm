@@ -180,6 +180,7 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
 
     import pandas as pd
 
+    from ..algo.cohorts import value_ref
     from ..algo.complexity import profile_log
     from ..algo.discovery.families.partition import detect_case_attributes
     from ..algo.performance import compute_performance_stats
@@ -207,7 +208,9 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
             distinct_values=int(values.nunique()),
             cases_with_a_value=len(values),
             frequent_values=[] if names.hidden(s.source_name) else [
-                A.ValueRow(value=clip(v), cases=int(n))
+                A.ValueRow(value=clip(v), cases=int(n), value_ref=(
+                    "" if clip(v) == v else value_ref(
+                        values.index[values.astype(str) == v])))
                 for v, n in counts.items() if n >= MIN_SHARED][:8]))
     notes = data_quality_report(log, performer=config["resource_attribute"]
                                 or None)
@@ -336,7 +339,8 @@ def cohorts(source: str, log: Any, ready: Any, config: Mapping[str, Any],
                 measured_cases=s.measured, priced_cases=s.priced,
                 cost_per_case=money(s.cost_per_case))
         return A.CohortGap(
-            value=clip(g.value), a=side(g.a), b=side(g.b),
+            value=clip(g.value), value_ref=got.refs.get(g.value, ""),
+            a=side(g.a), b=side(g.b),
             b_minus_a_median_seconds=seconds(g.b_minus_a_s),
             b_minus_a_cost_per_case=money(g.b_minus_a_cost),
             enough_cases=g.comparable)

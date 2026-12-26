@@ -1071,3 +1071,9 @@ findings on stage 2 were reproduced and fixed:
 |---|---|
 | A rare-value group shown as *Other* could not be selected again when the log has a value of that name: the smaller group was taken without a word | The group of the rare values gets a name that the log does not have. A frequent value called "Other" is also no longer merged with the rare ones |
 | The calendar and the batches were still judged on every wait, so one case that comes back three times decided for thirty | Judged on the first wait of each case. The share over every wait is told beside it. When cases wait only on coming back, nothing is judged |
+
+### Recheck of 2026-12-26
+
+| Finding | Decision |
+|---|---|
+| A value too long to show is shortened, and the short form can be another value of the log: selecting it took the other cases without a word | `compare_cohorts` gives each value a `value_ref`, and `describe_log` gives one where it shortens. It stands for those very cases, so other filters make it invalid instead of changing what it means. A shown value still selects its cases when only one value can be meant, and is refused when two can |

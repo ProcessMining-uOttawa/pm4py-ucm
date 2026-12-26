@@ -110,8 +110,12 @@ class Group(BaseModel):
         "With performs: 2 for the cases that repeat it."))
     does_not_perform: Optional[str] = None
     attribute: Optional[str] = Field(None, description=(
-        "Cases with one value of this attribute; give value too."))
+        "Cases with one value of this attribute; give value or value_ref "
+        "too."))
     value: Optional[str] = None
+    value_ref: Optional[str] = Field(None, description=(
+        "Instead of value: the reference that compare_cohorts or describe_log "
+        "gives beside it. It selects the very cases counted there."))
 
 
 def clip(text: Any, limit: int = MAX_LABEL) -> str:
@@ -266,9 +270,7 @@ def _case_counts(clustering, not_shown: int) -> A.CaseCounts:
 def _group(group: Group, log: Any, model: Optional[ModelData],
            names: Any) -> Tuple[List[str], str]:
     """The cases of a group, and how to call it."""
-    from pm4py_ucm.algo.cohorts import case_values, cases_with
-
-    from .analysis import MIN_SHARED
+    from pm4py_ucm.algo.cohorts import cases_with
     given = [k for k in ("scenario", "performs", "does_not_perform",
                          "attribute") if getattr(group, k) is not None]
     if len(given) != 1:
@@ -284,28 +286,13 @@ def _group(group: Group, log: Any, model: Optional[ModelData],
         return [str(c) for c in
                 scenario_cases(model.ucm, model.clustering)[name]], name
     if group.attribute is not None:
-        if group.value is None:
-            raise ToolError("Give the value of the attribute too.")
+        if (group.value is None) == (group.value_ref is None):
+            raise ToolError("With attribute, give value or value_ref.")
         if names.hidden(group.attribute):
             raise ToolError(HIDDEN)
-        try:
-            # A value as describe_log gives it, or a range or Other as
-            # compare_cohorts does.
-            values = case_values(log, group.attribute,
-                                 grouped=False).dropna().astype(str)
-            if group.value not in set(values):
-                values = case_values(log,
-                                     group.attribute).dropna().astype(str)
-        except (KeyError, ValueError):
-            raise ToolError(_no_attribute(group.attribute)) from None
-        found = values.index[values == group.value]
-        if not len(found):
-            n = values.value_counts()
-            some = ", ".join(clip(v) for v in n[n >= MIN_SHARED].index[:15])
-            raise ToolError(
-                f"No case has {clip(group.value)!r} for "
-                f"{clip(group.attribute)}. Its frequent values are: {some}.")
-        return list(found), f"{group.attribute} = {group.value}"
+        return _with_value(log, group.attribute, group.value, group.value_ref)
+    if group.value is not None or group.value_ref is not None:
+        raise ToolError("value and value_ref go with attribute.")
     activity = group.performs or group.does_not_perform or ""
     _known_activity(log, activity)
     with_it = cases_with(log, activity, times=group.at_least_times)
@@ -315,6 +302,45 @@ def _group(group: Group, log: Any, model: Optional[ModelData],
         return with_it, f"cases performing {activity}{times}"
     without = set(ids) - set(cases_with(log, activity))
     return sorted(without), f"cases without {activity}"
+
+
+def _with_value(log: Any, attribute: str, value: Optional[str],
+                ref: Optional[str]) -> Tuple[List[str], str]:
+    """The cases with a value of an attribute, given as an answer shows it (an
+    exact value, or a range or the rare values of compare_cohorts), or by its
+    reference. A value that could be two is refused: a text shortened here can
+    be another value of the log."""
+    from pm4py_ucm.algo.cohorts import case_values, cases_by_value, value_ref
+
+    from .analysis import MIN_SHARED
+    try:
+        groups = [cases_by_value(case_values(log, attribute, grouped=g))
+                  for g in (False, True)]
+    except (KeyError, ValueError):
+        raise ToolError(_no_attribute(attribute)) from None
+    found = {frozenset(ids): v for by_value in groups
+             for v, ids in by_value.items()
+             if (value_ref(ids) == ref if ref is not None
+                 else value in (v, clip(v)))}
+    if len(found) == 1:
+        [(ids, v)] = found.items()
+        return sorted(ids), f"{attribute} = {v}"
+    if found:
+        raise ToolError(
+            f"{len(found)} values of {clip(attribute)} are shown as "
+            f"{clip(value)!r}. Give value_ref instead, from compare_cohorts "
+            "within this attribute or from describe_log.")
+    if ref is not None:
+        raise ToolError(
+            f"No value of {clip(attribute)} has these cases here. A reference "
+            "holds for the attribute and the cases it was given for: other "
+            "filters change them. Call compare_cohorts or describe_log on "
+            "this source again.")
+    some = ", ".join(clip(v) for v, ids in sorted(
+        groups[1].items(), key=lambda x: -len(x[1]))[:15]
+        if len(ids) >= MIN_SHARED)
+    raise ToolError(f"No case has {clip(value)!r} for {clip(attribute)}. Its "
+                    f"frequent values are: {some}.")
 
 
 HIDDEN = ("This attribute names individual performers, which this server "
