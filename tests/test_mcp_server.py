@@ -406,6 +406,11 @@ def test_the_picture_agrees_with_the_answer_and_the_manifest(
     assert "routes" not in svg and workdir.name not in svg
     assert "SECRET" not in svg and cmp["result"] in svg
     assert "B took longer: its median is 3.0 hours" in svg
+    # Pointing at a step gives the figures of each group of cases.
+    for side in ("a", "b"):
+        assert (f"Scenario {side.upper()} ({cmp[side]['cases']:,} case") in svg
+    assert " of the log\n" in svg and "executions" in svg
+    assert "pointing at a step" in out["note"]
     marked = {(s["activity"], s["difference"])
               for m in manifest["differences_by_map"] for s in m["steps"]}
     assert marked == (
@@ -593,6 +598,7 @@ def test_no_scenario_says_why(monkeypatch, cases, undetermined, threshold,
     """Cases whose replay ran out of budget are not said to misfit, and a
     lower threshold is advised only where there is one."""
     import pm4py_ucm
+    from pm4py_ucm.algo.discovery import miner
     from pm4py_ucm.algo.discovery.variants.clustering import ClusteringResult
     from pm4py_ucm.mcp import server
     from pm4py_ucm.mcp.store import DEFAULT_SETTINGS
@@ -600,6 +606,7 @@ def test_no_scenario_says_why(monkeypatch, cases, undetermined, threshold,
     monkeypatch.setattr(
         pm4py_ucm, "discover_scenarios", lambda *a, **k: (
             None, ClusteringResult([], ids, cases, cases, ids[:undetermined])))
+    monkeypatch.setattr(miner, "discover_process_tree", lambda *a, **k: None)
     with pytest.raises(server.ToolError) as err:
         server._mine(None, {**DEFAULT_SETTINGS, "noise_threshold": threshold})
     assert said in str(err.value) and "SECRET" not in str(err.value)

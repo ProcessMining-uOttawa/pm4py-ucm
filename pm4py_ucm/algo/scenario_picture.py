@@ -6,9 +6,12 @@ the question, the cases and durations of both scenarios, the process drawn in
 the style of BPMN with the differences marked, and what the picture leaves out.
 
 A decomposed model is drawn map by map. The root map comes first, then the
-maps where the scenarios differ, then the others, smaller. Every map has a
-number, which the sub-processes that stand for it repeat, so that a printed
-page needs no link.
+maps where the scenarios differ, then the others. Every map has a number,
+which the sub-processes that stand for it repeat. Clicking a sub-process goes
+to its map, and clicking the end point of a map goes back up, as in the web
+app. Hovering tells what the cases did at a step, a path, a choice, a
+sub-process or a component (:mod:`~pm4py_ucm.algo.scenario_figures`), for each
+scenario and for the whole log.
 
 Three rules hold for the marks:
 
@@ -22,13 +25,16 @@ Three rules hold for the marks:
 The loop counters that make the scenarios executable are left out: see
 :func:`~pm4py_ucm.algo.scenario_evidence.is_loop_control`.
 
-The file holds no script, no link and no reference to anything outside it.
-Labels of the log are escaped; they can still name someone.
+The file holds no script and no reference to anything outside it: its links
+are to its own maps, its hover text is plain ``<title>`` elements. Labels of
+the log are escaped. They, and the performers in the hover text, can name
+someone.
 """
 from __future__ import annotations
 
 import re
 import textwrap
+from collections import Counter
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -41,11 +47,13 @@ from ..visualization.ucm.variants import classic as _classic
 from . import scenario_coverage as _coverage
 from . import scenario_evidence as _evidence
 from .scenario_coverage import COLOR_A, COLOR_B
+from .scenario_figures import Figures
 
 INK, SOFT, FAINT = "#1f2933", "#55606e", "#8a93a0"
 BOTH = "#3d4a5c"
 LANE_FILL, LANE_LINE = "#f4f5f7", "#a7afba"
 ALERT, ALERT_FILL = "#7a3e00", "#fff4e0"
+LINK = "#0b57d0"
 
 #: The longest label drawn in full; the picture says when it cuts one.
 MAX_LABEL = 80
@@ -112,6 +120,8 @@ class _Arc:
     target: Any
     #: ``a``, ``b``, ``both`` or ``neither``.
     who: str
+    #: The arcs of the model it stands for, in order.
+    parts: Tuple[Any, ...] = ()
 
 
 def _drawn(ucm_map: Any, who: Mapping[int, str]) -> Tuple[List[Any], List[_Arc]]:
@@ -120,7 +130,8 @@ def _drawn(ucm_map: Any, who: Mapping[int, str]) -> Tuple[List[Any], List[_Arc]]
     A control is taken out and the path through it closed. With it goes the
     bypass of a loop's guard, unless a run took it, then the junction that
     only the bypass needed, and the bends of the paths."""
-    arcs = [_Arc(c.source, c.target, who[id(c)]) for c in ucm_map.connections
+    arcs = [_Arc(c.source, c.target, who[id(c)], (c,))
+            for c in ucm_map.connections
             if not (c.source.name == _evidence.LOOP_ENTRY_GUARD
                     and _evidence.is_loop_control(c.source)
                     and c.condition is not None
@@ -139,7 +150,8 @@ def _drawn(ucm_map: Any, who: Mapping[int, str]) -> Tuple[List[Any], List[_Arc]]
                 and into[0].source is not node):
             joined = _Arc(into[0].source, out[0].target,
                           into[0].who if into[0].who != "neither"
-                          else out[0].who)
+                          else out[0].who,
+                          into[0].parts + out[0].parts)
             at = arcs.index(into[0])
             arcs[at] = joined
             arcs.remove(out[0])
@@ -247,22 +259,136 @@ class _Marks:
         return note
 
 
-def _panel(ucm_map: Any, marks: _Marks) -> Tuple[float, float, str]:
+#: Lines of the app's hover text that say what an element is, not how much.
+_KIND = ("sub-process:", "dynamic stub:", "OR-fork", "AND-fork")
+_ABOVE_ALL = re.compile(r" \((\d+)% of [\d,]+\)")
+
+
+class _Hover:
+    """What hovering an element says: the figures of A, of B and of the log,
+    then where a click goes."""
+
+    def __init__(self, ucm: UCM, figures: Mapping[str, Figures],
+                 names: Sequence[Tuple[str, str]]) -> None:
+        self.groups = [(letter, figures[name]) for letter, name in names
+                       if name in figures]
+        labels = Counter(self._name(n) for m in ucm.maps for n in m.nodes
+                         if isinstance(n, UCM.RespRef))
+        self.shared = {name for name, n in labels.items() if n > 1}
+        self.down: Dict[int, int] = {}
+        self.up: Dict[int, int] = {}
+        for i, m in enumerate(ucm.maps):
+            for node in m.nodes:
+                if isinstance(node, UCM.Stub):
+                    inside = _evidence.child_maps(ucm, node)
+                    if inside:
+                        self.down[id(node)] = inside[0]
+                    for child in inside:
+                        self.up.setdefault(child, i)
+
+    @staticmethod
+    def _name(node: Any) -> str:
+        return node.resp_def.name if node.resp_def is not None else node.name
+
+    def link(self, node: Any, index: int) -> Optional[int]:
+        """The map a click on ``node``, of map ``index``, goes to."""
+        if isinstance(node, UCM.EndPoint):
+            return self.up.get(index)
+        return self.down.get(id(node))
+
+    def text(self, element: Any, parts: Sequence[Any] = (),
+             link: Optional[int] = None) -> str:
+        parts = parts or (element,)
+        named = isinstance(element, (UCM.RespRef, UCM.Stub, UCM.ComponentRef))
+        shared = (isinstance(element, UCM.RespRef)
+                  and self._name(element) in self.shared)
+        head: List[str] = []
+        blocks: List[str] = []
+        told = False
+        for letter, got in self.groups:
+            texts = [got.text[id(p)] for p in parts if id(p) in got.text]
+            passed = next((got.passed[id(p)] for p in parts
+                           if id(p) in got.passed), None)
+            lines = (max(texts, key=lambda t: 2 * (" traversals" in t)
+                         + ("waiting time: mean" in t)).split("\n")
+                     if texts else [])
+            top: List[str] = []
+            while lines and ((named and not top)
+                             or lines[0].startswith(_KIND)):
+                top.append(lines.pop(0))
+            head = head or top
+            if passed == 0:
+                lines = ["not at this place" if shared
+                         else "does not come here"]
+            elif not lines:
+                if not isinstance(element, (UCM.RespRef, UCM.ComponentRef)):
+                    continue
+                lines = ["not performed" if isinstance(element, UCM.RespRef)
+                         else "no event"]
+            else:
+                told = True
+                if shared and passed is not None:
+                    lines.insert(0, f"{passed:,} times at this place; at all "
+                                    "its places:")
+            said = _plural(got.cases, "case")
+            if letter == "":
+                title = f"All {said} of the log"
+            else:
+                few = (", few: weak evidence"
+                       if got.cases < _evidence.FEW_CASES else "")
+                title = f"Scenario {letter} ({said}{few})"
+                # A share of the group's own events, not of the log's.
+                lines = [line.replace("of the log's", "of its")
+                         if line.startswith(("events:", "cost")) else line
+                         for line in lines]
+            # A loop goes back more often than it is entered: no share.
+            lines = [_ABOVE_ALL.sub(lambda m: m[0] if int(m[1]) <= 100
+                                    else "", line) for line in lines]
+            blocks.append("\n".join([title, *("   " + x for x in lines)]))
+        if not told:
+            head, blocks = [], []
+        out = ["\n".join(head)] if head else []
+        out += blocks
+        if link is not None:
+            back = isinstance(element, UCM.EndPoint)
+            out.append(f"Click: {'back' if back else 'go'} to map {link + 1}")
+        return "\n\n".join(_CONTROL.sub("", part) for part in out)
+
+
+_GROUP = re.compile(r'<g id="(e\d+)" class="(\w+)">\s*<title>.*?</title>', re.S)
+_EDGE_PATH = re.compile(r'(<g class="edge">(?:\s*<title>.*?</title>)?\s*)'
+                        r'(<path [^>]*?\bd="([^"]*)"[^>]*/>)', re.S)
+
+
+def _panel(ucm_map: Any, marks: _Marks, hover: _Hover,
+           index: int) -> Tuple[float, float, str]:
     """One map as ``(width, height, markup)``."""
     nodes, arcs = _drawn(ucm_map, marks.who)
     attrs: Dict[int, Dict[str, str]] = {id(n): marks.node(n) for n in nodes}
+    tips: Dict[str, str] = {}
+
+    def name(attributes: Dict[str, str], text: str) -> None:
+        attributes["id"] = f"e{len(tips)}"
+        tips[attributes["id"]] = text
+    for node in nodes:
+        link = hover.link(node, index)
+        name(attrs[id(node)], hover.text(node, link=link))
+        if link is not None:
+            attrs[id(node)]["URL"] = f"#map-{link + 1}"
     drawn = []
     for arc in arcs:
         line = SimpleNamespace(source=arc.source, target=arc.target, name="",
                                condition=None, metadata={})
         attrs[id(line)] = {**marks.arc(arc), "label": "", "arrowsize": "0.9"}
+        name(attrs[id(line)], hover.text(line, arc.parts))
         drawn.append(line)
     for ref in ucm_map.cont_refs:
-        name = ref.cont_def.name or ref.name or "Role"
-        marks.cut |= len(_clean(name)) > MAX_LABEL
-        attrs[id(ref)] = {"label": _html([(_clip(name), True)]),
+        role = ref.cont_def.name or ref.name or "Role"
+        marks.cut |= len(_clean(role)) > MAX_LABEL
+        attrs[id(ref)] = {"label": _html([(_clip(role), True)]),
                           "bgcolor": LANE_FILL, "color": LANE_LINE,
                           "fontcolor": SOFT, "fontsize": "12"}
+        name(attrs[id(ref)], hover.text(ref))
     picture: Any = SimpleNamespace(name="comparison", maps=[SimpleNamespace(
         name="", nodes=nodes, connections=drawn, cont_refs=ucm_map.cont_refs)])
     graph = _classic.apply(picture, parameters={
@@ -271,8 +397,18 @@ def _panel(ucm_map: Any, marks: _Marks) -> Tuple[float, float, str]:
     graph.graph_attr.update(ranksep="0.42", nodesep="0.32")
     made = _svg.svg_body(_dot.pipe(graph, "svg").decode("utf-8"))
     # Graphviz writes its own names, which are memory addresses, as titles,
-    # comments and ids. None is of use here, and each would differ per run.
-    made = re.sub(r"<title>.*?</title>|<!--.*?-->", "", made, flags=re.S)
+    # comments and ids. The titles of what is drawn become the hover text;
+    # the rest is of no use here and would differ per run.
+    made = re.sub(r"<!--.*?-->", "", made, flags=re.S)
+    made = _GROUP.sub(lambda m: f'<g class="{m[2]}">' + (
+        f"<title>{escape(tips[m[1]])}</title>" if tips[m[1]] else ""), made)
+    made = re.sub(r'(<g id="[^"]*" class="graph"[^>]*>\s*)<title>.*?</title>',
+                  r"\1", made, flags=re.S)
+    made = _svg._LINK_TITLE_RE.sub("", made).replace("xlink:href=", "href=")
+    # A line is thin to point at: a wider one, not seen, takes the pointer.
+    made = _EDGE_PATH.sub(
+        r'\1<path fill="none" stroke="#000000" stroke-opacity="0" '
+        r'stroke-width="14" d="\3"/>\2', made)
     made = re.sub(r'(<g) id="[^"]*"', r"\1", made)
     width, height = _svg.svg_dimensions(made)
     return width, height, _svg.svg_inner(made)
@@ -292,23 +428,33 @@ class _Page:
         return self.width - 2 * self.margin
 
     def text(self, x: float, y: float, text: str, size: float = 15,
-             colour: str = INK, bold: bool = False, anchor: str = "") -> None:
+             colour: str = INK, bold: bool = False, anchor: str = "",
+             name: str = "", linked: str = "", to: str = "") -> None:
+        """``linked``, how the text starts, becomes a link to ``to``."""
         weight = ' font-weight="bold"' if bold else ""
         place = f' text-anchor="{anchor}"' if anchor else ""
-        self.out.append(f'<text x="{x:.1f}" y="{y:.1f}" {_FONT} '
+        said = escape(_clean(text))
+        if linked and said.startswith(escape(linked)):
+            said = (f'<a href="#{to}" fill="{LINK}" text-decoration="underline">'
+                    f"{escape(linked)}</a>{said[len(escape(linked)):]}")
+        ident = f' id="{name}"' if name else ""
+        self.out.append(f'<text{ident} x="{x:.1f}" y="{y:.1f}" {_FONT} '
                         f'font-size="{size:g}" fill="{colour}"{weight}{place}>'
-                        f"{escape(_clean(text))}</text>")
+                        f"{said}</text>")
 
     def paragraph(self, text: str, size: float = 15, colour: str = INK,
                   bold: bool = False, x: Optional[float] = None,
-                  width: Optional[float] = None) -> None:
+                  width: Optional[float] = None, linked: str = "",
+                  to: str = "") -> None:
         """Wrapped on an estimate of the letters' width, on the safe side."""
         x = self.margin if x is None else x
         room = (self.width - self.margin - x) if width is None else width
         letters = max(12, int(room / (size * (0.57 if bold else 0.53))))
         for line in textwrap.wrap(_clean(text), letters) or [""]:
             self.y += size * 1.42
-            self.text(x, self.y, line, size, colour, bold)
+            self.text(x, self.y, line, size, colour, bold, linked=linked,
+                      to=to)
+            linked = ""
 
     def heading(self, text: str) -> None:
         self.y += 30
@@ -368,7 +514,7 @@ def _verdict(delta: Optional[float]) -> str:
             f"{format_duration(abs(delta))}{days} above that of {other}.")
 
 
-def _legend(page: _Page) -> None:
+def _legend(page: _Page, maps: int, figures: bool) -> None:
     entries = [("A", COLOR_A, 3.4, "", "only scenario A"),
                ("B", COLOR_B, 3.4, "9 5", "only scenario B"),
                ("", BOTH, 1.6, "", "both scenarios"),
@@ -387,6 +533,15 @@ def _legend(page: _Page) -> None:
                    "number of times when the scenarios are run on the model. "
                    "X: one way or the other. +: at the same time. "
                    "[+] map 2: details on the map of that number.", 13, SOFT)
+    use = []
+    if figures:
+        use.append("Point at a step, a path, a choice or a role to see what "
+                   "the cases did there: how many, how long, and by whom.")
+    if maps > 1:
+        use.append("Click a [+] step to go to its map, and the end point of "
+                   "a map to go back.")
+    if use:
+        page.paragraph(" ".join(use), 14, INK, True)
 
 
 def _map_title(m: Any) -> str:
@@ -448,7 +603,8 @@ def _cases(page: _Page, pair: int, assigned: int, unassigned: int,
 def comparison_svg(ucm: UCM, result_a: Any, result_b: Any,
                    durations: Mapping[str, Any], assignment: Any, *,
                    max_loop_iterations: Optional[int] = None,
-                   reference: str = "") -> str:
+                   reference: str = "",
+                   figures: Optional[Mapping[str, Figures]] = None) -> str:
     """The comparison of two scenarios as one self-contained SVG page.
 
     ``result_a`` and ``result_b`` are results of
@@ -458,6 +614,9 @@ def comparison_svg(ucm: UCM, result_a: Any, result_b: Any,
     :func:`~pm4py_ucm.algo.scenario_evidence.case_assignment`.
     ``max_loop_iterations`` is the limit the scenarios were made with, to be
     stated. ``reference`` is printed as given: something that names no one.
+    ``figures`` gives the hover text: those of each of the two scenarios by
+    name, from :func:`~pm4py_ucm.algo.scenario_figures.element_figures`, and
+    under ``""`` those of the whole log.
 
     Nothing is mined or run again. Needs the Graphviz ``dot`` program;
     raises ``graphviz.ExecutableNotFound`` without it, and ``ValueError`` if
@@ -468,7 +627,9 @@ def comparison_svg(ucm: UCM, result_a: Any, result_b: Any,
     cmp = _evidence.compare_scenarios(ucm, result_a, result_b, durations)
     maps = _evidence.differences_by_map(ucm, cmp, result_a, result_b)
     marks = _Marks(ucm, result_a, result_b, cmp, maps)
-    panels = [_panel(m, marks) for m in ucm.maps]
+    hover = _Hover(ucm, figures or {},
+                   (("A", cmp.a), ("B", cmp.b), ("", "")))
+    panels = [_panel(m, marks, hover, i) for i, m in enumerate(ucm.maps)]
     shown = [m for m in maps if m.index == 0 or m.differs]
     rest = [m for m in maps if m not in shown]
     # Wide enough that the maps that matter keep half their size; the text
@@ -521,14 +682,16 @@ def comparison_svg(ucm: UCM, result_a: Any, result_b: Any,
             line = f"{_map_title(m)}: " + (" ".join(words)
                                           or "no difference.")
             said.append(line)
-            page.paragraph(line, 15)
-    _legend(page)
+            page.paragraph(line, 15, linked=_map_title(m) + ":",
+                           to=f"map-{m.index + 1}")
+    _legend(page, len(maps), bool(figures))
 
     for m in shown:
         panel = panels[m.index]
         scale = min(1.0, page.inner / panel[0])
         page.y += 34
-        page.text(page.margin, page.y, _map_title(m), 16, INK, True)
+        page.text(page.margin, page.y, _map_title(m), 16, INK, True,
+                  name=f"map-{m.index + 1}")
         page.y += 10
         page.panel(page.margin, page.y, scale, panel)
         page.y += panel[1] * scale
@@ -537,15 +700,16 @@ def comparison_svg(ucm: UCM, result_a: Any, result_b: Any,
         x, tall = page.margin, 0.0
         for m in rest:
             panel = panels[m.index]
-            scale = min(0.5, page.inner / panel[0])
+            scale = min(1.0, page.inner / panel[0])
             title_of = _clip(_map_title(m), 46)
             if not any(marks.who[id(n)] != "neither"
                        for n in ucm.maps[m.index].nodes):
                 title_of += " (used by neither)"
-            w = max(panel[0] * scale, 13 * 0.6 * len(title_of))
+            w = max(panel[0] * scale, 14 * 0.6 * len(title_of))
             if x > page.margin and x + w > page.width - page.margin:
                 x, page.y, tall = page.margin, page.y + tall, 0.0
-            page.text(x, page.y + 24, title_of, 13, SOFT, True)
+            page.text(x, page.y + 24, title_of, 14, SOFT, True,
+                      name=f"map-{m.index + 1}")
             page.panel(x, page.y + 32, scale, panel)
             x, tall = x + w + 24, max(tall, panel[1] * scale + 44)
         page.y += tall
@@ -561,6 +725,7 @@ def comparison_svg(ucm: UCM, result_a: Any, result_b: Any,
         "rounding.",
         "The marks show one run of the process model for each scenario. They "
         "do not say that every case repeated a step that many times."
+        + (" Point at a step for how often they did." if figures else "")
         + (" A loop is repeated at most "
            f"{_plural(max_loop_iterations, 'time')}." if max_loop_iterations is not None else ""),
         "Steps, paths and roles come from the event log by process mining. "
@@ -589,9 +754,11 @@ def comparison_svg(ucm: UCM, result_a: Any, result_b: Any,
     return "\n".join([
         '<svg xmlns="http://www.w3.org/2000/svg" '
         f'width="{page.width:.0f}" height="{page.y:.0f}" '
-        f'viewBox="0 0 {page.width:.0f} {page.y:.0f}" role="img" '
+        f'viewBox="0 0 {page.width:.0f} {page.y:.0f}" role="graphics-document document" '
         'aria-labelledby="pm-title pm-desc">',
         f'<title id="pm-title">{escape(title)}</title>',
         f'<desc id="pm-desc">{escape(_clean(described))}</desc>',
+        # Where a click has led is told by colour.
+        f'<style>text:target{{fill:{LINK}}}</style>',
         f'<rect width="{page.width:.0f}" height="{page.y:.0f}" '
         'fill="#ffffff"/>', *page.out, "</svg>"]) + "\n"

@@ -273,7 +273,9 @@ release.
 | Heading | The question in words, and the names of A and B |
 | Figures | For A and B: cases, share of eligible cases, cases with a duration, median. B minus A, and which one took longer |
 | Where they differ | In words, map by map |
-| Maps | The model **decomposed by default**: the root map, then the maps with a difference, then the others at half size. Each has a number, which the sub-process that stands for it repeats with the number of differences inside |
+| Maps | The model **decomposed by default**: the root map, then the maps with a difference, then the others. Each has a number, which the sub-process that stands for it repeats with the number of differences inside |
+| On pointing | At a step, a path, a choice, a sub-process or a role: the web app's hover text, for the cases of A, those of B and the whole log |
+| On clicking | A sub-process goes to its map, and the end point of a map goes back up, as in the web app. The list of where they differ leads to each map |
 | Legend | A, B, both, neither: by colour and by a badge or line pattern, readable in greyscale and colour-deficiency safe |
 | What is left out | Cases in no scenario, cases in other scenarios, steps repeated a different number of times, loop limit, incomplete runs |
 | Reading | Durations are observed; the highlighted path is a run of the model; a difference is not a cause |
@@ -297,8 +299,9 @@ first and lacked four things:
   what they are, not by their name: a real activity called *decrement stock*
   stays. The guard of a loop goes too, unless a run took its bypass. The paths
   around them are joined.
-- **Links between maps.** The app's links open panels of its own page. This
-  file has none: the numbers do the work, on paper too.
+- **Links between maps.** The app's page moves its panels when a link is
+  clicked. In this file the links are plain ones to a map lower or higher on
+  the page, which any browser follows, and its Back button undoes.
 - **Context.** Heading, figures, legend and limits.
 
 **Marks come from the complete runs.** The answer of `compare_scenarios` lists
@@ -309,16 +312,26 @@ consequences are marked *only A?*, its repetitions *or more*, and a warning
 explains it. An activity that the other scenario performs at another place is
 marked *only A, at this place*, so that nobody reads that it is skipped.
 
+**Marks and figures say different things.** A mark says what one run of the
+model does, and a run repeats a loop at most a set number of times. The hover
+text says what the cases of the log did: in scenario 3 of the claims sample,
+*Amend Assessment* was performed 525 times in 402 of its 523 cases. It
+comes from `algo.scenario_figures`, which computes the app's figures on a part of the
+cases. Where the replay shows that a scenario's cases never pass, the text says
+so instead of giving the figures of that activity elsewhere. This detail is
+lost where an SVG is only an image, as in a slide or on paper; the marks, the
+words and the main figures are on the page itself.
+
 **Graphviz is needed** for this file only. `open_log` says whether it is
 there. Without it, the comparison and the `.jucm` still work, and the error
 says how to install it. If both files were asked for, neither is written, and
 the error says how to ask for the `.jucm` alone.
 
-**Safe to forward.** No script, event handler, `foreignObject`, outside
-reference or file path; labels are escaped. No case ID, resource value or name
-of the log's file: the manifest beside it has the last one, the picture does
-not. Activity labels and roles remain, and the answer says that they can
-identify someone (§11).
+**Self-contained.** No script, event handler, `foreignObject`, outside
+reference or file path; labels are escaped. No case ID and no name of the
+log's file. Activity labels, roles and performers are there, as in the app: a
+log that must not name people is anonymised before it is opened, and the
+answer says that these can identify someone (§11).
 
 **`compare_cohorts`** answers the natural next question: does the gap persist
 by claim type? The two groups of cases stay fixed and are compared within each
@@ -690,6 +703,10 @@ resources, the `.mcpb` bundle, and very large logs.
   the privacy test, script or outside reference is in the file. It opens
   offline in Chromium and WebKit. By hand: printed in greyscale, and placed
   in a slide.
+- **Pointing and clicking.** The replay's counts agree with the model runs on
+  which elements each of six claims scenarios passes (196 elements each). In
+  Chromium, Firefox and WebKit, a click on a sub-process shows its map and a
+  click on its end point goes back.
 - **Browsing** (stage 1.5). Each order and page against known answers, with
   ties and missing durations; the same names and figures as the first answer.
 - **Results and exports.** A pair other than the first two, in reverse order,

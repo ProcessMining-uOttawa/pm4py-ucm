@@ -1401,6 +1401,7 @@ pm4py_ucm/
 ├── algo/
 │   ├── scenario_evidence.py               # two scenarios compared: cases, durations, steps
 │   ├── scenario_picture.py                # the same comparison, as one SVG page
+│   ├── scenario_figures.py                # the hover statistics of some of the cases
 │   ├── complexity.py                      # cost screening: how expensive discovery and replay will be
 │   ├── performance.py                     # frequency, time and cost metrics on activities and edges
 │   ├── traversal.py                       # replay-based traversal counts (how often the model is walked)

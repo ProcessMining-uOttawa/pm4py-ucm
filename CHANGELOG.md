@@ -22,9 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Two scenarios compared, on one page** (#164, stage 1.5). A self-contained
   BPMN-style SVG for someone who has no modelling tool: cases, medians, where the
   two differ, the maps with the differences marked by colour, line and words,
-  and the cases left out. `export_files` of the MCP server writes it with
+  and the cases left out. Pointing at a step, a path, a choice or a role shows
+  its statistics for each scenario and for the whole log; clicking a
+  sub-process goes to its map, and clicking an end point goes back.
+  `export_files` of the MCP server writes it with
   `files=["svg"]`; in Python it is
   `pm4py_ucm.algo.scenario_picture.comparison_svg`. Needs Graphviz.
+- **`pm4py_ucm.algo.scenario_figures`**: the hover text of the Model view for
+  some of the cases, such as those of one scenario.
 - **`list_scenarios`** in the MCP server: every scenario of a result, by cases
   or by median duration, without mining again.
 - **Scenarios that name no case.** `discover_scenarios(...,
@@ -37,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Waiting times on scenario models.** The statistics of an arc now look past
+  the loop counters that scenario synthesis adds, which used to hide them.
 - **The project document is in the library**, as `pm4py_ucm.project` (schema,
   migrations, XES reading). The web app uses it from there; `sessions.schema`
   and `sessions.migrate` still work, and project files do not change.

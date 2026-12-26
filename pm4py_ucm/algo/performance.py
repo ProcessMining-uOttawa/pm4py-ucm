@@ -651,7 +651,8 @@ class _SegmentResolver:
     single-binding stubs (the walk follows the plug-in binding into
     and out of the sub-map, so decomposed models get edge statistics
     across stub boundaries). Dynamic / multi-binding stubs stop that
-    branch of the walk.
+    branch of the walk. The loop counters that scenario synthesis adds are
+    walked through too.
 
     The result is a *set* of activities per side; the edge's
     statistics are the aggregate of the directly-follows pairs over
@@ -659,6 +660,9 @@ class _SegmentResolver:
     a join (the common case) still receive branch statistics."""
 
     def __init__(self, ucm: UCM) -> None:
+        # The counters of a scenario model are steps no case performed.
+        from .scenario_evidence import is_loop_control
+        self._is_loop_control = is_loop_control
         # Plug-in boundary indexes: which binding a plug-in
         # StartPoint / EndPoint belongs to.
         self._start_binding: Dict[int, Any] = {}
@@ -692,7 +696,8 @@ class _SegmentResolver:
             if id(node) in seen:
                 continue
             seen.add(id(node))
-            if isinstance(node, UCM.RespRef):
+            if (isinstance(node, UCM.RespRef)
+                    and not self._is_loop_control(node)):
                 out.add(node.resp_def.name if node.resp_def else node.name)
                 continue
             if isinstance(node, UCM.Stub):
@@ -722,7 +727,8 @@ class _SegmentResolver:
             if id(node) in seen:
                 continue
             seen.add(id(node))
-            if isinstance(node, UCM.RespRef):
+            if (isinstance(node, UCM.RespRef)
+                    and not self._is_loop_control(node)):
                 out.add(node.resp_def.name if node.resp_def else node.name)
                 continue
             if isinstance(node, UCM.Stub):

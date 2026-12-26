@@ -78,7 +78,7 @@ def draw(case, reverse=False, assignment=CaseAssignment(100, 80, 20, 5),
 
 
 def words(svg):
-    return " | ".join(t.text or "" for t in ET.fromstring(svg).iter(
+    return " | ".join("".join(t.itertext()) for t in ET.fromstring(svg).iter(
         SVG + "text"))
 
 
@@ -317,16 +317,21 @@ def test_the_file_stands_alone_and_says_nothing_of_the_machine():
     root = ET.fromstring(svg)
     tags = {e.tag.replace(SVG, "") for e in root.iter()}
     assert tags <= {"svg", "g", "title", "desc", "rect", "text", "circle",
-                    "ellipse", "path", "polygon", "polyline"}
+                    "ellipse", "path", "polygon", "polyline", "a", "style"}
     names = {a for e in root.iter() for a in e.attrib}
     assert not [a for a in names if a.lower().startswith("on")
-                or "href" in a or a == "style"]
+                or a == "style"]
+    links = {e.get("href") for e in root.iter(SVG + "a")}
+    assert links and all(re.fullmatch(r"#map-\d+", x) for x in links)
     assert set(re.findall(r"https?://[^\"' <]+", svg)) == {
         "http://www.w3.org/2000/svg"}
     assert "<!--" not in svg and not re.search(r"\bn\d{9,}", svg)
-    assert root.get("role") == "img"
+    assert root.get("role") == "graphics-document document"
     ids = [e.get("id") for e in root.iter() if e.get("id")]
-    assert sorted(ids) == ["pm-desc", "pm-title"]
+    assert len(ids) == len(set(ids))
+    assert {"#" + i for i in ids} >= links
+    assert {i for i in ids if not i.startswith("map-")} == {
+        "pm-desc", "pm-title"}
     said = root.find(SVG + "desc").text
     assert "Only in A: Pay, Send." in said and "B took longer" in said
 
@@ -357,17 +362,18 @@ def test_without_graphviz_the_error_is_its_own(monkeypatch):
 
 
 @needs_dot
-def test_from_a_log_with_roles_no_resource_is_named():
+def test_from_a_log_no_case_is_named_and_performers_are_those_chosen():
     pytest.importorskip("pm4py")
     from pm4py_ucm.algo.cost import scenario_cases
     from pm4py_ucm.algo.scenario_evidence import (
         case_assignment, scenario_durations)
+    from pm4py_ucm.algo.scenario_figures import element_figures
     rows = []
     for case, acts in (("SECRET-1", ["Open", "Check", "End"]),
                        ("SECRET-2", ["Open", "Review", "End"])):
         for i, act in enumerate(acts):
             rows.append({"case:concept:name": case, "concept:name": act,
-                         "org:role": "Clerk", "org:resource": "SECRET-Ann",
+                         "org:role": "Clerk", "org:resource": "Ann",
                          "time:timestamp": pd.Timestamp("2026-01-01", tz="UTC")
                          + pd.Timedelta(hours=i)})
     log = pd.DataFrame(rows)
@@ -375,8 +381,128 @@ def test_from_a_log_with_roles_no_resource_is_named():
         log, parameters={"resource_attribute": "org:role"},
         describe_case_ids=False)
     runs = pm4py_ucm.traverse_all(ucm)
-    svg = picture.comparison_svg(
-        ucm, runs[0], runs[1],
-        scenario_durations(scenario_cases(ucm, groups), log),
-        case_assignment(groups))
-    assert "Clerk" in svg and "SECRET" not in svg
+    cases = scenario_cases(ucm, groups)
+    for column, performer in (("org:role", "Clerk"), ("org:resource", "Ann")):
+        figures = {name: element_figures(
+            ucm, log, ids, parameters={"resource_attribute": column})
+            for name, ids in {**cases, "": None}.items()}
+        svg = picture.comparison_svg(
+            ucm, runs[0], runs[1], scenario_durations(cases, log),
+            case_assignment(groups), figures=figures)
+        assert f"performer: {performer} 100%" in svg and "SECRET" not in svg
+        assert ("Ann" in svg) is (performer == "Ann")
+
+
+# ---- What pointing and clicking give ---------------------------------------
+
+def observed(tree, first, second, maps=False, extra=()):
+    """``compared``, with a log of those two traces and more, an hour a
+    step, and its figures."""
+    from pm4py_ucm.algo.scenario_figures import element_figures
+    case = compared(tree, first, second, maps)
+    ucm, a, b, _d = case
+    start = pd.Timestamp("2026-01-01", tz="UTC")
+    log = pd.DataFrame([
+        {"case:concept:name": str(n), "concept:name": act,
+         "org:role": "Clerk", "time:timestamp": start + pd.Timedelta(hours=i)}
+        for n, acts in enumerate((first, second, *extra), 1)
+        for i, act in enumerate(acts)])
+    figures = {name: element_figures(
+        ucm, log, ids, tree=tree,
+        parameters={"resource_attribute": "org:role"})
+        for name, ids in ((a.scenario, ["1"]), (b.scenario, ["2"]),
+                          ("", None))}
+    return case, figures
+
+
+def tips(svg, kind):
+    """The hover texts of the nodes, edges or clusters."""
+    return [g.findtext(SVG + "title") for g in ET.fromstring(svg).iter(SVG + "g")
+            if g.get("class") == kind and g.find(SVG + "title") is not None]
+
+
+@needs_dot
+def test_pointing_at_a_step_tells_what_the_cases_did():
+    """Observed, so all three rounds, where the run stops at two."""
+    case, figures = observed(STOCK, ONCE, THRICE)
+    svg = draw(case, figures=figures)
+    (tip,) = [t for t in tips(svg, "node") if t.startswith("Work\n")]
+    one, two, every = tip.split("\n\n")[1:]
+    assert one.startswith("Scenario A (1 case, few: weak evidence)\n")
+    assert "1 executions" in one and "repeats" not in one
+    assert two.startswith("Scenario B (1 case")
+    assert "3 executions \u00b7 2 repeats (rework) \u00b7 in 1 cases" in two
+    assert "performer: Clerk 100%" in two
+    assert every.startswith("All 2 cases of the log\n")
+    assert "4 executions" in every and "decrement_Loop" not in svg
+    assert "Point at a step" in words(svg)
+    assert "Point at a step" not in words(draw(case))
+
+
+@needs_dot
+def test_the_loops_counters_do_not_hide_waiting_times():
+    case, figures = observed(STOCK, ONCE, THRICE)
+    ucm, _a, b, _d = case
+    assert any(is_loop_control(n) for m in ucm.maps for n in m.nodes)
+    texts = figures[b.scenario].text
+    after_open = [texts[id(c)] for m in ucm.maps for c in m.connections
+                  if isinstance(c.source, UCM.RespRef)
+                  and c.source.resp_def.name == "Open"]
+    assert after_open and all("waiting time: mean 1.0h" in t
+                              for t in after_open)
+    paths = tips(draw(case, figures=figures), "edge")
+    assert any("3 traversals\n   waiting time: mean 1.0h" in t for t in paths)
+    # Going back is more frequent than coming in: that is not a share.
+    assert not re.search(r"\((?:1[0-9][1-9]|[2-9]\d\d)% of", " ".join(paths))
+
+
+@needs_dot
+def test_a_scenario_that_does_not_come_here_gets_no_figures_from_elsewhere():
+    tree = seq(L("Review"), xor(seq(L("Review"), L("Sign")), L("Skip")),
+               L("End"))
+    case, figures = observed(tree, ["Review", "Review", "Sign", "End"],
+                             ["Review", "Skip", "End"])
+    found = [t for t in tips(draw(case, figures=figures), "node")
+             if t.startswith("Review\n")]
+    assert len(found) == 2
+    inner = next(t for t in found if "not at this place" in t)
+    a, b, every = inner.split("\n\n")[1:]
+    assert "1 times at this place; at all its places:" in a
+    assert b.splitlines()[1:] == ["   not at this place"]
+    assert "1 times at this place" in every and "3 executions" in every
+
+
+@needs_dot
+def test_clicks_go_down_to_a_map_and_back_up():
+    case, figures = observed(DEEP, PAID, REFUSED, True)
+    svg = draw(case, figures=figures)
+    root = ET.fromstring(svg)
+    parents = {child: parent for parent in root.iter() for child in parent}
+    count = len(case[0].maps)
+    downs = {}
+    for link in root.iter(SVG + "a"):
+        node = parents[parents[link]]
+        if node.get("class") == "node":
+            tip = node.findtext(SVG + "title")
+            back = "Click: back to map" in tip
+            assert tip.endswith(f"to map {link.get('href')[5:]}")
+            downs.setdefault(back, []).append(link.get("href"))
+    assert sorted(downs[False]) == [f"#map-{i}" for i in range(2, count + 1)]
+    # Every map but the root has an end point that leads out of it.
+    assert len(downs[True]) == count - 1 and "#map-1" in downs[True]
+
+
+def test_the_figures_leave_the_model_and_its_overlay_alone():
+    from pm4py_ucm.algo.scenario_figures import element_figures
+    ucm, *_rest = compared(STOCK, ONCE, THRICE)
+    log = pd.DataFrame({"case:concept:name": ["1"], "concept:name": ["Work"],
+                        "time:timestamp": [pd.Timestamp("2026-01-01")]})
+    pm4py_ucm.annotate_performance(ucm, log)
+
+    def overlay():
+        return [(m.name, m.value) for u in ucm.maps
+                for e in [*u.nodes, *u.connections] for m in e.metadata]
+    before = overlay()
+    assert before
+    element_figures(ucm, log.assign(**{"concept:name": "End"}))
+    assert overlay() == before
