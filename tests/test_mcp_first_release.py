@@ -759,3 +759,32 @@ def test_the_packaged_definitions_are_those_of_the_docs():
     """``cp docs/metrics.md pm4py_ucm/mcp/documents/``"""
     assert (ROOT / "pm4py_ucm/mcp/documents/metrics.md").read_text(
         "utf-8") == (ROOT / "docs/metrics.md").read_text("utf-8")
+
+
+def test_a_group_as_shown_can_be_given_back(tmp_path):
+    """The log has a site called Other, and rare sites grouped under a name:
+    each group shown selects its own cases again."""
+    sites = [str(i) for i in range(8) for _ in range(20)]
+    sites += ["Other"] * 5 + ["R"] * 8 + ["S"] * 9
+    t = pd.Timestamp("2026-03-02", tz="UTC")
+    pd.DataFrame([
+        {"Case": i, "Activity": a, "End": t + pd.Timedelta(hours=i + h),
+         "case:Site": s, "case:Half": "x" if i % 2 else "y"}
+        for i, s in enumerate(sites) for a, h in (("A", 0), ("B", 2))
+    ]).to_csv(tmp_path / "log.csv", index=False)
+
+    async def steps(call, _client):
+        p = ok(await call("open_log", path="log.csv"))["project"]
+        halves = [{"attribute": "Half", "value": v} for v in "xy"]
+        shown = ok(await call("compare_cohorts", source=p, a=halves[0],
+                              b=halves[1], within="Site"))["values"]
+        sizes = {g["value"]: g["a"]["cases"] + g["b"]["cases"] for g in shown}
+        again = {}
+        for v in sizes:
+            other = {"attribute": "Site", "value": "1" if v == "0" else "0"}
+            again[v] = ok(await call(
+                "compare_cohorts", source=p, b=other,
+                a={"attribute": "Site", "value": v}))["overall"]["a"]["cases"]
+        return sizes, again
+    sizes, again = session(tmp_path, steps)
+    assert again == sizes and sizes["Other (rare values)"] == 22

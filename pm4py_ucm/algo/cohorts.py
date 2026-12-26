@@ -116,8 +116,10 @@ def case_values(log_df: Any, attribute: str,
                 case_id_col: str = "case:concept:name", *,
                 grouped: bool = True) -> Any:
     """Each case's value of a case attribute, in groups that can be compared:
-    ranges for a number with many values, *Other* for rare ones; or, with
-    ``grouped=False``, as the log has it. A Series by case id. ``ValueError`` names the attributes there are."""
+    ranges for a number with many values, *Other* for rare ones (*Other (rare
+    values)* where the log has an "Other" of its own); or, with
+    ``grouped=False``, as the log has it. A Series by case id. ``ValueError``
+    names the attributes there are."""
     import warnings
 
     from .discovery.families.advisor import _bucket

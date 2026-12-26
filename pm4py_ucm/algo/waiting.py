@@ -10,7 +10,8 @@ the reasons an analyst would think of first. Each gets one of three answers:
 Without start times nothing is judged: the time between two completions holds
 the work of the second step, and slow work looks like a queue. A case that
 waits here several times is judged on its first wait, since the waits of one
-case are not independent.
+case are not independent; the totals, and the queue that a case finds, still
+come from every wait.
 
 ``supported`` is not a proof. Long waits and long queues go together when a
 step lacks capacity, and also when something else holds the cases and makes
@@ -158,22 +159,21 @@ def _pct(x: float) -> str:
     return f"{100 * x:.0f} %"
 
 
-def _calendar(rows: Any, calendar: Any) -> Reason:
+def _calendar(rows: Any, calendar: Any, every: Any) -> Reason:
+    """``rows`` are judged, one per case; ``every`` wait gives the share of
+    the total, told beside it when it is another."""
     if calendar is None:
         return Reason("calendar", UNKNOWN,
                       "The project has no business calendar, so the part of "
                       "the wait outside working hours is not known.")
     from ..util.timing import seconds_between
-    import numpy as np
-    wall = float(rows["wait"].sum())
-    inside = float(np.nansum(np.maximum(0.0, seconds_between(
-        rows["arrived"], rows["started"], calendar))))
     lo, hi = rows["arrived"].min(), rows["started"].max()
     import pandas as pd
     span = (hi - lo).total_seconds()
     open_ = float(seconds_between(pd.Series([lo]), pd.Series([hi]),
                                   calendar)[0])
-    closed = 1 - inside / wall if wall else 0.0
+    closed = _closed_share(rows, calendar)
+    whole = _closed_share(every, calendar)
     usual = 1 - open_ / span if span else 0.0
     # A long wait holds nights and week-ends in the proportion any long time
     # does. That says nothing; more than that proportion does.
@@ -182,13 +182,28 @@ def _calendar(rows: Any, calendar: Any) -> Reason:
                else NOT_SUPPORTED if more <= 0.2 else UNKNOWN)
     return Reason(
         "calendar", verdict,
-        f"{_pct(closed)} of the waiting is outside working hours; "
+        f"{_pct(closed)} of this waiting is outside working hours; "
         f"{_pct(usual)} of any period is."
         + (" Work that arrives late in the day or week waits for the next "
            "opening." if verdict == SUPPORTED
            else " Closing hours alone do not account for the wait."
-           if verdict == NOT_SUPPORTED else ""),
-        {"share_outside_hours": closed, "share_of_any_period": usual})
+           if verdict == NOT_SUPPORTED else "")
+        + (f" This is judged on the first wait of each case; with the later "
+           f"ones, {_pct(whole)} is outside." if len(every) > len(rows)
+           else ""),
+        {"share_outside_hours": closed, "share_of_any_period": usual,
+         "share_outside_hours_all_waits": whole})
+
+
+def _closed_share(rows: Any, calendar: Any) -> float:
+    """The share of the waits of ``rows`` that is outside working hours."""
+    import numpy as np
+
+    from ..util.timing import seconds_between
+    wall = float(rows["wait"].sum())
+    inside = float(np.nansum(np.maximum(0.0, seconds_between(
+        rows["arrived"], rows["started"], calendar))))
+    return 1 - inside / wall if wall else 0.0
 
 
 def _active(instants: Any, quiet: float) -> Tuple[float, Any]:
@@ -420,8 +435,15 @@ def explain_waiting(log_df: Any, source: str, target: str, *,
         reasons += [_unclear(r) for r in by_group()]
     elif math.isclose(float(waited["wait"].max()), 0.0, abs_tol=1e-9):
         reasons = []
+    elif math.isclose(float(first["wait"].max()), 0.0, abs_tol=1e-9):
+        again = ("No case waited here the first time, only when it came "
+                 "back: that is too few cases, or too few times, to judge.")
+        reasons = [Reason(name, UNKNOWN, again) for name in (
+            "calendar", "batches", "capacity", "performer",
+            "case_attributes")]
     else:
-        reasons = [_calendar(waited, calendar), _batches(waited, calendar),
+        reasons = [_calendar(first, calendar, waited),
+                   _batches(first, calendar),
                    _capacity(waited, once), *by_group()]
     ask = [f"Is there a rule or an agreed delay between {source!r} and "
            f"{target!r}?",

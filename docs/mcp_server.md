@@ -474,8 +474,9 @@ release rule. Four limits, from the review of 2026-12-25 (§17):
 - without start times, no reason is judged: slow work leaves the same pattern
   as a queue. Differences between performers or kinds of cases are still told,
   as differences in the time between two completions;
-- a case that waits there several times is judged on its first wait, since its
-  waits are not independent, and at least 30 cases are needed;
+- a case that waits there several times is judged on its first wait, for every
+  reason, since its waits are not independent, and at least 30 cases are needed.
+  The totals, and the queue that a case finds, still come from every wait;
 - where nothing varies, nothing is judged.
 
 **`estimate_change`.** Arithmetic on the observed cases, not a simulation. It
@@ -1060,3 +1061,13 @@ here. What it changed in stage 3:
 | Scenarios approved by the owner, as tests of a redesign | Adopted as `check_redesign` |
 | Generation of tests in TDL | Not planned |
 | A controlled study of decisions made with and without the tools | A research project of its own, outside #164 |
+
+## 18. The fourth review
+
+Codex reviewed stage 2 again, and `estimate_change`, on 2026-12-25. Its two
+findings on stage 2 were reproduced and fixed:
+
+| Finding | Decision |
+|---|---|
+| A rare-value group shown as *Other* could not be selected again when the log has a value of that name: the smaller group was taken without a word | The group of the rare values gets a name that the log does not have. A frequent value called "Other" is also no longer merged with the rare ones |
+| The calendar and the batches were still judged on every wait, so one case that comes back three times decided for thirty | Judged on the first wait of each case. The share over every wait is told beside it. When cases wait only on coming back, nothing is judged |
