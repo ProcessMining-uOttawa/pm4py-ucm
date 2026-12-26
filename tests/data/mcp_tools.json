@@ -1,4 +1,29 @@
 {
+ "analyse_workload": {
+  "answer": [
+   "by",
+   "clock",
+   "earlier_periods_not_shown",
+   "every",
+   "kind_of_statement",
+   "periods",
+   "reading",
+   "rows",
+   "rows_not_shown",
+   "source",
+   "time_zone",
+   "work_without_value"
+  ],
+  "arguments": [
+   "by",
+   "every",
+   "source",
+   "top"
+  ],
+  "required": [
+   "source"
+  ]
+ },
  "cancel_job": {
   "answer": [
    "answer",
@@ -13,6 +38,61 @@
   ],
   "required": [
    "job"
+  ]
+ },
+ "check_redesign": {
+  "answer": [
+   "activities_added",
+   "activities_removed",
+   "changed_model",
+   "present_model_checked",
+   "reading",
+   "rules",
+   "scenarios_run",
+   "scenarios_that_no_longer_run",
+   "source"
+  ],
+  "arguments": [
+   "path",
+   "renamed",
+   "source"
+  ],
+  "required": [
+   "path",
+   "source"
+  ]
+ },
+ "compare_changes": {
+  "answer": [
+   "ahead",
+   "cases",
+   "cases_compared",
+   "cases_considered",
+   "cases_without_a_start",
+   "choice_hangs_on",
+   "clock",
+   "compared_on",
+   "currency",
+   "dependencies_confirmed_by",
+   "equal",
+   "if_the_model_is_right",
+   "late_before",
+   "median_duration_before_seconds",
+   "outcomes",
+   "over_the_target_before_seconds",
+   "proposals",
+   "reading",
+   "source",
+   "to_confirm"
+  ],
+  "arguments": [
+   "group",
+   "proposals",
+   "source"
+  ],
+  "required": [
+   "proposals",
+   "source"
   ]
  },
  "compare_cohorts": {
@@ -38,6 +118,37 @@
   ],
   "required": [
    "a",
+   "source"
+  ]
+ },
+ "compare_periods": {
+  "answer": [
+   "after",
+   "attributes_compared",
+   "before",
+   "before_the_date",
+   "cases_considered",
+   "change_date",
+   "changes_not_shown",
+   "clock",
+   "kind_of_statement",
+   "open_on_the_date",
+   "other_kinds_of_cases",
+   "places_that_cannot_be_judged",
+   "places_without_clear_difference",
+   "reading",
+   "source",
+   "verdict",
+   "what_changed"
+  ],
+  "arguments": [
+   "change_date",
+   "group",
+   "since",
+   "source"
+  ],
+  "required": [
+   "change_date",
    "source"
   ]
  },
@@ -129,6 +240,7 @@
  "estimate_change": {
   "answer": [
    "assumptions",
+   "cases_considered",
    "cases_evaluated",
    "cases_not_evaluated",
    "cases_over_a_cap",
@@ -159,6 +271,7 @@
   ],
   "arguments": [
    "changes",
+   "group",
    "source"
   ],
   "required": [
@@ -194,6 +307,26 @@
    "to_activity"
   ]
  },
+ "export_change_picture": {
+  "answer": [
+   "case_that_does_not",
+   "case_that_gains",
+   "changes",
+   "files",
+   "folder",
+   "note",
+   "source"
+  ],
+  "arguments": [
+   "changes",
+   "group",
+   "source"
+  ],
+  "required": [
+   "changes",
+   "source"
+  ]
+ },
  "export_files": {
   "answer": [
    "current",
@@ -215,6 +348,7 @@
    "cases",
    "clock",
    "kind_of_statement",
+   "late",
    "measures",
    "reading",
    "source"
@@ -284,7 +418,8 @@
    "order",
    "page",
    "page_size",
-   "result"
+   "result",
+   "with_routes"
   ],
   "required": [
    "result"
@@ -371,6 +506,30 @@
   ],
   "required": [
    "result"
+  ]
+ },
+ "screen_automation": {
+  "answer": [
+   "activities",
+   "activities_not_shown",
+   "cases",
+   "clock",
+   "currency",
+   "kind_of_statement",
+   "reading",
+   "source",
+   "to_ask",
+   "too_rare",
+   "too_rare_count",
+   "what_the_figures_are",
+   "work_seconds"
+  ],
+  "arguments": [
+   "source",
+   "top"
+  ],
+  "required": [
+   "source"
   ]
  },
  "synthesize_scenarios": {

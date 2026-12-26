@@ -196,6 +196,46 @@ class Needs(_Strict):
     steps: List[StepNeeds] = Field(min_length=1)
 
 
+class Rule(_Strict):
+    """What was decided about one route of the process."""
+
+    name: str = Field(min_length=1, max_length=120)
+    status: Literal["required", "permitted", "forbidden"] = Field(
+        description=("required: the process must allow it, such as a lawful "
+                     "exception. forbidden: it must never happen. permitted: "
+                     "looked at, not judged."))
+    activities: List[str] = Field(min_length=1, max_length=50, description=(
+        "In their order, by their names in the present model."))
+    others: bool = Field(True, description=(
+        "Whether other activities may come before, between and after them. "
+        "false: these activities are the whole route of a case."))
+    without_before: List[str] = Field(default_factory=list, description=(
+        "With others: activities not performed before the last of activities. "
+        "Pay with [Approve], forbidden, says that nothing is paid before an "
+        "approval."))
+    reason: str = Field("", max_length=400)
+    decided_by: str = Field("", max_length=200, description=(
+        "The role of who decided, as told by the user. Leave it empty for "
+        "what you only propose."))
+    date: str = Field("", max_length=40)
+
+    @model_validator(mode="after")
+    def _whole(self) -> "Rule":
+        if self.without_before and not self.others:
+            raise ValueError("without_before needs others")
+        return self
+
+
+class Rules(_Strict):
+    rules: List[Rule] = Field(min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def _names(self) -> "Rules":
+        if len({r.name for r in self.rules}) < len(self.rules):
+            raise ValueError("each rule needs a name of its own")
+        return self
+
+
 class Decomposition(_Strict):
     max_leaves_per_map: Union[int, Literal["auto"]] = "auto"
     min_leaves_to_decompose: Union[int, Literal["auto"]] = "auto"
@@ -210,7 +250,7 @@ class Decomposition(_Strict):
 STRUCTURED: Dict[str, Any] = {
     "filter_spec": Filters, "cost_model": Costs, "business_calendar": Calendar,
     "decomposition": Union[Literal["auto", "off"], Decomposition],
-    "target": Target, "dependencies": Needs,
+    "target": Target, "dependencies": Needs, "route_rules": Rules,
 }
 
 #: Entries of ``filter_spec`` the web app makes with one click, which name the
@@ -363,7 +403,7 @@ def _store(setting_id: str, value: Any, before: Any) -> Any:
         return _store_costs(value)
     if isinstance(value, Needs):
         return _store_needs(value)
-    if isinstance(value, Target):
+    if isinstance(value, (Target, Rules)):
         return value.model_dump()
     if setting_id == "decomposition":
         if value == "auto":
@@ -564,6 +604,8 @@ def checked_stored(config: Mapping[str, Any]) -> List[str]:
                 BusinessCalendar.from_dict(value)
             elif s.id == "target":
                 Target.model_validate(value)
+            elif s.id == "route_rules":
+                Rules.model_validate(value)
             elif s.id == "dependencies":
                 from ..algo.estimate import Dependencies
                 Dependencies.from_dict(value)

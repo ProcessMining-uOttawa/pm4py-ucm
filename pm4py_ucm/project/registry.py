@@ -361,6 +361,13 @@ REGISTRY: Tuple[Setting, ...] = (
             about="What the steps of the process wait for, which the log "
                   "does not show. Record only what the user has stated.",
             mcp=Exposed()),
+    Setting("route_rules", "improve", None,
+            export=NotExported("the exported script checks no redesign"),
+            type=dict,
+            about="Routes that the process must allow, may allow or must "
+                  "never allow, which check_redesign looks for in a changed "
+                  "model. Record what the user has decided.",
+            mcp=Exposed()),
     # Performance overlay.
     Setting("overlay_nodes", "overlay", [],
             export=Export(literal=_PY_LIST),

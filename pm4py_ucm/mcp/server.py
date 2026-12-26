@@ -46,12 +46,18 @@ case: compare_cohorts.
 - What a stated change would do to the cases, against a deadline or not: \
 estimate_change. The user states the change, the deadline and what the steps \
 wait for (update_settings: target, dependencies); you can propose, not \
-confirm.
+confirm. For several proposals to choose from: compare_changes.
+- What changed since a date, such as that of a reform: compare_periods.
+- Whether work piles up, and when: analyse_workload.
+- Which activities are worth studying for automation: screen_automation.
+- Whether a model redrawn in jUCMNav keeps the routes that are required and \
+none that is forbidden: check_redesign.
 - Other settings, such as filters, costs or a calendar: get_settings and \
 update_settings.
 - Files for other people: export_files. For a process owner, or anyone \
 without a modelling tool, export a comparison as ["svg"]: a BPMN-style \
-picture that opens in a browser. save_project writes what the PM4Py-UCM web \
+picture that opens in a browser. For a change, export_change_picture draws a \
+case that gains and one that does not. save_project writes what the PM4Py-UCM web \
 app reopens.
 
 Slow work can outlast a call. The answer then gives a job: call get_result \
@@ -102,7 +108,8 @@ SourceArg = Annotated[str, Field(description=(
 
 class Group(BaseModel):
     """A group of cases. Give exactly one of scenario, performs,
-    does_not_perform and attribute."""
+    does_not_perform, attribute and a period (started_from, started_before or
+    both)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -120,6 +127,11 @@ class Group(BaseModel):
     value_ref: Optional[str] = Field(None, description=(
         "Instead of value: the reference that compare_cohorts or describe_log "
         "gives beside it. It selects the very cases counted there."))
+    started_from: Optional[str] = Field(None, description=(
+        "Cases whose first event is at this date or later. A date without a "
+        "time zone is in UTC."))
+    started_before: Optional[str] = Field(
+        None, description="And before this one.")
 
 
 class WaitCapped(BaseModel):
@@ -351,9 +363,14 @@ def _group(group: Group, log: Any, model: Optional[ModelData],
     from pm4py_ucm.algo.cohorts import cases_with
     given = [k for k in ("scenario", "performs", "does_not_perform",
                          "attribute") if getattr(group, k) is not None]
+    if group.started_from or group.started_before:
+        given.append("period")
     if len(given) != 1:
         raise ToolError("A group needs exactly one of scenario, performs, "
-                        "does_not_perform and attribute.")
+                        "does_not_perform, attribute and a period.")
+    if group.attribute is None and (group.value, group.value_ref) != (
+            None, None):
+        raise ToolError("value and value_ref go with attribute.")
     ids = log["case:concept:name"].astype(str)
     if group.scenario is not None:
         if model is None or model.clustering is None:
@@ -363,14 +380,23 @@ def _group(group: Group, log: Any, model: Optional[ModelData],
         name = _pick(model, group.scenario)
         return [str(c) for c in
                 scenario_cases(model.ucm, model.clustering)[name]], name
+    if given == ["period"]:
+        from pm4py_ucm.util.timing import case_bounds
+        start = case_bounds(log)[0].dropna()
+        said = []
+        if group.started_from:
+            start = start[start >= date_of(group.started_from)]
+            said.append(f"from {group.started_from}")
+        if group.started_before:
+            start = start[start < date_of(group.started_before)]
+            said.append(f"before {group.started_before}")
+        return sorted(map(str, start.index)), "started " + ", ".join(said)
     if group.attribute is not None:
         if (group.value is None) == (group.value_ref is None):
             raise ToolError("With attribute, give value or value_ref.")
         if names.hidden(group.attribute):
             raise ToolError(HIDDEN)
         return _with_value(log, group.attribute, group.value, group.value_ref)
-    if group.value is not None or group.value_ref is not None:
-        raise ToolError("value and value_ref go with attribute.")
     activity = group.performs or group.does_not_perform or ""
     _known_activity(log, activity)
     with_it = cases_with(log, activity, times=group.at_least_times)
@@ -382,6 +408,25 @@ def _group(group: Group, log: Any, model: Optional[ModelData],
     return sorted(without), f"cases without {activity}"
 
 
+def date_of(text: str) -> Any:
+    import pandas as pd
+    at = pd.to_datetime(text, errors="coerce", utc=True)
+    if pd.isna(at):
+        raise ToolError(f"{clip(text)!r} is not a date. Write it as "
+                        f"2026-03-31 or 2026-03-31T14:00.")
+    return at
+
+
+def _of_group(group: Optional[Group], log: Any, model: Optional[ModelData],
+              names: Any) -> Tuple[Any, str]:
+    """The log of a group only, and how to call it."""
+    if group is None:
+        return log, ""
+    ids, label = _group(group, log, model, names)
+    if not ids:
+        raise ToolError("This group has no case.")
+    return (log[log["case:concept:name"].astype(str).isin(set(ids))],
+            clip(label))
 def _with_value(log: Any, attribute: str, value: Optional[str],
                 ref: Optional[str]) -> Tuple[List[str], str]:
     """The cases with a value of an attribute, given as an answer shows it (an
@@ -543,7 +588,8 @@ class _Server:
             now = self.store.project(self.store.result(handle).project_id)
         except NotFound:
             return config
-        ours = {k: now.doc.config.get(k) for k in ("target", "dependencies")}
+        ours = {k: now.doc.config.get(k) for k in (
+            "target", "dependencies", "route_rules")}
         return ({**config, **ours} if {**now.doc.config, **ours}
                 == {**config, **ours} else config)
 
@@ -582,6 +628,7 @@ def build_server(policy: Policy, store: "Store | None" = None, *,
     a call waits before it hands back a job."""
     import pm4py_ucm
 
+    from . import improve
     store = store or Store()
     srv = _Server(policy, store, wait_s)
     app = MCPServer("pm4py-ucm", title="PM4Py-UCM", instructions=INSTRUCTIONS,
@@ -590,6 +637,7 @@ def build_server(policy: Policy, store: "Store | None" = None, *,
     _project_tools(app, srv)
     _scenario_tools(app, srv)
     _analysis_tools(app, srv)
+    improve.add_tools(app, srv)
     _job_tools(app, srv)
     _documents(app)
     return app
@@ -1000,6 +1048,9 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
             "or more to rank durations on fair evidence."))] = 0,
         page: Annotated[int, Field(ge=1)] = 1,
         page_size: Annotated[int, Field(ge=1, le=50)] = 10,
+        with_routes: Annotated[bool, Field(description=(
+            "Give the activities of each in one possible order, as the "
+            "setting route_rules takes them."))] = False,
     ) -> A.ScenarioListAnswer:
         """List every scenario of a result, in the order asked.
 
@@ -1029,6 +1080,10 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
             raise ToolError(f"There is no page {page}: the list has "
                             f"{pages} with these choices.")
         shown = kept[(page - 1) * page_size:page * page_size]
+        if with_routes:
+            from .improve import route_of
+            shown = [r.model_copy(update={"route": route_of(
+                stored, r.name)}) for r in shown]
         return A.ScenarioListAnswer(
             result=result, clock=analysis.clock_of(stored.settings),
             order=order, scenario_count=len(rows),
@@ -1270,7 +1325,8 @@ def _analysis_tools(app: MCPServer, srv: _Server) -> None:
         One ranking for each measure: waits between two activities, work on
         an activity, cost, repetitions, volume, and the delay when work
         passes from one performer to another. Says which measures the log
-        cannot give, and what that would take. For why cases wait at a
+        cannot give, and what that would take. With the setting target, also
+        where the late cases pass the deadline. For why cases wait at a
         place, use explain_waiting.
         """
         def work() -> A.HotspotsAnswer:
@@ -1294,11 +1350,12 @@ def _analysis_tools(app: MCPServer, srv: _Server) -> None:
             elif who and model is not None:
                 replay = analysis.replayed(model)
             J.step("ranking the places")
-            return analysis.hotspots(source, log, ready, config, model,
+            return analysis.hotspots(source, log, ready,
+                                     srv.stated(source, config), model,
                                      replay, srv.performers(log, config), top,
                                      clip)
-        return srv.run(ctx, "find_hotspots",
-                       [_state(srv, source), scenario, top], work)
+        return srv.run(ctx, "find_hotspots", [
+            _state(srv, source), _target(srv, source), scenario, top], work)
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
@@ -1390,6 +1447,8 @@ def _analysis_tools(app: MCPServer, srv: _Server) -> None:
             min_length=1, max_length=10, description=(
                 "What changes. Several are computed together, which is not "
                 "the sum of each alone. Hours are on the project's clock."))],
+        group: Annotated[Optional[Group], Field(description=(
+            "Only these cases; all by default."))] = None,
     ) -> A.EstimateAnswer:
         """What a change stated by the user would do to the cases observed.
 
@@ -1403,22 +1462,36 @@ def _analysis_tools(app: MCPServer, srv: _Server) -> None:
         def work() -> A.EstimateAnswer:
             from . import analysis
             log, ready, config, model = srv.source(source)
+            log, label = _of_group(group, log, model,
+                                   srv.performers(log, config))
             for change in changes:
                 for activity in change.activities():
                     _known_activity(log, activity)
             J.step("applying the change to each case")
             try:
-                return analysis.estimate(
+                got = analysis.estimate(
                     source, log, ready, srv.stated(source, config), model,
                     [c.of_library() for c in changes], clip)
             except ValueError as exc:
                 raise ToolError(clip(exc, 400)) from None
-        config = (dict(srv.store.result(source).settings)
-                  if source.startswith("r-") else {})
-        said = srv.stated(source, config)
+            got.cases_considered = label or "all"
+            return got
         return srv.run(ctx, "estimate_change", [
-            _state(srv, source), said.get("target"), said.get("dependencies"),
-            [c.model_dump() for c in changes]], work)
+            _state(srv, source), stated_now(srv, source),
+            [c.model_dump() for c in changes],
+            group.model_dump() if group else None], work)
+
+
+def stated_now(srv: _Server, source: str) -> List[Any]:
+    """What was stated about the process, as an estimate would use it now."""
+    config = (dict(srv.store.result(source).settings)
+              if source.startswith("r-") else {})
+    said = srv.stated(source, config)
+    return [said.get(k) for k in ("target", "dependencies", "route_rules")]
+
+
+def _target(srv: _Server, source: str) -> Any:
+    return stated_now(srv, source)[0]
 
 
 def _state(srv: _Server, handle: str) -> Any:

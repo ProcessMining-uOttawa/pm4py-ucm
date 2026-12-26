@@ -1367,6 +1367,8 @@ You can then ask, in plain words:
 - *Where does the time go in this log, and why do cases wait there?*
 - *Compare the two most common scenarios, and make me a picture I can send.*
 - *Do the claims that loop take longer, at each level of complexity?*
+- *Of these two changes, which one would bring more cases on time?*
+- *I edited the model in jUCMNav. Are the exceptions we must keep still possible?*
 - *Save this as a project for the web app, with a Python script.*
 
 It opens XES, CSV, Excel and Parquet logs and the projects of the web app, and
@@ -1414,6 +1416,7 @@ pm4py_ucm/
 │   ├── server.py                          # the tools
 │   ├── settings.py, logs.py               # the settings and files an assistant may name
 │   ├── analysis.py, exports.py            # from the library's figures to answers and files
+│   ├── improve.py                         # the tools about changes, periods, workload and redesigns
 │   ├── jobs.py                            # slow work: progress, collecting, cancelling
 │   ├── answers.py                         # what each tool returns
 │   ├── store.py                           # open projects, and results that never change
@@ -1422,6 +1425,12 @@ pm4py_ucm/
 │   ├── hotspots.py                        # where time, cost, rework and volume concentrate
 │   ├── waiting.py                         # which reasons for a wait the log supports
 │   ├── estimate.py                        # what a stated change would do to the cases observed
+│   ├── proposals.py                       # several changes compared on the same cases
+│   ├── change_picture.py                  # one case that a change helps and one that it does not, as SVG
+│   ├── periods.py                         # cases started before and after a date
+│   ├── automation.py                      # what speaks for and against automating each activity
+│   ├── workload.py                        # work arriving, waiting and done over time
+│   ├── redesign.py                        # does a changed model keep the required routes, and no forbidden one
 │   ├── cohorts.py                         # two groups of cases compared, also within an attribute's values
 │   ├── scenario_evidence.py               # two scenarios compared: cases, durations, steps
 │   ├── scenario_picture.py                # the same comparison, as one SVG page
