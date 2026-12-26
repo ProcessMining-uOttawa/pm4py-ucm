@@ -27,10 +27,9 @@ drops Python 3.10: the changelog opens with that. It is the version the ICPM
   of `PM4PY_UCM_MINER` counts from the next run.
 
 **The MCP server (#164) is in no release.** Stages 1 and 1.5 are on `main`
-(#370, #371), clicks and hover in the comparison picture are #372, and stage 2
-(the first release's tools) is `feat/mcp-stage2` (#373). `estimate_change`, the
-first tool of stage 3, is `feat/mcp-estimate` (#374), on top of it. The rest of
-stage 3 is `feat/mcp-improve`, on top of that. `docs/mcp_server.md` §15 says what
+(#370, #371), with clicks and hover in the comparison picture (#372), stage 2,
+the first release's tools (#373), and stage 3, `estimate_change` (#374) and the
+other tools for improvements (#375). `docs/mcp_server.md` §15 says what
 comes next; its trial with users is still to do. What to know:
 
 - `web/sessions/*` and the readers and filters of the app are now shims over
