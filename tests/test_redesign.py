@@ -166,6 +166,22 @@ def test_a_limit_or_an_unknown_element_is_not_a_no():
     assert got.answer == R.UNKNOWN and "odd" in got.why
 
 
+def test_a_map_that_no_stub_leads_to():
+    """The decomposition can leave a copy of a map in use, which changes
+    nothing. Any other such map is not a way through the process, nor a
+    proof that there is none."""
+    copy = model("*(->('C', 'A', *('C', 'D')), 'B')", decomposition={
+        "max_leaves_per_map": 2, "min_leaves_to_decompose": 2})
+    for trace, there in (("CAC", True), ("C", False), ("CDC", False)):
+        assert (route(copy, *trace).answer == R.POSSIBLE) == there, trace
+        assert route(copy, *trace).answer != R.UNKNOWN
+    ucm, other = model("->('A', 'B')"), model("->('B', 'A')")
+    ucm.maps.append(other.maps[0])
+    assert route(ucm, "A", "B").answer == R.POSSIBLE
+    got = route(ucm, "B", "A")
+    assert got.answer == R.UNKNOWN and "no stub leads" in got.why
+
+
 def test_mined_scenarios_hold_in_the_file_that_jucmnav_edits(tmp_path):
     """The model with scenarios has counters and guards for its loops. Written
     and read back, it allows what it did, and no loop is skipped."""

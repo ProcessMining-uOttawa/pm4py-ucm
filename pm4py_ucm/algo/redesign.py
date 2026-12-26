@@ -141,9 +141,19 @@ class _Net:
         self.doubts: Dict[str, None] = {}
         plugins = {id(b.plugin) for m in ucm.maps for n in m.nodes
                    if isinstance(n, UCM.Stub) for b in n.bindings}
-        roots = [m for m in ucm.maps if id(m) not in plugins]
-        self.starts = [((), n) for m in roots for n in m.nodes
+        # A case begins in the first map that is in no stub. Another such map
+        # may be a leftover, or a second way to begin: what is only there is
+        # neither possible for sure nor impossible.
+        roots = [m for m in ucm.maps if id(m) not in plugins
+                 and any(isinstance(n, UCM.StartPoint) for n in m.nodes)]
+        self.starts = [((), n) for m in roots[:1] for n in m.nodes
                        if isinstance(n, UCM.StartPoint)]
+        linked = [_content(m) for m in ucm.maps if id(m) in plugins]
+        for m in roots[1:]:
+            # A copy of a map in use, which the decomposition can leave.
+            if _content(m) and _content(m) not in linked:
+                self.doubt(f"no stub leads to the map {m.name!r}, which was "
+                           f"not searched")
         if len(self.starts) > 1:
             self.doubt("the model has several start points: whether they "
                        "begin together is not known")
@@ -233,6 +243,13 @@ class _Net:
         if not out:
             self.doubt(f"{_named(stub)} leads to no map")
         return out
+
+
+def _content(ucm_map: Any) -> List[str]:
+    """What a map does, without its order."""
+    return sorted(_named(n) if isinstance(n, UCM.Stub) else _label(n)
+                  for n in ucm_map.nodes
+                  if isinstance(n, (UCM.RespRef, UCM.Stub)))
 
 
 def _named(stub: Any) -> str:
