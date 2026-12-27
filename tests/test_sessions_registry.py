@@ -45,6 +45,7 @@ FULL_VALUES = {
     "permissions": {"rows": [["Pay", "role", "Clerk"], ["Pay", "resource", "ann"]]},
     "target": {"hours": 120.0, "final_activities": ["Pay"]},
     "dependencies": {"confirmed_by": "process owner", "rows": [["Pay", ["Check"], None]]},
+    "route_rules": {"rules": [{"name": "r", "status": "required", "activities": ["Pay"], "others": True, "without_before": [], "reason": "", "decided_by": "", "date": ""}]},
     "resource_attribute": "org:resource",
     "overlay_nodes": ["frequency", "sojourn_median_time"],
     "overlay_edges": ["percentage", "frequency"],

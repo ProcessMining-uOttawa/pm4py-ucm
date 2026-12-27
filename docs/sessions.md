@@ -204,6 +204,12 @@ Example entries — **not a catalogue**; the registry is the list:
   app edits them: it carries them from the project it opened to the one it
   saves, and forgets them with the log. A bundle with pseudonyms keeps
   that they were confirmed, and not by whom.
+- `route_rules` — the routes that a redesign must keep, may keep or must
+  never allow ([`mcp_server.md`](mcp_server.md) §5): `null`, or `{"rules":
+  [{"name": …, "status": "required", "permitted" or "forbidden",
+  "activities": […], "others": …, "without_before": […], "reason": …,
+  "decided_by": …, "date": …}]}`. Carried like the two above. A bundle with
+  pseudonyms drops the reasons and who decided.
 - `privacy_min_group` — the export check's smallest group (5): values and
   variants shared by fewer cases are flagged in **Save…**
   ([`privacy.md`](privacy.md)). Not a filter: it changes no result.

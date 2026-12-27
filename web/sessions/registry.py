@@ -148,6 +148,8 @@ WIDGETS: Dict[str, Widget] = {
     "target": Widget("cfg_target", "key", _dict_or_none, _dict_or_none),
     "dependencies": Widget(
         "cfg_dependencies", "key", _dict_or_none, _dict_or_none),
+    "route_rules": Widget(
+        "cfg_route_rules", "key", _dict_or_none, _dict_or_none),
     "privacy_min_group": Widget(
         "cfg_privacy_min_group", "key", _min_group, _min_group),
     "scenario_strategy": Widget("cond_strategy", "key"),
@@ -173,7 +175,8 @@ WIDGETS: Dict[str, Widget] = {
 #: Keys of :data:`WIDGETS` that no control of the app edits: it keeps what the
 #: project it opened says (the MCP server writes and uses it), and forgets it
 #: with the log, since it was stated about that process.
-CARRIED: Tuple[str, ...] = ("cfg_target", "cfg_dependencies")
+CARRIED: Tuple[str, ...] = ("cfg_target", "cfg_dependencies",
+                            "cfg_route_rules")
 
 
 def _param(s: Setting) -> Param:

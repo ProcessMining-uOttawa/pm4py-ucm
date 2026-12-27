@@ -285,8 +285,24 @@ def hotspots(source: str, log: Any, ready: Any, config: Mapping[str, Any],
     if not got.interval:
         reading += (" The log has no start times: a wait includes the work of "
                     "the step that follows.")
+    late, target = None, config["target"] or {}
+    if target.get("hours") is not None:
+        from ..algo.hotspots import find_late_places
+        at = find_late_places(
+            log, 3600.0 * target["hours"],
+            final_activities=target.get("final_activities") or (),
+            calendar=ready.calendar)
+        late = A.LateCases(
+            target_hours=target["hours"], finished=at.finished, late=at.late,
+            unfinished=at.unfinished,
+            unfinished_and_already_late=at.unfinished_late,
+            places=[A.LatePlace(place=" -> ".join(map(clip, name)), cases=n)
+                    for name, n in at.places[:top]],
+            places_not_shown=max(0, len(at.places) - top))
+        reading += (" late says where cases are when the deadline passes, not "
+                    "where the time was lost.")
     return A.HotspotsAnswer(source=source, cases=got.cases, clock=got.clock,
-                            measures=measures, reading=reading)
+                            measures=measures, late=late, reading=reading)
 
 
 def waiting(source: str, log: Any, project_calendar: Any, first: str,
@@ -533,6 +549,7 @@ def estimate(source: str, log: Any, ready: Any, config: Mapping[str, Any],
         source=source, kind=("not_evaluated" if not got.evaluated else
                              "bounds" if ranged else "estimate"),
         changes=[clip(said_change(c), 400) for c in changes],
+        cases_considered="all",
         dependencies_confirmed_by=clip(deps.confirmed_by),
         cases_evaluated=got.evaluated,
         cases_not_evaluated={k: got.outcomes[k] for k in E.NOT_EVALUATED
