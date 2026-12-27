@@ -292,8 +292,9 @@ class OtherColumn(BaseModel):
     cases_with_a_value: int
     distinct_values: int
     p5: Optional[float] = Field(None, description=(
-        "Percentiles over the events that hold it, to two digits. None for "
-        "few cases, or numbers that may identify someone."))
+        "Percentiles over the cases, each by the median of its values, to "
+        "two digits. None for few cases, codes of two values, or numbers "
+        "that may identify someone."))
     median: Optional[float] = None
     p95: Optional[float] = None
     recorded_with: List[str] = Field(

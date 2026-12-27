@@ -219,6 +219,21 @@ def _cell_sub_log(family: ModelFamily, cells: List[FamilyCell]):
     return family.log_df[series.isin(case_ids)]
 
 
+def replay_cell(family: ModelFamily, cell: FamilyCell):
+    """The replay of a cell's cases on its own tree (``TraversalStats``):
+    the one its figures and its count of fitting cases both come from."""
+    from ...traversal import compute_traversal_stats
+    # A pruned cell was already aligned, on its unpruned tree; the
+    # paths that avoided the removed branches are still valid here.
+    pruned = getattr(cell, "prune", None)
+    return compute_traversal_stats(
+        cell.tree, _cell_sub_log(family, [cell]),
+        repair_hints=getattr(pruned, "repair_hints", None) or None,
+        # Scaled to this cell's size, as in the pruning pass.
+        max_repair_seconds="auto",
+        max_repair_seconds_per_sequence="auto")
+
+
 def _annotate_maps(
     container: UCM,
     family: ModelFamily,
@@ -226,8 +241,10 @@ def _annotate_maps(
     cells: List[FamilyCell],
     node_metrics,
     edge_metrics,
+    traversal=None,
 ):
     """Performance-overlay the given maps from the given cells' sub-log.
+    ``traversal`` is a replay (:func:`replay_cell`) made before.
 
     Returns the cell's :class:`TraversalStats` when a replay was run for
     it, else ``None``."""
@@ -239,21 +256,15 @@ def _annotate_maps(
     # That is unambiguous only when the maps belong to a single cell —
     # an umbrella map merged from several cells has no one tree, so the
     # traversal metrics are simply absent there.
-    traversal = tree = None
+    tree = None
     if (any(m in TRAVERSAL_METRICS
             for m in tuple(node_metrics) + tuple(edge_metrics))
             and len(cells) == 1 and cells[0].tree is not None):
-        from ...traversal import compute_traversal_stats
         tree = cells[0].tree
-        # A pruned cell was already aligned, on its unpruned tree; the
-        # paths that avoided the removed branches are still valid here.
-        pruned = getattr(cells[0], "prune", None)
-        traversal = compute_traversal_stats(
-            tree, sub_log,
-            repair_hints=getattr(pruned, "repair_hints", None) or None,
-            # Scaled to this cell's size, as in the pruning pass.
-            max_repair_seconds="auto",
-            max_repair_seconds_per_sequence="auto")
+        if traversal is None:
+            traversal = replay_cell(family, cells[0])
+    else:
+        traversal = None
     annotate_performance(
         container, sub_log,
         node_metrics=node_metrics, edge_metrics=edge_metrics,
@@ -364,6 +375,7 @@ def assemble_split(
     """
     from ....objects.ucm.conversion.decomposition import _SyntheticNode
     from ....util.progress import Ticker
+    from ..scenarios.synthesis import _pull_condition_onto_direct_arc
 
     if not family.cells:
         raise ValueError(
@@ -408,6 +420,12 @@ def assemble_split(
         _converter._attach(synthetic, start, end, root)
     _converter._simplify_map(container, root)
     _converter._insert_routing_for_map(container, root)
+    # The bend parked each guard on the arc after it; a scenario only reads
+    # the arc that leaves the fork, and took the first value's branch.
+    for fork in root.nodes:
+        if isinstance(fork, UCM.OrFork):
+            for arc in fork.succ_connections:
+                _pull_condition_onto_direct_arc(arc)
 
     ticker = Ticker(progress_callback, "Assembling the split model",
                     len(cells), report_every=1)
@@ -484,11 +502,13 @@ def annotate_split(
     node_metrics: Sequence[str] = (),
     edge_metrics: Sequence[str] = (),
     fit: Optional[Dict[str, int]] = None,
+    replays: Optional[Sequence[Any]] = None,
     progress_callback=None,
 ) -> None:
     """Attach the overlays of a split model: the figures of each value's
     cases on that value's maps, and the number of cases on the root map.
-    ``parts`` is what :func:`assemble_split` gave."""
+    ``parts`` is what :func:`assemble_split` gave; ``replays``, the
+    :func:`replay_cell` of each cell of the family, when already made."""
     from ....util.progress import Ticker
     cell_parts = [p for p in parts if p.choice is None]
     # By far the longest part of an assembly with traversal metrics:
@@ -498,9 +518,10 @@ def annotate_split(
     ticker = Ticker(progress_callback,
                     "Replaying each value's cases on its model",
                     len(cell_parts), report_every=1)
-    for part in cell_parts:
+    for i, part in enumerate(cell_parts):
         stats = _annotate_maps(container, family, part.maps, part.cells,
-                               node_metrics, edge_metrics)
+                               node_metrics, edge_metrics,
+                               traversal=replays[i] if replays else None)
         if stats is not None and fit is not None:
             for key in ("total_cases", "fitting_cases",
                         "repaired_cases", "unexplained_cases"):

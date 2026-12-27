@@ -144,18 +144,26 @@ mined, replayed and measured from the cases of its own value
 `describe_log` also covers the columns no filter uses, such as the measurements
 of events, and says when events of a case share a time, when times look
 rounded, and when a column has one value for each sequence. Of numbers it gives
-three percentiles to two digits, and only for 20 cases or more. It gives none
-for a column whose name says it identifies, for whole numbers with a median of
-1,000 or more, nor for a pseudonymised log. These are rules of thumb: a column
-with an unusual name can still pass, and the names of columns are always given.
+three percentiles to two digits, and only for 20 cases or more. Each case
+counts once, with the median of its own values, so that one patient measured a
+thousand times does not decide. It gives none for a code of two values, for a
+column whose name says it identifies, for whole numbers with a median of 1,000
+or more, nor for a pseudonymised log. These are rules of thumb, and no promise
+of anonymity: a column with an unusual name can still pass, a real measurement
+can be left out, and the names of columns are always given. For a sensitive
+log, start the server with `--protected`.
 
 **What a picture can hold.** Names from the log are written as text, whatever
 they contain. Before an SVG is written or sent, `exports.checked_svg` refuses
-one with a program, a link to elsewhere, or an element the renderers do not
-use, and the page in the chat checks again. The picture of `show_picture`
-numbers the performers as the answers do (§11), unless the server shows them;
-`export_files` names them, for the user's own use. The picture in `_meta` still
-goes to the assistant's application, which may keep it.
+one with a program, a link to elsewhere, an instruction before the drawing, a
+style of its own, or an element the renderers do not use, and the page in the
+chat checks again. The picture of `show_picture` numbers the performers as the
+answers do (§11), unless the server shows them, also where a model is split by
+them. A number is one person, whichever of the performer columns names them.
+A person named in another column is not found: that takes `--protected`. One
+named in an activity shows even then: rename the activity first. `export_files` names the performers,
+for the user's own use. The picture in `_meta` still goes to the assistant's
+application, which may keep it.
 
 The full schemas of the tools, with the forms of their answers, are in the
 resource `pm4py-ucm://tools`.

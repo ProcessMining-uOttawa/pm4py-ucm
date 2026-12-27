@@ -100,6 +100,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The scenarios of a model split by an attribute all took the first value's
+  branch.** The condition of each branch was one arc too far from the fork,
+  where a scenario does not read it. A `.jucm` file already exported is not
+  repaired: export it again. The figures on the maps were right.
+- **A value called "Unknown" or "Other" in the log** shared its condition with
+  the group of the missing or the rare values. Where the log has such a value,
+  the group is now "Unknown (missing)" or "Other (rare values)".
 - **A name from the log could be a link in a picture**: a role, a map or an
   activity named as Graphviz markup, between `<` and `>`, was drawn as markup,
   with its links. Every name is now drawn as text, backslashes included.

@@ -67,7 +67,8 @@ class PartitionValue:
         Display form — the raw log value for enumerations
         (``"Breast"``), ``"true"`` / ``"false"`` for booleans, a
         ``"18-39"`` range for binned integers, or the synthetic
-        ``"Other"`` / ``"Unknown"``.
+        ``"Other"`` / ``"Unknown"`` (``"Other (rare values)"`` /
+        ``"Unknown (missing)"`` where the log has such a value itself).
     token
         The jUCMNav identifier this value contributes to expressions
         and enumeration types (``"Breast"``, ``"_18_39"``). Sanitised
@@ -297,6 +298,29 @@ def _discrete_integer_values(numeric, bins: int):
     return [float(v) for v in uniq]
 
 
+def _group_value(label: str, note: str, kind: str,
+                 axis: Sequence[PartitionValue],
+                 raw_values: Tuple[str, ...] = ()) -> PartitionValue:
+    """The value that stands for a group of cases (*Unknown*, *Other*).
+    Where the log has a value of that name of its own, the group is called
+    otherwise, ``Unknown (missing)``: they are not the same cases, and each
+    needs its own guard. Letter case does not tell them apart, as in
+    ``include_values``."""
+    labels = {v.label.casefold() for v in axis}
+    tokens = {v.token.casefold() for v in axis}
+    name = label
+    if name.casefold() in labels:
+        name = f"{label} ({note})"
+        while name.casefold() in labels:
+            name += "*"
+    base = token = _sanitise_jucmnav_name(name)
+    n = 2
+    while token.casefold() in tokens:
+        token, n = f"{base}_{n}", n + 1
+    return PartitionValue(label=name, token=token, kind=kind,
+                          raw_values=raw_values)
+
+
 def _assign_enumeration(
     series,
     spec: AttributeSpec,
@@ -365,12 +389,8 @@ def _assign_enumeration(
     if merged:
         merged_forms = [f for value in merged for f in forms_for[value]]
         other = (
-            PartitionValue(
-                label=OTHER_LABEL,
-                token=_sanitise_jucmnav_name(OTHER_LABEL),
-                kind="other",
-                raw_values=tuple(sorted(merged_forms)),
-            )
+            _group_value(OTHER_LABEL, "rare values", "other", axis,
+                         tuple(sorted(merged_forms)))
             if other_bucket else None
         )
         if other is not None:
@@ -610,11 +630,7 @@ def partition_log(
         # Missing / unclassifiable values → Unknown bucket (or drop).
         missing = [cid for cid, pv in assignment.items() if pv is None]
         if missing and unknown_bucket:
-            unknown = PartitionValue(
-                label=UNKNOWN_LABEL,
-                token=_sanitise_jucmnav_name(UNKNOWN_LABEL),
-                kind="unknown",
-            )
+            unknown = _group_value(UNKNOWN_LABEL, "missing", "unknown", axis)
             axis = list(axis) + [unknown]
             for cid in missing:
                 assignment[cid] = unknown

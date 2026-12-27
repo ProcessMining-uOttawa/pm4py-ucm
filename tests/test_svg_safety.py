@@ -63,13 +63,31 @@ def test_a_name_is_drawn_as_text(tmp_path, where, style):
     "<style>@import 'x.css';</style>", '<g style="fill:url(//x.invalid)"/>',
     r"<style>a{b:\75rl(x)}</style>", '<g fill="url( &quot;http://x&quot; )"/>',
     '<animate attributeName="href" to="x"/>', "<set/>",
-    '<x:div xmlns:x="http://www.w3.org/1999/xhtml"/>'])
+    '<x:div xmlns:x="http://www.w3.org/1999/xhtml"/>',
+    '<a xml:base="https://example.invalid/p.svg" xlink:href="#m"/>',
+    '<a xlink:href="#elsewhere"/>', "<style>body{display:none}</style>",
+    "<style>text:target{fill:red} *{opacity:0}</style>", "<?run it?>"])
 def test_what_runs_or_reaches_out_is_refused(inside):
     pytest.importorskip("mcp")
     from pm4py_ucm.mcp.exports import checked_svg
     page = ('<svg xmlns="http://www.w3.org/2000/svg" '
             'xmlns:xlink="http://www.w3.org/1999/xlink">%s</svg>')
-    checked_svg((page % '<a xlink:href="#m"><g fill="url(#g)"/></a>'
+    checked_svg((page % '<a xlink:href="#m"><g id="m" fill="url(#g)"/></a>'
                         "<style>text:target{fill:red}</style>").encode())
     with pytest.raises(ValueError, match="would hold"):
         checked_svg((page % inside).encode())
+
+
+@pytest.mark.parametrize("before", [
+    '<?xml-stylesheet type="text/css" href="https://example.invalid/s.css"?>',
+    '<!DOCTYPE svg SYSTEM "https://example.invalid/x.dtd">',
+    '<!DOCTYPE svg [<!ENTITY a "b">]>'])
+def test_nothing_stands_before_the_drawing(before):
+    pytest.importorskip("mcp")
+    from pm4py_ucm.mcp.exports import checked_svg
+    page = '<svg xmlns="http://www.w3.org/2000/svg"><text>%s</text></svg>'
+    said = "see https://example.invalid (a\\b), &lt;?xml-stylesheet?&gt;"
+    checked_svg(('<?xml version="1.0" encoding="UTF-8"?>\n'
+                 + page % said).encode())
+    with pytest.raises(ValueError, match="would hold"):
+        checked_svg((before + page % said).encode())

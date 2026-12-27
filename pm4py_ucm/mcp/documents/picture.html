@@ -83,17 +83,19 @@ async function show(result) {
     "path", "polygon", "polyline", "ellipse", "circle", "rect", "line",
     "defs", "marker", "clipPath", "linearGradient", "stop", "style", "use",
     "symbol", "pattern"]);
-  if (doc.documentElement.localName !== "svg") throw new Error("Not a picture");
+  if (doc.documentElement.localName !== "svg"
+      || doc.documentElement.namespaceURI !== "http://www.w3.org/2000/svg") throw new Error("Not a picture");
   const out = /@import|\\|url\((?!["' ]*#)/i;
   [...doc.querySelectorAll("*")].forEach(e => {
-    if (!known.has(e.localName)
+    if (!known.has(e.localName) || e.namespaceURI !== doc.documentElement
+          .namespaceURI
         || (e.localName === "style" && out.test(e.textContent))) {
       e.remove();
       return;
     }
     [...e.attributes].forEach(a => {
       const leaves = a.localName === "href" ? !a.value.startsWith("#")
-        : /^on/i.test(a.localName)
+        : /^on/i.test(a.localName) || a.name === "xml:base"
           || (a.localName !== "title" && a.value.includes("(")
               && out.test(a.value));
       if (leaves) e.removeAttributeNode(a);

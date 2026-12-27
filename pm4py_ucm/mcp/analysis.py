@@ -140,7 +140,9 @@ def performer_attribute(config: Mapping[str, Any], log: Any) -> Optional[str]:
 
 class Performers:
     """Names people as the options of the server allow: a role as it is, any
-    other performer as *Resource 1* (the busiest), *Resource 2*..."""
+    other performer as *Resource 1* (the busiest), *Resource 2*... A number
+    is one person, whichever column names them: those of the project's
+    performer columns come first, in the order of these."""
 
     def __init__(self, log: Any, config: Mapping[str, Any],
                  show: bool) -> None:
@@ -153,12 +155,15 @@ class Performers:
             privacy.get("attributes") or ()).items() if how != "keep"}
         if privacy.get("resources", bool(privacy)):
             self._masked.add("org:resource")
-        self._columns = {"org:resource", "org:group", *attribute_names(
-            config["resource_attribute"] or "")}
+        self._order = [*attribute_names(config["resource_attribute"] or ""),
+                       "org:resource", "org:group"]
+        self._columns = set(self._order)
         rates = (config["cost_model"] or {}).get("resource_column")
-        self._columns |= {rates} if rates else set()
+        if rates:
+            self._order.append(rates)
+            self._columns.add(rates)
         self._columns.discard("org:role")
-        self._numbers: Dict[str, Dict[str, int]] = {}
+        self._numbers: Optional[Dict[str, int]] = None
 
     def hidden(self, attribute: str) -> bool:
         """Whether the values of this column are names to keep in."""
@@ -172,14 +177,19 @@ class Performers:
                    for c in map(str, self._log.columns) if c in self._log)
 
     def name(self, attribute: str, value: Any) -> str:
-        if not self.hidden(attribute) or attribute not in self._log.columns:
+        from ..util.names import name_key
+        if not self.hidden(attribute):
             return str(value)
-        if attribute not in self._numbers:
-            order = self._log[attribute].dropna().astype(str).value_counts()
-            self._numbers[attribute] = {
-                n: i for i, n in enumerate(sorted(
-                    order.index, key=lambda n: (-order[n], n)), 1)}
-        n = self._numbers[attribute].get(str(value))
+        if self._numbers is None:
+            self._numbers = {}
+            here = set(map(str, self._log.columns))
+            for col in dict.fromkeys(
+                    c for name in self._order for c in (name, f"case:{name}")
+                    if c in here and self.hidden(c)):
+                held = self._log[col].map(name_key).dropna().value_counts()
+                for n in sorted(held.index, key=lambda n: (-held[n], n)):
+                    self._numbers.setdefault(n, len(self._numbers) + 1)
+        n = self._numbers.get(name_key(value) or "")
         return f"Resource {n}" if n else "a performer"
 
 
@@ -189,30 +199,37 @@ class Performers:
 MIN_MEASURED = 20
 
 
-def _spread(column: str, values: Any, cases: int) -> List[Optional[float]]:
+def _spread(column: str, values: Any, cases: Any) -> List[Optional[float]]:
     """The 5th, 50th and 95th percentiles, to two significant digits: what a
-    measurement is like, and nobody's own value. Nothing for a few cases, nor
-    for what may be a number that names (an id, an account, a telephone)."""
+    measurement is like. Each case counts once, with the median of its own, so
+    that one measured a thousand times does not decide. ``cases`` is the case
+    of each value.
+
+    Nothing for a few cases, for a code of two values, nor for what looks like
+    a number that names (an id, an account, a telephone). That is a guess from
+    the name and the values: it does not make a log anonymous."""
     import re
 
     import numpy as np
     import pandas as pd
     nothing: List[Optional[float]] = [None, None, None]
-    if cases < MIN_MEASURED or pd.api.types.is_bool_dtype(values):
+    if cases.nunique() < MIN_MEASURED or pd.api.types.is_bool_dtype(values):
         return nothing
     numbers = pd.to_numeric(values, errors="coerce").astype(float)
-    if not np.isfinite(numbers).all():
+    if not np.isfinite(numbers).all() or numbers.nunique() <= 2:
         return nothing
     words = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])",
                        column.removeprefix("case:"))
     if {w.lower() for w in words} & {
             "id", "ids", "identifier", "number", "no", "nr", "num", "code",
             "account", "phone", "telephone", "zip", "postal", "postcode",
-            "ssn", "mrn", "nas", "sin", "index", "key", "ref", "reference"}:
+            "ssn", "mrn", "nas", "sin", "nss", "index", "key", "ref",
+            "reference", "badge", "dossier", "matricule", "tel"}:
         return nothing
     if (numbers == numbers.round()).all() and numbers.median() >= 1000:
         return nothing
-    return [float(f"{q:.2g}") for q in numbers.quantile([0.05, 0.5, 0.95])]
+    each = numbers.groupby(cases).median()
+    return [float(f"{q:.2g}") for q in each.quantile([0.05, 0.5, 0.95])]
 
 
 def _other_columns(log: Any, known: Any, names: "Performers", masked: bool,
@@ -238,7 +255,7 @@ def _other_columns(log: Any, known: Any, names: "Performers", masked: bool,
         per_case = text.groupby(case[held]).nunique()
         p5, median, p95 = (
             (None, None, None) if masked or names.hidden(plain)
-            else _spread(plain, values, len(per_case)))
+            else _spread(plain, values, case[held]))
         where = act[held].value_counts()
         rows.append(A.OtherColumn(
             column=clip(plain), changes_within_cases=bool(

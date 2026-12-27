@@ -165,6 +165,17 @@ class SplitModel:
     #: The log, without the cases that walked a pruned branch when the
     #: settings drop them; the branches removed over all the parts.
     mined: MinedTree
+    #: The replay of each cell, once it is made.
+    replays: List[Any] = field(default_factory=list)
+
+    def replay(self) -> List[Any]:
+        """The cases of each value on its model: replayed once, for the
+        figures and for the count of the cases that fit."""
+        from ..algo.discovery.families.assembly import replay_cell
+        if not self.replays:
+            self.replays.extend([replay_cell(self.family, cell)
+                                 for cell in self.family.cells])
+        return self.replays
 
     def annotate(self, node_metrics: Sequence[str],
                  edge_metrics: Sequence[str],
@@ -172,23 +183,19 @@ class SplitModel:
         """The figures of each value's own cases, on its maps. ``view``
         can rename who is in the log they are taken from."""
         from ..algo.discovery.families.assembly import annotate_split
+        from ..algo.performance import TRAVERSAL_METRICS
+        counted = any(m in TRAVERSAL_METRICS
+                      for m in (*node_metrics, *edge_metrics))
         family = replace(self.family, log_df=view(self.family.log_df))
         annotate_split(self.ucm, family, self.parts,
-                       node_metrics=node_metrics, edge_metrics=edge_metrics)
+                       node_metrics=node_metrics, edge_metrics=edge_metrics,
+                       replays=self.replay() if counted else None)
 
     def fit(self) -> Dict[str, int]:
         """The replay of the cases, each on the model of its value."""
-        from ..algo.traversal import compute_traversal_stats
-        got = dict.fromkeys(("total_cases", "fitting_cases",
-                             "repaired_cases", "unexplained_cases"), 0)
-        case = self.family.case_id_col
-        ids = self.mined.log[case].astype(str)
-        for cell in self.family.cells:
-            stats = compute_traversal_stats(
-                cell.tree, self.mined.log[ids.isin(set(cell.case_ids))])
-            for key in got:
-                got[key] += int(getattr(stats, key))
-        return got
+        return {key: sum(int(getattr(r, key)) for r in self.replay())
+                for key in ("total_cases", "fitting_cases",
+                            "repaired_cases", "unexplained_cases")}
 
 
 def split_model(ready: AnalysedLog, config: Mapping[str, Any]) -> SplitModel:
