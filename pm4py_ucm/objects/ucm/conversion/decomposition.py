@@ -216,6 +216,16 @@ def _op_value(operator):
     return getattr(operator, "value", operator)
 
 
+def _drawn_children(node) -> List[Any]:
+    """The children the converter draws: all, except that a loop has only a
+    body and a redo part. A cut inside anything else would get a map, but
+    never a stub."""
+    children = list(getattr(node, "children", []) or [])
+    if _op_value(getattr(node, "operator", None)) == _LOOP:
+        return children[:2]
+    return children
+
+
 # ---------------------------------------------------------------------------
 # Annotation
 # ---------------------------------------------------------------------------
@@ -297,7 +307,7 @@ def _decide_frontier(
             cuts.append(node)
             return  # don't descend into a cut subtree
 
-        for c in getattr(node, "children", []) or []:
+        for c in _drawn_children(node):
             child_is_top_seq = (
                 is_root_map and node is map_root and op == _SEQUENCE
             )
@@ -305,7 +315,7 @@ def _decide_frontier(
 
     # Seed: descend into the map's root subtree. The map's own root is
     # never cut (a map can't be its own stub).
-    for c in getattr(map_root, "children", []) or []:
+    for c in _drawn_children(map_root):
         child_is_top_seq = is_root_map and map_root_op == _SEQUENCE
         walk(c, map_root_op, map_root, child_is_top_seq)
 
@@ -323,6 +333,10 @@ def _enforce_cap(
     Force-cut the largest operator-subtree that's not yet a cut, that
     isn't the map's own root, and that satisfies ``min_leaves_to_decompose``.
     Repeat until under cap or no more cut candidates exist.
+
+    A force-cut subtree may contain earlier cuts. These are dropped from this
+    map: they now belong to the new plug-in, whose own plan finds them again.
+    Kept, each would become a second map that no stub is bound to.
     """
     cap = opts.get("max_leaves_per_map")
     if not cap or cap <= 0:
@@ -354,14 +368,16 @@ def _enforce_cap(
                 if leaves >= floor and leaves > best_leaves:
                     best = node
                     best_leaves = leaves
-            for c in getattr(node, "children", []) or []:
+            for c in _drawn_children(node):
                 visit(c, inside_cut)
 
         visit(map_root, False)
         if best is None:
             break
+        inside = _parent_map(best)
+        cuts = [c for c in cuts if id(c) not in inside]
         cuts.append(best)
-        cut_ids.add(id(best))
+        cut_ids = {id(c) for c in cuts}
 
     # Re-sort the cuts in left-to-right DFS order so naming is deterministic.
     order: Dict[int, int] = {}

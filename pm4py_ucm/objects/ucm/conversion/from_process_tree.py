@@ -472,7 +472,9 @@ def _simplify_map(ucm: UCM, ucm_map: "UCM.UCMmap") -> None:
     ucm_map.connections = [
         c for c in ucm_map.connections if c not in removed_conns
     ]
-    ucm_map.connections.extend(new_conns)
+    # Next to a silent step, two empty points follow each other: contracting
+    # the second replaces an arc that contracting the first has just made.
+    ucm_map.connections.extend(c for c in new_conns if c not in removed_conns)
     ucm_map._connection_set = set(ucm_map.connections)
     for n in removed_nodes:
         n._map = None
