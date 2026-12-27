@@ -1,0 +1,117 @@
+"""What the server tells of its tools, kept short.
+
+An assistant reads the list of the tools again at each of its steps, so that
+each line of it is paid many times over. The arguments are checked against
+the full models whatever is listed here.
+"""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Set
+
+from mcp.server import MCPServer
+from mcp.types import Tool
+
+from . import settings as S
+
+#: Their values are data, and not schemas to go through.
+_DATA = {"default", "enum", "const", "examples", "required"}
+_NULL = {"type": "null"}
+
+
+def shorter(schema: Any) -> Any:
+    """``schema`` without what says nothing: the titles Pydantic makes from
+    the names, and the null default of an argument that can be left out."""
+    if isinstance(schema, list):
+        return [shorter(s) for s in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out: Dict[str, Any] = {}
+    for key, value in schema.items():
+        if key == "title" and isinstance(value, str):
+            continue
+        if key in ("properties", "$defs"):      # here a key is a name
+            out[key] = {name: shorter(s) for name, s in value.items()}
+        else:
+            out[key] = value if key in _DATA else shorter(value)
+    options = out.get("anyOf")
+    if options and _NULL in options and out.get("default", 0) is None:
+        rest = [o for o in options if o != _NULL]
+        del out["default"]
+        # Null is accepted: it is said in fewer words where that is possible.
+        if len(rest) == 1 and isinstance(rest[0].get("type"), str):
+            del out["anyOf"]
+            out = {**rest[0], **out, "type": [rest[0]["type"], "null"]}
+            if "enum" in out:
+                out["enum"] = [*out["enum"], None]
+    return out
+
+
+def _used(node: Any, found: Set[str]) -> Set[str]:
+    if isinstance(node, dict):
+        if isinstance(node.get("$ref"), str):
+            found.add(node["$ref"].rsplit("/", 1)[-1])
+        for value in node.values():
+            _used(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _used(value, found)
+    return found
+
+
+def pruned(schema: Dict[str, Any]) -> Dict[str, Any]:
+    """``schema`` without the definitions nothing refers to."""
+    defs = schema.get("$defs") or {}
+    body = {k: v for k, v in schema.items() if k != "$defs"}
+    kept: Set[str] = set()
+    todo = _used(body, set())
+    while todo:
+        name = todo.pop()
+        if name in defs and name not in kept:
+            kept.add(name)
+            todo |= _used(defs[name], set())
+    if kept:
+        body["$defs"] = {k: v for k, v in defs.items() if k in kept}
+    return body
+
+
+def format_of(setting: str) -> Dict[str, Any]:
+    """The whole form of one setting, for ``get_settings``."""
+    full = S.Changes.model_json_schema()
+    return pruned(shorter({**full["properties"][setting],
+                           "$defs": full.get("$defs") or {}}))
+
+
+def _settings_in_brief(schema: Dict[str, Any]) -> Dict[str, Any]:
+    """The structured settings by the names of their fields. Their forms are
+    long and few sessions need them: ``get_settings`` gives them."""
+    changes = schema["$defs"]["Changes"]["properties"]
+    for name, model in S.STRUCTURED.items():
+        fields: List[str] = list(getattr(
+            model, "model_fields", S.Decomposition.model_fields))
+        about = (changes[name].get("description") or "").strip()
+        words = " \"auto\", \"off\" or an object." \
+            if name == "decomposition" else ""
+        kinds: Dict[str, Any] = {"type": ["object", "null"]}
+        if name == "decomposition":
+            kinds = {"anyOf": [{"enum": ["auto", "off", None]},
+                               {"type": "object"}]}
+        changes[name] = {"description": (
+            f"{about}{words} Fields: {', '.join(fields)}. Form: "
+            f"get_settings with formats [\"{name}\"]."), **kinds}
+    return pruned(schema)
+
+
+class LeanServer(MCPServer):
+    """A server that lists its tools in few words."""
+
+    async def list_tools(self) -> List[Tool]:
+        listed = []
+        for tool in await super().list_tools():
+            schema = shorter(tool.input_schema)
+            if tool.name == "update_settings":
+                schema = _settings_in_brief(schema)
+            # The answers name their fields; their schemas were half of the
+            # list. The structured content is sent all the same.
+            listed.append(tool.model_copy(update={
+                "input_schema": schema, "output_schema": None}))
+        return listed

@@ -11,7 +11,7 @@ from __future__ import annotations
 import io
 import posixpath
 import zipfile
-from typing import Tuple
+from typing import Optional, Tuple
 
 from .schema import ProjectError
 
@@ -39,12 +39,15 @@ def write_bundle(project_json: str, log_name: str, log_bytes: bytes) -> bytes:
     return buf.getvalue()
 
 
-def read_bundle(zip_bytes: bytes) -> Tuple[str, str, bytes]:
+def read_bundle(zip_bytes: bytes, max_log_bytes: Optional[int] = None
+                ) -> Tuple[str, str, bytes]:
     """Read a bundle → ``(project_json_text, log_name, log_bytes)``.
 
     Raises :class:`~pm4py_ucm.project.schema.ProjectError` if the archive is not a
-    valid, safe project bundle.
+    valid, safe project bundle, or if its log is longer than
+    ``max_log_bytes`` once unpacked.
     """
+    limit = min(_MAX_LOG_BYTES, max_log_bytes or _MAX_LOG_BYTES)
     try:
         zf = zipfile.ZipFile(io.BytesIO(zip_bytes), "r")
     except zipfile.BadZipFile as exc:
@@ -67,8 +70,8 @@ def read_bundle(zip_bytes: bytes) -> Tuple[str, str, bytes]:
                 continue
             if not _is_safe_member(name):
                 raise ProjectError(f"Unsafe path in bundle: {name!r}")
-            if info.file_size > _MAX_LOG_BYTES:
-                raise ProjectError("Embedded log is implausibly large.")
+            if info.file_size > limit:
+                raise ProjectError("The log in this project is too large.")
             log_entry = info
             break
         if log_entry is None:

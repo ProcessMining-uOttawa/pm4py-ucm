@@ -85,6 +85,8 @@ class ModelData:
     replay: Dict[str, Any] = field(default_factory=dict)
     #: That text once computed, by scenario; ``""`` is the whole log.
     figures: Dict[str, Any] = field(default_factory=dict)
+    #: ``compute.SplitModel`` of a model with one part per value.
+    split: Any = None
 
 
 @dataclass(frozen=True)

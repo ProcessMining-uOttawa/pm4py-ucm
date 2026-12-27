@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names of performers. `--protected` works on pseudonyms only. File names,
   activity labels, roles and attribute values are otherwise kept. Slow work is
   handed back and collected later. See `docs/mcp_server.md`.
+- **The MCP server costs less and shows its own pictures** (#164): the list of
+  its tools and its instructions, read again at each step of an assistant, went
+  from 98,000 to 39,000 characters. `get_settings` gives the form of a
+  structured setting when asked (`formats`). The new tool `show_picture` shows
+  the model or a comparison in the chat, in clients with MCP Apps. The
+  instructions ask the assistant to stay with the log and not to draw diagrams
+  itself. The model is drawn with the overlay and heat-map the web app starts
+  with, each part of a split model with the figures of its own cases, and
+  `describe_log` covers every column and the limits of the times.
 - **Where the time and the money go**: `pm4py_ucm.algo.hotspots` ranks waits,
   work, cost, repetitions, volume and hand-overs, each on its own.
   `pm4py_ucm.algo.waiting` says, for one wait, which usual reasons the log
@@ -91,6 +100,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The scenarios of a model split by an attribute all took the first value's
+  branch.** The condition of each branch was one arc too far from the fork,
+  where a scenario does not read it. A `.jucm` file already exported is not
+  repaired: export it again. The figures on the maps were right.
+- **A value called "Unknown" or "Other" in the log** shared its condition with
+  the group of the missing or the rare values. Where the log has such a value,
+  the group is now "Unknown (missing)" or "Other (rare values)".
+- **A name from the log could be a link in a picture**: a role, a map or an
+  activity named as Graphviz markup, between `<` and `>`, was drawn as markup,
+  with its links. Every name is now drawn as text, backslashes included.
+- **Anonymising a column with an infinite number** failed. Such a value is left
+  out, like a missing one.
 - **An activity named like a loop counter.** If the log had an activity called
   exactly `decrement_Loop_<name>`, the scenarios' loop counter was attached to
   it: the loop then ran too few times, in the traversal and in the `.jucm`.

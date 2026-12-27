@@ -450,7 +450,9 @@ def kept(config: Mapping[str, Any]) -> List[Tuple[str, str]]:
     for key, value in config.items():
         if key not in known:
             out.append((key, "a setting of a newer version"))
+        # The overlay is used: the pictures of the model show it.
         elif (isinstance(known[key].mcp, NotExposed)
+              and known[key].category != "overlay"
               and value not in (start[key], None, [], {})):
             out.append((key, known[key].mcp.reason))
     return out

@@ -960,6 +960,7 @@ def discover_ucm_by_attribute(
     validate: bool = True,
     return_family: bool = False,
     fit: Optional[Dict[str, int]] = None,
+    parts: Optional[list] = None,
     **family_kwargs,
 ):
     """Mine **one model split along a case attribute**: a root map with one
@@ -987,6 +988,9 @@ def discover_ucm_by_attribute(
 
     ``fit``, when a dict is passed, receives the replay totals over the
     values (each case is replayed on its own value's model only).
+    ``parts``, when a list is passed, receives the maps of each value, for
+    :func:`~pm4py_ucm.algo.discovery.families.assembly.annotate_split` to
+    attach the overlays later.
 
     Returns the :class:`UCM`, or ``(ucm, family)`` with
     ``return_family=True``.
@@ -1007,6 +1011,7 @@ def discover_ucm_by_attribute(
         family,
         node_metrics=node_metrics, edge_metrics=edge_metrics,
         progress_callback=progress_callback, validate=validate, fit=fit,
+        parts=parts,
     )
     return (ucm, family) if return_family else ucm
 

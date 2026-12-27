@@ -19,14 +19,16 @@ from typing import (
 
 import anyio.from_thread
 from mcp.server import MCPServer
+from mcp.server.apps import Apps, client_supports_apps
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import answers as A
 from . import jobs as J
 from . import settings as S
+from .lean import LeanServer, format_of
 from .logs import Columns, ReadError
 from .policy import Policy, PolicyError, write_folder
 from .store import ModelData, NotFound, Project, Result, Store, digest
@@ -59,6 +61,21 @@ without a modelling tool, export a comparison as ["svg"]: a BPMN-style \
 picture that opens in a browser. For a change, export_change_picture draws a \
 case that gains and one that does not. save_project writes what the PM4Py-UCM web \
 app reopens.
+- To let the user see a model or a comparison in the chat: show_picture.
+
+- Stay with the log. Do not search the web, or other sources, for where the \
+log comes from, its process or its field, unless the user asks. If that would \
+help, offer it in one sentence and wait.
+- Never draw a process diagram yourself, in any format, nor redraw one of \
+these: only those made here are computed from the log.
+- Write only the files the user asks for, in one call of export_files. To \
+show a model, in BPMN or not, show_picture is enough; a PNG is for a user \
+who asks for one.
+- Do not read the log or exported files by other means: they are long, and \
+the answers hold the figures. describe_log gives the columns, their gaps and \
+the limits of the data; if it lacks something, say so and offer to look.
+- Answer what was asked, with the fewest calls that do, then propose what \
+could come next instead of doing it.
 
 Slow work can outlast a call. The answer then gives a job: call get_result \
 with it. That is normal, not a failure.
@@ -275,6 +292,11 @@ def _miner() -> Dict[str, str]:
     else:
         return {"asked": asked, "used": asked}
     return {"asked": asked, "used": miner.STOCK, "reason": why}
+
+
+NO_DOT = ("The picture needs the Graphviz program dot, which is not installed "
+          "or not on the PATH of this server. The user can get it from "
+          "graphviz.org, then restart the server.")
 
 
 def _can_draw() -> bool:
@@ -631,8 +653,10 @@ def build_server(policy: Policy, store: "Store | None" = None, *,
     from . import improve
     store = store or Store()
     srv = _Server(policy, store, wait_s)
-    app = MCPServer("pm4py-ucm", title="PM4Py-UCM", instructions=INSTRUCTIONS,
-                    version=pm4py_ucm.__version__, log_level="WARNING")
+    app = LeanServer(
+        "pm4py-ucm", title="PM4Py-UCM", instructions=INSTRUCTIONS,
+        version=pm4py_ucm.__version__, log_level="WARNING",
+        extensions=[_pictures(srv)])
     _log_tools(app, srv)
     _project_tools(app, srv)
     _scenario_tools(app, srv)
@@ -641,6 +665,125 @@ def build_server(policy: Policy, store: "Store | None" = None, *,
     _job_tools(app, srv)
     _documents(app)
     return app
+
+
+#: The page that shows a picture in the chat, and the key it reads.
+PICTURE_PAGE = "ui://pm4py-ucm/picture.html"
+PICTURE_KEY = "pm4py-ucm/picture"
+
+
+def _pictures(srv: _Server) -> Apps:
+    """The tool whose answer the user sees drawn (MCP Apps). The picture goes
+    to the page beside the answer, in ``_meta``, and not to the model."""
+    apps = Apps()
+    apps.add_html_resource(PICTURE_PAGE, _document("picture.html"),
+                           title="A picture of PM4Py-UCM",
+                           prefers_border=True)
+
+    @apps.tool(resource_uri=PICTURE_PAGE, annotations=_WRITES)
+    @expected_errors
+    def show_picture(
+        ctx: Context,
+        result: Annotated[str, Field(description=(
+            "Handle from discover_model for the model, or compare_scenarios "
+            "for a comparison. The model of synthesize_scenarios also has "
+            "technical steps that count loops."))],
+    ) -> CallToolResult:
+        """Show the user the model, or the comparison, as a picture.
+
+        It is drawn from the log by PM4Py-UCM, shown in the chat where that
+        is possible, and written as an SVG file to open in a browser.
+        """
+        import base64
+        import gzip
+
+        from . import exports
+        made = srv.store.result(result)
+        # Where the picture of each result is, and what it held.
+        kept = made.model.replay.setdefault("pictures", {})
+        people = srv.performers(made.model.mined.log, dict(made.settings))
+        if not people.hides_any():
+            people = None
+
+        def on_disk() -> Optional[bytes]:
+            """The file as it was written, or None."""
+            file, sha = kept.get(made.id, (None, ""))
+            try:
+                data = file.read_bytes() if file else b""
+            except OSError:
+                return None
+            return data if digest(data) == sha else None
+
+        def work() -> A.PictureAnswer:
+            # Checked again: another call may have written it meanwhile.
+            if on_disk() is None:
+                svg = _picture(made, people)
+                name = ("comparison.svg" if made.kind == "comparison"
+                        else "model.svg")
+                files = {name: svg}
+                files["manifest.json"] = exports.manifest(made, files)
+                folder, _paths = _write(
+                    srv.policy, f"{made.project_id}-{made.id}", files)
+                kept[made.id] = (folder / name, digest(svg))
+            return A.PictureAnswer(
+                result=made.id, caption=_caption(made),
+                file=str(kept[made.id][0]),
+                note="Call show_picture again: it is ready to be shown.")
+        svg = on_disk()
+        if svg is None:
+            srv.run(ctx, "show_picture", [made.id], work)
+            svg = on_disk()
+        if svg is None:
+            raise ToolError("The file of the picture was changed or removed "
+                            "just after it was written. Ask again.")
+        legend = "" if made.kind == "comparison" else exports.legend(made)
+        shows = client_supports_apps(ctx)
+        meta = {PICTURE_KEY: {
+            "caption": _caption(made), "legend": legend,
+            "svg": base64.b64encode(gzip.compress(svg, mtime=0)).decode(
+                "ascii")}} if shows else {}
+        note = (("Sent to the chat, but some chats do not display it: give "
+                 "the user the path of the file too." if shows else
+                 "This assistant cannot show pictures in the chat: give the "
+                 "user the path of the file.")
+                + " Pointing at a step in it shows all its figures. Do not "
+                  "export or draw it again. "
+                + ("Performers are numbered in it; export_files names them. "
+                   if people else "") + legend).strip()
+        said = A.PictureAnswer(
+            result=made.id, shown=shows, file=str(kept[made.id][0]),
+            caption=_caption(made), note=note)
+        return CallToolResult(
+            content=[TextContent(type="text", text=said.model_dump_json())],
+            structured_content=said.model_dump(), _meta=meta)
+    return apps
+
+
+def _caption(made: Result) -> str:
+    what = "Process model"
+    if made.kind == "comparison":
+        what = (f"Scenarios {clip(made.arguments['scenario_a'])} and "
+                f"{clip(made.arguments['scenario_b'])}")
+    return (f"{what} from {clip(made.log.name)}, drawn by PM4Py-UCM "
+            f"(result {made.id})")
+
+
+def _picture(made: Result, people: Any) -> bytes:
+    """The SVG picture of a result, for a chat: it names the performers as
+    the answers do."""
+    import subprocess
+
+    from . import exports
+    if not _can_draw():
+        raise ToolError(NO_DOT)
+    J.step("drawing the picture")
+    try:
+        return (exports.comparison_picture(made, people)
+                if made.kind == "comparison"
+                else exports.model_picture(made, ".svg", people))
+    except (subprocess.CalledProcessError, OSError) as exc:
+        raise ToolError(f"Graphviz could not draw this model "
+                        f"({type(exc).__name__}).") from exc
 
 
 def _log_tools(app: MCPServer, srv: _Server) -> None:
@@ -666,6 +809,7 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
         file = policy.input_file(path)
 
         def work() -> A.LogAnswer:
+            from .exports import overlay_at_start
             from pm4py_ucm.algo.complexity import profile_log, screen_mining
             from pm4py_ucm.util.data_quality import data_quality_report
 
@@ -683,7 +827,8 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
             if project is None:
                 got = logs.read(file.name, data, policy.max_log_bytes,
                                 columns=columns)
-                config = S.start_config()
+                config = {**S.start_config(),
+                          **overlay_at_start(got.log)}
                 config["resource_attribute"] = _performer_column(got.log)
                 config = srv.new_config(config, got.log)
                 J.commit()
@@ -764,11 +909,20 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
-    def get_settings(ctx: Context, project: ProjectArg) -> A.ProjectAnswer:
+    def get_settings(
+        ctx: Context,
+        project: ProjectArg,
+        formats: Annotated[Optional[List[Literal[
+            tuple(S.STRUCTURED)]]], Field(description=(  # type: ignore
+                "Also give the form of these settings, to change them."
+            ))] = None,
+    ) -> A.ProjectAnswer:
         """Return the settings of a project, and what the filters leave."""
         proj = store.project(project)
-        return srv.run(ctx, "get_settings", [proj.id, proj.revision],
-                       lambda: srv.project_answer(proj))
+        answer = srv.run(ctx, "get_settings", [proj.id, proj.revision],
+                         lambda: srv.project_answer(proj))
+        return answer.model_copy(update={"formats": {
+            name: format_of(name) for name in formats}}) if formats else answer
 
     @app.tool(annotations=_CHANGES)
     @expected_errors
@@ -891,7 +1045,7 @@ def _open_project(srv: _Server, file: Path, log_file: Optional[Path],
     if file.stat().st_size > limit:
         raise ToolError("This project is larger than the server accepts.")
     try:
-        doc, inside = load(file.read_bytes())
+        doc, inside = load(file.read_bytes(), limit)
     except ProjectError as exc:
         raise ToolError(clip(exc, 600)) from exc
     if doc.from_newer_app:
@@ -969,9 +1123,9 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
             return A.ModelAnswer(
                 result=made.id, project=proj.id, revision=made.revision,
                 noise_threshold=config["noise_threshold"], **got,
-                note=f"The model has one part per value of {clip(split)}; "
-                     f"the fit is that of the model of all the cases."
-                     if split else "")
+                note=f"The model has one part per value of {clip(split)}. "
+                     f"Each case is judged, and measured, on the part of "
+                     f"its value." if split else "")
         return srv.run(ctx, "discover_model", [proj.id, proj.revision], work)
 
     @app.tool(annotations=_READ_ONLY)
@@ -1172,7 +1326,8 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
                 "What to write. svg: for a result of compare_scenarios, the "
                 "comparison as a BPMN-style picture for any browser, to give "
                 "to people who have no modelling tool; for another result, "
-                "the model. png: the model as an image. jucm: the model "
+                "the model, with its figures. png: the same as an image, "
+                "only if the user asks for a PNG. jucm: the model "
                 "with all its scenarios, for jUCMNav. bpmn: the model, "
                 "without scenarios, for BPMN 2.0 tools. python, notebook: "
                 "a program that computes this result again from the log."
@@ -1264,11 +1419,7 @@ def _export(policy: Policy, store: Store, made: Result, files: List[str]
         again = (f" Nothing was written. Ask for {json.dumps(others)} alone "
                  f"to get the rest without the picture." if others else "")
         if not _can_draw():
-            raise ToolError(
-                "The picture needs the Graphviz program dot, which is "
-                "not installed or not on the PATH of this server. The "
-                "user can get it from graphviz.org, then restart the "
-                "server." + again)
+            raise ToolError(NO_DOT + again)
         J.step("drawing the picture")
         try:
             if "svg" in files and made.kind == "comparison":
@@ -1291,12 +1442,15 @@ def _export(policy: Policy, store: Store, made: Result, files: List[str]
     if "notebook" in files:
         contents["pipeline.ipynb"] = exports.program(made, notebook=True)
     contents["manifest.json"] = exports.manifest(made, contents)
-    note = ("The files list no case id. They keep activity labels and who "
+    note = ("Give the user the paths; do not read the files back. "
+            "They list no case id. They keep activity labels and who "
             "performs them, and the manifest the log's file name; these can "
             "name someone.")
     if "comparison.svg" in contents or "model.svg" in contents:
         note += (" In the picture, pointing at a step, a path or a role "
                  "shows its figures, and clicking a [+] step opens its map.")
+    if made.kind != "comparison" and drawn:
+        note += " " + exports.legend(made)
     if {"python", "notebook"} & set(files):
         note += (f" The program expects {clip(made.log.name)} beside it, or "
                  f"the path of the log as its argument, and needs pm4py-ucm. "
@@ -1566,6 +1720,15 @@ def _documents(app: MCPServer) -> None:
     def settings_schema() -> str:
         """Every setting of update_settings: filters, costs, calendar."""
         return json.dumps(S.Changes.model_json_schema(), indent=1)
+
+    @app.resource("pm4py-ucm://tools", mime_type="application/json",
+                  title="Full schemas of the tools")
+    async def tool_schemas() -> str:
+        """What each tool takes and answers: the list of the tools gives
+        shorter forms, without the answers."""
+        return json.dumps({t.name: {
+            "input": t.input_schema, "output": t.output_schema}
+            for t in await MCPServer.list_tools(app)}, indent=1)
 
     @app.prompt(title="First look at a log")
     def first_look(log: str) -> str:
