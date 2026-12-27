@@ -244,13 +244,30 @@ def test_the_diagram_starts_in_the_first_screen(page):
         assert bar["y"] + bar["height"] <= tops[0] + 4, (width, bar, tops[0])
 
 
+def _open_file(page, field, file, action, tries=3, wait=15000):
+    """Give ``file`` to the *Open* window and press its ``action`` button.
+    WebKit can lose a file given while the app still draws the window: the
+    uploader shows it, the app never hears of it, and the button stays *Open
+    sample* (CI, 2026-12). So wait for the app, then give the file again."""
+    from playwright.sync_api import TimeoutError as Timeout
+    button = page.get_by_role("button", name=action, exact=True)
+    for _ in range(tries):
+        _idle(page)
+        field.first.set_input_files(file)
+        try:
+            button.wait_for(timeout=wait)
+            break
+        except Timeout:
+            continue
+    button.click(timeout=60000)
+    page.get_by_role("dialog").wait_for(state="hidden", timeout=60000)
+
+
 def _open_project(page, path):
     opener = page.locator(".st-key-open_btn_main button:visible")
     _click_until(page, opener, page.locator("input[type=file]"))
-    page.locator("input[type=file]").first.set_input_files(str(path))
-    page.get_by_role("button", name="Open project", exact=True).click(
-        timeout=60000)
-    page.get_by_role("dialog").wait_for(state="hidden", timeout=60000)
+    _open_file(page, page.locator("input[type=file]"), str(path),
+               "Open project")
 
 
 def _saved_settings(page, currency, board=None):
@@ -1380,12 +1397,9 @@ def test_a_raw_log_after_a_protected_project_is_not_called_protected(
     upload = page.locator('[role="dialog"] input[type=file]')
     _click_until(page, page.locator(".st-key-open_btn button:visible"),
                  upload)
-    upload.first.set_input_files(dict(
+    _open_file(page, upload, dict(
         name="other.xes", mimeType="application/xml",
-        buffer=_xes("resource")))
-    page.get_by_role("button", name="Open log", exact=True).click(
-        timeout=30000)
-    page.get_by_role("dialog").wait_for(state="hidden", timeout=60000)
+        buffer=_xes("resource")), "Open log")
     page.locator(".pm-log__name").filter(has_text="other.xes").first.wait_for(
         timeout=60000)
     _idle(page, timeout=60000)
