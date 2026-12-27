@@ -79,6 +79,12 @@ def synthesize(project: Project, config: Mapping[str, Any],
 
 def discover(project: Project, config: Mapping[str, Any],
              engine: Mapping[str, str]) -> ModelData:
+    if config["split_attribute"]:
+        ready = analysed(project, config)
+        step("mining one model per value")
+        split = compute.split_model(ready, config)
+        return ModelData(split.ucm, None, {}, {}, jucm_bytes(split.ucm),
+                         engine, ready, split.mined, split=split)
     ready, mined = mine(project, config, engine)
     ucm = compute.model(mined, config)
     return ModelData(ucm, None, {}, {}, jucm_bytes(ucm), engine, ready, mined)
@@ -96,7 +102,13 @@ def replayed(model: ModelData) -> Any:
 
 def model_figures(model: ModelData) -> Dict[str, Any]:
     from ..objects.ucm.obj import UCM
-    stats = replayed(model)
+    if model.split is not None:
+        step("replaying the cases")
+        fit = model.split.fit()
+    else:
+        stats = replayed(model)
+        fit = {k: getattr(stats, k) for k in (
+            "total_cases", "fitting_cases", "unexplained_cases")}
     names, choices, blocks = set(), 0, 0
     for m in model.ucm.maps:
         for n in m.nodes:
@@ -109,8 +121,9 @@ def model_figures(model: ModelData) -> Dict[str, Any]:
             "activities_left_out": sorted(
                 set(log["concept:name"].astype(str).unique()) - names),
             "choices": choices, "parallel_blocks": blocks,
-            "cases": stats.total_cases, "cases_fitting": stats.fitting_cases,
-            "cases_not_judged": stats.unexplained_cases,
+            "cases": fit["total_cases"],
+            "cases_fitting": fit["fitting_cases"],
+            "cases_not_judged": fit["unexplained_cases"],
             "infrequent_paths_removed": model.mined.pruned}
 
 
@@ -153,6 +166,11 @@ class Performers:
             attribute in self._columns
             or attribute.removeprefix("case:") in self._columns)
 
+    def hides_any(self) -> bool:
+        """Whether the log has a column of names to keep in."""
+        return any(self.hidden(c) and self._log[c].notna().any()
+                   for c in map(str, self._log.columns) if c in self._log)
+
     def name(self, attribute: str, value: Any) -> str:
         if not self.hidden(attribute) or attribute not in self._log.columns:
             return str(value)
@@ -167,10 +185,40 @@ class Performers:
 
 # -- the log ----------------------------------------------------------------
 
-def _other_columns(log: Any, known: Any, names: "Performers",
-                   clip: Any) -> List[A.OtherColumn]:
-    """The columns that are not attributes to compare cases by."""
+#: Fewer cases than this hold a number: its distribution is not shown.
+MIN_MEASURED = 20
+
+
+def _spread(column: str, values: Any, cases: int) -> List[Optional[float]]:
+    """The 5th, 50th and 95th percentiles, to two significant digits: what a
+    measurement is like, and nobody's own value. Nothing for a few cases, nor
+    for what may be a number that names (an id, an account, a telephone)."""
+    import re
+
+    import numpy as np
     import pandas as pd
+    nothing: List[Optional[float]] = [None, None, None]
+    if cases < MIN_MEASURED or pd.api.types.is_bool_dtype(values):
+        return nothing
+    numbers = pd.to_numeric(values, errors="coerce").astype(float)
+    if not np.isfinite(numbers).all():
+        return nothing
+    words = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])",
+                       column.removeprefix("case:"))
+    if {w.lower() for w in words} & {
+            "id", "ids", "identifier", "number", "no", "nr", "num", "code",
+            "account", "phone", "telephone", "zip", "postal", "postcode",
+            "ssn", "mrn", "nas", "sin", "index", "key", "ref", "reference"}:
+        return nothing
+    if (numbers == numbers.round()).all() and numbers.median() >= 1000:
+        return nothing
+    return [float(f"{q:.2g}") for q in numbers.quantile([0.05, 0.5, 0.95])]
+
+
+def _other_columns(log: Any, known: Any, names: "Performers", masked: bool,
+                   clip: Any) -> List[A.OtherColumn]:
+    """The columns that are not attributes to compare cases by. ``masked``:
+    the log is pseudonymised, and no number of it is described."""
     case, act = log["case:concept:name"], log["concept:name"]
     rows = []
     for col in log.columns:
@@ -188,10 +236,9 @@ def _other_columns(log: Any, known: Any, names: "Performers",
             continue
         text = values.astype(str)
         per_case = text.groupby(case[held]).nunique()
-        numbers = pd.to_numeric(values, errors="coerce") if not \
-            pd.api.types.is_bool_dtype(values) else pd.Series(dtype=float)
-        measured = bool(len(numbers)) and bool(numbers.notna().all()) \
-            and not names.hidden(plain)
+        p5, median, p95 = (
+            (None, None, None) if masked or names.hidden(plain)
+            else _spread(plain, values, len(per_case)))
         where = act[held].value_counts()
         rows.append(A.OtherColumn(
             column=clip(plain), changes_within_cases=bool(
@@ -199,10 +246,7 @@ def _other_columns(log: Any, known: Any, names: "Performers",
             events_with_a_value=int(held.sum()),
             cases_with_a_value=len(per_case),
             distinct_values=int(text.nunique()),
-            # Not the extremes, which can be those of one case.
-            p5=float(numbers.quantile(0.05)) if measured else None,
-            median=float(numbers.median()) if measured else None,
-            p95=float(numbers.quantile(0.95)) if measured else None,
+            p5=p5, median=median, p95=p95,
             recorded_with=[] if held.all() else [
                 f"{clip(a)} ({n})" for a, n in where[:3].items()]))
     return rows
@@ -217,19 +261,23 @@ def _order_notes(log: Any, attributes: Any, clip: Any) -> List[str]:
     """What the timestamps and the columns do not let one conclude."""
     import pandas as pd
     out = []
-    ts = pd.to_datetime(log["time:timestamp"], utc=True, errors="coerce")
+    # On the clock of the log, where that is one: midnight is local.
+    ts = log["time:timestamp"]
+    if not pd.api.types.is_datetime64_any_dtype(ts):
+        ts = pd.to_datetime(ts, utc=True, errors="coerce")
+    zone = " (UTC)" if str(getattr(ts.dt, "tz", "")) == "UTC" else ""
     tied = pd.DataFrame({"c": log["case:concept:name"], "t": ts}
                         )[ts.notna()].duplicated(keep=False)
     if tied.any():
         cases = log.loc[tied.index[tied], "case:concept:name"].nunique()
         out.append(f"{int(tied.sum()):,} events in {cases:,} cases have the "
-                   f"same time as another event of their case: the log does "
-                   f"not say which came first, and the order kept is that "
-                   f"of the file.")
+                   f"same time as another event of their case: these times "
+                   f"alone do not say which came first, and the order kept "
+                   f"is that of the file.")
     timed = ts.dropna()
     if len(timed):
         for name, whole, maybe in (
-                ("midnight exactly", timed == timed.dt.normalize(),
+                (f"midnight exactly{zone}", timed == timed.dt.normalize(),
                  "only a date"),
                 ("a whole minute", timed == timed.dt.floor("min"),
                  "rounded")):
@@ -246,7 +294,8 @@ def _order_notes(log: Any, attributes: Any, clip: Any) -> List[str]:
         out.append(f"{', '.join(both[:8])}: the name of an activity and of a "
                    f"column. The column holds a value, the activity is the "
                    f"event.")
-    # A column that numbers the sequences of activities says nothing more.
+    # A number for each sequence, or a kind of case that decides the route:
+    # the log does not tell one from the other.
     if attributes is not None and len(attributes):
         routes = log.groupby("case:concept:name", sort=False)[
             "concept:name"].agg(tuple)
@@ -256,9 +305,11 @@ def _order_notes(log: Any, attributes: Any, clip: Any) -> List[str]:
                 continue
             pairs = pd.DataFrame({"v": values, "r": routes}).drop_duplicates()
             if len(pairs) == values.nunique() == routes.nunique():
-                out.append(f"{clip(col)} only numbers the distinct sequences "
-                           f"of activities: it was made by a tool, and is "
-                           f"not a fact about the cases.")
+                out.append(f"{clip(col)} has one value for each distinct "
+                           f"sequence of activities in the cases analysed. A "
+                           f"tool may have made it from them, or it may be a "
+                           f"kind of case that decides the route: ask before "
+                           f"using it to explain anything.")
     return out
 
 
@@ -272,6 +323,7 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
     from ..algo.complexity import profile_log
     from ..algo.discovery.families.partition import detect_case_attributes
     from ..algo.performance import compute_performance_stats
+    from ..project.privacy import privacy_of
     from ..util.data_quality import data_quality_report
     from ..util.timing import case_durations
     ready = analysed(project, config)
@@ -329,7 +381,8 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
         attributes=attributes[:MAX_ATTRIBUTES],
         other_columns=_other_columns(
             log, {s.source_name.removeprefix("case:")
-                  for s in specs.values()}, names, clip)[:MAX_ATTRIBUTES],
+                  for s in specs.values()}, names,
+            bool(privacy_of(config["filter_spec"])), clip)[:MAX_ATTRIBUTES],
         quality_notes=[clip(n.message, 400) for n in notes]
         + _order_notes(log, raw, clip))
 

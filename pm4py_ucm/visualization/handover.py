@@ -120,7 +120,9 @@ def handover_graph(net: HandoverNetwork, *, colour_by: str = "count",
         nid = f"p{i}"
         names[p.name] = nid
         fill, border = component_color(p.name)
-        label = f"{p.name}\\n{p.events:,} events"
+        # A backslash of the name is one, not a Graphviz escape.
+        shown = p.name.replace("\\", "\\\\")
+        label = f"{shown}\\n{p.events:,} events"
         if p.kept:
             label += f" · keeps {p.kept:,}"
         attrs = {"fillcolor": fill, "color": border, "label": label}

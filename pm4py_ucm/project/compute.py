@@ -10,7 +10,7 @@ cached wrappers, and the parity corpus holds the three to one another.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .costing import effective_columns, in_spec
@@ -145,22 +145,77 @@ def scenarios(mined: MinedTree, config: Mapping[str, Any], *,
 
 
 def model(mined: MinedTree, config: Mapping[str, Any]) -> Any:
-    """The model without scenarios: one map set, or with
-    ``split_attribute`` one part per value of it."""
+    """The model of the whole log without scenarios: one map set."""
     import pm4py_ucm
-    split = config["split_attribute"]
-    if split:
-        prune = None
-        if config["prune_min_cases"] or config["prune_min_share"]:
-            prune = {"min_cases": config["prune_min_cases"],
-                     "min_share": config["prune_min_share"],
-                     "drop_cases": config["prune_drop_cases"]}
-        return pm4py_ucm.discover_ucm_by_attribute(
-            mined.log, split, decomposition=decomposition(config),
-            noise_threshold=float(config["noise_threshold"]),
-            node_metrics=(), edge_metrics=(),
-            parameters=resource_parameters(config), prune=prune)
     return pm4py_ucm.discover_ucm_inductive(
         mined.log, parameters={"process_tree": mined.tree,
                                **resource_parameters(config)},
         decomposition=decomposition(config))
+
+
+@dataclass(frozen=True)
+class SplitModel:
+    """A model with one part per value of ``split_attribute``, each mined
+    from the cases of its value. There is no tree of the whole log."""
+
+    ucm: Any
+    family: Any
+    #: The maps of each value (``assembly.SplitPart``).
+    parts: Sequence[Any]
+    #: The log, without the cases that walked a pruned branch when the
+    #: settings drop them; the branches removed over all the parts.
+    mined: MinedTree
+
+    def annotate(self, node_metrics: Sequence[str],
+                 edge_metrics: Sequence[str],
+                 view: Callable[[Any], Any] = lambda log: log) -> None:
+        """The figures of each value's own cases, on its maps. ``view``
+        can rename who is in the log they are taken from."""
+        from ..algo.discovery.families.assembly import annotate_split
+        family = replace(self.family, log_df=view(self.family.log_df))
+        annotate_split(self.ucm, family, self.parts,
+                       node_metrics=node_metrics, edge_metrics=edge_metrics)
+
+    def fit(self) -> Dict[str, int]:
+        """The replay of the cases, each on the model of its value."""
+        from ..algo.traversal import compute_traversal_stats
+        got = dict.fromkeys(("total_cases", "fitting_cases",
+                             "repaired_cases", "unexplained_cases"), 0)
+        case = self.family.case_id_col
+        ids = self.mined.log[case].astype(str)
+        for cell in self.family.cells:
+            stats = compute_traversal_stats(
+                cell.tree, self.mined.log[ids.isin(set(cell.case_ids))])
+            for key in got:
+                got[key] += int(getattr(stats, key))
+        return got
+
+
+def split_model(ready: AnalysedLog, config: Mapping[str, Any]) -> SplitModel:
+    """The model split along ``split_attribute``, as the web app mines it:
+    from the analysed log, each part pruned on its own."""
+    import pm4py_ucm
+    prune = None
+    if config["prune_min_cases"] or config["prune_min_share"]:
+        prune = {"min_cases": config["prune_min_cases"],
+                 "min_share": config["prune_min_share"],
+                 "drop_cases": config["prune_drop_cases"]}
+    # The clock and the costs are those of the figures of the parts.
+    params = resource_parameters(config)
+    if ready.cost_columns:
+        params["cost_columns"] = list(ready.cost_columns)
+    if ready.calendar is not None:
+        params["calendar"] = ready.calendar
+    parts: List[Any] = []
+    ucm, family = pm4py_ucm.discover_ucm_by_attribute(
+        ready.log, config["split_attribute"],
+        decomposition=decomposition(config),
+        noise_threshold=float(config["noise_threshold"]),
+        parameters=params, prune=prune, return_family=True, parts=parts)
+    log = ready.log
+    if family.pruned_case_ids:
+        log = log[~log["case:concept:name"].astype(str).isin(
+            set(family.pruned_case_ids))]
+    removed = [c.prune.removed for c in family.cells if c.prune is not None]
+    return SplitModel(ucm, family, parts, MinedTree(
+        None, log, sum(map(len, removed))))

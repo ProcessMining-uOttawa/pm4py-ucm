@@ -755,7 +755,7 @@ def test_the_documents_and_prompts_are_there(workdir):
         return docs, texts
     docs, texts = session(workdir, steps)
     assert set(docs) == {"pm4py-ucm://metrics", "pm4py-ucm://reading-a-map",
-                         "pm4py-ucm://settings", "ui://pm4py-ucm/picture.html"}
+                         "pm4py-ucm://tools", "pm4py-ucm://settings", "ui://pm4py-ucm/picture.html"}
     assert "filter_spec" in json.loads(docs["pm4py-ucm://settings"])[
         "properties"]
     assert len(texts) == 3 and all("'claims.zip'" in t for t in texts)

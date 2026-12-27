@@ -134,12 +134,31 @@ diagrams, not to read exported files back, and not to do more than was asked.
 They also ask it to write only the files the user names, a PNG only on
 request, and not to read the log by other means.
 
-The model is drawn as the web app draws it: with the overlay and the heat-map
-the app starts with for that log, or those of the project (`exports.overlay`),
-all the other figures on pointing, and a legend. `describe_log` also covers
-the columns no filter uses, such as the measurements of events, and says when
-events of a case share a time, when times look rounded, and when a column only
-numbers the sequences.
+The model is drawn as the web app draws it. A log that is opened gets the
+overlay and the heat-map the app starts with, written in its project, so that
+one emptied there stays empty. All the other figures show on pointing, and the
+file has its legend under the picture. With `split_attribute`, each part is
+mined, replayed and measured from the cases of its own value
+(`compute.split_model`), as in the app.
+
+`describe_log` also covers the columns no filter uses, such as the measurements
+of events, and says when events of a case share a time, when times look
+rounded, and when a column has one value for each sequence. Of numbers it gives
+three percentiles to two digits, and only for 20 cases or more. It gives none
+for a column whose name says it identifies, for whole numbers with a median of
+1,000 or more, nor for a pseudonymised log. These are rules of thumb: a column
+with an unusual name can still pass, and the names of columns are always given.
+
+**What a picture can hold.** Names from the log are written as text, whatever
+they contain. Before an SVG is written or sent, `exports.checked_svg` refuses
+one with a program, a link to elsewhere, or an element the renderers do not
+use, and the page in the chat checks again. The picture of `show_picture`
+numbers the performers as the answers do (§11), unless the server shows them;
+`export_files` names them, for the user's own use. The picture in `_meta` still
+goes to the assistant's application, which may keep it.
+
+The full schemas of the tools, with the forms of their answers, are in the
+resource `pm4py-ucm://tools`.
 
 These are instructions, not barriers: a server cannot stop an assistant from
 using its other tools. Turn off web search in the conversation to be sure.

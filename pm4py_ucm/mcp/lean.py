@@ -20,7 +20,7 @@ _NULL = {"type": "null"}
 
 def shorter(schema: Any) -> Any:
     """``schema`` without what says nothing: the titles Pydantic makes from
-    the names, and the null of an argument that can be left out."""
+    the names, and the null default of an argument that can be left out."""
     if isinstance(schema, list):
         return [shorter(s) for s in schema]
     if not isinstance(schema, dict):
@@ -37,11 +37,12 @@ def shorter(schema: Any) -> Any:
     if options and _NULL in options and out.get("default", 0) is None:
         rest = [o for o in options if o != _NULL]
         del out["default"]
-        if len(rest) == 1:
+        # Null is accepted: it is said in fewer words where that is possible.
+        if len(rest) == 1 and isinstance(rest[0].get("type"), str):
             del out["anyOf"]
-            out = {**rest[0], **out}
-        else:
-            out["anyOf"] = rest
+            out = {**rest[0], **out, "type": [rest[0]["type"], "null"]}
+            if "enum" in out:
+                out["enum"] = [*out["enum"], None]
     return out
 
 
@@ -90,11 +91,13 @@ def _settings_in_brief(schema: Dict[str, Any]) -> Dict[str, Any]:
         about = (changes[name].get("description") or "").strip()
         words = " \"auto\", \"off\" or an object." \
             if name == "decomposition" else ""
+        kinds: Dict[str, Any] = {"type": ["object", "null"]}
+        if name == "decomposition":
+            kinds = {"anyOf": [{"enum": ["auto", "off", None]},
+                               {"type": "object"}]}
         changes[name] = {"description": (
             f"{about}{words} Fields: {', '.join(fields)}. Form: "
-            f"get_settings with formats [\"{name}\"].")}
-        if name != "decomposition":
-            changes[name]["type"] = "object"
+            f"get_settings with formats [\"{name}\"]."), **kinds}
     return pruned(schema)
 
 

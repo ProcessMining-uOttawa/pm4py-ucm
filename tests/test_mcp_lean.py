@@ -58,8 +58,9 @@ def test_shorter_keeps_names_values_and_real_choices():
         }}) == {
         "type": "object", "required": ["title"], "properties": {
             "title": {"type": "string"},
-            "one": {"type": "integer", "description": "d"},
-            "two": {"anyOf": [{"type": "integer"}, {"type": "string"}]},
+            "one": {"type": ["integer", "null"], "description": "d"},
+            "two": {"anyOf": [{"type": "integer"}, {"type": "string"},
+                              {"type": "null"}]},
             "needed": {"anyOf": [{"type": "integer"}, {"type": "null"}],
                        "default": 3}}}
 
@@ -208,7 +209,8 @@ def test_the_description_covers_what_filters_cannot_use(tmp_path):
              for c in said["other_columns"]}
     crp = other["CRP"]
     assert crp["events_with_a_value"] == crp["cases_with_a_value"] == 12
-    assert crp["recorded_with"] == ["CRP (12)"] and crp["median"] == 60
+    assert crp["recorded_with"] == ["CRP (12)"]
+    assert crp["median"] is None                # of too few cases
     assert other["Note"]["distinct_values"] == 12
     assert "free text" not in json.dumps(said)
     notes = " ".join(said["quality_notes"])
@@ -233,7 +235,7 @@ def _exports(folder, arguments, changes=None):
 @needs_dot
 def test_the_model_has_the_overlay_the_web_app_starts_with(
         workdir):  # noqa: F811
-    from pm4py_ucm.mcp.exports import overlay
+    from pm4py_ucm.mcp.exports import overlay, overlay_at_start
     from pm4py_ucm.mcp.settings import start_config
     said = _exports(workdir, {"files": ["svg", "python"]})
     folder = Path(said["folder"])
@@ -247,20 +249,25 @@ def test_the_model_has_the_overlay_the_web_app_starts_with(
     import pandas as pd
     plain = pd.DataFrame({"concept:name": ["a"]})
     timed = plain.assign(start_timestamp=0)
-    config = start_config()
-    assert overlay(config, plain) == {
+    start = overlay_at_start(plain)
+    assert start == {
         "overlay_nodes": ["sojourn_median_time", "traversal_frequency"],
         "overlay_edges": ["traversal_frequency", "traversal_percentage"],
         "overlay_heatmap": True, "overlay_heatmap_scope": "global"}
-    assert overlay(config, timed)["overlay_nodes"][0] == "median_time"
-    # A project keeps its own.
-    own = {**config, "overlay_nodes": ["frequency"]}
-    assert overlay(own, timed) == {
-        "overlay_nodes": ["frequency"], "overlay_edges": [],
-        "overlay_heatmap": False, "overlay_heatmap_scope": "local"}
-    # Without a replay, no count that needs one.
-    split = {**config, "split_attribute": "case:x"}
-    assert "traversal" not in json.dumps(overlay(split, plain))
+    assert overlay_at_start(timed)["overlay_nodes"][0] == "median_time"
+    config = {**start_config(), **start}
+    assert overlay(config, False) == start
+    # A project keeps its own, and one that was emptied stays empty.
+    own = {**config, "overlay_nodes": ["frequency", "cost_mean"],
+           "overlay_edges": []}
+    assert overlay(own, True)["overlay_nodes"] == ["frequency", "cost_mean"]
+    assert overlay(own, False)["overlay_nodes"] == ["frequency"]
+    none = overlay({**config, "overlay_nodes": [], "overlay_edges": []},
+                   True)
+    assert none["overlay_nodes"] == none["overlay_edges"] == []
+    # With the replay off, no count that needs one.
+    assert "traversal" not in json.dumps(
+        overlay({**config, "overlay_replay": False}, False))
 
 
 def test_the_web_app_still_starts_with_that_overlay():

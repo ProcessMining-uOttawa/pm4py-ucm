@@ -154,6 +154,7 @@ def _proposal_tools(app: MCPServer, srv: "_Server") -> None:
         exact estimates are drawn. For people who decide on the change.
         """
         def work() -> A.ChangePictureAnswer:
+            from .exports import checked_svg
             from ..algo.change_picture import change_picture
             from .analysis import said_change
             log, ready, config, model = srv.source(source)
@@ -179,7 +180,8 @@ def _proposal_tools(app: MCPServer, srv: "_Server") -> None:
                 raise ToolError(clip(exc, 400)) from None
             folder, paths = _s._write(
                 srv.policy, f"{source}-change",
-                {"change.svg": got.svg.encode("utf-8")})
+                {"change.svg": checked_svg(
+                    got.svg.encode("utf-8"))})
             return A.ChangePictureAnswer(
                 source=source, folder=str(folder),
                 files=[str(p) for p in paths], changes=says,

@@ -77,12 +77,28 @@ async function show(result) {
   }
   const doc = new DOMParser().parseFromString(
     await unpack(sent.svg), "image/svg+xml");
-  // Labels come from the log: nothing in the picture may run.
-  doc.querySelectorAll("script, foreignObject").forEach(e => e.remove());
-  doc.querySelectorAll("*").forEach(e => [...e.attributes].forEach(a => {
-    const link = a.localName === "href" && !/^(#|data:image\/)/.test(a.value);
-    if (/^on/i.test(a.localName) || link) e.removeAttributeNode(a);
-  }));
+  // Labels come from the log: nothing in the picture may run or reach out.
+  // The server checks this too, before it writes the file.
+  const known = new Set(["svg", "g", "a", "title", "desc", "text", "tspan",
+    "path", "polygon", "polyline", "ellipse", "circle", "rect", "line",
+    "defs", "marker", "clipPath", "linearGradient", "stop", "style", "use",
+    "symbol", "pattern"]);
+  if (doc.documentElement.localName !== "svg") throw new Error("Not a picture");
+  const out = /@import|\\|url\((?!["' ]*#)/i;
+  [...doc.querySelectorAll("*")].forEach(e => {
+    if (!known.has(e.localName)
+        || (e.localName === "style" && out.test(e.textContent))) {
+      e.remove();
+      return;
+    }
+    [...e.attributes].forEach(a => {
+      const leaves = a.localName === "href" ? !a.value.startsWith("#")
+        : /^on/i.test(a.localName)
+          || (a.localName !== "title" && a.value.includes("(")
+              && out.test(a.value));
+      if (leaves) e.removeAttributeNode(a);
+    });
+  });
   picture = document.importNode(doc.documentElement, true);
   const box = picture.viewBox.baseVal;
   natural = [box.width, box.height];

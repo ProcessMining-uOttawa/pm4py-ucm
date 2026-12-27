@@ -94,7 +94,9 @@ def _week_shift(log_df, ts_col, start_col):
 def _bin(series):
     """A numeric column → ``_BINS`` quantile ranges (``"120–250"``)."""
     import pandas as pd
-    num = pd.to_numeric(series, errors="coerce")
+    # An infinite value is in no range: it is left out, like a missing one.
+    num = pd.to_numeric(series, errors="coerce").replace(
+        [float("inf"), float("-inf")], float("nan"))
     ok = num.dropna()
     if ok.nunique() < 2:
         return series.astype(object).where(series.isna(), "all")

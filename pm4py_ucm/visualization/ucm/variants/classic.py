@@ -25,6 +25,7 @@ from __future__ import annotations
 import tempfile
 from typing import Any, Dict, Optional, Tuple, Union
 
+import graphviz
 from graphviz import Digraph
 
 from ...ucm.parameters import (
@@ -306,7 +307,7 @@ def _node_style(
         elif perf:
             style["label"] = _html_label(resp_name, sub=perf, bold=False)
         else:
-            style["label"] = resp_name
+            style["label"] = _literal(resp_name)
         return style
 
     if "label" not in style or style["label"] == "":
@@ -320,10 +321,19 @@ def _node_style(
                 "EmptyPoint", "Bend", "AndFork", "AndJoin",
                 "OrFork", "OrJoin", "LoopFork", "LoopJoin",
             ):
-                style["xlabel"] = wrap_name(node.name)
+                style["xlabel"] = _literal(wrap_name(node.name))
         elif node.name:
-            style["label"] = wrap_name(node.name)
+            style["label"] = _literal(wrap_name(node.name))
     return style
+
+
+def _literal(text: str) -> str:
+    """``text`` as Graphviz shall write it, letter by letter.
+
+    A plain label that starts with ``<`` and ends with ``>`` is markup to
+    Graphviz, links included, and a backslash starts an escape. The names
+    come from a log: none of them may do either."""
+    return graphviz.escape(text)
 
 
 def _html_escape(label: str) -> str:
@@ -331,6 +341,8 @@ def _html_escape(label: str) -> str:
             .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
+            # Graphviz expands ``\N`` (the node's own name) here too.
+            .replace("\\", "&#92;&#92;")
             .replace("\n", "<BR/>"))
 
 
@@ -900,7 +912,7 @@ def apply(ucm: UCM, parameters: Optional[Dict[str, Any]] = None) -> Digraph:
         map_label_size = str(int(font_size) + 3)
         for i, ucm_map in enumerate(ucm.maps):
             with g.subgraph(name=f"cluster_{i}") as sub:
-                sub.attr(label=ucm_map.name or f"Map{i}",
+                sub.attr(label=_literal(ucm_map.name or f"Map{i}"),
                          style="rounded", color="#888888",
                          fontname=f"{DEFAULT_FONT}-Bold",
                          fontsize=map_label_size)
@@ -1025,11 +1037,7 @@ def _emit_map(
                 # (plain ``label="..."`` has no inline formatting).
                 # ``&``/``<``/``>`` must be escaped, and newlines from
                 # the wrap helper become ``<BR/>``.
-                safe = (label
-                        .replace("&", "&amp;")
-                        .replace("<", "&lt;")
-                        .replace(">", "&gt;")
-                        .replace("\n", "<BR/>"))
+                safe = _html_escape(label)
                 attrs["label"] = f"<{safe}<BR/><B>+</B>>"
             elif node.cont_ref is None:
                 # UCM, unbound: the diamond stays empty and the name
@@ -1053,7 +1061,7 @@ def _emit_map(
             href, tooltip = link
             attrs["URL"] = href
             if tooltip:
-                attrs["tooltip"] = tooltip
+                attrs["tooltip"] = _literal(tooltip)
         # Scenario coverage overrides the node's own colours. Applied last
         # so it wins over both the base style and any heat-map emphasis —
         # though the two never co-occur, since ``apply`` drops the heat-map
@@ -1071,7 +1079,7 @@ def _emit_map(
         # when a stub link has not already claimed it.
         cov_tip = (coverage_tooltips or {}).get(id(node))
         if cov_tip and "tooltip" not in attrs:
-            attrs["tooltip"] = cov_tip
+            attrs["tooltip"] = _literal(cov_tip)
         css = (element_classes or {}).get(id(node))
         if css:
             attrs["class"] = css
@@ -1098,7 +1106,7 @@ def _emit_map(
                 3 if style_name == STYLE_UCM else 4
             ))
             sub.attr(
-                label=comp_name or "Component",
+                label=_literal(comp_name or "Component"),
                 # ``labeljust=l, labelloc=t`` pins the component name to
                 # the top-left of its rectangle — matches jUCMNav's
                 # convention and keeps the name away from path lines
@@ -1208,4 +1216,7 @@ def _emit_map(
                 f'<<FONT COLOR="{cov_color or "#202020"}" POINT-SIZE="12">'
                 f'<B>{_html_escape(xlabel)}</B></FONT>>')
         edge_attrs.update((element_attrs or {}).get(id(c), {}))
+        for key in ("label", "edgetooltip", "labeltooltip"):
+            if key in edge_attrs:
+                edge_attrs[key] = _literal(edge_attrs[key])
         g.edge(node_id(c.source), node_id(c.target), **edge_attrs)

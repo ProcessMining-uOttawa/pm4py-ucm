@@ -699,25 +699,43 @@ def _pictures(srv: _Server) -> Apps:
 
         from . import exports
         made = srv.store.result(result)
-        # Kept with the model: the picture, and the file it is in.
-        drawn = made.model.replay.setdefault("pictures", {})
+        # Where the picture of each result is, and what it held.
+        kept = made.model.replay.setdefault("pictures", {})
+        people = srv.performers(made.model.mined.log, dict(made.settings))
+        if not people.hides_any():
+            people = None
+
+        def on_disk() -> Optional[bytes]:
+            """The file as it was written, or None."""
+            file, sha = kept.get(made.id, (None, ""))
+            try:
+                data = file.read_bytes() if file else b""
+            except OSError:
+                return None
+            return data if digest(data) == sha else None
 
         def work() -> A.PictureAnswer:
-            svg = drawn[made.id][0] if made.id in drawn else _picture(made)
-            name = ("comparison.svg" if made.kind == "comparison"
-                    else "model.svg")
-            files = {name: svg}
-            files["manifest.json"] = exports.manifest(made, files)
-            folder, _paths = _write(
-                srv.policy, f"{made.project_id}-{made.id}", files)
-            drawn[made.id] = (svg, folder / name)
+            # Checked again: another call may have written it meanwhile.
+            if on_disk() is None:
+                svg = _picture(made, people)
+                name = ("comparison.svg" if made.kind == "comparison"
+                        else "model.svg")
+                files = {name: svg}
+                files["manifest.json"] = exports.manifest(made, files)
+                folder, _paths = _write(
+                    srv.policy, f"{made.project_id}-{made.id}", files)
+                kept[made.id] = (folder / name, digest(svg))
             return A.PictureAnswer(
                 result=made.id, caption=_caption(made),
-                file=str(folder / name),
+                file=str(kept[made.id][0]),
                 note="Call show_picture again: it is ready to be shown.")
-        if made.id not in drawn or not drawn[made.id][1].is_file():
-            srv.run(ctx, "show_picture", [made.id, object()], work)
-        svg, file = drawn[made.id]
+        svg = on_disk()
+        if svg is None:
+            srv.run(ctx, "show_picture", [made.id], work)
+            svg = on_disk()
+        if svg is None:
+            raise ToolError("The file of the picture was changed or removed "
+                            "just after it was written. Ask again.")
         legend = "" if made.kind == "comparison" else exports.legend(made)
         shows = client_supports_apps(ctx)
         meta = {PICTURE_KEY: {
@@ -729,9 +747,11 @@ def _pictures(srv: _Server) -> Apps:
                  "This assistant cannot show pictures in the chat: give the "
                  "user the path of the file.")
                 + " Pointing at a step in it shows all its figures. Do not "
-                  "export or draw it again. " + legend).strip()
+                  "export or draw it again. "
+                + ("Performers are numbered in it; export_files names them. "
+                   if people else "") + legend).strip()
         said = A.PictureAnswer(
-            result=made.id, shown=shows, file=str(file),
+            result=made.id, shown=shows, file=str(kept[made.id][0]),
             caption=_caption(made), note=note)
         return CallToolResult(
             content=[TextContent(type="text", text=said.model_dump_json())],
@@ -748,8 +768,9 @@ def _caption(made: Result) -> str:
             f"(result {made.id})")
 
 
-def _picture(made: Result) -> bytes:
-    """The SVG picture of a result."""
+def _picture(made: Result, people: Any) -> bytes:
+    """The SVG picture of a result, for a chat: it names the performers as
+    the answers do."""
     import subprocess
 
     from . import exports
@@ -757,8 +778,9 @@ def _picture(made: Result) -> bytes:
         raise ToolError(NO_DOT)
     J.step("drawing the picture")
     try:
-        return (exports.comparison_picture(made) if made.kind == "comparison"
-                else exports.model_picture(made, ".svg"))
+        return (exports.comparison_picture(made, people)
+                if made.kind == "comparison"
+                else exports.model_picture(made, ".svg", people))
     except (subprocess.CalledProcessError, OSError) as exc:
         raise ToolError(f"Graphviz could not draw this model "
                         f"({type(exc).__name__}).") from exc
@@ -787,6 +809,7 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
         file = policy.input_file(path)
 
         def work() -> A.LogAnswer:
+            from .exports import overlay_at_start
             from pm4py_ucm.algo.complexity import profile_log, screen_mining
             from pm4py_ucm.util.data_quality import data_quality_report
 
@@ -804,7 +827,8 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
             if project is None:
                 got = logs.read(file.name, data, policy.max_log_bytes,
                                 columns=columns)
-                config = S.start_config()
+                config = {**S.start_config(),
+                          **overlay_at_start(got.log)}
                 config["resource_attribute"] = _performer_column(got.log)
                 config = srv.new_config(config, got.log)
                 J.commit()
@@ -1021,7 +1045,7 @@ def _open_project(srv: _Server, file: Path, log_file: Optional[Path],
     if file.stat().st_size > limit:
         raise ToolError("This project is larger than the server accepts.")
     try:
-        doc, inside = load(file.read_bytes())
+        doc, inside = load(file.read_bytes(), limit)
     except ProjectError as exc:
         raise ToolError(clip(exc, 600)) from exc
     if doc.from_newer_app:
@@ -1099,9 +1123,9 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
             return A.ModelAnswer(
                 result=made.id, project=proj.id, revision=made.revision,
                 noise_threshold=config["noise_threshold"], **got,
-                note=f"The model has one part per value of {clip(split)}; "
-                     f"the fit is that of the model of all the cases."
-                     if split else "")
+                note=f"The model has one part per value of {clip(split)}. "
+                     f"Each case is judged, and measured, on the part of "
+                     f"its value." if split else "")
         return srv.run(ctx, "discover_model", [proj.id, proj.revision], work)
 
     @app.tool(annotations=_READ_ONLY)
@@ -1696,6 +1720,15 @@ def _documents(app: MCPServer) -> None:
     def settings_schema() -> str:
         """Every setting of update_settings: filters, costs, calendar."""
         return json.dumps(S.Changes.model_json_schema(), indent=1)
+
+    @app.resource("pm4py-ucm://tools", mime_type="application/json",
+                  title="Full schemas of the tools")
+    async def tool_schemas() -> str:
+        """What each tool takes and answers: the list of the tools gives
+        shorter forms, without the answers."""
+        return json.dumps({t.name: {
+            "input": t.input_schema, "output": t.output_schema}
+            for t in await MCPServer.list_tools(app)}, indent=1)
 
     @app.prompt(title="First look at a log")
     def first_look(log: str) -> str:

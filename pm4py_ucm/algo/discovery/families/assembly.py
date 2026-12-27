@@ -41,6 +41,7 @@ from __future__ import annotations
 from typing import Any, Callable, Dict, List, Optional, Tuple, cast
 
 import sys
+from dataclasses import dataclass
 from typing import Sequence
 
 from ....objects.ucm.obj import UCM
@@ -325,6 +326,7 @@ def assemble_split(
     progress_callback=None,
     validate: bool = True,
     fit: Optional[Dict[str, int]] = None,
+    parts: Optional[List["SplitPart"]] = None,
 ) -> UCM:
     """Assemble the family as **one model split along the attribute**: a
     root map with an OR-fork and one static stub per cell, each stub bound
@@ -356,6 +358,9 @@ def assemble_split(
     cells (``total_cases``, ``fitting_cases``, ``repaired_cases``,
     ``unexplained_cases``): each case is replayed on its own cell's model
     only. It stays empty when no traversal metric was asked for.
+
+    ``parts``, when a list is passed, receives what
+    :func:`annotate_split` needs to attach the overlays later instead.
     """
     from ....objects.ucm.conversion.decomposition import _SyntheticNode
     from ....util.progress import Ticker
@@ -447,29 +452,66 @@ def assemble_split(
 
     _bind_family_performers(container, family)
 
+    made = [SplitPart([c], m) for c, m in cell_maps]
+    made.append(SplitPart(cells, [root], synthetic))
+    if parts is not None:
+        parts.extend(made)
     if node_metrics or edge_metrics:
-        # By far the longest part of an assembly with traversal metrics:
-        # each value's cases are replayed on that value's model. It gets
-        # its own progress line, or the last one shown ("Assembling ...
-        # 11/11") sits there looking finished while this runs.
-        a_ticker = Ticker(progress_callback,
-                          "Replaying each value's cases on its model",
-                          len(cell_maps), report_every=1)
-        for cell, maps in cell_maps:
-            stats = _annotate_maps(container, family, maps, [cell],
-                                   node_metrics, edge_metrics)
-            if stats is not None and fit is not None:
-                for key in ("total_cases", "fitting_cases",
-                            "repaired_cases", "unexplained_cases"):
-                    fit[key] = fit.get(key, 0) + int(getattr(stats, key))
-            a_ticker.tick()
-        a_ticker.finish()
-        _annotate_split_root(container, family, root, synthetic, cells,
-                             node_metrics, edge_metrics)
+        annotate_split(container, family, made, node_metrics=node_metrics,
+                       edge_metrics=edge_metrics, fit=fit,
+                       progress_callback=progress_callback)
     if validate:
         from ....objects.ucm.validate import check_generated
         check_generated(container, "family assembly (split)")
     return container
+
+
+@dataclass(frozen=True)
+class SplitPart:
+    """Maps of a split model, and the cells whose cases they stand for."""
+
+    cells: List[FamilyCell]
+    maps: List["UCM.UCMmap"]
+    #: The choice between the cells: only on the part of the root map.
+    choice: Any = None
+
+
+def annotate_split(
+    container: UCM,
+    family: ModelFamily,
+    parts: Sequence[SplitPart],
+    *,
+    node_metrics: Sequence[str] = (),
+    edge_metrics: Sequence[str] = (),
+    fit: Optional[Dict[str, int]] = None,
+    progress_callback=None,
+) -> None:
+    """Attach the overlays of a split model: the figures of each value's
+    cases on that value's maps, and the number of cases on the root map.
+    ``parts`` is what :func:`assemble_split` gave."""
+    from ....util.progress import Ticker
+    cell_parts = [p for p in parts if p.choice is None]
+    # By far the longest part of an assembly with traversal metrics:
+    # each value's cases are replayed on that value's model. It gets
+    # its own progress line, or the last one shown ("Assembling ...
+    # 11/11") sits there looking finished while this runs.
+    ticker = Ticker(progress_callback,
+                    "Replaying each value's cases on its model",
+                    len(cell_parts), report_every=1)
+    for part in cell_parts:
+        stats = _annotate_maps(container, family, part.maps, part.cells,
+                               node_metrics, edge_metrics)
+        if stats is not None and fit is not None:
+            for key in ("total_cases", "fitting_cases",
+                        "repaired_cases", "unexplained_cases"):
+                fit[key] = fit.get(key, 0) + int(getattr(stats, key))
+        ticker.tick()
+    ticker.finish()
+    for part in parts:
+        if part.choice is not None:
+            _annotate_split_root(container, family, part.maps[0],
+                                 part.choice, part.cells,
+                                 node_metrics, edge_metrics)
 
 
 def _annotate_split_root(container, family, root, synthetic, cells,

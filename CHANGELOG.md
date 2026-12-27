@@ -27,7 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the model or a comparison in the chat, in clients with MCP Apps. The
   instructions ask the assistant to stay with the log and not to draw diagrams
   itself. The model is drawn with the overlay and heat-map the web app starts
-  with, and `describe_log` covers every column and the limits of the times.
+  with, each part of a split model with the figures of its own cases, and
+  `describe_log` covers every column and the limits of the times.
 - **Where the time and the money go**: `pm4py_ucm.algo.hotspots` ranks waits,
   work, cost, repetitions, volume and hand-overs, each on its own.
   `pm4py_ucm.algo.waiting` says, for one wait, which usual reasons the log
@@ -99,6 +100,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A name from the log could be a link in a picture**: a role, a map or an
+  activity named as Graphviz markup, between `<` and `>`, was drawn as markup,
+  with its links. Every name is now drawn as text, backslashes included.
+- **Anonymising a column with an infinite number** failed. Such a value is left
+  out, like a missing one.
 - **An activity named like a loop counter.** If the log had an activity called
   exactly `decrement_Loop_<name>`, the scenarios' loop counter was attached to
   it: the loop then ran too few times, in the traversal and in the `.jucm`.

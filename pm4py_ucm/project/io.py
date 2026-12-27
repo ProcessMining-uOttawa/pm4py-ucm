@@ -34,14 +34,16 @@ def save_bundle(doc: ProjectDoc, log_name: str, log_bytes: bytes) -> bytes:
     return write_bundle(dumps(doc), log_name, log_bytes)
 
 
-def load(data: bytes) -> Tuple[ProjectDoc, Optional[Tuple[str, bytes]]]:
+def load(data: bytes, max_log_bytes: Optional[int] = None
+         ) -> Tuple[ProjectDoc, Optional[Tuple[str, bytes]]]:
     """Load a project from raw file bytes, auto-detecting settings vs bundle.
 
     Returns ``(doc, log)`` where ``log`` is ``(name, bytes)`` for a bundle or
     ``None`` for a settings-only file (the caller then re-supplies the log).
+    A log longer than ``max_log_bytes`` once unpacked is refused.
     """
     if data[:2] == b"PK":  # zip magic → a bundle
-        project_json, log_name, log_bytes = read_bundle(data)
+        project_json, log_name, log_bytes = read_bundle(data, max_log_bytes)
         return loads(project_json), (log_name, log_bytes)
     # Otherwise a settings JSON.
     try:
