@@ -10,20 +10,13 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..project import compute
 from . import answers as A
+from .answers import money, seconds
 from .jobs import step
 from .store import ModelData, Project, Result
 
 #: Fewer cases than this share a value: the value is not shown.
 MIN_SHARED = 5
 MAX_ACTIVITIES, MAX_ATTRIBUTES, MAX_VALUES = 50, 30, 20
-
-
-def seconds(value: Optional[float]) -> Optional[float]:
-    return None if value is None else round(float(value), 3)
-
-
-def money(value: Optional[float]) -> Optional[float]:
-    return None if value is None else round(float(value), 2)
 
 
 def analysed(project: Project, config: Mapping[str, Any]) -> Any:
@@ -174,6 +167,101 @@ class Performers:
 
 # -- the log ----------------------------------------------------------------
 
+def _other_columns(log: Any, known: Any, names: "Performers",
+                   clip: Any) -> List[A.OtherColumn]:
+    """The columns that are not attributes to compare cases by."""
+    import pandas as pd
+    case, act = log["case:concept:name"], log["concept:name"]
+    rows = []
+    for col in log.columns:
+        plain = str(col)
+        if (plain in _STANDARD or plain.startswith("@@") or plain in known
+                or plain.removeprefix("case:") in known):
+            continue
+        held = log[col].notna() & (log[col].astype(str).str.strip() != "")
+        values = log.loc[held, col]
+        if values.empty:
+            rows.append(A.OtherColumn(
+                column=clip(plain), changes_within_cases=False,
+                events_with_a_value=0, cases_with_a_value=0,
+                distinct_values=0))
+            continue
+        text = values.astype(str)
+        per_case = text.groupby(case[held]).nunique()
+        numbers = pd.to_numeric(values, errors="coerce") if not \
+            pd.api.types.is_bool_dtype(values) else pd.Series(dtype=float)
+        measured = bool(len(numbers)) and bool(numbers.notna().all()) \
+            and not names.hidden(plain)
+        where = act[held].value_counts()
+        rows.append(A.OtherColumn(
+            column=clip(plain), changes_within_cases=bool(
+                (per_case > 1).any()),
+            events_with_a_value=int(held.sum()),
+            cases_with_a_value=len(per_case),
+            distinct_values=int(text.nunique()),
+            # Not the extremes, which can be those of one case.
+            p5=float(numbers.quantile(0.05)) if measured else None,
+            median=float(numbers.median()) if measured else None,
+            p95=float(numbers.quantile(0.95)) if measured else None,
+            recorded_with=[] if held.all() else [
+                f"{clip(a)} ({n})" for a, n in where[:3].items()]))
+    return rows
+
+
+#: Described elsewhere in the answer.
+_STANDARD = {"case:concept:name", "concept:name", "time:timestamp",
+             "start_timestamp", "org:role", "org:resource", "org:group"}
+
+
+def _order_notes(log: Any, attributes: Any, clip: Any) -> List[str]:
+    """What the timestamps and the columns do not let one conclude."""
+    import pandas as pd
+    out = []
+    ts = pd.to_datetime(log["time:timestamp"], utc=True, errors="coerce")
+    tied = pd.DataFrame({"c": log["case:concept:name"], "t": ts}
+                        )[ts.notna()].duplicated(keep=False)
+    if tied.any():
+        cases = log.loc[tied.index[tied], "case:concept:name"].nunique()
+        out.append(f"{int(tied.sum()):,} events in {cases:,} cases have the "
+                   f"same time as another event of their case: the log does "
+                   f"not say which came first, and the order kept is that "
+                   f"of the file.")
+    timed = ts.dropna()
+    if len(timed):
+        for name, whole, maybe in (
+                ("midnight exactly", timed == timed.dt.normalize(),
+                 "only a date"),
+                ("a whole minute", timed == timed.dt.floor("min"),
+                 "rounded")):
+            share = float(whole.mean())
+            # By chance, one time in 60 is a whole minute.
+            if share >= 0.05:
+                out.append(f"{share:.0%} of the times are {name}: "
+                           f"they may be {maybe}.")
+                break
+    acts = set(log["concept:name"].astype(str))
+    both = [clip(c) for c in map(str, log.columns)
+            if c.removeprefix("case:") in acts]
+    if both:
+        out.append(f"{', '.join(both[:8])}: the name of an activity and of a "
+                   f"column. The column holds a value, the activity is the "
+                   f"event.")
+    # A column that numbers the sequences of activities says nothing more.
+    if attributes is not None and len(attributes):
+        routes = log.groupby("case:concept:name", sort=False)[
+            "concept:name"].agg(tuple)
+        for col in attributes.columns:
+            values = attributes[col].dropna().astype(str)
+            if values.nunique() < 10 or len(values) < len(routes):
+                continue
+            pairs = pd.DataFrame({"v": values, "r": routes}).drop_duplicates()
+            if len(pairs) == values.nunique() == routes.nunique():
+                out.append(f"{clip(col)} only numbers the distinct sequences "
+                           f"of activities: it was made by a tool, and is "
+                           f"not a fact about the cases.")
+    return out
+
+
 def describe(project: Project, config: Mapping[str, Any], show: bool,
              clip: Any) -> A.LogDescription:
     import warnings
@@ -239,7 +327,11 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
             for a, e in ranked[:MAX_ACTIVITIES]],
         activities_not_shown=max(0, len(ranked) - MAX_ACTIVITIES),
         attributes=attributes[:MAX_ATTRIBUTES],
-        quality_notes=[clip(n.message, 400) for n in notes])
+        other_columns=_other_columns(
+            log, {s.source_name.removeprefix("case:")
+                  for s in specs.values()}, names, clip)[:MAX_ATTRIBUTES],
+        quality_notes=[clip(n.message, 400) for n in notes]
+        + _order_notes(log, raw, clip))
 
 
 # -- where and why ----------------------------------------------------------

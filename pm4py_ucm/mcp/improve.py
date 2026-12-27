@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import answers as A
 from . import jobs as J
 from . import server as _s
-from .analysis import money, seconds
+from .answers import money, seconds
 from .server import Group, SourceArg, StatedChange, clip, expected_errors
 from .store import Result
 

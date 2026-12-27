@@ -724,12 +724,18 @@ SNAPSHOT = ROOT / "tests" / "data" / "mcp_tools.json"
 def test_the_tools_are_those_recorded(workdir):
     """A changed name, argument or answer is a decision: record it with
     ``PM4PY_UCM_RECORD_MCP=1`` and say it in the changelog."""
+    from pm4py_ucm.mcp.policy import Policy
+    from pm4py_ucm.mcp.server import build_server
+    # The answers as the server makes them: the list leaves their forms out.
+    app = build_server(Policy.create(workdir))
+    answers = {t.name: t.output_schema for t in app._tool_manager.list_tools()}
+
     async def steps(_call, client):
         return (await client.list_tools()).tools
     tools = {t.name: {
         "arguments": sorted((t.input_schema or {}).get("properties", {})),
         "required": sorted((t.input_schema or {}).get("required", [])),
-        "answer": sorted((t.output_schema or {}).get("properties", {})),
+        "answer": sorted((answers[t.name] or {}).get("properties", {})),
     } for t in session(workdir, steps)}
     text = json.dumps(tools, indent=1, sort_keys=True) + "\n"
     if os.environ.get("PM4PY_UCM_RECORD_MCP") == "1":
@@ -749,7 +755,7 @@ def test_the_documents_and_prompts_are_there(workdir):
         return docs, texts
     docs, texts = session(workdir, steps)
     assert set(docs) == {"pm4py-ucm://metrics", "pm4py-ucm://reading-a-map",
-                         "pm4py-ucm://settings"}
+                         "pm4py-ucm://settings", "ui://pm4py-ucm/picture.html"}
     assert "filter_spec" in json.loads(docs["pm4py-ucm://settings"])[
         "properties"]
     assert len(texts) == 3 and all("'claims.zip'" in t for t in texts)
@@ -816,10 +822,10 @@ def test_two_values_that_look_the_same_are_not_mixed_up(tmp_path):
             return await call("compare_cohorts", source=p,
                               a={"attribute": "Site", **kw},
                               b={"attribute": "Site", "value": "Q"})
-        again = [ok(await pick(value_ref=g["value_ref"]))["overall"]["a"][
+        again = [ok(await pick(value_ref=g.get("value_ref", "")))["overall"]["a"][
             "cases"] for g in shown if g["value"] != "Q"]
-        listed = [ok(await pick(value_ref=r["value_ref"]))["overall"]["a"][
-            "cases"] for r in rows if r["value_ref"]]
+        listed = [ok(await pick(value_ref=r.get("value_ref", "")))["overall"]["a"][
+            "cases"] for r in rows if r.get("value_ref", "")]
         by_name = ok(await pick(value=plain[:119] + "…"))
         errors = [await pick(value=short), await pick(value_ref="g-0"),
                   await pick(), await pick(value="Q", value_ref="g-0"),
@@ -834,7 +840,7 @@ def test_two_values_that_look_the_same_are_not_mixed_up(tmp_path):
     shown, rows, again, listed, by_name, errors = session(tmp_path, steps)
     assert [g["value"] for g in shown].count(short) == 2
     assert again == [20, 12, 10] and listed == [20, 12]
-    assert [r["value"] for r in rows if not r["value_ref"]] == [short, "Q"]
+    assert [r["value"] for r in rows if not r.get("value_ref", "")] == [short, "Q"]
     assert by_name["overall"]["a"]["cases"] == 12
     for (error, _s, text), wanted in zip(errors, (
             "2 values of Site", "Call compare_cohorts", "value or value_ref",

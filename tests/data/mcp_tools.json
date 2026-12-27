@@ -200,6 +200,7 @@
    "has_start_times",
    "last_event_utc",
    "median_case_seconds",
+   "other_columns",
    "p90_case_seconds",
    "performers",
    "project",
@@ -385,6 +386,7 @@
    "closed_projects",
    "dashboards_kept",
    "events_analysed",
+   "formats",
    "kept_not_used",
    "log",
    "mining_may_be_slow",
@@ -394,6 +396,7 @@
    "warnings"
   ],
   "arguments": [
+   "formats",
    "project"
   ],
   "required": [
@@ -456,6 +459,7 @@
    "closed_projects",
    "dashboards_kept",
    "events_analysed",
+   "formats",
    "kept_not_used",
    "log",
    "mining_may_be_slow",
@@ -532,6 +536,15 @@
    "source"
   ]
  },
+ "show_picture": {
+  "answer": [],
+  "arguments": [
+   "result"
+  ],
+  "required": [
+   "result"
+  ]
+ },
  "synthesize_scenarios": {
   "answer": [
    "cases",
@@ -562,6 +575,7 @@
    "closed_projects",
    "dashboards_kept",
    "events_analysed",
+   "formats",
    "kept_not_used",
    "log",
    "mining_may_be_slow",

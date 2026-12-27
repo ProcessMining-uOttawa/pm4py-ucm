@@ -68,6 +68,65 @@ def comparison_picture(result: Result) -> bytes:
     ).encode("utf-8")
 
 
+#: How the metrics of the default overlay are called in a legend.
+_WORDS = {
+    "median_time": "median service time",
+    "sojourn_median_time": "median sojourn time (since the step before)",
+    "traversal_frequency": "times passed",
+    "traversal_percentage": "share at a choice (above 100% where a loop "
+                            "repeats)",
+    "frequency": "events", "traversal_cases": "cases"}
+
+
+def overlay(settings: Mapping[str, Any], log: Any) -> Dict[str, Any]:
+    """The metrics written on the model and its heat-map: those of the
+    project, or else what the web app starts with for this log."""
+    from ..algo.performance import without_replay
+    picked = {k: list(settings[k] or ())
+              for k in ("overlay_nodes", "overlay_edges")}
+    if any(picked.values()):
+        out: Dict[str, Any] = {
+            **picked, "overlay_heatmap": bool(settings["overlay_heatmap"]),
+            "overlay_heatmap_scope": settings["overlay_heatmap_scope"]}
+    else:
+        time = ("median_time" if "start_timestamp" in log.columns
+                else "sojourn_median_time")
+        out = {"overlay_nodes": [time, "traversal_frequency"],
+               "overlay_edges": ["traversal_frequency",
+                                 "traversal_percentage"],
+               "overlay_heatmap": True, "overlay_heatmap_scope": "global"}
+    # As in the app, a model split by an attribute is replayed part by part,
+    # which is not done here.
+    if not settings["overlay_replay"] or settings["split_attribute"]:
+        for key in ("overlay_nodes", "overlay_edges"):
+            out[key] = without_replay(out[key])
+    return out
+
+
+def _overlay(result: Result) -> Dict[str, Any]:
+    return overlay(result.settings, result.model.analysed.log)
+
+
+def legend(result: Result) -> str:
+    """What the figures and the colours of the model's picture are."""
+    shown = _overlay(result)
+
+    def words(metrics: List[str]) -> str:
+        return ", then ".join(_WORDS.get(m, m.replace("_", " "))
+                              for m in metrics)
+    parts = [f"{what}: {words(shown[key])}" for what, key in (
+        ("On steps", "overlay_nodes"), ("On arcs", "overlay_edges"))
+        if shown[key]]
+    if parts and shown["overlay_heatmap"]:
+        parts.append("Darker steps and thicker arcs have more of the first")
+    if any(m.startswith("traversal") for key in (
+            "overlay_nodes", "overlay_edges") for m in shown[key]):
+        parts.append("Times passed come from replaying the log on the model: "
+                     "cases that do not fit are aligned to it, so they can "
+                     "differ from the numbers of events in the log")
+    return ". ".join(parts) + ("." if parts else "")
+
+
 def _measured(result: Result) -> Any:
     """The model with the figures of the log on its elements, which the
     pictures show on pointing and the BPMN file carries. Done once."""
@@ -76,8 +135,11 @@ def _measured(result: Result) -> Any:
     if not model.replay.get("annotated"):
         split = bool(result.settings["split_attribute"]) \
             and result.kind == "model"
+        shown = _overlay(result)
         pm4py_ucm.annotate_performance(
-            model.ucm, model.mined.log, node_metrics=(), edge_metrics=(),
+            model.ucm, model.mined.log,
+            node_metrics=shown["overlay_nodes"],
+            edge_metrics=shown["overlay_edges"],
             traversal=None if split else analysis.replayed(model),
             tree=None if split else model.mined.tree,
             parameters=_parameters(result))
@@ -86,11 +148,31 @@ def _measured(result: Result) -> Any:
 
 
 def model_picture(result: Result, suffix: str) -> bytes:
+    """The model as the web app draws it, with its overlay and heat-map."""
     import pm4py_ucm
-    style = result.settings["notation"]
+
+    from ..visualization.ucm.svg import model_to_svg
+    from ..visualization.ucm.variants.classic import heat_flag
+    style, shown = result.settings["notation"], _overlay(result)
+    palette = result.settings["overlay_heat_palette"]
+    ucm = _measured(result)
+    hot = shown["overlay_heatmap"]
+    first = {k: shown[f"overlay_{k}s"][0]
+             if hot and shown[f"overlay_{k}s"] else None
+             for k in ("node", "edge")}
+    whole = shown["overlay_heatmap_scope"] in ("global", "family")
+    if suffix == ".svg":
+        return model_to_svg(
+            ucm, style, heatmap=hot, node_metric=first["node"],
+            edge_metric=first["edge"], heatmap_global=whole,
+            currency=result.settings["currency"] or "",
+            heat_palette=palette).encode("utf-8")
+    heat = {f"heatmap_{k}": (m, heat_flag(m, palette)) if m else None
+            for k, m in first.items()}
     return _saved_with(
-        _measured(result), f"model{suffix}",
-        lambda ucm, path: pm4py_ucm.save_vis_ucm(ucm, path, style=style))
+        ucm, f"model{suffix}", lambda u, path: pm4py_ucm.save_vis_ucm(
+            u, path, style=style,
+            parameters={**heat, "heatmap_global": whole}))
 
 
 def bpmn(result: Result) -> bytes:
@@ -160,7 +242,9 @@ def stem(name: str) -> str:
 def program(result: Result, notebook: bool) -> bytes:
     """The Python that computes this result again from the log."""
     from ..project import codegen
-    doc = ProjectDoc(log=result.log, config=config_of(result))
+    # With the overlay of the picture, so that the program draws the same.
+    doc = ProjectDoc(log=result.log,
+                     config={**config_of(result), **_overlay(result)})
     make = codegen.generate_notebook if notebook else codegen.generate_script
     return make(
         doc, include_scenarios=result.kind != "model", include_family=False,

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PM4Py-UCM picture</title>
+<style>
+  body { margin: 0; font: 13px/1.4 Arial, Helvetica, sans-serif;
+         color: #1f2933; background: #ffffff; }
+  header { display: flex; gap: 6px; align-items: center; padding: 6px 8px;
+           border-bottom: 1px solid #c9d1d9; }
+  #caption { flex: 1; }
+  #legend { margin: 0; padding: 4px 8px; font-size: 12px; color: #55606e; }
+  #legend:empty { display: none; }
+  body.full { display: flex; flex-direction: column; height: 100vh; }
+  button { font: inherit; padding: 3px 9px; border: 1px solid #55606e;
+           border-radius: 4px; background: #ffffff; color: #1f2933;
+           cursor: pointer; }
+  button:focus-visible { outline: 2px solid #0b57d0; outline-offset: 1px; }
+  #view { overflow: auto; height: 540px; }
+  #view:empty, body.full #view:empty { height: 0; }
+  body.full #view { height: auto; flex: 1; }
+  #view > svg { display: block; margin: 0 auto; }
+</style>
+</head>
+<body>
+<header>
+  <span id="caption" role="status">Waiting for the picture…</span>
+  <button id="out" aria-label="Zoom out">−</button>
+  <button id="in" aria-label="Zoom in">+</button>
+  <button id="fit">Fit width</button>
+  <button id="full" hidden>Full screen</button>
+</header>
+<p id="legend"></p>
+<div id="view" tabindex="0" role="region" aria-label="Picture"></div>
+<script>
+"use strict";
+// A view of the MCP Apps extension, 2026-01-26. It asks nothing of any
+// server: the picture comes with the answer of show_picture.
+const $ = id => document.getElementById(id);
+const host = window.parent;
+let next = 1, picture = null, natural = [0, 0], zoom = 1, mode = "inline";
+const waiting = new Map();
+const send = m => host.postMessage({jsonrpc: "2.0", ...m}, "*");
+const ask = (method, params) => new Promise((resolve, reject) => {
+  waiting.set(next, [resolve, reject]);
+  send({id: next++, method, params});
+});
+
+function size() {
+  send({method: "ui/notifications/size-changed", params: {
+    width: document.documentElement.scrollWidth,
+    height: Math.ceil(document.body.getBoundingClientRect().height)}});
+}
+function scale(z) {
+  if (!picture) return;
+  zoom = Math.min(8, Math.max(0.05, z));
+  picture.setAttribute("width", natural[0] * zoom);
+  picture.setAttribute("height", natural[1] * zoom);
+}
+function fit() { scale(Math.min(1.5, $("view").clientWidth / natural[0])); }
+
+async function unpack(text) {
+  const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream()
+    .pipeThrough(new DecompressionStream("gzip"));
+  return new Response(stream).text();
+}
+async function show(result) {
+  const said = (result.content || []).map(c => c.text || "").join(" ");
+  const sent = (result._meta || {})["pm4py-ucm/picture"];
+  if (result.isError || !sent) {
+    $("caption").textContent = result.isError ? said
+      : "The picture did not reach this view. Ask for it as a file: " +
+        "export_files with svg.";
+    size();
+    return;
+  }
+  const doc = new DOMParser().parseFromString(
+    await unpack(sent.svg), "image/svg+xml");
+  // Labels come from the log: nothing in the picture may run.
+  doc.querySelectorAll("script, foreignObject").forEach(e => e.remove());
+  doc.querySelectorAll("*").forEach(e => [...e.attributes].forEach(a => {
+    const link = a.localName === "href" && !/^(#|data:image\/)/.test(a.value);
+    if (/^on/i.test(a.localName) || link) e.removeAttributeNode(a);
+  }));
+  picture = document.importNode(doc.documentElement, true);
+  const box = picture.viewBox.baseVal;
+  natural = [box.width, box.height];
+  $("view").replaceChildren(picture);
+  $("caption").textContent = sent.caption;
+  $("legend").textContent = sent.legend || "";
+  fit();
+  size();
+}
+
+$("view").addEventListener("click", e => {
+  const a = e.target.closest("a");
+  if (!a) return;
+  e.preventDefault();
+  const to = a.getAttribute("href")
+    || a.getAttributeNS("http://www.w3.org/1999/xlink", "href") || "";
+  const place = to.startsWith("#") && document.getElementById(to.slice(1));
+  if (place) place.scrollIntoView({block: "start", inline: "center"});
+});
+$("in").onclick = () => scale(zoom * 1.25);
+$("out").onclick = () => scale(zoom / 1.25);
+$("fit").onclick = fit;
+$("full").onclick = async () => {
+  const got = await ask("ui/request-display-mode",
+    {mode: mode === "inline" ? "fullscreen" : "inline"}).catch(() => null);
+  if (got) display(got.mode);
+};
+function display(m) {
+  mode = m;
+  document.body.classList.toggle("full", m === "fullscreen");
+  $("full").textContent = m === "fullscreen" ? "Back to chat" : "Full screen";
+  fit();
+}
+
+window.addEventListener("message", e => {
+  const m = e.data;
+  if (e.source !== host || !m || m.jsonrpc !== "2.0") return;
+  if (m.method === undefined) {
+    const [resolve, reject] = waiting.get(m.id) || [];
+    waiting.delete(m.id);
+    if (resolve) m.error ? reject(m.error) : resolve(m.result);
+  } else if (m.method === "ui/notifications/tool-result") {
+    show(m.params || {}).catch(() => {
+      $("caption").textContent = "This picture could not be shown.";
+    });
+  } else if (m.method === "ui/notifications/host-context-changed") {
+    if ((m.params || {}).displayMode) display(m.params.displayMode);
+  } else if (m.id !== undefined) {
+    if (m.method === "ping" || m.method === "ui/resource-teardown")
+      send({id: m.id, result: {}});
+    else send({id: m.id, error: {code: -32601, message: "Not supported"}});
+  }
+});
+const me = {name: "pm4py-ucm-picture", version: "1"};
+ask("ui/initialize", {
+  protocolVersion: "2026-01-26", appInfo: me, clientInfo: me,
+  capabilities: {},
+  appCapabilities: {availableDisplayModes: ["inline", "fullscreen"]},
+}).then(r => {
+  const c = r.hostContext || {};
+  $("full").hidden = !(c.availableDisplayModes || []).includes("fullscreen");
+  send({method: "ui/notifications/initialized", params: {}});
+  size();
+}).catch(() => {});
+</script>
+</body>
+</html>

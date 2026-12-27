@@ -68,6 +68,7 @@ example:
 | `synthesize_scenarios`, `list_scenarios` | The scenarios, their cases and durations, and the cases in none; then all of them, by cases or by median duration, in pages, with their routes if asked |
 | `compare_scenarios` | For two scenarios: cases, medians, cost per case, B minus A, the activities only one performs or repeats more, and the repetitions observed in the log |
 | `scenario_coverage` | The share of the cases and of the model's elements that chosen scenarios cover, and the activities they never reach |
+| `show_picture` | Shows the model or a comparison in the chat, drawn by PM4Py-UCM (clients with MCP Apps), and writes it as an SVG file |
 | `find_hotspots` | Where waiting, work, cost, repetitions, volume and hand-over delays concentrate, one ranking for each. With a target, also where late cases pass the deadline |
 | `explain_waiting` | For one wait: which usual reasons the log supports, which it does not, and what is left to ask |
 | `compare_cohorts` | Two groups of cases (a scenario, an attribute's value, the cases that perform or repeat an activity, those started in a period), overall and within each value of another attribute |
@@ -101,6 +102,47 @@ them. It does **not** promise that nobody can be identified: the log's file
 name, the path of an exported folder, activity labels, roles and the values of
 case attributes are kept as they are, and any of them can name someone (§11).
 Rename the file, or pseudonymise the log first, if that matters.
+
+### What it costs, and what it shows
+
+An assistant reads the list of the tools and the instructions again at each of
+its steps, so their length is paid many times in one conversation. A session on
+the sepsis log (2026-12-27) used 6.5 million tokens in 32 requests, 97 % of
+them context read again, half of it instructions. Most of these were the
+assistant's own. This server's part was measured at 98,000 characters, and is
+now 39,000:
+
+- the forms of the answers are not listed (half of the total). The answers name
+  their fields, and are sent as structured content as before;
+- `update_settings` names the fields of the structured settings. Their whole
+  forms come from `get_settings` with `formats`. What is given is checked as
+  strictly as before;
+- the titles and nulls that Pydantic writes are left out.
+
+`tests/test_mcp_lean.py` holds the total under 42,000 characters. The same
+request on the same log then took 0.64 million tokens in 5 requests, 8 % of
+them for this server by the assistant's own estimate.
+
+In that session the assistant also drew its own BPMN diagram, although it had
+exported the real one, and searched the web for the origin of the log.
+`show_picture` now shows the picture computed here in the chat, in clients that
+support MCP Apps. The picture travels in `_meta`, which the protocol does not
+intend for the model. It is also written as an SVG file, whose path the
+assistant gives, because the server cannot know whether a chat displays it.
+The instructions ask the assistant to stay with the log, not to draw
+diagrams, not to read exported files back, and not to do more than was asked.
+They also ask it to write only the files the user names, a PNG only on
+request, and not to read the log by other means.
+
+The model is drawn as the web app draws it: with the overlay and the heat-map
+the app starts with for that log, or those of the project (`exports.overlay`),
+all the other figures on pointing, and a legend. `describe_log` also covers
+the columns no filter uses, such as the measurements of events, and says when
+events of a case share a time, when times look rounded, and when a column only
+numbers the sequences.
+
+These are instructions, not barriers: a server cannot stop an assistant from
+using its other tools. Turn off web search in the conversation to be sure.
 
 ## 1. What it is for
 

@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   names of performers. `--protected` works on pseudonyms only. File names,
   activity labels, roles and attribute values are otherwise kept. Slow work is
   handed back and collected later. See `docs/mcp_server.md`.
+- **The MCP server costs less and shows its own pictures** (#164): the list of
+  its tools and its instructions, read again at each step of an assistant, went
+  from 98,000 to 39,000 characters. `get_settings` gives the form of a
+  structured setting when asked (`formats`). The new tool `show_picture` shows
+  the model or a comparison in the chat, in clients with MCP Apps. The
+  instructions ask the assistant to stay with the log and not to draw diagrams
+  itself. The model is drawn with the overlay and heat-map the web app starts
+  with, and `describe_log` covers every column and the limits of the times.
 - **Where the time and the money go**: `pm4py_ucm.algo.hotspots` ranks waits,
   work, cost, repetitions, volume and hand-overs, each on its own.
   `pm4py_ucm.algo.waiting` says, for one wait, which usual reasons the log

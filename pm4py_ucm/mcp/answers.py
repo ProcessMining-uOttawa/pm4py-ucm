@@ -8,7 +8,15 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
+
+
+def seconds(value: Optional[float]) -> Optional[float]:
+    return None if value is None else round(float(value), 3)
+
+
+def money(value: Optional[float]) -> Optional[float]:
+    return None if value is None else round(float(value), 2)
 
 
 class LogAnswer(BaseModel):
@@ -215,6 +223,14 @@ class ExportAnswer(BaseModel):
     note: str
 
 
+class PictureAnswer(BaseModel):
+    result: str
+    shown: bool = False
+    file: str = ""
+    caption: str
+    note: str
+
+
 # -- projects and settings --------------------------------------------------
 
 class SettingKept(BaseModel):
@@ -243,6 +259,8 @@ class ProjectAnswer(BaseModel):
         description="What in these settings does not suit this log.")
     mining_may_be_slow: bool
     closed_projects: List[str] = Field(default_factory=list)
+    formats: Dict[str, Any] = Field(
+        default_factory=dict, description="The forms asked for.")
 
 
 class SavedAnswer(BaseModel):
@@ -264,12 +282,38 @@ class ActivityRow(BaseModel):
     ends_cases: int = Field(description="Cases it is the last event of.")
 
 
+class OtherColumn(BaseModel):
+    """A column that no filter or comparison of cases uses."""
+
+    column: str
+    changes_within_cases: bool = Field(description=(
+        "False for one value per case, of too many kinds to be compared."))
+    events_with_a_value: int
+    cases_with_a_value: int
+    distinct_values: int
+    p5: Optional[float] = None
+    median: Optional[float] = None
+    p95: Optional[float] = None
+    recorded_with: List[str] = Field(
+        default_factory=list, description="At most 3: the activities whose "
+        "events hold it, with how many do.")
+
+
 class ValueRow(BaseModel):
     value: str
     cases: int
     value_ref: str = Field("", description=(
         "Given when the value is shortened here: use it to select these "
         "cases."))
+
+    @model_serializer(mode="wrap")
+    def _short(self, handler: Any) -> Dict[str, Any]:
+        """Without the reference when there is none: 200 of them, empty,
+        were a third of the description of a log."""
+        out = handler(self)
+        if not self.value_ref:
+            out.pop("value_ref", None)
+        return out
 
 
 class AttributeRow(BaseModel):
@@ -305,6 +349,9 @@ class LogDescription(BaseModel):
     activities_not_shown: int
     attributes: List[AttributeRow] = Field(
         description="Attributes of the cases, for filters and comparisons.")
+    other_columns: List[OtherColumn] = Field(
+        description="The rest of the log: values of events, such as a "
+                    "measurement, and texts.")
     quality_notes: List[str] = Field(
         description="What to know about the data before using a figure.")
 
