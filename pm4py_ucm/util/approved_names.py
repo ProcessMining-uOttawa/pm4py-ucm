@@ -186,6 +186,16 @@ def read_names(data: bytes) -> NamesFile:
                     f"model, write yes under merge in both rows.")
         new[what].setdefault(_alike(to), []).append((n, to, merge))
         given[what][name] = to
+    # A new name that is also an old one would mean two things: a project saved
+    # under the new names could not be told from one saved under the old.
+    for what, names in given.items():
+        for name, to in names.items():
+            if to != name and to in old[what] and names.get(to) != to:
+                raise NamesError(
+                    f"Names file, rows {old[what][name]} and "
+                    f"{old[what][to]}: the new name of the first is the old "
+                    f"name of the second, which does not keep it. Choose "
+                    f"another new name.")
     return NamesFile(
         given["activity"], given["column"],
         frozenset(r[0][1] for r in new["activity"].values() if len(r) > 1),
@@ -193,9 +203,10 @@ def read_names(data: bytes) -> NamesFile:
 
 
 def _table(here: Sequence[str], approved: Mapping[str, str], kind: str,
-           strict: bool, merged: FrozenSet[str] = frozenset()
-           ) -> Tuple[Dict[str, str], int]:
-    """``(old to new, how many were numbered)`` for the names ``here``."""
+           strict: bool) -> Tuple[Dict[str, str], int]:
+    """``(old to new, how many were numbered)`` for the names ``here``. One
+    that has no row never joins those that were given its name: only names with
+    a ``yes`` of their own are merged."""
     out = {name: approved[name] for name in here if name in approved}
     given = {_alike(v) for v in out.values()}
     taken = set(given)
@@ -209,8 +220,7 @@ def _table(here: Sequence[str], approved: Mapping[str, str], kind: str,
                  or kind == "column" and name.lower() in _USUAL
                  or _NUMBERED[kind].fullmatch(name) is not None)
         if (known or not strict) and (
-                _alike(name) not in (taken if strict else given)
-                or name in merged):
+                _alike(name) not in (taken if strict else given)):
             out[name] = name
             taken.add(_alike(name))
         elif not strict:
@@ -258,8 +268,7 @@ def approved_log(log: Any, names: Optional[NamesFile] = None, *,
     order = {a: i for i, a in enumerate(text.dropna().unique())}
     count = text.value_counts()
     here = sorted(order, key=lambda a: (-int(count[a]), order[a]))
-    acts, n_acts = _table(here, names.activities, "activity", strict,
-                          names.merged)
+    acts, n_acts = _table(here, names.activities, "activity", strict)
     plain = [c for c in log.columns if c not in STANDARD]
     bases = list(dict.fromkeys(str(c).removeprefix("case:") for c in plain))
     every, _n = shown_columns([*(among or ()), *bases], names, strict=strict)

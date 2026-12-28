@@ -57,6 +57,8 @@ def work(tmp_path):
                 "Fonction": "Clerk of Dupont" if i else "Desk",
                 "Qui": f"Zénon {c % 3}",
                 "Site": "Dupont clinic" if c % 2 else "North",
+                "lifecycle:transition":
+                    "complete" if c % 5 else "checked by Dupont",
                 "Note Dupont": 7 + c, "cost of Dupont": 5})
     pd.DataFrame(rows).to_csv(folder / "Dupont claims.csv", index=False)
     return folder
@@ -292,6 +294,158 @@ def test_no_setting_of_a_project_brings_a_name(work, tmp_path, what):
     assert same == start_config() and not lost
 
 
+#: Settings with a text in each place that can hold one.
+_WEEK = {"0": [["09:00", "17:00"]]}
+_CALENDAR = {"week": _WEEK, "holidays": [["2026-01-06", "2026-01-06", "q"]],
+             "timezone": "UTC", "role_column": "q", "resource_column": "q",
+             "shifts": {"q": {"week": _WEEK, "holidays": []}},
+             "assign": [["resource", "q", "q"], ["role", "q", "q"]]}
+RICH = {
+    "filter_spec": [
+        ["rename_map", [["Intake", "Intake"]]], ["attr_expr", 'attr("x")=="q"'],
+        *([k, ["q"]] for k in (
+            "start_activities", "end_activities", "require_activities",
+            "forbid_activities", "exclude_activities")),
+        ["time_from", "2024-01-01"], ["time_to", "2025-01-01"],
+        ["require_mode", "any"],
+        ["collapse_repeats", [["q"], None, "first", ["q"]]],
+        ["variant_cap", [1, 2, [["attr_expr", 'attr("x")=="q"']]]],
+        ["pseudonymise", [["cases", True], ["attributes", [["q", "drop"]]]]]],
+    "business_calendar": _CALENDAR,
+    "cost_model": {
+        "rows": [["default", "q", 2, None, None, None],
+                 ["resource", "q", 10, None, None, None],
+                 ["role", "q", 3, None, None, None],
+                 ["activity", "Intake", None, 1, None, None]],
+        "source": "model", "currency": "EUR", "role_column": "q",
+        "resource_column": "q", "hours": "24/7", "working_hours": _CALENDAR},
+    "dependencies": {"confirmed_by": "q", "rows": [["Intake", ["q"], None]]},
+    "route_rules": {"rules": [{
+        "name": "q", "status": "permitted", "activities": ["Intake"],
+        "others": True, "without_before": [], "reason": "q",
+        "decided_by": "q", "date": "q"}]},
+    "target": {"hours": 1, "final_activities": ["Intake"]},
+    "permissions": {"rows": [["Intake", "resource", "q", True],
+                             ["Intake", "role", "q", True]],
+                    "checked": ["Intake"]},
+    "measurements": {"columns": [{"column": "q", "unit": "mg",
+                                  "counts_once_per": "case"}]},
+    "family_include_values": [["Site", ["q"]]]}
+
+
+def _places(value, path=()):
+    """Where a text can be, and a key that nobody knows."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield from _places(v, (*path, k))
+        yield (*path, "+")
+    elif isinstance(value, (list, tuple)):
+        for i, v in enumerate(value):
+            yield from _places(v, (*path, i))
+    elif isinstance(value, str) or value is None:
+        yield path
+
+
+def _put(value, path, text):
+    if not path:
+        return text
+    out = json.loads(json.dumps(value))
+    at = out
+    for p in path[:-1]:
+        at = at[p]
+    at["of " + text if path[-1] == "+" else path[-1]] = text
+    return out
+
+
+def _settings():
+    from pm4py_ucm.project.registry import REGISTRY
+    return [s.id for s in REGISTRY]
+
+
+@pytest.mark.parametrize("setting", _settings())
+def test_a_name_in_any_text_of_any_setting_stays_here(setting):
+    """In turn, in each place of each setting: a new one is covered too."""
+    from types import SimpleNamespace
+
+    from pm4py_ucm.mcp import exports as E
+    from pm4py_ucm.mcp import settings as S
+    from pm4py_ucm.mcp.approved import approved_settings
+    from pm4py_ucm.project import compute
+    from pm4py_ucm.project.io import load
+    from pm4py_ucm.project.registry import REGISTRY
+    from pm4py_ucm.project.schema import LogRef, ProjectDoc
+    log, shown = N.approved_log(pd.DataFrame({
+        "case:concept:name": ["1", "1", "2"],
+        "concept:name": ["Intake", REVIEW, "Intake"],
+        "time:timestamp": pd.date_range("2024-01-01", periods=3, tz="UTC"),
+        "org:resource": ["q", "r", "q"], "org:role": "q",
+        "case:Site": ["N", "N", "S"]}), _read(
+            f"what,name,new_name\nactivity,Intake,Intake\nactivity,{REVIEW},"
+            f"Specialist review\ncolumn,Site,Site\n"))
+    base = S.start_config()
+    s, = [s for s in REGISTRY if s.id == setting]
+    value = RICH.get(setting, base.get(setting))
+    if value in (None, []):
+        value = {list: ["q"], dict: {}}.get(s.type, "")
+    tried = 0
+    for path in _places(json.loads(json.dumps(value))):
+        config = {**base, setting: _put(value, path, "Dupont")}
+        if S.checked_stored(config, quote=False):
+            continue                        # refused when it is opened
+        tried += 1
+        config, lost = approved_settings(
+            compute.complete(config), shown, translate=True)
+        config = S.protect(config, log)
+        doc = ProjectDoc(LogRef("upload", "log.csv", "csv", ""), config)
+        out = [*lost, json.dumps(S.shown(config, protected=True),
+                                 default=str),
+               json.dumps(E.without_people(doc)[0].to_dict(), default=str),
+               json.dumps(load(E.bundle(SimpleNamespace(
+                   log=log, doc=doc, shown=shown), doc, protected=True))[
+                       0].to_dict(), default=str)]
+        assert not any("Dupont" in t for t in out), (setting, path)
+    if setting in ("cost_model", "business_calendar", "filter_spec"):
+        assert tried > 3
+
+
+def test_rates_and_calendars_lose_nothing_else():
+    """What the library writes of them is known here, key by key."""
+    from pm4py_ucm import BusinessCalendar
+    from pm4py_ucm.algo.cost_model import CostModel
+    from pm4py_ucm.mcp.approved import approved_settings
+    from pm4py_ucm.mcp.settings import start_config
+    calendar = BusinessCalendar.from_dict({
+        **_CALENDAR, "process_holidays": False, "role_column": "org:role",
+        "resource_column": "org:resource"})
+    model = {**CostModel(rows=[("resource", "q", 10)], source="both",
+                         working_hours=calendar, currency="CAD").to_dict(),
+             "hours": "calendar"}
+    _out, shown = N.approved_log(_log("A"), None)
+    config = {**start_config(), "cost_model": model,
+              "business_calendar": calendar.to_dict()}
+    for translate in (True, False):
+        assert approved_settings(config, shown, translate=translate
+                                 ) == (config, [])
+    old = {"days": [0, 1], "start": "09:00", "end": "17:00"}
+    config["cost_model"] = {**model, "working_hours": old}
+    assert approved_settings(config, shown, translate=True) == (config, [])
+
+
+def test_a_wrong_currency_alone_is_left_out():
+    from pm4py_ucm.mcp.approved import approved_settings
+    from pm4py_ucm.mcp.settings import start_config
+    _out, shown = N.approved_log(_log("A"), None)
+    rows = [["default", "", 2, None, None, None]]
+    for said, kept in (("Dr Rowan", False), ("ZOE", False), ("CAD", True),
+                       ("$", True), ("", True)):
+        model = {"rows": rows, "source": "model", "currency": said}
+        got, lost = approved_settings(
+            {**start_config(), "cost_model": model}, shown, translate=True)
+        assert got["cost_model"]["rows"] == rows
+        assert got["cost_model"].get("currency", "") == (said if kept else "")
+        assert lost == ([] if kept else ["cost_model.currency"])
+
+
 def test_a_project_and_a_failed_opening_name_nobody(work, tmp_path):
     file = _project(work, **{k: v for k, v in PLANTED.items() if k not in (
         "permissions", "decomposition", "overlay_nodes")})
@@ -446,6 +600,52 @@ def _log(*activities):
         "concept:name": list(activities)})
 
 
+def test_only_names_with_a_yes_of_their_own_are_merged():
+    names = _read("name,new_name,merge\nA,Review,yes\nB,Review,yes\n")
+    out, shown = N.approved_log(_log("A", "B", "Review"), names)
+    assert list(out["concept:name"]) == ["Review", "Review", "Activity 1"]
+    assert shown.merged == 1
+    with pytest.raises(N.NamesError):
+        N.approved_log(_log("A", "B", "Review"), names, strict=False)
+    # The log that was saved after the merge opens as it is.
+    saved = _log("Review", "Review", "Activity 1")
+    for strict in (True, False):
+        out, shown = N.approved_log(saved, names, strict=strict)
+        assert list(out["concept:name"]) == list(saved["concept:name"])
+    # Asked for by all three.
+    names = _read("name,new_name,merge\nA,Review,yes\nB,Review,yes\n"
+                  "Review,Review,yes\n")
+    out, _ = N.approved_log(_log("A", "B", "Review"), names)
+    assert set(out["concept:name"]) == {"Review"}
+
+
+@pytest.mark.parametrize("what", ["activity", "column"])
+@pytest.mark.parametrize("rows", [
+    "{0},A,B\n{0},B,C\n", "{0},A,B\n{0},B,A\n", "{0},B,C\n{0},A,B\n",
+    "{0},A,B\n{0},B,\n"])
+def test_a_new_name_is_not_the_old_name_of_another(what, rows):
+    with pytest.raises(N.NamesError, match="rows 2 and 3|rows 3 and 2"):
+        _read("what,name,new_name\n" + rows.format(what))
+
+
+def test_an_old_name_that_became_the_name_of_another_is_not_guessed():
+    """B has no row, and A is now called B: a filter on B can mean either."""
+    from pm4py_ucm.mcp.approved import approved_settings
+    from pm4py_ucm.mcp.settings import start_config
+    log = _log("A", "B").assign(**{"case:X": 1, "case:Y": 2})
+    _out, shown = N.approved_log(log, _read(
+        "what,name,new_name\nactivity,A,B\ncolumn,X,Y\n"))
+    for change in ({"filter_spec": [["require_activities", ["B"]]]},
+                   {"split_attribute": "case:Y"}):
+        got, lost = approved_settings(
+            {**start_config(), **change}, shown, translate=True)
+        assert lost and not got[next(iter(change))]
+        # What the assistant types is a name it was told.
+        _got, lost = approved_settings(
+            {**start_config(), **change}, shown, translate=False)
+        assert not lost
+
+
 def test_numbers_are_stable_and_nothing_is_merged_unasked():
     names = _read("name,new_name,merge\nA,Done,yes\nB,Done,yes\nC,Activity 1,"
                   "\nD,\nZ,Zed,\n")
@@ -454,9 +654,9 @@ def test_numbers_are_stable_and_nothing_is_merged_unasked():
     # Activity 1 is taken; Y is the most frequent of the others.
     assert list(out["concept:name"]) == [
         "Activity 3", "Activity 2", "Activity 2", "Done", "Done",
-        "Activity 1", "Activity 4", "Done"]
+        "Activity 1", "Activity 4", "Activity 5"]
     assert (shown.activities_replaced, shown.not_in_log, names.undecided
-            ) == (3, 1, 1)
+            ) == (4, 1, 1)
     # Asked once, a second opening gives the same.
     again, _ = N.approved_log(out, names)
     assert list(again["concept:name"]) == list(out["concept:name"])

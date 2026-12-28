@@ -12,8 +12,8 @@ and not a filter that silently keeps everything.
 from __future__ import annotations
 
 from typing import (
-    Annotated, Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple,
-    Union)
+    Annotated, Any, Dict, List, Literal, Mapping, Optional, Sequence, Set,
+    Tuple, Union)
 
 from pydantic import (
     BaseModel, ConfigDict, Field, create_model, field_validator, model_validator)
@@ -256,8 +256,7 @@ class Measurements(_Strict):
 
     @model_validator(mode="after")
     def _once(self) -> "Measurements":
-        if len({m.column.removeprefix("case:") for m in self.columns}
-               ) < len(self.columns):
+        if len({m.column for m in self.columns}) < len(self.columns):
             raise ValueError("a column is there twice")
         return self
 
@@ -574,6 +573,13 @@ def protect(config: Mapping[str, Any], log: Any) -> Dict[str, Any]:
     return out
 
 
+def measured_column(name: str, columns: Any) -> Optional[str]:
+    """The one column that ``name`` stands for: that very column, or the
+    attribute of the case when no column has the name as it is. ``reading`` and
+    ``case:reading`` can both be there, and are two things."""
+    return next((c for c in (name, f"case:{name}") if c in columns), None)
+
+
 def problems(config: Mapping[str, Any], log: Any) -> List[str]:
     """What in ``config`` this log cannot take."""
     from ..project.filters import apply_rename
@@ -629,11 +635,13 @@ def problems(config: Mapping[str, Any], log: Any) -> List[str]:
     names = attribute_names(config["resource_attribute"] or "")
     from ..algo.cost import detect_cost_columns
     from ..util.approved_names import STANDARD
+    seen: Set[str] = set()
     for m in (config.get("measurements") or {}).get("columns") or ():
-        name = m["column"]
-        if name not in columns:
-            name = f"case:{name.removeprefix('case:')}"
-        if name not in columns:
+        name = measured_column(m["column"], columns)
+        if name in seen:
+            out.append(f"measurements: {m['column']!r} is there twice.")
+        seen.add(name or "")
+        if name is None:
             out.append(f"measurements: the log has no column "
                        f"{m['column']!r}.")
         elif name in STANDARD or name in names:

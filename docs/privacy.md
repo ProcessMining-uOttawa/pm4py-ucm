@@ -23,11 +23,14 @@ In short, for whoever has to decide whether a file can be given to someone:
 | Roles, services, sites and other text | Kept, unless you choose otherwise | Replaced, or left out |
 | **Names of activities** (*Review by Dr. X*) | **Kept.** The Save window lists them for you to read | Replaced by a number, unless you approved them |
 | **Names of columns** | **Kept.** Listed too | Replaced by a number, unless you approved them |
-| Numbers (age, dose, result) | Kept, unless you choose otherwise | Put in ranges |
+| Numbers (age, dose, result) | Kept, unless you choose otherwise | Put in ranges. A number that stands for a member of the staff is replaced like a name |
+| Costs | Kept, unless you choose otherwise | **Kept exactly** |
+| Yes or no (*urgent: True*) | Kept, unless you choose otherwise | **Kept** |
+| The state of an event (`lifecycle:transition`) | The words of the standard are kept (*start*, *complete*). Any other text is replaced | The same |
 | Dates and times of the events | Kept, unless you ask to shift them | **Kept** |
 | The path of each case, and how long it took | **Kept** | **Kept** |
 
-**What can still point to someone.** The last two rows. If one patient had
+**What can still point to someone.** The last two rows above all. If one patient had
 surgery twice in a week, whoever knows that finds the case, and then sees all
 the rest of it: when it began, where it went, how long it waited. The same goes
 for the only case of a small service, for a very long stay, and for two answers
@@ -38,7 +41,8 @@ not mean that nobody can be recognised.
 ### The names of activities and columns (#382)
 
 **In the web app.** While the privacy step is on, *Save…* lists the names of
-the activities and columns that the shared files hold. Those that share a word
+the activities and columns that the shared files can hold (those of the whole
+log: a filtered file can hold fewer). Those that share a word
 with the name of a performer come first, then the activities of fewer than five
 cases. These are reasons to look, not proofs, and a name without either can
 still name someone. *Rename activities…* changes them. The bundle and the
@@ -60,7 +64,13 @@ anything, so they are in a file that is given when the server starts:
 Keep that file to yourself: it is the only place that links old and new names.
 No tool of the server opens it, and no exported file repeats it. Two activities
 can only get the same new name if both rows have `yes` in the column `merge`,
-because merging them changes the model.
+because merging them changes the model. An activity that already has that name
+is not merged with them unless it has such a row too: a protected server gives
+it a number, and any other refuses to open the log. A new name cannot be the old
+name of another row that changes.
+
+The numbers belong to one log and one names file. In next month's log,
+*Activity 3* can be another activity: do not compare two logs by these numbers.
 
 ## In the app
 

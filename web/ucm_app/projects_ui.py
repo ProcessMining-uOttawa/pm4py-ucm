@@ -869,7 +869,7 @@ def _names_review(raw, log_hash, also) -> None:
     first = sum(bool(r["look_at"]) for r in rows)
     st.caption(
         ":material/label: The privacy step changes no name of an activity "
-        "or a column, and these are in every file. Read them before you "
+        "or a column, and the files can hold these. Read them before you "
         "share one"
         + (f": {first} to look at first." if first else ".")
         + (" The bundle and the filtered log hold the new names only. "
@@ -885,9 +885,11 @@ def _names_review(raw, log_hash, also) -> None:
                 "Why look at it": r["look_at"].capitalize()}
                 for r in rows]),
             hide_index=True, height=min(36 * (len(rows) + 1) + 3, 300),
-            placeholder="", alt="Names that the shared files hold, those to look at first")
-        st.caption("A name without a reason can still name someone: only "
-                   "you can tell. Rename an activity here. For a column, "
+            placeholder="",
+            alt="Names that the shared files can hold, those to look at first")
+        st.caption("These are the names of the whole log: a file without "
+                   "some columns or activities holds fewer. A name without "
+                   "a reason can still name someone: only you can tell. Rename an activity here. For a column, "
                    "rename it in the file you started from.")
         if st.button("Rename activities…", key="save_rename",
                      icon=":material/edit:"):

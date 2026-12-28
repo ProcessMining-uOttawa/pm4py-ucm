@@ -172,7 +172,8 @@ only gives counts** (values, missing ones, distinct ones), because neither the
 name nor the values of a column tell a measurement from a badge number. That
 holds for the attributes of the cases too, codes of 0 and 1 included. The user
 says which columns are measurements, with the setting `measurements`: the
-column, its unit, and whether each case or each event counts once. The answer
+column, its unit, and whether each case or each event counts once. It is that
+very column: `reading` is not `case:reading` when the log has both. The answer
 then gives three percentiles to two digits, for 20 cases or more, and how many
 values were not numbers. When cases count, each gives the median of its own
 values, so that one patient measured a thousand times does not decide. A cost is
@@ -1035,13 +1036,15 @@ relax them.
   - With `--protected`, a name that `--names` does not approve becomes a
     number: *Activity 1* is the most frequent of them, *Column 1* the first
     column (*Cost column 1* if its name says cost). The same log and file always
-    give the same numbers. Without `--protected`, the file gives new names, and
+    give the same numbers, and another log can give others: they are no
+    identifiers. Without `--protected`, the file gives new names, and
     those it does not list stay.
   - The names of the standard (`org:role`) and the usual ones of the columns
     that make a log (`case`, `timestamp`) need no approval.
   - A row approved twice, two names that look alike (capitals, accents written
-    in two ways, spaces) or a merge without `yes` on each row stop the server or
-    the opening. The error gives the rows of the file and quotes nothing.
+    in two ways, spaces), a merge without `yes` on each row, or a new name that
+    is the old name of another row that changes, stop the server or the opening.
+    An activity without a row never joins a merge. The error gives the rows of the file and quotes nothing.
   - The assistant is told how many names were replaced, merged or not found, and
     never which.
   - The log is called `log-` and six characters of its fingerprint, and folders
@@ -1058,6 +1061,9 @@ relax them.
     `names.csv`.
   - In a redrawn model, the activities that the log does not have are
     *New activity 1* and so on. Its conditions and scenario names are not shown.
+- **States of events.** A `lifecycle:transition` that is not of the XES standard
+  is a text that someone typed: the privacy step always replaces it, here and in
+  the web app.
 - **What this does not cover.** The dates and times of events, the paths of the
   cases, and small groups: see [`privacy.md`](privacy.md). Nor what the user
   types in the chat, which the assistant already has. A project saved without

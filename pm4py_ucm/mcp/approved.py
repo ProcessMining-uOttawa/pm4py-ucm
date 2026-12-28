@@ -19,6 +19,24 @@ from ..util.approved_names import STANDARD, ShownNames
 _FIGURES = re.compile(r"[0-9TZ:/.,+\-– ]*")
 #: Handles of this server.
 _HANDLE = re.compile(r"[a-z]{1,4}-[0-9a-f]{4,16}")
+#: What a cost model and a calendar hold.
+_TABLE_KEYS = frozenset({
+    "rows", "source", "hours", "currency", "working_hours", "priced_in_log",
+    "role_column", "resource_column", "week", "holidays", "timezone",
+    "shifts", "assign", "process_holidays",
+    "days", "start", "end"})        # the first form of working hours
+#: Codes and signs of currencies: any other three letters can be initials.
+_MONEY = frozenset(
+    "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB "
+    "BRL BSD BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK "
+    "DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD GNF GTQ GYD HKD HNL "
+    "HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD "
+    "KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR "
+    "MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG "
+    "QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC "
+    "SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VED VES "
+    "VND VUV WST XAF XCD XOF XPF YER ZAR ZMW ZWG "
+    "US$ CA$ C$ A$ AU$ NZ$ HK$ R$ S$ $US $CA kr zł Kč Ft".split())
 #: Fixed words that a project stores: they come from this package.
 _WORDS = frozenset({
     "", "all", "any", "auto", "off", "none", "first", "last", "merge", "events",
@@ -31,12 +49,14 @@ _WORDS = frozenset({
 
 
 def _package_words() -> FrozenSet[str]:
+    from ..algo.cost_model import SOURCES
     from ..algo.performance import EDGE_METRICS, NODE_METRICS
+    from ..project.costing import HOURS
     from ..util.privacy import ATTRIBUTE_ACTIONS
     from ..util.timing import TIME_MODES
     from .settings import _known_words
     words = {*_WORDS, *ATTRIBUTE_ACTIONS, *NODE_METRICS, *EDGE_METRICS,
-             *TIME_MODES, *_known_words()}
+             *TIME_MODES, *SOURCES, *HOURS, *_known_words()}
     for s in REGISTRY:
         words.update(a for a in getattr(s.type, "__args__", ())
                      if isinstance(a, str))
@@ -54,13 +74,16 @@ class Vocabulary:
             c.removeprefix("case:") for c in STANDARD}
         self.columns = columns | {f"case:{c}" for c in columns} | STANDARD
         # Old to new, for a project whose settings were typed on the log as
-        # it was. A name that is also a new one stays.
-        self._activity = {a: b for a, b in shown.activities.items()
-                          if a not in self.activities}
-        self._column = {}
+        # it was. An old name that is also the new name of another one can mean
+        # either: it has no translation, and the setting is left out.
+        self._activity: Dict[str, Optional[str]] = {
+            a: b if a == b or a not in self.activities else None
+            for a, b in shown.activities.items()}
+        self._column: Dict[str, Optional[str]] = {}
         for a, b in shown.columns.items():
-            if a not in self.columns:
-                self._column.update({a: b, f"case:{a}": f"case:{b}"})
+            new = b if a == b or a not in self.columns else None
+            self._column.update({
+                a: new, f"case:{a}": new and f"case:{new}"})
         self._words = _package_words()
         stems = "|".join(re.escape(s) for s in sorted(
             {"Case", "Resource", "Role", "Shift", "Rule", "Proposal",
@@ -76,16 +99,16 @@ class Vocabulary:
 
     def activity(self, name: Any, translate: bool) -> Optional[str]:
         """The approved name of an activity, or None."""
-        name = str(name)
+        got: Optional[str] = str(name)
         if translate:
-            name = self._activity.get(name, name)
-        return name if name in self.activities else None
+            got = self._activity.get(str(name), got)
+        return got if got in self.activities else None
 
     def column(self, name: Any, translate: bool) -> Optional[str]:
-        name = str(name)
+        got: Optional[str] = str(name)
         if translate:
-            name = self._column.get(name, name)
-        return name if name in self.columns else None
+            got = self._column.get(str(name), got)
+        return got if got in self.columns else None
 
     def quoted(self, message: str) -> str:
         """An error without the texts it quotes, unless they are approved."""
@@ -227,8 +250,20 @@ def approved_settings(config: Mapping[str, Any], shown: ShownNames, *,
         return out
 
     def tables(value: Mapping[str, Any], what: str) -> Dict[str, Any]:
-        """The columns and activities of rates, shifts and permissions."""
+        """The columns and activities of rates, shifts and permissions, and
+        their other texts: a unit of money, or a word of this package."""
         out = dict(value)
+        for key, v in value.items():
+            if key in ("role_column", "resource_column", "timezone"):
+                continue
+            try:
+                if key not in _TABLE_KEYS:
+                    raise _Refused
+                if isinstance(v, str):
+                    out[key] = currency(v) if key == "currency" else plain(v)
+            except _Refused:
+                lost.append(f"{what}.{key}" if key in _TABLE_KEYS else what)
+                del out[key]
         for key in ("role_column", "resource_column"):
             if out.get(key):
                 try:
@@ -251,9 +286,12 @@ def approved_settings(config: Mapping[str, Any], shown: ShownNames, *,
         return out
 
     def permissions(value: Any) -> Any:
+        def row(r: Any) -> List[Any]:
+            if r[1] not in ("role", "resource"):
+                raise _Refused
+            return [activity(r[0]), *list(r)[1:]]
         out = dict(value)
-        out["rows"] = rows(out.get("rows"), lambda r: [
-            activity(r[0]), *list(r)[1:]], "permissions")
+        out["rows"] = rows(out.get("rows"), row, "permissions")
         if out.get("checked"):
             out["checked"] = rows(out["checked"], activity, "permissions")
         return out
@@ -273,7 +311,7 @@ def approved_settings(config: Mapping[str, Any], shown: ShownNames, *,
         return ", ".join(column(c) for c in attribute_names(value))
 
     def currency(value: str) -> str:
-        if not re.fullmatch(r"[A-Z]{3}|[^\w\s]{1,2}|", value):
+        if value not in _MONEY and not re.fullmatch(r"[^\w\s]{0,2}", value):
             raise _Refused
         return value
 

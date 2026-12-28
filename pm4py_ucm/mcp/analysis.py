@@ -154,9 +154,11 @@ def _holds_numbers(values: Any) -> bool:
                               errors="coerce").notna().all())
 
 
-def _measured(config: Mapping[str, Any]) -> Dict[str, Any]:
-    """What the user says of the columns that are measurements."""
-    return {m["column"].removeprefix("case:"): m for m in (
+def _measured(config: Mapping[str, Any], columns: Any) -> Dict[str, Any]:
+    """What the user says of the columns that are measurements, by the very
+    name of each in the log."""
+    from .settings import measured_column
+    return {str(measured_column(m["column"], columns)): m for m in (
         config.get("measurements") or {}).get("columns") or ()}
 
 
@@ -195,8 +197,7 @@ def _other_columns(log: Any, known: Any, performers: Set[str], masked: bool,
     unsaid: Dict[str, Any] = {}
     for col in log.columns:
         plain = str(col)
-        if (plain in _STANDARD or plain.startswith("@@") or plain in known
-                or plain.removeprefix("case:") in known):
+        if plain in _STANDARD or plain.startswith("@@") or plain in known:
             continue
         held = log[col].notna() & (log[col].astype(str).str.strip() != "")
         values = log.loc[held, col]
@@ -208,8 +209,7 @@ def _other_columns(log: Any, known: Any, performers: Set[str], masked: bool,
             continue
         text = values.astype(str)
         per_case = text.groupby(case[held]).nunique()
-        said = None if masked or plain in performers else measured.get(
-            plain.removeprefix("case:"))
+        said = None if masked or plain in performers else measured.get(plain)
         where = act[held].value_counts()
         rows.append(A.OtherColumn(
             column=clip(plain), changes_within_cases=bool(
@@ -312,7 +312,7 @@ def describe(project: Project, config: Mapping[str, Any], clip: Any
         specs, raw = detect_case_attributes(log, single_values=True)
         at_first, _ = detect_case_attributes(log, late_values=False)
     masked = bool(privacy_of(config["filter_spec"]))
-    measured = _measured(config)
+    measured = _measured(config, set(map(str, log.columns)))
     attributes = []
     for s in list(specs.values()):
         if s.source_name.startswith("@@") or raw is None:
@@ -321,8 +321,7 @@ def describe(project: Project, config: Mapping[str, Any], clip: Any
         values = one_spelling(raw[s.source_name], s.type).dropna()
         counts = values.astype(str).value_counts()
         numbers = _holds_numbers(written)
-        said = None if masked else measured.get(
-            s.source_name.removeprefix("case:"))
+        said = None if masked else measured.get(s.source_name)
         attributes.append(A.AttributeRow(
             attribute=clip(s.source_name), kind=str(s.type),
             distinct_values=int(values.nunique()),
@@ -365,8 +364,7 @@ def describe(project: Project, config: Mapping[str, Any], clip: Any
         activities_not_shown=max(0, len(ranked) - MAX_ACTIVITIES),
         attributes=attributes[:MAX_ATTRIBUTES],
         other_columns=_other_columns(
-            log, {s.source_name.removeprefix("case:")
-                  for s in at_first.values()},
+            log, {s.source_name for s in at_first.values()},
             set(attribute_names(config["resource_attribute"] or "")),
             masked, measured, clip)[:MAX_ATTRIBUTES],
         quality_notes=[clip(n.message, 400) for n in notes]

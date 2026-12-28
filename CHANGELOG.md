@@ -38,6 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     columns that the files hold, those to look at first at the top. The
     pseudonymised bundle has the new names of renamed activities only: until
     now, its settings gave the old ones beside them.
+- **The privacy step replaces a typed `lifecycle:transition`.** Only the
+  transitions of the XES standard are kept. Another text there, such as *Checked
+  by Dr. X*, was left in the shared log.
 - **Sharing a pseudonymised project respects a hidden price.** A log that came
   with the prices of a cost model (`cost:model`) can be shared again without
   them: neither the prices nor the cost model are then in the bundle, and the

@@ -244,3 +244,26 @@ def test_a_shared_bundle_does_not_link_old_and_new_names():
     after = apply_log_filters(read, as_hashable(new.config["filter_spec"]))
     assert list(before["concept:name"]) == list(after["concept:name"])
     assert len(after) and "Out" not in set(after["concept:name"])
+
+
+def test_a_typed_transition_is_not_kept():
+    """Only the transitions of the XES standard are: any other is a text that
+    someone typed (#382)."""
+    import pandas as pd
+
+    from pm4py_ucm.util.privacy import export_check, pseudonymise
+    said = ["complete", "START", "Checked by Dr SECRET", None, "",
+            "Checked by Dr SECRET", "SECRET 2"]
+    log = pd.DataFrame({
+        "case:concept:name": [str(i) for i in range(7)], "concept:name": "A",
+        "time:timestamp": pd.date_range("2024-01-01", periods=7, tz="UTC"),
+        "lifecycle:transition": said})
+    for index in (range(7), [0] * 7):      # also when rows share a label
+        out, mapping = pseudonymise(log.set_axis(index), resources=False)
+        assert list(out["lifecycle:transition"].fillna("-")) == [
+            "complete", "START", "lifecycle:transition 1", "-", "",
+            "lifecycle:transition 1", "lifecycle:transition 2"]
+    assert set(mapping[mapping.column == "lifecycle:transition"].original
+               ) == {"Checked by Dr SECRET", "SECRET 2"}
+    table = export_check(out, {"cases": True}).columns
+    assert "standard ones kept" in set(table["treatment"])

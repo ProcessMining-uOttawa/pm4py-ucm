@@ -231,6 +231,38 @@ def test_a_number_is_only_counted_until_the_user_says_what_it_is(
     assert all(c["median"] is None for c in said["other_columns"])
 
 
+def test_a_measurement_is_one_column_and_not_its_namesake():
+    """``reading`` of the events and ``case:reading`` are two columns."""
+    from types import SimpleNamespace
+
+    from pm4py_ucm.mcp import analysis
+    from pm4py_ucm.mcp import settings as S
+    log = pd.DataFrame([{
+        "case:concept:name": str(c), "concept:name": a,
+        "time:timestamp": T0 + pd.Timedelta(hours=c * 9 + i),
+        "case:reading": 900 + c, "reading": 5 + i}
+        for c in range(20) for i, a in enumerate("AB")])
+
+    def units(*columns, log=log):
+        config = {**S.start_config(), "measurements": {"columns": [
+            {"column": c, "unit": "mg", "counts_once_per": "event"}
+            for c in columns]}}
+        wrong = [p for p in S.problems(config, log) if "measurements" in p]
+        said = analysis.describe(SimpleNamespace(
+            id="p-12345678", revision=1, log=log), config,
+            lambda v, *_: str(v))
+        return wrong, {**{a.attribute: a.median for a in said.attributes},
+                       **{c.column: c.median for c in said.other_columns}}
+    assert units("reading") == ([], {"case:reading": None, "reading": 5.5})
+    assert units("case:reading") == ([], {
+        "case:reading": 910.0, "reading": None})
+    assert units("reading", "case:reading")[0] == []
+    # A short form, where only one column can be meant.
+    alone = log.drop(columns="reading")
+    assert units("reading", log=alone) == ([], {"case:reading": 910.0})
+    assert "twice" in units("reading", "case:reading", log=alone)[0][0]
+
+
 def test_the_same_rule_for_the_attributes_of_a_case(tmp_path):
     """Those of two values are read as booleans, and 0 and 1 are a code."""
     rows = [{**r, "code": int(r["case"][1:]) % 2, "ward": 4 + c % 3,
