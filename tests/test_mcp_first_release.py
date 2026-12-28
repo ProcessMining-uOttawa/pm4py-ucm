@@ -117,7 +117,7 @@ def test_the_largest_wait_is_named_and_no_cause_invented(claims):
             if r["verdict"] == "supported"} == {}
     assert "none of the usual reasons" in why["to_ask"][0]
     assert not why["includes_the_next_steps_work"]
-    assert "SECRET" not in json.dumps([log, scn, plain, found, one, why])
+    assert "SECRETCASE" not in json.dumps([log, scn, plain, found, one, why])
 
 
 def test_a_measure_the_log_lacks_is_named_with_what_it_needs(workdir):
@@ -537,10 +537,10 @@ def test_a_cancelled_job_changes_nothing(claims, monkeypatch):
     writing, write = threading.Event(), threading.Event()
     real = exports.manifest
 
-    def slow(*args):
+    def slow(*args, **kwargs):
         writing.set()
         assert write.wait(30)
-        return real(*args)
+        return real(*args, **kwargs)
 
     async def steps(call, _client):
         p = ok(await call("open_log", path="claims.csv"))["project"]
@@ -628,20 +628,16 @@ def _unzipped(path):
                        for n in zf.namelist())
 
 
-def test_performers_are_numbered_unless_the_user_shows_them(claims):
-    hidden = session(claims, _everything)
-    shown = session(claims, _everything, policy={"show_performers": True})
-    for answers, texts, out, bundle in (hidden, shown):
-        said = json.dumps(answers) + "".join(texts)
-        assert "SECRETCASE" not in said
-        for f in out["files"]:
-            assert "SECRETCASE" not in Path(f).read_text("utf-8")
-        assert "whole log" in bundle["note"]
-        assert "SECRETCASE" in _unzipped(bundle["files"][0]), "as asked"
-    said = json.dumps(hidden[0])
-    assert "SECRETNAME" not in said and "Resource 1" in said
-    assert "--show-performers" in hidden[1][0]
-    assert "SECRETNAME" in json.dumps(shown[0])
+def test_performers_have_their_names_and_cases_no_id(claims):
+    answers, texts, out, bundle = session(claims, _everything)
+    said = json.dumps(answers) + "".join(texts)
+    assert "SECRETCASE" not in said and "SECRETNAME" in said
+    assert "Resource 1" not in said
+    for f in out["files"]:
+        assert "SECRETCASE" not in Path(f).read_text("utf-8")
+    assert "real names" in out["note"]
+    assert "whole log" in bundle["note"] and "names" in bundle["note"]
+    assert "SECRETCASE" in _unzipped(bundle["files"][0]), "as asked"
 
 
 def test_a_protected_server_answers_and_writes_pseudonyms_only(claims):
@@ -682,10 +678,19 @@ def test_the_options_reach_the_policy(monkeypatch, tmp_path):
     monkeypatch.setattr(server, "build_server",
                         lambda policy: got.append(policy) or App())
     assert cli.main(["--workdir", str(tmp_path)]) == 0
+    # An option of before, which a configuration may still have.
     assert cli.main(["--workdir", str(tmp_path), "--protected",
                      "--show-performers"]) == 0
-    assert [(p.protected, p.show_performers) for p in got] == [
-        (False, False), (True, True)]
+    other = tmp_path / "out"
+    other.mkdir()
+    assert cli.main(["--workdir", str(tmp_path), "--allow", "export",
+                     "--write-to", str(other)]) == 0
+    assert [(p.protected, p.allow, p.output) for p in got] == [
+        (False, "analyse", tmp_path.resolve()),
+        (True, "analyse", tmp_path.resolve()),
+        (False, "export", other.resolve())]
+    with pytest.raises(SystemExit):
+        cli.main(["--workdir", str(tmp_path), "--allow", "everything"])
 
 
 # ---- Nothing drifts unseen --------------------------------------------------
@@ -727,7 +732,7 @@ def test_the_tools_are_those_recorded(workdir):
     from pm4py_ucm.mcp.policy import Policy
     from pm4py_ucm.mcp.server import build_server
     # The answers as the server makes them: the list leaves their forms out.
-    app = build_server(Policy.create(workdir))
+    app = build_server(Policy.create(workdir, allow="export-log"))
     answers = {t.name: t.output_schema for t in app._tool_manager.list_tools()}
 
     async def steps(_call, client):

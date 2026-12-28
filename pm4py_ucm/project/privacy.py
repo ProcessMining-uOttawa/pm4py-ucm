@@ -22,7 +22,7 @@ from .io import dumps
 from .schema import LogRef, ProjectDoc
 
 __all__ = ["pseudonymised_bundle", "pseudonymised_log_name",
-           "strip_privacy", "privacy_of"]
+           "strip_privacy", "privacy_of", "unsigned", "without_people"]
 
 _STD = ("case:concept:name", "concept:name", "time:timestamp")
 
@@ -233,6 +233,32 @@ def _limit_people(cfg, mapping, privacy):
     return sum(dropped)
 
 
+def without_people(config) -> "tuple[Dict[str, Any], int]":
+    """``config`` without the rates, shifts and permissions of the people
+    that its privacy step hides, nor who confirmed what, and how many rows
+    that is. For the settings alone, where no pseudonym can stand for them:
+    they are typed against the original log."""
+    cfg = copy.deepcopy(dict(config or {}))
+    privacy = privacy_of(cfg.get("filter_spec"))
+    gone = _limit_people(cfg, None, privacy) if privacy else 0
+    cfg.pop("_permissions_left_out", None)
+    unsigned(cfg)
+    return cfg, gone
+
+
+def unsigned(cfg: Dict[str, Any]) -> None:
+    """Take out the free text that says who confirmed or decided."""
+    if (cfg.get("dependencies") or {}).get("confirmed_by"):
+        # Free text, which can name someone. That it was confirmed stays.
+        cfg["dependencies"] = {**cfg["dependencies"],
+                               "confirmed_by": "someone not named here"}
+    if (cfg.get("route_rules") or {}).get("rules"):
+        cfg["route_rules"] = {"rules": [
+            {**r, "reason": "", "decided_by": "someone not named here"
+             if r.get("decided_by") else ""}
+            for r in cfg["route_rules"]["rules"]]}
+
+
 def left_out(doc: ProjectDoc, mapping) -> Dict[str, Any]:
     """What a protected bundle of ``doc`` does not carry, for the sender
     to be told before the download: the number of ``dashboards``, and the
@@ -311,15 +337,7 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
     if cfg.get("cost_model"):
         cfg["cost_model"] = _translate_cost_model(
             cfg["cost_model"], mapping)
-    if (cfg.get("dependencies") or {}).get("confirmed_by"):
-        # Free text, which can name someone. That it was confirmed stays.
-        cfg["dependencies"] = {**cfg["dependencies"],
-                               "confirmed_by": "someone not named here"}
-    if (cfg.get("route_rules") or {}).get("rules"):
-        cfg["route_rules"] = {"rules": [
-            {**r, "reason": "", "decided_by": "someone not named here"
-             if r.get("decided_by") else ""}
-            for r in cfg["route_rules"]["rules"]]}
+    unsigned(cfg)
     if cfg.get("permissions"):
         # Permissions name real roles and people too (#349).
         from pm4py_ucm.util.privacy import translate_permissions

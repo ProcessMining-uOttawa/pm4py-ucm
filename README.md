@@ -1359,8 +1359,14 @@ change.
 
 ```bash
 python -m pip install ".[mcp]"      # from a checkout: in no release yet
-pm4py-ucm-mcp --workdir C:/Users/me/process-mining
+pm4py-ucm-mcp --workdir C:/Users/me/process-mining --allow export
 ```
+
+It writes no file unless you allow it. Without `--allow`, it answers and shows
+pictures in the chat, where the assistant can display them. With
+`--allow export` it also writes the files you ask for, and with
+`--allow export-log` a file that contains the log. The assistant cannot change
+this, and no file is ever replaced.
 
 You can then ask, in plain words:
 
@@ -1372,14 +1378,15 @@ You can then ask, in plain words:
 - *Save this as a project for the web app, with a Python script.*
 
 It opens XES, CSV, Excel and Parquet logs and the projects of the web app, and
-writes `.jucm`, BPMN 2.0, SVG, PNG, Python and notebooks. It says what the log
+can write `.jucm`, BPMN 2.0, SVG, PNG, Python and notebooks. It says what the log
 supports and what it cannot tell; it recommends nothing by itself.
 
 The log stays on your machine, but what the tools answer goes to your
-assistant's model provider. Case IDs are left out, and so are the names of
-performers unless you start it with `--show-performers`; file names, activity
-labels, roles and attribute values are not. With `--protected`, performers,
-roles and attribute values become pseudonyms. The configuration, the tools and
+assistant's model provider. Case IDs are left out. **The names of performers
+are not**, nor are roles, attribute values, activity labels and file names.
+With `--protected`, performers, roles and attribute values become pseudonyms,
+in the chat and in files. An assistant that can read your files by other means
+is beyond its control. The configuration, the tools and
 the limits are in [`docs/mcp_server.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/mcp_server.md).
 
 ## Module layout

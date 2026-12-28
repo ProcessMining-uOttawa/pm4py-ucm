@@ -491,10 +491,14 @@ def protect(config: Mapping[str, Any], log: Any) -> Dict[str, Any]:
     that (a shift of the dates) is kept."""
     import pandas as pd
 
+    from ..util.names import attribute_names
     from ..util.privacy import core_columns
     spec = as_dict(config["filter_spec"])
     asked = as_dict(spec.get("pseudonymise"))
-    costs = set(config["cost_columns"] or ())
+    # A column that names performers is masked, even if it is called a cost.
+    costs = set(config["cost_columns"] or ()) - {
+        *attribute_names(config["resource_attribute"] or ""),
+        (config["cost_model"] or {}).get("resource_column")}
     actions: Dict[str, str] = {}
     for c in log.columns:
         if c in core_columns(log) or c in costs:

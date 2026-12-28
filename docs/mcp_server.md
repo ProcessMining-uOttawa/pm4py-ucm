@@ -37,7 +37,7 @@ not have it. From a checkout of the repository, with Python 3.11 or later, in an
 
 ```bash
 python -m pip install ".[mcp]"
-pm4py-ucm-mcp --workdir C:/Users/me/process-mining
+pm4py-ucm-mcp --workdir C:/Users/me/process-mining --allow export
 ```
 
 The assistant starts the command itself, so give the full path of the one in
@@ -49,11 +49,16 @@ elsewhere). In a client that reads an `mcpServers` list:
   "mcpServers": {
     "pm4py-ucm": {
       "command": "C:/path/to/environment/Scripts/pm4py-ucm-mcp.exe",
-      "args": ["--workdir", "C:/Users/me/process-mining"]
+      "args": ["--workdir", "C:/Users/me/process-mining",
+               "--allow", "export"]
     }
   }
 }
 ```
+
+**Without `--allow`, the server writes no file.** It answers, and shows
+pictures in clients that can display them. Leave the option out if that is all
+you need.
 
 Put a log in that folder, or name its folder with `--read`, then ask for
 example:
@@ -82,7 +87,7 @@ example:
 | `synthesize_scenarios`, `list_scenarios` | The scenarios, their cases and durations, and the cases in none; then all of them, by cases or by median duration, in pages, with their routes if asked |
 | `compare_scenarios` | For two scenarios: cases, medians, cost per case, B minus A, the activities only one performs or repeats more, and the repetitions observed in the log |
 | `scenario_coverage` | The share of the cases and of the model's elements that chosen scenarios cover, and the activities they never reach |
-| `show_picture` | Shows the model or a comparison in the chat, drawn by PM4Py-UCM (clients with MCP Apps), and writes it as an SVG file |
+| `show_picture` | Shows the model or a comparison in the chat, drawn by PM4Py-UCM (clients with MCP Apps), and writes it as an SVG file if files are allowed |
 | `find_hotspots` | Where waiting, work, cost, repetitions, volume and hand-over delays concentrate, one ranking for each. With a target, also where late cases pass the deadline |
 | `explain_waiting` | For one wait: which usual reasons the log supports, which it does not, and what is left to ask |
 | `compare_cohorts` | Two groups of cases (a scenario, an attribute's value, the cases that perform or repeat an activity, those started in a period), overall and within each value of another attribute |
@@ -104,18 +109,19 @@ count them.
 | Option of the command | Effect |
 |---|---|
 | `--read FOLDER` | One more folder to read from |
-| `--show-performers` | The names of individual performers may appear in answers. Without it they read *Resource 1*, *Resource 2* |
+| `--allow LEVEL` | What may be written. `analyse` (the default): nothing. `export`: the files you ask for. `export-log`: also a file that contains the log |
+| `--write-to FOLDER` | Write there, and not in the working folder. Nothing is read from it unless `--read` names it too |
 | `--protected` | Case IDs, performers, roles and the values of case attributes become pseudonyms as soon as a log is opened, in answers and in files. No tool can switch it off |
 | `--max-log-mb N` | The largest log accepted, once decompressed |
 
 **Local does not mean private.** The log is read and computed on this
 machine, but what the tools answer goes to the assistant's model provider. An
 exported file can reach it too, if the assistant may read files. The server
-leaves out case IDs, and the names of individual performers unless you allow
-them. It does **not** promise that nobody can be identified: the log's file
-name, the path of an exported folder, activity labels, roles and the values of
-case attributes are kept as they are, and any of them can name someone (§11).
-Rename the file, or pseudonymise the log first, if that matters.
+leaves out case IDs, and nothing else: **the names of performers**, roles, the
+values of case attributes, activity labels, the log's file name and the path of
+an exported folder are kept as they are, and any of them can name someone
+(§11). If that matters, start it with `--protected`, which replaces the first
+three by pseudonyms, and rename the file.
 
 ### What it costs, and what it shows
 
@@ -171,12 +177,9 @@ log, start the server with `--protected`.
 they contain. Before an SVG is written or sent, `exports.checked_svg` refuses
 one with a program, a link to elsewhere, an instruction before the drawing, a
 style of its own, or an element the renderers do not use, and the page in the
-chat checks again. The picture of `show_picture` numbers the performers as the
-answers do (§11), unless the server shows them, also where a model is split by
-them. A number is one person, whichever of the performer columns names them.
-A person named in another column is not found: that takes `--protected`. One
-named in an activity shows even then: rename the activity first. `export_files` names the performers,
-for the user's own use. The picture in `_meta` still goes to the assistant's
+chat checks again. Pictures name the performers, as the answers and the files
+do; with `--protected`, all of them have pseudonyms. A person named in an
+activity shows even then: rename the activity first. The picture in `_meta` still goes to the assistant's
 application, which may keep it.
 
 The full schemas of the tools, with the forms of their answers, are in the
@@ -244,7 +247,8 @@ Taken by the maintainer on 2026-12-23:
 | What is an MCP session? | A PM4Py-UCM **project**: the document the web app saves and opens |
 | Is `export_python` in the first version? | Yes, in the first release; the demonstration before it (§15) does without |
 | Is a hosted (HTTP) version in scope? | No, local only |
-| Are performer names shown to the assistant? | Individual resources are hidden unless the user allows them; roles are shown |
+| Are performer names shown to the assistant? | Yes, unless the server is started with `--protected` (2026-12-27; hidden by default before) |
+| May the server write files? | Not unless the user allows it when starting it: `--allow` (2026-12-27) |
 | What comes after the demonstration? | A picture for the process owner, a way to browse the scenarios, and a trial with a few people. Then the first supported release (2026-12-24) |
 | How are models drawn and exported? | Decomposed by default, as the web app starts; pictures in BPMN by default (2026-12-24) |
 | May a shared picture name performers? | Yes, as in the web app: a log that must not name people is anonymised before it is opened (2026-12-25) |
@@ -976,10 +980,8 @@ jUCMNav*. They are shortcuts: everything also works by asking in plain words.
 
 ## 11. Privacy and safety
 
-This is what the server does today. Three things are to change before it is
-supported: the user will choose whether it may write at all
-([#381](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/381)), activity labels
-and numbers will be covered
+This is what the server does today. Two things are to change before it is
+supported: activity labels and numbers will be covered
 ([#382](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/382)), and time and memory
 will be bounded ([#380](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/380)).
 
@@ -995,23 +997,41 @@ relax them.
 
 | Option | Default | Effect |
 |---|---|---|
-| `--workdir` | required | The only folder written to, and the only one read unless `--read` adds others |
+| `--workdir` | required | The only folder read, unless `--read` adds others, and the one written to, if files are allowed |
+| `--allow` | `analyse` | What may be written: see below |
+| `--write-to` | the working folder | The only folder written to |
 | `--read` | none | More folders to read logs from |
-| `--show-performers` | off | Names of individual resources may appear in answers |
 | `--protected` | off | The privacy step of [`privacy.md`](privacy.md) applies to every log when it is opened, and cannot be switched off |
 
+`--show-performers`, from before 2026-12-27, is accepted and does nothing.
+
+| `--allow` | The server may |
+|---|---|
+| `analyse` | Read, answer, and show pictures in the chat. No file is left; private temporary ones are removed |
+| `export` | Also write the models, pictures, programs, settings and evidence that are asked for |
+| `export-log` | Also write a project with its log. The answer says that it is the whole log and not only the filtered cases |
+
+- **What the level does.** Tools that are not allowed are not listed. Calling
+  one all the same is refused before anything is computed, with the option that
+  allows it, and refused again where files are created (`mcp/policy.py`). The
+  answers of `open_log` and `get_settings` tell the level in `may_write`. A
+  client that cannot show pictures gets none in `analyse`, but how to allow
+  files.
+- **What the server does not control.** The assistant, its provider, and other
+  programs. An assistant with other tools can read and write files by itself.
+  One that says *the user agreed* proves nothing: only the command counts.
 - **Case IDs in models.** Scenario synthesis writes up to ten case IDs into
   each scenario's description, and the `.jucm` keeps them: all 24 scenarios of
   the claims sample had some (§13). The library gets an option to leave them
   out when the description is composed, and the server always uses it. The
   library's default does not change, since the IDs help an analyst who works
   alone. A script exported by the server uses the option too.
-- **Performers hidden** means that values of `org:resource`, and of any
-  performer attribute other than `org:role`, become `Resource 1`, `Resource 2`
-  in answers and in pictures placed in them. Roles are shown, since they
-  normally name a function and not a person; where a role identifies someone,
-  `--protected` can mask roles as well. Files written to disk keep the real
-  names, and the result says so.
+- **Performers** have their real names in answers, in pictures and in files, and
+  the answer about a file says so. The names therefore reach the assistant's
+  provider. With `--protected` they are pseudonyms in all of these. A project
+  made without protection can hold rates, shifts and approvals that name
+  people, and dashboards: they are left out of what a protected server writes,
+  and it refuses to write a program that needs such rates.
 - **Saving.** `save_project` writes the settings without the log. A bundle,
   which contains the log, must be asked for, and the answer says that it holds
   the whole log and not only the filtered cases. With `--protected`, a bundle
@@ -1024,8 +1044,10 @@ relax them.
   anonymisation.
 - **Files.** Paths are resolved, links and Windows junctions included, before
   being checked against the allowed folders. Files are created under new
-  names and **never overwrite** an existing one; no argument changes that. Each export gets a
-  new folder.
+  names and **never overwrite** an existing one, even one that another program
+  creates at the last moment; no argument changes that. Each export gets a new
+  folder, which the server holds open while it writes: a link or a junction
+  put in its place, or in place of the folder written to, receives nothing.
 - **Text from the log is data.** Labels are length-limited and returned in
   data fields, never mixed into instructions.
 - **Limits.** Size of an answer, size of a log once decompressed (1 GB unless
@@ -1274,14 +1296,10 @@ Open points, none of which blocks the next stage:
    decided.
 2. **Conformance (#159) and the dashboard brief (#163).** Both would make good
    tools. If they are built first, they join the list in §5.
-3. **Performers in improvement answers.** Some answers are about people, such
-   as whether one of them is slower. By default the assistant sees roles, and
-   `--show-performers` is to add names (§11). Should that default change, now
-   that anonymising is done before the log is opened (§2)?
-4. **The same option in the web app.** Should its `.jucm` export also offer to
+3. **The same option in the web app.** Should its `.jucm` export also offer to
    leave case IDs out when the privacy step is off (§11)?
 
-Settled since: a route is written as a list of activities (`check_redesign`).
+Settled since: performers are named unless the log is protected (§11). A route is written as a list of activities (`check_redesign`).
 Steps in parallel can be given in any order that the model allows.
 
 ## 16. The second review

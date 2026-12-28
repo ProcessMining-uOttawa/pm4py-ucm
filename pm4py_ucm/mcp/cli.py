@@ -13,16 +13,22 @@ import re
 import sys
 from typing import List, Optional
 
-from .policy import MAX_LOG_BYTES, Policy, PolicyError
+from .policy import (
+    ANALYSE, EXPORT, EXPORT_LOG, LEVELS, MAX_LOG_BYTES, Policy, PolicyError)
 
 NOTICE = (
     "pm4py-ucm-mcp: logs are read and computed on this machine, but what the "
     "tools answer goes to your assistant's model provider. So can any file "
-    "exported to the working folder, if your assistant is allowed to read "
-    "files. Case ids and the names of individual performers are left out of "
-    "the answers (the second unless --show-performers is given); file names, "
-    "activity labels, attributes of the cases and roles are not, and can "
-    "name someone.")
+    "that it may write, if your assistant is allowed to read files. Case ids "
+    "are left out of the answers. The names of performers, roles, attributes "
+    "of the cases, activity labels and file names are not, and can name "
+    "someone: --protected replaces the first three by pseudonyms.")
+#: What is said at the start of what may be written.
+WRITES = {
+    ANALYSE: "It writes no file: --allow export lets it write those you ask "
+             "for.",
+    EXPORT: "It may write files, but none that contains the log.",
+    EXPORT_LOG: "It may write files, and one of them can contain the log."}
 
 #: The SDK versions the server runs on, as in the ``[mcp]`` extra.
 SDK_MIN, SDK_BELOW = (2, 4), (3,)
@@ -53,8 +59,18 @@ def parser() -> argparse.ArgumentParser:
                     "tools may still change. " + NOTICE)
     p.add_argument(
         "--workdir", required=True,
-        help="the only folder written to; logs are read from it too. It must "
-             "exist.")
+        help="the folder logs are read from, and files written to if they "
+             "are allowed. It must exist.")
+    p.add_argument(
+        "--allow", choices=LEVELS, default=ANALYSE,
+        help="what may be written. analyse (the default): no file; pictures "
+             "are shown in the chat. export: also the files you ask for, such "
+             "as models, pictures, programs and settings. export-log: also a "
+             "file that contains the log. The assistant cannot change it.")
+    p.add_argument(
+        "--write-to", metavar="FOLDER",
+        help="write files here and not in the working folder. It must exist. "
+             "Nothing is read from it, unless --read names it too.")
     p.add_argument(
         "--read", action="append", default=[], metavar="FOLDER",
         help="another folder logs may be read from (repeatable)")
@@ -65,9 +81,8 @@ def parser() -> argparse.ArgumentParser:
              "%(default)s). It takes several times that in memory.")
     p.add_argument(
         "--show-performers", action="store_true",
-        help="let the answers name individual performers (org:resource). "
-             "Without it they read Resource 1, Resource 2; roles are always "
-             "shown.")
+        help="no longer needed: performers are named, unless --protected is "
+             "given.")
     p.add_argument(
         "--protected", action="store_true",
         help="replace case ids, performers, roles and the attributes of "
@@ -86,8 +101,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         policy = Policy.create(args.workdir, args.read,
                                args.max_log_mb * 1024 ** 2,
-                               show_performers=args.show_performers,
-                               protected=args.protected)
+                               protected=args.protected, allow=args.allow,
+                               write_to=args.write_to)
     except PolicyError as exc:
         print(f"pm4py-ucm-mcp: {exc}", file=sys.stderr)
         return 2
@@ -99,7 +114,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         sys.stdout.reconfigure(line_buffering=True)
     from .server import build_server
 
-    print(NOTICE, file=sys.stderr)
+    print(NOTICE, WRITES[policy.allow], file=sys.stderr)
     build_server(policy).run("stdio")
     return 0
 

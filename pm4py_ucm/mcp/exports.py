@@ -6,8 +6,7 @@ import json
 import os
 import tempfile
 from pathlib import PurePath
-from contextlib import contextmanager
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..project import compute
 from ..project.privacy import privacy_of
@@ -38,120 +37,36 @@ def _parameters(result: Result) -> Dict[str, Any]:
     return params
 
 
-def _who(result: Result, people: Any, log: Any) -> Any:
-    """``log`` with its performers named as ``people`` allows."""
-    if people is None:
-        return log
-    from ..util.names import attribute_names
-    for col in attribute_names(result.settings["resource_attribute"] or ""):
-        if col in log.columns and people.hidden(col):
-            held = log[col].dropna().unique()
-            log = log.assign(**{col: log[col].map(
-                {v: people.name(col, v) for v in held})})
-    return log
-
-
-def _part_names(result: Result, people: Any) -> Dict[str, str]:
-    """What each part of a model split by its performers is called."""
-    model, by = result.model, result.settings["split_attribute"]
-    if model.split is None or not people.hidden(by):
-        return {}
-    new: Dict[str, str] = {}
-    groups = 0
-    for cell in model.split.family.cells:
-        value = cell.values[0]
-        if value.kind == "value":
-            new[cell.label] = people.name(by, value.label)
-        elif value.kind == "range":        # performers known by a number
-            groups += 1
-            new[cell.label] = f"Performers, group {groups}"
-    return new
-
-
-@contextmanager
-def _renamed(result: Result, people: Any) -> Iterator[None]:
-    """The performers drawn on the maps, named as ``people`` allows, for the
-    time of a picture. One computation runs at a time."""
-    from ..util.names import attribute_names, name_key
-    if people is None:
-        yield
-        return
-    log, ucm = result.model.mined.log, result.model.ucm
-    new: Dict[Any, str] = {}
-    for col in attribute_names(result.settings["resource_attribute"] or ""):
-        if col in log.columns and people.hidden(col):
-            for v in log[col].dropna().unique():
-                new[str(v)] = new[name_key(v)] = people.name(col, v)
-    parts = _part_names(result, people)
-    undo: List[Any] = []
-
-    def put(thing: Any, field: str, value: str) -> None:
-        undo.append((thing, field, getattr(thing, field)))
-        setattr(thing, field, value)
-    try:
-        # A component drawn on a map has the name of its definition.
-        for x in {id(ref.cont_def): ref.cont_def for m in ucm.maps
-                  for ref in m.cont_refs if ref.cont_def is not None}.values():
-            if x.name in new:
-                put(x, "_name", new[x.name])
-        if parts:
-            # The part's map, the stub that leads to it and its guard. An
-            # activity of that name is on other elements, and stays.
-            root = next(p.maps[0] for p in result.model.split.parts
-                        if p.choice is not None)
-            for part in result.model.split.parts:
-                if part.choice is None:
-                    label = part.cells[0].label
-                    if label in parts:
-                        put(part.maps[0], "_name", parts[label])
-            for n in root.nodes:
-                if n.name in parts:
-                    put(n, "_name", parts[n.name])
-            for c in root.connections:
-                if c.condition is not None and c.condition.label in parts:
-                    put(c.condition, "expression", "")
-                    put(c.condition, "label", parts[c.condition.label])
-        yield
-    finally:
-        for thing, field, value in reversed(undo):
-            setattr(thing, field, value)
-
-
-def _figures(result: Result, names: List[str], people: Any
-             ) -> Dict[str, Any]:
+def _figures(result: Result, names: List[str]) -> Dict[str, Any]:
     """The hover text of the scenarios ``names`` and of the whole log. Kept
     with the model: the next picture has the log's already."""
     from ..algo.cost import scenario_cases
     from ..algo.scenario_figures import element_figures
     model = result.model
     groups: Dict[str, Any] = scenario_cases(model.ucm, model.clustering)
-    kept = model.figures.setdefault("named" if people is None else "masked",
-                                    {})
-    log = _who(result, people, model.mined.log)
+    kept = model.figures
     for name in [*names, ""]:
         if name not in kept:
             kept[name] = element_figures(
-                model.ucm, log, groups[name] if name else None,
+                model.ucm, model.mined.log, groups[name] if name else None,
                 tree=model.mined.tree, parameters=_parameters(result),
                 currency=result.settings["currency"] or "")
     return {name: kept[name] for name in [*names, ""]}
 
 
-def comparison_picture(result: Result, people: Any = None) -> bytes:
-    """The comparison as an SVG page, drawn from the stored runs. With
-    ``people`` (``analysis.Performers``), it names them as that allows."""
+def comparison_picture(result: Result) -> bytes:
+    """The comparison as an SVG page, drawn from the stored runs."""
     from ..algo.scenario_evidence import case_assignment
     from ..algo.scenario_picture import comparison_svg
     model, asked = result.model, result.arguments
-    with _renamed(result, people):
-        return checked_svg(comparison_svg(
-            model.ucm, model.traversals[asked["scenario_a"]],
-            model.traversals[asked["scenario_b"]], model.durations,
-            case_assignment(model.clustering),
-            max_loop_iterations=result.settings["scenario_max_loop_iterations"],
-            reference=result.id, figures=_figures(
-                result, [asked["scenario_a"], asked["scenario_b"]], people),
-        ).encode("utf-8"))
+    return checked_svg(comparison_svg(
+        model.ucm, model.traversals[asked["scenario_a"]],
+        model.traversals[asked["scenario_b"]], model.durations,
+        case_assignment(model.clustering),
+        max_loop_iterations=result.settings["scenario_max_loop_iterations"],
+        reference=result.id, figures=_figures(
+            result, [asked["scenario_a"], asked["scenario_b"]]),
+    ).encode("utf-8"))
 
 
 #: How the metrics of the default overlay are called in a legend.
@@ -212,58 +127,48 @@ def legend(result: Result) -> str:
     return ". ".join(parts) + ("." if parts else "")
 
 
-def _measured(result: Result, people: Any = None) -> Any:
+def _measured(result: Result) -> Any:
     """The model with the figures of the log on its elements, which the
-    pictures show on pointing and the BPMN file carries. Done once, and
-    again when the performers are to be named otherwise."""
+    pictures show on pointing and the BPMN file carries. Done once."""
     import pm4py_ucm
     model, shown = result.model, _overlay(result)
-    named = "named" if people is None else "masked"
-    if model.replay.get("annotated") == named:
+    if model.replay.get("annotated"):
         return model.ucm
     metrics = {"node_metrics": shown["overlay_nodes"],
                "edge_metrics": shown["overlay_edges"]}
-
-    def view(log: Any) -> Any:
-        return _who(result, people, log)
-    model.replay["annotated"] = None
     if model.split is not None:
-        model.split.annotate(**metrics, view=view)
+        model.split.annotate(**metrics)
     else:
         replay = bool(result.settings["overlay_replay"])
         pm4py_ucm.annotate_performance(
-            model.ucm, view(model.mined.log), **metrics,
+            model.ucm, model.mined.log, **metrics,
             traversal=analysis.replayed(model) if replay else None,
             tree=model.mined.tree if replay else None,
             parameters=_parameters(result))
-    model.replay["annotated"] = named
+    model.replay["annotated"] = True
     return model.ucm
 
 
-def model_picture(result: Result, suffix: str, people: Any = None) -> bytes:
-    """The model as the web app draws it, with its overlay and heat-map.
-    With ``people`` (``analysis.Performers``), it names them as that
-    allows."""
+def model_picture(result: Result, suffix: str) -> bytes:
+    """The model as the web app draws it, with its overlay and heat-map."""
     import pm4py_ucm
 
     from ..visualization.ucm.svg import model_to_svg
     from ..visualization.ucm.variants.classic import heat_flag
     style, shown = result.settings["notation"], _overlay(result)
     palette = result.settings["overlay_heat_palette"]
-    with _renamed(result, people):
-        ucm = _measured(result, people)
+    ucm = _measured(result)
     hot = shown["overlay_heatmap"]
     first = {k: shown[f"overlay_{k}s"][0]
              if hot and shown[f"overlay_{k}s"] else None
              for k in ("node", "edge")}
     whole = shown["overlay_heatmap_scope"] in ("global", "family")
     if suffix == ".svg":
-        with _renamed(result, people):
-            svg = model_to_svg(
-                ucm, style, heatmap=hot, node_metric=first["node"],
-                edge_metric=first["edge"], heatmap_global=whole,
-                currency=result.settings["currency"] or "",
-                heat_palette=palette)
+        svg = model_to_svg(
+            ucm, style, heatmap=hot, node_metric=first["node"],
+            edge_metric=first["edge"], heatmap_global=whole,
+            currency=result.settings["currency"] or "",
+            heat_palette=palette)
         return checked_svg(with_legend(svg, legend(result)).encode("utf-8"))
     heat = {f"heatmap_{k}": (m, heat_flag(m, palette)) if m else None
             for k, m in first.items()}
@@ -423,6 +328,23 @@ def bundle(project: Project, doc: ProjectDoc) -> Tuple[bytes, bool]:
                                 original_log=project.log), True
 
 
+def without_people(doc: ProjectDoc) -> Tuple[ProjectDoc, int]:
+    """``doc`` for a file of a protected server: without the dashboards and
+    the rows that name people, and how many rows that is."""
+    import dataclasses
+
+    from ..project.privacy import without_people as limited
+    config, gone = limited(doc.config)
+    return dataclasses.replace(doc, config=config, dashboards=None), gone
+
+
+def people_in(config: Mapping[str, Any]) -> int:
+    """The rates, shifts and permissions of ``config`` that name people the
+    privacy step hides."""
+    from ..project.privacy import without_people as limited
+    return limited(config)[1]
+
+
 def stem(name: str) -> str:
     """``claims.xes.gz`` as the base of a file name."""
     import re
@@ -491,22 +413,30 @@ NOT_REPRODUCED = ("The answers of the other tools (hot spots, reasons for "
                   "not made by the script.")
 
 
-def manifest(result: Result, files: Mapping[str, bytes]) -> bytes:
-    """What a reader of the files needs to trace a figure back."""
+def manifest(result: Result, files: Mapping[str, bytes], *,
+             protected: bool = False) -> bytes:
+    """What a reader of the files needs to trace a figure back. On a
+    ``protected`` server, without the settings that name people."""
     from dataclasses import asdict
 
     from ..algo.scenario_evidence import case_assignment
-    model = result.model
+    model, settings, gone = result.model, dict(result.settings), 0
+    if protected:
+        from ..project.privacy import without_people as limited
+        settings, gone = limited(settings)
     doc: Dict[str, Any] = {
         "format": "pm4py-ucm-mcp-manifest", "manifest_version": 1,
         "result": result.id, "kind": result.kind,
         "project": result.project_id, "revision": result.revision,
         "log": {"name": result.log.name, "sha256": result.log_sha256},
-        "settings": dict(result.settings),
+        "settings": settings,
+        "performers": "pseudonyms" if protected else "as in the log",
         "arguments": dict(result.arguments),
         "versions": dict(result.versions), "miner": dict(model.miner),
         "clock": analysis.clock_of(result.settings),
     }
+    if gone:
+        doc["settings_left_out_since_they_name_people"] = gone
     if result.kind != "comparison" and {"model.svg", "model.png"} & set(files):
         doc["overlay"] = {**_overlay(result), "legend": legend(result)}
     if model.split:

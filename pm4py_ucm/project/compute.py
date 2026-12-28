@@ -10,7 +10,7 @@ cached wrappers, and the parity corpus holds the three to one another.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .costing import effective_columns, in_spec
@@ -178,16 +178,13 @@ class SplitModel:
         return self.replays
 
     def annotate(self, node_metrics: Sequence[str],
-                 edge_metrics: Sequence[str],
-                 view: Callable[[Any], Any] = lambda log: log) -> None:
-        """The figures of each value's own cases, on its maps. ``view``
-        can rename who is in the log they are taken from."""
+                 edge_metrics: Sequence[str]) -> None:
+        """The figures of each value's own cases, on its maps."""
         from ..algo.discovery.families.assembly import annotate_split
         from ..algo.performance import TRAVERSAL_METRICS
         counted = any(m in TRAVERSAL_METRICS
                       for m in (*node_metrics, *edge_metrics))
-        family = replace(self.family, log_df=view(self.family.log_df))
-        annotate_split(self.ucm, family, self.parts,
+        annotate_split(self.ucm, self.family, self.parts,
                        node_metrics=node_metrics, edge_metrics=edge_metrics,
                        replays=self.replay() if counted else None)
 

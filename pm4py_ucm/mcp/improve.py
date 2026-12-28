@@ -19,6 +19,7 @@ from . import answers as A
 from . import jobs as J
 from . import server as _s
 from .answers import money, seconds
+from .policy import EXPORT
 from .server import Group, SourceArg, StatedChange, clip, expected_errors
 from .store import Result
 
@@ -107,8 +108,7 @@ def _proposal_tools(app: MCPServer, srv: "_Server") -> None:
             from ..algo import estimate as E
             from ..algo import proposals as P
             log, ready, config, model = srv.source(source)
-            log, label = _s._of_group(group, log, model,
-                                      srv.performers(log, config))
+            log, label = _s._of_group(group, log, model)
             for p in proposals:
                 for change in p.changes:
                     for activity in change.activities():
@@ -153,13 +153,14 @@ def _proposal_tools(app: MCPServer, srv: "_Server") -> None:
         and what holds the end. Needs confirmed dependencies, since only
         exact estimates are drawn. For people who decide on the change.
         """
+        srv.policy.check(EXPORT)
+
         def work() -> A.ChangePictureAnswer:
             from .exports import checked_svg
             from ..algo.change_picture import change_picture
             from .analysis import said_change
             log, ready, config, model = srv.source(source)
-            log, label = _s._of_group(group, log, model,
-                                      srv.performers(log, config))
+            log, label = _s._of_group(group, log, model)
             for change in changes:
                 for activity in change.activities():
                     _s._known_activity(log, activity)
@@ -300,8 +301,7 @@ def _observation_tools(app: MCPServer, srv: "_Server") -> None:
         def work() -> A.PeriodsAnswer:
             from ..algo import periods as P
             log, ready, config, model = srv.source(source)
-            names = srv.performers(log, config)
-            log, label = _s._of_group(group, log, model, names)
+            log, label = _s._of_group(group, log, model)
             _deps, target, final = _statements(srv.stated(source, config))
             J.step("comparing the two periods")
             try:
@@ -312,7 +312,7 @@ def _observation_tools(app: MCPServer, srv: "_Server") -> None:
                     calendar=ready.calendar)
             except ValueError as exc:
                 raise ToolError(clip(exc, 400)) from None
-            return _periods(source, label, got, bool(final), names, config)
+            return _periods(source, label, got, bool(final), config)
         return srv.run(ctx, "compare_periods", [
             _s._state(srv, source), _s.stated_now(srv, source), change_date,
             since, group.model_dump() if group else None], work)
@@ -371,7 +371,6 @@ def _observation_tools(app: MCPServer, srv: "_Server") -> None:
         def work() -> A.WorkloadAnswer:
             from ..algo.workload import analyse_workload
             log, ready, config, _model = srv.source(source)
-            names = srv.performers(log, config)
             column = _work_of(log, config, by)
             J.step("counting the work of each period")
             zone = (config["business_calendar"] or {}).get(
@@ -381,7 +380,7 @@ def _observation_tools(app: MCPServer, srv: "_Server") -> None:
                                        calendar=ready.calendar, timezone=zone)
             except ValueError as exc:
                 raise ToolError(clip(exc, 400)) from None
-            return _workload(source, got, top, names, zone, config)
+            return _workload(source, got, top, zone, config)
         return srv.run(ctx, "analyse_workload", [
             _s._state(srv, source), by, every, top], work)
 
@@ -402,7 +401,7 @@ def _work_of(log: Any, config: Dict[str, Any], by: Optional[str]
     return performer_attribute(config, log)
 
 
-def _periods(source: str, label: str, got: Any, final: bool, names: Any,
+def _periods(source: str, label: str, got: Any, final: bool,
              config: Dict[str, Any]) -> A.PeriodsAnswer:
     from ..algo import periods as P
     from .analysis import clock_of
@@ -462,10 +461,9 @@ def _periods(source: str, label: str, got: Any, final: bool, names: Any,
         places_that_cannot_be_judged=sum(
             s.verdict == P.UNKNOWN for s in got.steps),
         other_kinds_of_cases=[A.MixRow(
-            attribute=clip(m.attribute), values=[] if names.hidden(
-                m.attribute) else [A.MixValue(
-                    value=clip(v), share_before=round(a, 4),
-                    share_after=round(b, 4)) for v, a, b in m.values[:6]])
+            attribute=clip(m.attribute), values=[A.MixValue(
+                value=clip(v), share_before=round(a, 4),
+                share_after=round(b, 4)) for v, a, b in m.values[:6]])
             for m in got.mix[:MAX_ROWS]],
         attributes_compared=got.attributes, clock=clock_of(config),
         reading=reading)
@@ -514,7 +512,7 @@ def _automation(source: str, got: Any, top: int, ask: List[str],
         clock=clock_of(config), reading=reading.strip())
 
 
-def _workload(source: str, got: Any, top: int, names: Any, zone: str,
+def _workload(source: str, got: Any, top: int, zone: str,
               config: Dict[str, Any]) -> A.WorkloadAnswer:
     from ..algo.workload import GROWS, busiest
     from .analysis import clock_of
@@ -525,8 +523,7 @@ def _workload(source: str, got: Any, top: int, names: Any, zone: str,
     def day(at: Any) -> str:
         return at.date().isoformat()
     rows = [A.WorkRow(
-        name=clip(names.name(got.attribute, x.name) if got.attribute
-                  else x.name),
+        name=clip(x.name),
         pieces_of_work=x.events, waiting_work=x.trend,
         median_wait_seconds=seconds(x.median_wait_s),
         p90_wait_seconds=seconds(x.p90_wait_s),

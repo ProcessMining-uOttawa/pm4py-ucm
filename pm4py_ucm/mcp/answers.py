@@ -44,6 +44,11 @@ class LogAnswer(BaseModel):
                     "what to know before using a figure.")
     mining_may_be_slow: bool
     mining_note: str
+    may_write: str = Field("analyse", description=(
+        "What the user allows this server to write. analyse: no file. "
+        "export: the files asked for. export-log: also one that contains the "
+        "log. Only the user can change it, in the command that starts the "
+        "server."))
     closed_projects: List[str] = Field(
         default_factory=list,
         description="Older projects closed to make room; their handles no "
@@ -258,6 +263,11 @@ class ProjectAnswer(BaseModel):
         default_factory=list,
         description="What in these settings does not suit this log.")
     mining_may_be_slow: bool
+    may_write: str = Field("analyse", description=(
+        "What the user allows this server to write. analyse: no file. "
+        "export: the files asked for. export-log: also one that contains the "
+        "log. Only the user can change it, in the command that starts the "
+        "server."))
     closed_projects: List[str] = Field(default_factory=list)
     formats: Dict[str, Any] = Field(
         default_factory=dict, description="The forms asked for.")

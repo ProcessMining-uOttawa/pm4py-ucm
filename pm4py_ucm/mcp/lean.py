@@ -105,9 +105,14 @@ def _settings_in_brief(schema: Dict[str, Any]) -> Dict[str, Any]:
 class LeanServer(MCPServer):
     """A server that lists its tools in few words."""
 
+    #: Tools that the user did not allow.
+    unlisted: Set[str] = set()
+
     async def list_tools(self) -> List[Tool]:
         listed = []
         for tool in await super().list_tools():
+            if tool.name in self.unlisted:
+                continue
             schema = shorter(tool.input_schema)
             if tool.name == "update_settings":
                 schema = _settings_in_brief(schema)

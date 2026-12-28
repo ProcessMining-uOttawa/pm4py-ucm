@@ -207,7 +207,7 @@ def run_server(config: Dict[str, Any], log_ref: Dict[str, Any],
     store = Store()
 
     async def steps():
-        app = build_server(Policy.create(workdir), store, wait_s=120)
+        app = build_server(Policy.create(workdir, allow="export-log"), store, wait_s=120)
         async with Client(app) as client:
             async def call(tool, **arguments):
                 got = await client.call_tool(tool, arguments)
