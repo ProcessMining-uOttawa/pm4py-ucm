@@ -339,7 +339,8 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
 
     from ..algo.cohorts import value_ref
     from ..algo.complexity import profile_log
-    from ..algo.discovery.families.partition import detect_case_attributes
+    from ..algo.discovery.families.partition import (
+        detect_case_attributes, one_spelling)
     from ..algo.performance import compute_performance_stats
     from ..project.privacy import privacy_of
     from ..util.data_quality import data_quality_report
@@ -354,13 +355,14 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
                     key=lambda kv: (-kv[1]["frequency"], kv[0]))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        specs, raw = detect_case_attributes(log)
+        specs, raw = detect_case_attributes(log, single_values=True)
         at_first, _ = detect_case_attributes(log, late_values=False)
     names, attributes = Performers(log, config, show), []
     for s in list(specs.values()):
         if s.source_name.startswith("@@") or raw is None:
             continue
-        values = raw[s.source_name].dropna()
+        written = raw[s.source_name].dropna().astype(str)
+        values = one_spelling(raw[s.source_name], s.type).dropna()
         counts = values.astype(str).value_counts()
         attributes.append(A.AttributeRow(
             attribute=clip(s.source_name), kind=str(s.type),
@@ -369,7 +371,9 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
             frequent_values=[] if names.hidden(s.source_name) else [
                 A.ValueRow(value=clip(v), cases=int(n), value_ref=(
                     "" if clip(v) == v else value_ref(
-                        values.index[values.astype(str) == v])))
+                        values.index[values.astype(str) == v])),
+                    also_written=[clip(w) for w in sorted(set(
+                        written[values.astype(str) == v]) - {v})][:5])
                 for v, n in counts.items() if n >= MIN_SHARED][:8]))
     notes = data_quality_report(log, performer=config["resource_attribute"]
                                 or None)

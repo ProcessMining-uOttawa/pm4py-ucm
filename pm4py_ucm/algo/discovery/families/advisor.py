@@ -34,7 +34,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List
 
-from .partition import detect_case_attributes
+from .partition import detect_case_attributes, one_spelling
 
 #: Behavioural variants beyond this (by frequency) collapse into one "other"
 #: bucket, bounding H(variant) and de-noising the long tail of rare traces.
@@ -130,7 +130,7 @@ def _bucket(series, attr_type: str):
     """Collapse a raw attribute series onto the bounded axis the family would
     partition on: top ``_MAX_VALUES`` + ``"Other"`` for categoricals, ``_BINS``
     quantiles for a genuinely continuous numeric (a low-cardinality numeric is
-    kept discrete). Missing stays missing. Where the log has a value of its
+    kept discrete). Spellings of one value are one value, as in a partition. Missing stays missing. Where the log has a value of its
     own called "Other", the group of the rare ones gets another name: the two
     are not the same cases."""
     import pandas as pd
@@ -144,7 +144,8 @@ def _bucket(series, attr_type: str):
             return pd.qcut(num, q=_BINS, duplicates="drop").astype("object")
         except (ValueError, TypeError):
             return num.astype("object")
-    s = series.astype("object").where(series.notna())
+    s = one_spelling(series.astype("object").where(series.notna()),
+                     attr_type)
     top = set(s.value_counts().index[:_MAX_VALUES])
     other, taken = "Other", set(s.dropna().astype(str))
     if other in taken:
@@ -233,7 +234,7 @@ def rank_partition_attributes(
         # they are per-event/per-case counters, not real case attributes.
         if col not in raw.columns or col.startswith("@@"):
             continue
-        s = raw[col]
+        s = one_spelling(raw[col], spec.type)
         n_values = int(s.dropna().nunique())
         coverage = float(s.notna().mean())
         bucket = _bucket(s, spec.type)

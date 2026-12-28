@@ -195,6 +195,7 @@ const FORMULA_HELP = [
     ["ends_with(\"a\", \"b\")", "1 if the case ends with any of them"],
     ["duration()", "case length, in days"],
     ["attr(\"name\")", "a numeric case attribute"],
+    ["has_value(\"name\")", "1 if the case has a value of the attribute"],
   ]],
   ["time", [
     ["time_between(\"a\", \"b\")", "days from first a to the next b"],

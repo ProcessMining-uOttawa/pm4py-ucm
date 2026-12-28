@@ -310,14 +310,18 @@ class ValueRow(BaseModel):
     value_ref: str = Field("", description=(
         "Given when the value is shortened here: use it to select these "
         "cases."))
+    also_written: List[str] = Field(default_factory=list, description=(
+        "Other spellings of this value, counted with it here and in a split. "
+        "A filter tells them apart: name each one."))
 
     @model_serializer(mode="wrap")
     def _short(self, handler: Any) -> Dict[str, Any]:
-        """Without the reference when there is none: 200 of them, empty,
-        were a third of the description of a log."""
+        """Without the fields that say nothing: 200 references, empty, were
+        a third of the description of a log."""
         out = handler(self)
-        if not self.value_ref:
-            out.pop("value_ref", None)
+        for name in ("value_ref", "also_written"):
+            if not getattr(self, name):
+                out.pop(name, None)
         return out
 
 

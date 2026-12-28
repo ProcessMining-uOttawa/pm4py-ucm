@@ -88,7 +88,7 @@ class Filters(_Strict):
         None, max_length=2000, description=(
             "Keep the cases for which this is true. For example attr("
             "\"Channel\") == \"Web\" and duration() < 30 (days), or contains("
-            "\"Pay\"). Attribute names are those of describe_log, without "
+            "\"Pay\"), or not has_value(\"Channel\"). Attribute names are those of describe_log, without "
             "case:."))
     activity_ranks: Optional[Pair] = Field(
         None, description="Keep the events of the activities ranked so by "

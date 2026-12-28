@@ -509,6 +509,13 @@ def manifest(result: Result, files: Mapping[str, bytes]) -> bytes:
     }
     if result.kind != "comparison" and {"model.svg", "model.png"} & set(files):
         doc["overlay"] = {**_overlay(result), "legend": legend(result)}
+    if model.split:
+        doc["split"] = [{
+            "attribute": a.source_name, "cases": a.total_cases,
+            "value": "the first one recorded in the case",
+            "cases_with_a_later_value": a.late_cases,
+            "cases_with_different_values": a.mixed_cases}
+            for a in model.split.family.attributes]
     if model.clustering is not None:
         doc["cases"] = asdict(case_assignment(model.clustering))
         doc["scenarios"] = [

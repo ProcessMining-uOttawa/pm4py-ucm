@@ -459,7 +459,8 @@ def _build_attributes(log_df, case_ids, case_id_col: str,
 
     Reuses the family partitioner's detection so a dashboard offers
     exactly the attributes the Family view can partition on — same
-    typing, same boolean/integer/enumeration classification.
+    typing, same boolean/integer/enumeration classification. The values
+    keep the log's own spellings, which a partition merges.
     """
     import warnings
 
@@ -478,7 +479,7 @@ def _build_attributes(log_df, case_ids, case_id_col: str,
             warnings.filterwarnings(
                 "ignore", message=".*case-constant attributes.*")
             specs, per_case_raw = detect_case_attributes(
-                log_df, case_id_col=case_id_col)
+                log_df, case_id_col=case_id_col, single_values=True)
     except Exception:  # detection is best-effort; a log may have none
         return [], {}
     if not specs or per_case_raw is None:

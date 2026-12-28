@@ -90,7 +90,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a share of.
 - **A split or a family by having a value or not.** An attribute with one
   value, missing in some cases, can now be chosen (#379). Before, it was
-  refused as telling nothing.
+  refused as telling nothing. The filter language and the dashboards' formulas
+  have `has_value("name")`, and the MCP server can compare the cases
+  `without_value` with others.
 
 ### Changed
 
@@ -118,6 +120,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   logs**, and an attribute recorded only later in the case can now be chosen.
   Mined branch conditions still use the first event only. The web app and the
   MCP server say how many cases took a later value, or have several.
+- **Spellings of a value are one value in more places.** The split put `A` and
+  `a` together, but its suggestions, the family's, and the comparison of groups
+  counted them apart, and an attribute was refused when single cases had both.
+  Dashboards and filters still tell spellings apart.
+- **Booleans written `1` and `0` as text, or with spaces,** were recognised, and
+  then all put in *Unknown* by a split or a family.
+- **Rare values without an *Other* group** (`other_bucket=False`) went to
+  *Unknown*, with the cases that have no value. They are now left out, as
+  documented.
 - **A name from the log could be a link in a picture**: a role, a map or an
   activity named as Graphviz markup, between `<` and `>`, was drawn as markup,
   with its links. Every name is now drawn as text, backslashes included.

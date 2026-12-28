@@ -345,6 +345,27 @@ def _numeric_view(series, min_convertible_fraction: float):
     return pd.to_numeric(series, errors="coerce")
 
 
+def same_value_keys(series, ignore_case: bool = True,
+                    numeric_threshold: float =
+                    DEFAULT_NUMERIC_COERCION_THRESHOLD):
+    """``series`` with one key for all the ways to write a value, as grouping
+    reads them: ``TRUE`` and ``1`` in a column of booleans, ``1`` and ``1.0``
+    in one of numbers, and ``A`` and ``a`` with ``ignore_case``."""
+    from pandas.api.types import is_bool_dtype, is_numeric_dtype
+    if is_numeric_dtype(series) or is_bool_dtype(series):
+        return series
+    kinds = {v: _boolean_value(v) for v in series.dropna().unique()}
+    if kinds and None not in kinds.values():
+        return series.map(kinds)
+    numeric = (None if _is_identifier_column(str(series.name))
+               else _numeric_view(series, numeric_threshold))
+
+    def text(v):
+        return str(v).casefold() if ignore_case else str(v)
+    keys = series.map(text, na_action="ignore").astype(object)
+    return keys if numeric is None else keys.where(numeric.isna(), numeric)
+
+
 def _with_late_values(log_df, per_case, case_id_col: str):
     """``per_case`` with each missing value replaced by the first one that is
     set on a later event of the case. A column with nothing to fill is left
@@ -370,6 +391,7 @@ def extract_case_features(
     numeric_coercion_threshold: float = DEFAULT_NUMERIC_COERCION_THRESHOLD,
     late_values: bool = False,
     single_values: bool = False,
+    ignore_value_case: Optional[bool] = None,
 ) -> Tuple[Any, Dict[str, AttributeSpec], List[str], Any]:
     """Pull every case-constant attribute out of ``log_df``,
     classify each into a jUCMNav-compatible type, and return a
@@ -395,6 +417,11 @@ def extract_case_features(
         ``True``: also keep an attribute with one value that some cases do
         not have. It tells nothing in a condition, but cases can be grouped
         by having it or not.
+    ignore_value_case
+        How a case's values are compared to tell whether it has several.
+        ``None`` (default): as they are written. ``True`` or ``False``: as
+        grouping reads them (:func:`same_value_keys`), so a case with ``A``
+        and ``a``, or ``1`` and ``TRUE``, has one value.
 
     Returns
     -------
@@ -437,6 +464,12 @@ def extract_case_features(
             dropna=True,
         )
         constant_share = (distinct_per_case <= 1).sum() / n_cases
+        if constant_share < constancy_threshold and (
+                ignore_value_case is not None):
+            keys = same_value_keys(series, ignore_value_case,
+                                   numeric_coercion_threshold)
+            constant_share = (keys.groupby(log_df[case_id_col]).nunique()
+                              <= 1).sum() / n_cases
         if constant_share >= constancy_threshold:
             candidate_cols.append(col)
 
@@ -472,8 +505,11 @@ def extract_case_features(
     for col in candidate_cols:
         series = per_case[col]
         nunique = series.nunique(dropna=True)
-        known_or_not = (single_values and nunique == 1
-                        and bool(series.isna().any()))
+        known_or_not = (
+            single_values and nunique >= 1 and bool(series.isna().any())
+            and (nunique == 1 or same_value_keys(
+                series, bool(ignore_value_case),
+                numeric_coercion_threshold).nunique() == 1))
         if nunique <= 1 and not known_or_not:
             columns_to_drop.append(col)
             continue  # constants carry no information

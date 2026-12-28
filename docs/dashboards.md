@@ -126,7 +126,9 @@ The attributes offered as filters and axes are the ones the Family view
 can partition on — the same detection and the same boolean / integer /
 enumeration typing ([`model_families.md` §1](model_families.md#partitioning)).
 An enumeration or boolean ships as a dictionary plus per-case codes, in
-the log's own spelling. A numeric attribute ships its raw per-case value
+the log's own spelling: `A` and `a` are two values here and in a filter,
+where a split, a family, the advisors and the comparison of groups make
+them one. A numeric attribute ships its raw per-case value
 plus bin edges, and the client assigns the bins: `bins` quantile bins
 (default 4), or — when the column holds fewer than 10 distinct whole
 numbers — one bin per value, so a 1..5 rating segments as its five
@@ -343,7 +345,7 @@ module docstring of
   `timestamp(act)` (epoch seconds of the first `act`), `attr(name)`,
   `starts_with(a, …)` / `ends_with(a, …)` (0/1: the case starts / ends
   with any of the activities — at its earliest start / latest
-  completion, ties included);
+  completion, ties included), `has_value(attribute)` (0/1);
 * `+ - * /`, the comparisons `== != > >= < <=`, `and` / `or` / `not`,
   parentheses;
 * a trailing `where <predicate>` that drops non-matching cases to null.
@@ -369,7 +371,8 @@ one place a string may appear outside a call: as the other side of an
 equality, `attr("Channel") == "Web"` (or `!=`). The string is matched
 against the attribute's value dictionary and the comparison yields
 1 / 0 / null, so nothing string-valued exists at runtime; a bare string
-anywhere else is an error.
+anywhere else is an error. A case without the attribute is null, so no
+comparison matches it, `!=` included: `not has_value("Channel")` does.
 
 **Result type** is inferred from the AST — a comparison, a logical, or a
 bare `contains()` is a 0/1 indicator → `percent`; anything mentioning a

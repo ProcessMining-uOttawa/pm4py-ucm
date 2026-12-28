@@ -39,6 +39,7 @@ from ucm_app.mining import (
     _render_svg_cached,
     _wants_traversal,
 )
+from ucm_app.split_ui import value_note
 from ucm_app.state import _sticky, _sticky_save
 from ucm_app.ui import _end_run, _heat_colour_words, _svg_viewer
 
@@ -185,7 +186,8 @@ def _model_view(inputs: "Inputs") -> None:
             "number of cases; click a stub to open that value's model. "
             f"Largest map: {_split_info['largest_map']:,} elements. "
             "Change it under **Decomposition** in the sidebar."
-            + (f" {_split_info['note']}" if _split_info.get("note") else ""))
+            )
+        value_note(_split_info.get("note"), _split_info.get("mixed"))
     _fit_note(mined.get("fit"))
     _prune_note(mined.get("prune"))
     if prune_spec_wanted and not prune_spec:

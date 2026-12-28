@@ -70,6 +70,9 @@ Functions (all per case):
                         ``attr(name) == "value"`` (or ``!=``) instead,
                         which matches the value against the attribute's
                         dictionary and yields ``1``/``0``/null.
+``has_value(name)``     1 if the case has a value of the attribute, else 0:
+                        ``not has_value(name)`` is the cases without one,
+                        which no comparison matches
 ======================  ===========================================
 
 Result type
@@ -96,6 +99,7 @@ FUNCTIONS: Dict[str, int] = {
     "time_between": 2,
     "timestamp": 1,
     "attr": 1,
+    "has_value": 1,
     # -1 = one or more arguments (any of these activities).
     "starts_with": -1,
     "ends_with": -1,
@@ -120,6 +124,8 @@ REFERENCE = (
         ('attr("Name")', "a numeric case attribute, e.g. "
                          'attr("Claim_Value") > 500'),
         ('attr("Name") == "value"', "a categorical case attribute (or !=)"),
+        ('has_value("Name")', "1 if the case has a value of the attribute, "
+                              "else 0"),
     )),
     ("Operators", (
         ("+  -  *  /", "arithmetic"),
@@ -432,7 +438,7 @@ def result_type(ast: Dict[str, Any]) -> str:
     if top["t"] in ("cmp", "logic", "not"):
         return "percent"
     if top["t"] == "call" and top["fn"] in ("contains", "starts_with",
-                                            "ends_with"):
+                                            "ends_with", "has_value"):
         return "percent"
     if _references_time(ast):
         return "time"
@@ -497,7 +503,8 @@ def _calls(node: Dict[str, Any], fn: str) -> List[Dict[str, Any]]:
 
 
 def referenced_attributes(ast: Dict[str, Any]) -> List[str]:
-    return sorted(set(_string_args(ast, "attr")))
+    return sorted(set(_string_args(ast, "attr")
+                      + _string_args(ast, "has_value")))
 
 
 def unknown_names(ast: Dict[str, Any], activities, attributes) -> List[str]:

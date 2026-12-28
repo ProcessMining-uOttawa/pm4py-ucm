@@ -454,6 +454,7 @@ def _fw_cases_tab(ctx, dspec) -> None:
         help="Keep the cases whose ƒ expression is true — the grammar of a "
              "custom dashboard metric. Categorical attribute: "
              'attr("Name") == "Value" (or !=). Numeric: attr("Name") > 500. '
+             'With any value: has_value("Name"). '
              'Combine with and / or / not; functions duration() (days), '
              'count("Act"), contains("Act"), starts_with("A", "B", …), '
              'ends_with("Y", "Z", …), time_between(a, b). Evaluated on the '

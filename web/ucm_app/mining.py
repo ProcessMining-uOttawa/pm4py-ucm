@@ -820,9 +820,10 @@ def _split_attributes(log_bytes: bytes, log_kind: str, csv_columns,
                       filter_spec: Tuple, _file_hash: str) -> Dict[str, int]:
     """``{attribute: distinct values}`` for the case attributes the Model
     view can be split on: case-constant, categorical, 2 to
-    ``_SPLIT_MAX_VALUES`` values, or 1 that some cases do not have. Read on
-    the filtered log."""
+    ``_SPLIT_MAX_VALUES`` values, or 1 (a number too) that some cases do
+    not have. Read on the filtered log."""
     from pm4py_ucm.algo.discovery.families import detect_case_attributes
+    from pm4py_ucm.algo.discovery.families.partition import one_spelling
 
     df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
                           _file_hash)
@@ -833,9 +834,12 @@ def _split_attributes(log_bytes: bytes, log_kind: str, csv_columns,
         return {}
     out: Dict[str, int] = {}
     for spec in specs.values():
-        if spec.type not in ("enumeration", "boolean"):
+        values = per_case[spec.source_name]
+        n = int(one_spelling(values, spec.type).nunique(dropna=True))
+        if n == 1 and not values.isna().any():
             continue
-        n = int(per_case[spec.source_name].nunique(dropna=True))
+        if n > 1 and spec.type not in ("enumeration", "boolean"):
+            continue
         if n <= _SPLIT_MAX_VALUES:
             out[spec.source_name] = n
     return dict(sorted(out.items()))
@@ -932,6 +936,7 @@ def _mine_split(
             "cases": int(sum(c.n_cases for c in family.cells)),
             "largest_map": max(len(m.nodes) for m in ucm.maps),
             "note": family.attributes[0].value_note,
+            "mixed": family.attributes[0].mixed_cases,
         },
     }
     if prune_spec:

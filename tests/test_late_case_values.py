@@ -168,8 +168,8 @@ def test_the_partition_counts_the_late_and_the_mixed_cases(late):
     axis = partition_log(late, ["case:site"], min_cases=1).attributes[0]
     assert (axis.late_cases, axis.mixed_cases) == (8, 0)
     assert axis.value_note == (
-        "site: 8 cases without a value on the first event, grouped by the "
-        "first value after it.")
+        "site: of the 40 cases of the log, before any is left out, 8 have no "
+        "value on the first event and take the first one recorded after it.")
     cases = {f"c{k:03}": ("PQ", "AB"[k % 2] * 2) for k in range(400)}
     cases.update(spelled=("PQ", "aA"), late=("PQR", (None, "B", "A")), both=("PQ", "AB"),
                  none=("PQ", (None, None)))
@@ -177,7 +177,7 @@ def test_the_partition_counts_the_late_and_the_mixed_cases(late):
                          min_cases=1).attributes[0]
     # "a" and "A" are one value here, as on the axis.
     assert (axis.late_cases, axis.mixed_cases) == (1, 2)
-    assert "2 cases with more than one value" in axis.value_note
+    assert "2 have different values and take" in axis.value_note
 
 
 @pytest.mark.parametrize("first, expected", [("A", 0), (None, 1)])
@@ -272,7 +272,7 @@ def test_the_server_says_which_cases_were_given_a_later_value(
                    changes={"split_attribute": "site"})
         return await call("discover_model", project=p)
     said = _session(tmp_path, steps)
-    assert "8 cases without a value on the first event" in said["note"]
+    assert "8 have no value on the first event" in said["note"]
 
 
 def test_the_web_app_offers_one_value_against_none(monkeypatch):
@@ -287,5 +287,10 @@ def test_the_web_app_offers_one_value_against_none(monkeypatch):
     rows = logdata._detect_family_attributes.__wrapped__(*nothing)
     assert [(r["attribute"], r["distinct"], r["missing_pct"])
             for r in rows] == [("case:site", 1, 50.0)]
+    # A number too, when it is there or not; not when it says how much.
+    for values, offered in ((1, None), {"case:site": 1}), ((1, 2), {}):
+        some = _log({c: ("PQ", (v, v)) for c, v in zip("ab", values)})
+        monkeypatch.setattr(mining, "_filtered_log_df", lambda *_a: some)
+        assert mining._split_attributes.__wrapped__(*nothing) == offered
     assert split_size(1) == "with or without a value"
     assert split_size(4) == "4 values"

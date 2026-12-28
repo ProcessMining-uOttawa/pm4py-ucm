@@ -121,20 +121,24 @@ def case_values(log_df: Any, attribute: str,
     """Each case's value of a case attribute, in groups that can be compared:
     ranges for a number with many values, *Other* for rare ones (*Other (rare
     values)* where the log has an "Other" of its own); or, with
-    ``grouped=False``, as the log has it. A Series by case id. ``ValueError``
+    ``grouped=False``, each value apart. Spellings of one value are one value,
+    called by the most frequent of them, as in a split. A case without a value
+    has none here either (:func:`cases_without_value`). A Series by case id. ``ValueError``
     names the attributes there are."""
     import warnings
 
     from .discovery.families.advisor import _bucket
     from .discovery.families.partition import (
-        _resolve_spec, detect_case_attributes)
+        _resolve_spec, detect_case_attributes, one_spelling)
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=".*case-constant attr.*")
-        specs, raw = detect_case_attributes(log_df, case_id_col=case_id_col)
+        specs, raw = detect_case_attributes(
+            log_df, case_id_col=case_id_col, single_values=True)
     spec = _resolve_spec(attribute, specs)
     assert raw is not None
     values = raw[spec.source_name]
-    values = _bucket(values, spec.type) if grouped else values.copy()
+    values = _bucket(values, spec.type) if grouped else (
+        one_spelling(values, spec.type).copy())
     values.index = values.index.astype(str)
     return values
 
@@ -155,6 +159,11 @@ def cases_by_value(values: Any) -> Dict[str, List[str]]:
     known = values.dropna()
     return {str(v): [str(c) for c in g.index]
             for v, g in known.groupby(known.map(str), sort=False)}
+
+
+def cases_without_value(values: Any) -> List[str]:
+    """The cases that have no value in :func:`case_values`."""
+    return [str(c) for c in values.index[values.isna()]]
 
 
 def cases_with(log_df: Any, activity: str, *, times: int = 1,

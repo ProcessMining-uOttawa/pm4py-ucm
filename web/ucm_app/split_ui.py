@@ -28,6 +28,14 @@ def split_size(values: int) -> str:
     return f"{values} values" if values > 1 else "with or without a value"
 
 
+def value_note(note: str, mixed: int) -> None:
+    """Which cases took a later value, or one of several
+    (``PartitionAttribute.value_note``): a warning when some have several,
+    since these could be in another group."""
+    if note:
+        (st.warning if mixed else st.caption)(note)
+
+
 @st.dialog("Split by attribute", width="large")
 def _split_dialog(choices: Dict[str, int], current: str, rows, advised):
     st.caption(

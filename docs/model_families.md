@@ -124,22 +124,39 @@ same way. Mined branch conditions differ: they use the value on the case's
 when the choice was made. An outcome recorded at the end can therefore
 divide the cases, but never explains a branch.
 
+The rows of a case have to be in the order of its events, as PM4Py's readers
+and the web app give them: the *first event* is the first row.
+
 An attribute may have more than one value in up to 1% of the cases; the
-first value counts. `PartitionAttribute.late_cases` and `mixed_cases` give
-the number of cases that took their value from a later event and that have
-several, and `value_note` says it in words. The web app and the MCP server
-show that note.
+first value counts. Spellings that are one value in the table below are one
+here too, so a case with `A` and `a` has one value.
+`PartitionAttribute.late_cases` and `mixed_cases` give the number of cases
+that took their value from a later event and that have several, among all the
+cases of the log (`total_cases`), and `value_note` says it in words. The web
+app and the MCP server show that note.
 
 An attribute with **one value that some cases do not have** can be used too:
 it compares the cases that have it with those that do not (**Unknown**). It
-is offered for splits and families, but not suggested by the advisors.
+is offered for splits, families, dashboards and the comparison of groups, but
+not suggested by the advisors. *Unknown* says that no value was recorded, not
+that the thing did not happen. To keep only these cases, filter with
+`not has_value("name")`; in the MCP server, a group can be the cases
+`without_value`.
+
+A value stands for the same cases in a split, a family, the advisors and the
+comparison of groups. Two differences remain. Dashboards and filters keep the
+log's own spelling, so `A` and `a` are two values there. And the rare values
+are grouped at another point: the advisors and the comparison of groups keep
+the 8 most frequent values, a family one fewer than
+`max_values_per_attribute`, and a
+split all of them.
 
 Per attribute type:
 
 | Type          | Partitioning                                                                    |
 |---------------|---------------------------------------------------------------------------------|
 | enumeration   | one cell per value, **case-insensitively** — `F` and `f` are the same value, displayed as the log's most frequent spelling, a tie going to the spelling that sorts first (`Web` before `web`); every merged spelling stays on `PartitionValue.raw_values`, and `family.cell(label)` looks a cell up by that displayed label, exactly; past `max_values_per_attribute` the least frequent values merge into an **Other** bucket |
-| boolean       | `true` / `false` (any letter case)                                               |
+| boolean       | `true` / `false`, any letter case, or `1` / `0`                                               |
 | numeric       | **binned** into ranges — `bins` quantiles, or explicit `bin_edges={attr: [edges]}`, where edges `[0, 10, 20]` give `0-10` = `[0, 10)` and `10-20` = `[10, 20]` (the last bin closed) and a value outside `[0, 20]` goes to **Unknown**. At most `bins` distinct whole numbers are kept as one bin per value instead, so levels `1..4` stay `1`, `2`, `3`, `4` |
 | missing value (on every event of the case) | an **Unknown** bucket (`unknown_bucket=False` drops those cases); **Unknown (missing)** where the log has a value "Unknown" itself, as **Other (rare values)** for "Other" |
 

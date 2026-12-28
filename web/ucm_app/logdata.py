@@ -439,7 +439,7 @@ def _case_attribute_info(log_bytes: bytes, log_kind: str, csv_columns,
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            specs, raw = detect_case_attributes(df)
+            specs, raw = detect_case_attributes(df, single_values=True)
     except Exception:
         return ()
     if not specs or raw is None:
@@ -746,6 +746,7 @@ def _detect_family_attributes(
     context a user needs to pick one (type, cardinality, missing %).
     Detected on the filtered log, so the axes match what the family mines."""
     from pm4py_ucm.algo.discovery.families import detect_case_attributes
+    from pm4py_ucm.algo.discovery.families.partition import one_spelling
 
     df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
                           _file_hash)
@@ -756,7 +757,8 @@ def _detect_family_attributes(
         rows.append({
             "attribute": spec.source_name,
             "type": spec.type,
-            "distinct": int(series.nunique(dropna=True)),
+            "distinct": int(one_spelling(
+                series, spec.type).nunique(dropna=True)),
             "missing_pct": round(float(series.isna().mean()) * 100, 1),
         })
     rows.sort(key=lambda r: r["attribute"])
