@@ -74,8 +74,7 @@ trial with users is still to do. What to know:
   `settings_may_name_people`, never from the flag. An error about a stored
   setting is worded by `checked_stored(quote=False)` there: a validator's own
   text can hold a name.
-- **Names of activities and columns** (#382, branch `feat/mcp-approved-names`,
-  stacked on `feat/mcp-write-levels`): `util/approved_names.py` applies the
+- **Names of activities and columns** (#382): `util/approved_names.py` applies the
   names file as the log is read, so nothing computed later knows the old names.
   Settings go through the list of `mcp/approved.py`, setting by setting, and
   one without a rule there is left out. Every result needs `shown`,
@@ -113,9 +112,7 @@ trial with users is still to do. What to know:
 - **Run the demo notebooks one after another.** Two of them empty
   `demo/output` when they start, which breaks another that is running.
 - **Open issues.** #164 is the umbrella of the MCP server. Before it leaves
-  *experimental*: #380 (stop long work, bound time and memory), #381 (what the
-  server may write; built, to be merged), #382 (activity labels and numbers;
-  built, to be reviewed), #385 (small local
+  *experimental*: #380 (stop long work, bound time and memory), #385 (small local
   models, then the trial). On their own: #383 (Python API), #384 (an Improve page), #386 (command line,
   a trial), #387 (decision record). The conditions are in the issues, and
   `docs/mcp_server.md` says what is built. Older ideas: #158, #159, #163, #166.
