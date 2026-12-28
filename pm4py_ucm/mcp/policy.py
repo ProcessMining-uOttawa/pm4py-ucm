@@ -158,7 +158,10 @@ class _Folder:
             self._check(MOVED)
         except BaseException as exc:
             self.discard()
-            if isinstance(exc, FileNotFoundError):
+            # Gone, or a link: it can have the number of the folder that was
+            # there, and is then found out only when it is opened.
+            if isinstance(exc, OSError) and exc.errno in (
+                    errno.ENOENT, errno.ENOTDIR, errno.ELOOP):
                 raise PolicyError(MOVED) from None
             raise
 

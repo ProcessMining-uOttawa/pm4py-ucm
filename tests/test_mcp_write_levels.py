@@ -575,6 +575,19 @@ def test_a_folder_replaced_by_a_link_gets_nothing(places):
     assert _files(places / "elsewhere") == []
 
 
+def test_a_link_with_the_number_of_the_old_folder_gets_nothing(places):
+    """Linux gives a new link the number of the folder just removed."""
+    import dataclasses
+    out = places / "out"
+    policy = P.Policy.create(places / "work", allow="export", write_to=out)
+    out.rmdir()
+    _link(out, places / "elsewhere")
+    policy = dataclasses.replace(policy, output_id=P._identity(out))
+    with pytest.raises(P.PolicyError, match="not the one"):
+        P.write_folder(policy, "r", {"a.txt": b"1"})
+    assert _files(places / "elsewhere") == []
+
+
 def _during(monkeypatch, step, act, *, call=1):
     """Do ``act(folder)`` just before the ``call``-th time of ``step``."""
     real, seen = getattr(P.NewFolder, step), []
