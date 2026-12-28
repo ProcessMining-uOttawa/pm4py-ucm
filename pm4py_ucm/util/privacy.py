@@ -40,7 +40,7 @@ _CASE, _ACT, _TS, _START = ("case:concept:name", "concept:name",
 _RES, _ROLE = "org:resource", "org:role"
 
 #: What can happen to an attribute column.
-ATTRIBUTE_ACTIONS = ("keep", "drop", "pseudonymise", "bin")
+ATTRIBUTE_ACTIONS = ("keep", "drop", "pseudonymise", "bin", "numbers")
 
 #: The Monday the shifted log's first event falls in (a whole number of
 #: weeks from the original, so weekdays and business calendars line up).
@@ -49,12 +49,31 @@ REFERENCE_WEEK = "2000-01-03"
 _BINS = 5
 
 
+#: The columns the privacy settings treat on their own.
+CORE_COLUMNS = (_CASE, _ACT, _TS, _START, _RES, _ROLE, "lifecycle:transition")
+
+
 def core_columns(log_df) -> Tuple[str, ...]:
     """The columns the privacy settings treat on their own (case id,
     activity, timestamps, resource, role); every other column is an
     attribute with its own action."""
-    return tuple(c for c in (_CASE, _ACT, _TS, _START, _RES, _ROLE,
-                             "lifecycle:transition") if c in log_df.columns)
+    return tuple(c for c in CORE_COLUMNS if c in log_df.columns)
+
+
+def column_action(column: str, privacy) -> str:
+    """What :func:`pseudonymise` with the settings ``privacy`` does to a
+    column: one of :data:`ATTRIBUTE_ACTIONS`. An action asked for one of
+    :data:`CORE_COLUMNS` as if it were an attribute counts for nothing."""
+    step = dict(privacy or ())
+    flags = {_CASE: ("cases", True), _RES: ("resources", True),
+             _ROLE: ("roles", False)}
+    if not step:
+        return "keep"
+    if column in flags:
+        return "pseudonymise" if step.get(*flags[column]) else "keep"
+    if column in CORE_COLUMNS:
+        return "keep"
+    return dict(step.get("attributes") or ()).get(column) or "keep"
 
 
 def _label(column: str) -> str:
@@ -122,7 +141,9 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
 
     ``attributes`` maps a column to ``"keep"`` (the default for any column
     not named), ``"drop"``, ``"pseudonymise"`` (values → ``<name> 1…``) or
-    ``"bin"`` (numbers → five quantile ranges). ``time_shift`` moves every
+    ``"bin"`` (numbers → five quantile ranges) or ``"numbers"`` (the numbers as
+    they are, anything else left out: a column of amounts in which someone
+    typed a name). ``time_shift`` moves every
     datetime column by whole weeks so the first event falls in the week of
     :data:`REFERENCE_WEEK`; the shift is in ``mapping.attrs["weeks"]`` (and
     a ``(time shift)`` row).
@@ -211,6 +232,8 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
             df = df.drop(columns=[col])
         elif how == "pseudonymise":
             _apply(col, _numbered(log_df[col], _label(col)))
+        elif how == "numbers":
+            df[col] = pd.to_numeric(log_df[col], errors="coerce")
         else:
             df[col] = _bin(log_df[col])
 
@@ -429,11 +452,12 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
             return "pseudonymised" if opts.get("roles") else "original"
         if is_date(col):
             return date_treatment
+        how = actions.get(col, "keep")
+        if how in ("pseudonymise", "bin"):
+            return "pseudonymised" if how == "pseudonymise" else "binned"
         if col in cost:
             return "kept (cost)"
-        how = actions.get(col, "keep")
-        return {"pseudonymise": "pseudonymised", "bin": "binned"}.get(
-            how, "kept")
+        return "numbers only" if how == "numbers" else "kept"
 
     def per_value(col):
         """(cases per value, whether each case has one value)."""
@@ -502,7 +526,8 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
             mostly_alone = alone / len(cpv) > _UNIQUE_SHARE
         else:
             mostly_alone = not numeric and _reads_like_prose(cpv.index[0])
-        if treat == "kept" and col not in core and mostly_alone:
+        if (treat in ("kept", "numbers only") and col not in core
+                and mostly_alone):
             # The cases those one-case values belong to: several of them
             # can sit in one case (an event attribute).
             alone_cases = int(case[log_df[col].isin(

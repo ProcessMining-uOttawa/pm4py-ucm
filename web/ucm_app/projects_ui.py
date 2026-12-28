@@ -659,7 +659,7 @@ def _save_window(doc, dash_snapshot, _save_ctx):
         log_args = (ss["log_bytes"], ss.get("log_kind", ""),
                     ss.get("applied_csv_columns"), ss.get("log_hash", ""))
         if priv:
-            from sessions.privacy import pseudonymised_bundle
+            from sessions.privacy import NamesLost, pseudonymised_bundle
             plog = _filtered_log_df(log_args[0], log_args[1], log_args[2],
                                     (("pseudonymise", priv),), log_args[3])
             pmap = _privacy_mapping(log_args[0], log_args[1], log_args[2],
@@ -668,17 +668,24 @@ def _save_window(doc, dash_snapshot, _save_ctx):
             # priced on it when the step shifts the dates.
             raw = _filtered_log_df(log_args[0], log_args[1], log_args[2],
                                    (), log_args[3])
-            bundle = pseudonymised_bundle(doc, plog, pmap, log_name,
-                                          original_log=raw)
+            try:
+                bundle = pseudonymised_bundle(doc, plog, pmap, log_name,
+                                              original_log=raw)
+            except NamesLost as exc:
+                bundle = None
+                st.warning(f"No bundle to download. {exc}")
         else:
             bundle = _sessions.save_bundle(doc, log_name, ss["log_bytes"])
-        st.caption(f"`{stem}.ucmproj.zip` · {_bytes_text(len(bundle))}")
+        if bundle is not None:
+            st.caption(f"`{stem}.ucmproj.zip` · {_bytes_text(len(bundle))}")
         # The export check (#264), on the log the bundle carries: the whole
         # log behind the privacy step, never the other filters.
         # Only when asked for (off by default): nothing is computed
         # for it otherwise.
         chk_on = bool(ss.get(_EXPORT_CHECK_ON))
-        if chk_on and priv:
+        if bundle is None:
+            chk_bundle = None
+        elif chk_on and priv:
             # On the log the bundle WRITES: with prices frozen behind a
             # date shift it has a column the privacy step alone does not.
             chk_bundle = _bundle_export_check(doc, plog, pmap, raw, priv,
@@ -686,7 +693,9 @@ def _save_window(doc, dash_snapshot, _save_ctx):
         else:
             chk_bundle = _save_export_check(
                 log_args, (), ()) if chk_on else None
-        if priv:
+        if bundle is None:
+            pass
+        elif priv:
             st.markdown("Self-contained: anyone can reopen it with "
                         "**Open…**. It ships the **pseudonymised** log, "
                         "never the original nor the mapping.")
@@ -706,8 +715,10 @@ def _save_window(doc, dash_snapshot, _save_ctx):
                 _parts.append(
                     f"{_n} stored reference{'s' if _n != 1 else ''} (a "
                     "rate, a shift assignment or a permission) to someone "
-                    "who is not in "
-                    "the log")
+                    "whom the shared log does not name")
+            if _out["cost_model"]:
+                _parts.append("your cost model (the privacy step hides the "
+                              "prices it gives to events, `cost:model`)")
             if _parts:
                 st.caption(":material/visibility_off: Left out of this "
                            "bundle: " + "; ".join(_parts) + ".")
@@ -755,8 +766,9 @@ def _save_window(doc, dash_snapshot, _save_ctx):
             st.rerun()
         _export_check_line(chk_bundle)
         st.download_button(
-            "Download", data=bundle, file_name=f"{stem}.ucmproj.zip",
+            "Download", data=bundle or b"", file_name=f"{stem}.ucmproj.zip",
             mime="application/zip", width="stretch", type="primary",
+            disabled=bundle is None,
             icon=":material/download:", key="save_bundle_dl",
             on_click=_remember_saved,
             args=(settings, f"{stem}.ucmproj.zip", log_name, file_hash,

@@ -30,7 +30,8 @@ def _session(folder, steps, pictures=False, **policy):
     from pm4py_ucm.mcp.server import build_server
 
     async def main():
-        app = build_server(Policy.create(folder, **policy), wait_s=60)
+        app = build_server(Policy.create(folder, **{
+            "allow": "export-log", **policy}), wait_s=60)
         ext = [advertise("io.modelcontextprotocol/ui", {
             "mimeTypes": ["text/html;profile=mcp-app"]})] if pictures else None
         async with Client(app, extensions=ext) as client:
@@ -133,31 +134,27 @@ def test_the_figures_of_a_split_are_those_of_the_library(tmp_path):
 
 
 @needs_dot
-def test_performers_are_numbered_in_the_chat_and_named_in_the_file(tmp_path):
+@pytest.mark.parametrize("protected", [False, True])
+def test_performers_are_hidden_everywhere_or_nowhere(tmp_path, protected):
     _csv(tmp_path, _two_sites())
 
     async def steps(call, _client):
         r = await call("open_log", path="log.csv", columns=COLUMNS)
         p = r.structured_content["project"]
-        out = []
         m = (await call("discover_model", project=p)).structured_content
-        for _ in range(2):          # the export between them names people
-            shown = await call("show_picture", result=m["result"])
-            files = await call("export_files", result=m["result"],
-                               files=["svg"])
-            out.append((shown, files.structured_content))
-        return out
-    for shown, files in _session(tmp_path, steps, pictures=True):
-        sent = gzip.decompress(base64.b64decode(
-            shown.meta["pm4py-ucm/picture"]["svg"]))
-        assert sent == Path(shown.structured_content["file"]).read_bytes()
-        assert b"Dr Name" not in sent and b"Resource 1" in sent
-        assert "numbered" in shown.structured_content["note"]
-        named = Path(files["folder"], "model.svg").read_bytes()
-        assert b"Dr Name" in named and b"Resource 1" not in named
-    shown, _files = _session(tmp_path, steps, pictures=True,
-                             show_performers=True)[0]
-    assert b"Dr Name" in Path(shown.structured_content["file"]).read_bytes()
+        shown = await call("show_picture", result=m["result"])
+        return shown, (await call(
+            "export_files", result=m["result"],
+            files=["svg", "jucm"])).structured_content
+    shown, files = _session(tmp_path, steps, pictures=True,
+                            protected=protected)
+    sent = gzip.decompress(base64.b64decode(
+        shown.meta["pm4py-ucm/picture"]["svg"]))
+    assert sent == Path(shown.structured_content["file"]).read_bytes()
+    for data in [sent] + [Path(f).read_bytes() for f in files["files"]]:
+        assert not protected or b"Dr Name" not in data
+    assert (b"Dr Name" in sent) is not protected
+    assert ("files: pseudonyms" if protected else "files: as in the log") in files["note"]
 
 
 @needs_dot
@@ -323,7 +320,7 @@ SPLIT_BY_PEOPLE = [
 @needs_dot
 @pytest.mark.parametrize("notation", ["bpmn", "ucm"])
 @pytest.mark.parametrize("column, people, split, attribute", SPLIT_BY_PEOPLE)
-def test_a_model_split_by_performer_numbers_them(
+def test_a_model_split_by_performer_names_them(
         tmp_path, column, people, split, attribute, notation):
     import html
     rows = []
@@ -346,51 +343,16 @@ def test_a_model_split_by_performer_numbers_them(
             "project"]
         await call("update_settings", project=p, changes=changes)
         m = (await call("discover_model", project=p))["result"]
-        shown = []
-        for _ in range(2):          # the export between them names people
-            shown.append(Path((await call("show_picture", result=m))["file"]))
-            shown[-1] = shown[-1].read_text("utf-8")
-            files = await call("export_files", result=m,
-                               files=["svg", "jucm"])
-        return shown, Path(files["folder"])
+        shown = Path((await call("show_picture", result=m))["file"])
+        files = await call("export_files", result=m, files=["jucm"])
+        return shown.read_text("utf-8"), Path(files["folder"])
     shown, folder = _session(tmp_path, steps)
-    named = html.unescape((folder / "model.svg").read_text("utf-8"))
-    for name in people:
-        assert name in named
-        for svg in shown:
-            assert name not in html.unescape(svg).replace("\xa0", " ")
-            assert name.split()[-1] not in html.unescape(svg)
-    assert "Resource 1" in shown[0] and "Resource 2" in shown[0]
+    named = html.unescape(shown).replace("\xa0", " ")
+    assert all(name in named for name in people)
     assert "Resource 1" not in named
     # The model itself keeps its names and its guards.
     jucm = (folder / "model.jucm").read_text("utf-8")
     assert jucm.count("==") == 2 and "Resource 1" not in jucm
-
-
-def _performers(rows, columns, **config):
-    from pm4py_ucm.mcp.analysis import Performers
-    from pm4py_ucm.project.registry import defaults
-    return Performers(pd.DataFrame(rows, columns=columns), {
-        **defaults(), **config}, False)
-
-
-def test_a_number_is_one_person_in_every_column():
-    people = _performers(
-        [("Ann", None, "Team"), ("Ann", "Cy", "Team"), (None, "Bob", None),
-         ("Dee", "Ann", None), (None, "Bob", None)],
-        ["org:resource", "Backup", "org:group"],
-        resource_attribute="org:resource, Backup")
-    names = {n: people.name("org:resource", n)
-             for n in ("Ann", "Bob", "Cy", "Dee", "Team")}
-    assert names == {"Ann": "Resource 1", "Dee": "Resource 2",
-                     "Bob": "Resource 3", "Cy": "Resource 4",
-                     "Team": "Resource 5"}
-    assert all(people.name("Backup", n) == r for n, r in names.items())
-    # The same number, read as text, as a whole or as a float.
-    people = _performers([(42.0,), (7.0,), (None,), (42.0,)],
-                         ["org:resource"], resource_attribute="org:resource")
-    assert {people.name("org:resource", v) for v in (42, 42.0, "42")} \
-        == {"Resource 1"}
 
 
 @needs_dot
@@ -415,41 +377,4 @@ def test_two_performer_columns_are_two_people_in_the_picture(tmp_path, ids):
         return Path((await call("show_picture", result=m))["file"]
                     ).read_text("utf-8")
     svg = _session(tmp_path, steps)
-    assert "Resource 1" in svg and "Resource 2" in svg
-    assert not any(str(i) in svg for i in ids)
-
-
-def test_the_names_are_back_after_a_picture_that_failed(tmp_path):
-    from types import SimpleNamespace
-
-    from pm4py_ucm.mcp import exports
-    from pm4py_ucm.mcp.analysis import Performers
-    from pm4py_ucm.project import compute
-    from pm4py_ucm.project.registry import defaults
-    log = pd.DataFrame([{
-        "case:concept:name": f"{n}{c}", "concept:name": a, "org:resource": n,
-        "time:timestamp": T0 + pd.Timedelta(hours=9 * c + i)}
-        for n in ("Ann", "Bob") for c in range(5)
-        for i, a in enumerate(("In", "Ann"))])     # an activity named so too
-    config = {**defaults(), "split_attribute": "org:resource",
-              "resource_attribute": "org:resource"}
-    split = compute.split_model(compute.AnalysedLog(log), config)
-    result = SimpleNamespace(settings=config, model=SimpleNamespace(
-        ucm=split.ucm, split=split, mined=split.mined))
-
-    def words():
-        return [(m.name, [n.name for n in m.nodes],
-                 [r.cont_def.name for r in m.cont_refs if r.cont_def],
-                 [(c.condition.label, c.condition.expression)
-                  for c in m.connections if c.condition])
-                for m in split.ucm.maps]
-    before = words()
-    with pytest.raises(RuntimeError):
-        with exports._renamed(result, Performers(log, config, False)):
-            during = words()
-            raise RuntimeError
-    assert words() == before
-    assert [m[0] for m in during[1:]] == ["Resource 1", "Resource 2"]
-    assert "Bob" not in str(during)
-    # What the case did is not who did it: an activity keeps its name.
-    assert all("Ann" in m[1] for m in during[1:])
+    assert all(str(i) in svg.replace("\xa0", " ") for i in ids)

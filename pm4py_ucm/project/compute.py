@@ -10,10 +10,10 @@ cached wrappers, and the parity corpus holds the three to one another.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from .costing import effective_columns, in_spec
+from .costing import active, effective_columns, in_spec
 from .filters import apply_log_filters, as_hashable
 from .registry import as_dict, defaults
 
@@ -58,7 +58,7 @@ def analysed_log(raw: Any, config: Mapping[str, Any]) -> AnalysedLog:
     model = config["cost_model"]
     calendar = config["business_calendar"]
     own = _log_cost_columns(raw, config)
-    if model and model.get("source") in ("model", "both"):
+    if active(model):
         spec = in_spec(spec, model, calendar)
     on_clock = calendar if config["clock"] == "working" else None
     privacy = dict(spec).get("pseudonymise")
@@ -178,16 +178,13 @@ class SplitModel:
         return self.replays
 
     def annotate(self, node_metrics: Sequence[str],
-                 edge_metrics: Sequence[str],
-                 view: Callable[[Any], Any] = lambda log: log) -> None:
-        """The figures of each value's own cases, on its maps. ``view``
-        can rename who is in the log they are taken from."""
+                 edge_metrics: Sequence[str]) -> None:
+        """The figures of each value's own cases, on its maps."""
         from ..algo.discovery.families.assembly import annotate_split
         from ..algo.performance import TRAVERSAL_METRICS
         counted = any(m in TRAVERSAL_METRICS
                       for m in (*node_metrics, *edge_metrics))
-        family = replace(self.family, log_df=view(self.family.log_df))
-        annotate_split(self.ucm, family, self.parts,
+        annotate_split(self.ucm, self.family, self.parts,
                        node_metrics=node_metrics, edge_metrics=edge_metrics,
                        replays=self.replay() if counted else None)
 

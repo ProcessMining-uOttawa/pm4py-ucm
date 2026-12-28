@@ -22,7 +22,9 @@ component-cluster machinery, edge routing, and label-wrapping logic.
 
 from __future__ import annotations
 
+import os
 import tempfile
+import uuid
 from typing import Any, Dict, Optional, Tuple, Union
 
 import graphviz
@@ -835,7 +837,10 @@ def apply(ucm: UCM, parameters: Optional[Dict[str, Any]] = None) -> Digraph:
         map_index = matching[0]
     dpi = parameters.get("dpi", None)
 
-    filename = tempfile.NamedTemporaryFile(suffix=".gv", delete=False).name
+    # Only a name, for a caller that renders without giving one: a file made
+    # here would stay behind, empty, after each drawing.
+    filename = os.path.join(tempfile.gettempdir(),
+                            f"pm4py_ucm_{uuid.uuid4().hex}.gv")
 
     g = Digraph(name=ucm.name or "UCM",
                 filename=filename,

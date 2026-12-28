@@ -15,11 +15,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   app, change its settings, find and compare scenarios, look for hot spots and
   for what explains a wait, compare groups of cases, and export the `.jucm`,
   BPMN 2.0, pictures, or a Python script or notebook that gives the same
-  figures. It reads and writes only in the folders named when it starts, never
-  replaces a file, and leaves out case IDs and, unless `--show-performers`, the
-  names of performers. `--protected` works on pseudonyms only. File names,
-  activity labels, roles and attribute values are otherwise kept. Slow work is
+  figures. It leaves out case IDs, and `--protected` works on pseudonyms only.
+  Otherwise the names of performers, roles, attribute values, activity labels
+  and file names are kept. Slow work is
   handed back and collected later. See `docs/mcp_server.md`.
+- **The MCP server writes no file unless the user allows it** (#381), with
+  `--allow export`, or `--allow export-log` for a file that contains the log.
+  Without them it shows its pictures in the chat only. `--write-to` names
+  another folder for the files. A failure leaves no partial export, and no file
+  is replaced. The answer and the manifest say whether performers and roles
+  are named in it.
+- **Sharing a pseudonymised project respects a hidden price.** A log that came
+  with the prices of a cost model (`cost:model`) can be shared again without
+  them: neither the prices nor the cost model are then in the bundle, and the
+  window says so. The Privacy tab has a new action, *keep numbers only*, for a
+  column of amounts in which someone typed a word. Costs
+  and shifts stay with the same person for identifiers such as `007`; where a
+  CSV file would make two people one, the window says which column to
+  pseudonymise instead of giving a bundle. The export check says when prices
+  were changed.
 - **The MCP server costs less and shows its own pictures** (#164): the list of
   its tools and its instructions, read again at each step of an assistant, went
   from 98,000 to 39,000 characters. `get_settings` gives the form of a
@@ -105,6 +119,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A pseudonymised project could cost something else once reopened**, when the
+  column of performers that the rates name was dropped or put in ranges. The
+  project now keeps the prices, as it did when dates move. The web app has the
+  same correction.
+- **Each drawing of a model left an empty `.gv` file** in the system's temporary
+  folder.
 - **The scenarios of a model split by an attribute all took the first value's
   branch.** The condition of each branch was one arc too far from the fork,
   where a scenario does not read it. A `.jucm` file already exported is not

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import gzip
 import io
-import re
 import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
@@ -182,19 +181,24 @@ def read(name: str, data: bytes, limit: int, *,
             csv_columns = _given(columns) if columns else _guess(data, kind)
         there = {str(c) for c in T.read_table_bytes(
             data, kind, T.mapped_sheet(csv_columns), nrows=5).columns}
-        asked = [c for c in (*csv_columns[:5], T.mapped_start(csv_columns))
-                 if c]
-        absent = [c for c in asked if c not in there]
-        if absent:
-            raise ReadError(f"There is no column {absent[0]!r}. The columns "
-                            f"are: {', '.join(sorted(there)[:60])}.")
+        asked = zip(("case", "activity", "timestamp", "role", "resource",
+                     "start"),
+                    (*csv_columns[:5], T.mapped_start(csv_columns)))
+        for what, c in asked:
+            if c and c not in there:
+                # The name a project keeps is not quoted: it can be anything.
+                raise ReadError(
+                    (f"There is no column {c!r}." if columns else
+                     f"The column that the project reads as {what} is not in "
+                     f"this table.") + " The columns are: "
+                    f"{', '.join(sorted(there)[:60])}.")
         profile: List[Any] = []
         log = T.read_event_log(data, kind, csv_columns, profile)
     except ReadError:
         raise
     except (ImportError, ValueError) as exc:
-        # The reader quotes the first values of a column that holds no date.
-        said = re.sub(r"\s*\(first values: .*?\)", "", str(exc), flags=re.S)
+        # What a column holds is not quoted: it can name someone.
+        said = getattr(exc, "unquoted", str(exc))
         raise ReadError(said if _written_here(exc) else
                         f"This table could not be read "
                         f"({type(exc).__name__}).") from exc

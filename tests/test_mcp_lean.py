@@ -113,7 +113,7 @@ def _shown(folder, pictures):
     from pm4py_ucm.mcp.server import build_server
 
     async def main():
-        app = build_server(Policy.create(folder), wait_s=60)
+        app = build_server(Policy.create(folder, allow="export-log"), wait_s=60)
         async with Client(app, extensions=[
                 advertise(UI, {"mimeTypes": [PAGE]})] if pictures
                 else None) as client:

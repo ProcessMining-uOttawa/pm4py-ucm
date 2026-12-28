@@ -58,9 +58,26 @@ trial with users is still to do. What to know:
   a clipped legend passed every test.
 - **A split model** is mined, pruned, replayed and measured per value, by
   `compute.split_model` and `assembly.annotate_split`, as in the web app.
-- **Performers are numbered in chat pictures** unless `--show-performers`.
-  Files that are exported keep the real names. `--protected` does not cover
-  activity labels.
+- **What it may write** (#381, branch `feat/mcp-write-levels`): nothing by
+  default; `--allow export` or `export-log` is an option of the command. A tool
+  that writes calls `policy.check` first and creates files only through
+  `write_folder` (`mcp/policy.py`), and is added to `WRITERS` in
+  `tests/test_mcp_write_levels.py`. Tests start the server with `export-log`.
+  Exports are staged in a private folder and renamed. The CI job *MCP file
+  tests (macOS)* runs the half for Linux and macOS there.
+- **Performers are named everywhere unless `--protected`** (the maintainer's
+  decision, 2026-12-27). The numbering as *Resource 1* is gone.
+  `--protected` does not cover activity labels (#382). What it shows and writes
+  of settings goes through `without_people` (`project/privacy.py`): a setting
+  that can name someone is handled there, or in `_translate_people` for a
+  project saved with its log. Say what a file reveals with `exports.named` and
+  `settings_may_name_people`, never from the flag. An error about a stored
+  setting is worded by `checked_stored(quote=False)` there: a validator's own
+  text can hold a name.
+- **Whether a project uses its cost model** is `costing.active`, and nothing
+  else: `CostModel` alone takes a missing `source` as "model".
+- **A change to the privacy step needs a test that reopens the project** and
+  compares costs, not only names (`tests/test_mcp_saved_projects.py`).
 - **Parity tests skip silently** without `PM4PY_UCM_PARITY_TESTS=1` and an
   importable `mcp`.
 - `web/sessions/*` and the readers and filters of the app are now shims over
@@ -87,11 +104,10 @@ trial with users is still to do. What to know:
   `demo/output` when they start, which breaks another that is running.
 - **Open issues.** #164 is the umbrella of the MCP server. Before it leaves
   *experimental*: #380 (stop long work, bound time and memory), #381 (what the
-  server may write), #382 (activity labels and numbers), #385 (small local
+  server may write; built, to be merged), #382 (activity labels and numbers), #385 (small local
   models, then the trial). On their own: #383 (Python API), #384 (an Improve page), #386 (command line,
   a trial), #387 (decision record). The conditions are in the issues, and
-  `docs/mcp_server.md` says what is built. #381 proposes that the server write
-  nothing by default and hide performers in exports: the maintainer's to confirm. Older ideas: #158, #159, #163, #166.
+  `docs/mcp_server.md` says what is built. Older ideas: #158, #159, #163, #166.
 - **Which value a case has** (the maintainer's decision, 2026-12-27).
   Grouping uses the first value that is set (`detect_case_attributes`).
   Mined conditions and `explain_waiting` use the first event only

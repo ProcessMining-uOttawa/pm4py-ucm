@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import os
 import tempfile
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 from ..project import compute
 from . import answers as A
@@ -138,61 +138,6 @@ def performer_attribute(config: Mapping[str, Any], log: Any) -> Optional[str]:
     return None
 
 
-class Performers:
-    """Names people as the options of the server allow: a role as it is, any
-    other performer as *Resource 1* (the busiest), *Resource 2*... A number
-    is one person, whichever column names them: those of the project's
-    performer columns come first, in the order of these."""
-
-    def __init__(self, log: Any, config: Mapping[str, Any],
-                 show: bool) -> None:
-        from ..project.privacy import privacy_of
-        from ..util.names import attribute_names
-        self._log, self._show = log, show
-        privacy = dict(privacy_of(config["filter_spec"]) or ())
-        #: Columns whose values are pseudonyms already.
-        self._masked = {c for c, how in dict(
-            privacy.get("attributes") or ()).items() if how != "keep"}
-        if privacy.get("resources", bool(privacy)):
-            self._masked.add("org:resource")
-        self._order = [*attribute_names(config["resource_attribute"] or ""),
-                       "org:resource", "org:group"]
-        self._columns = set(self._order)
-        rates = (config["cost_model"] or {}).get("resource_column")
-        if rates:
-            self._order.append(rates)
-            self._columns.add(rates)
-        self._columns.discard("org:role")
-        self._numbers: Optional[Dict[str, int]] = None
-
-    def hidden(self, attribute: str) -> bool:
-        """Whether the values of this column are names to keep in."""
-        return not self._show and attribute not in self._masked and (
-            attribute in self._columns
-            or attribute.removeprefix("case:") in self._columns)
-
-    def hides_any(self) -> bool:
-        """Whether the log has a column of names to keep in."""
-        return any(self.hidden(c) and self._log[c].notna().any()
-                   for c in map(str, self._log.columns) if c in self._log)
-
-    def name(self, attribute: str, value: Any) -> str:
-        from ..util.names import name_key
-        if not self.hidden(attribute):
-            return str(value)
-        if self._numbers is None:
-            self._numbers = {}
-            here = set(map(str, self._log.columns))
-            for col in dict.fromkeys(
-                    c for name in self._order for c in (name, f"case:{name}")
-                    if c in here and self.hidden(c)):
-                held = self._log[col].map(name_key).dropna().value_counts()
-                for n in sorted(held.index, key=lambda n: (-held[n], n)):
-                    self._numbers.setdefault(n, len(self._numbers) + 1)
-        n = self._numbers.get(name_key(value) or "")
-        return f"Resource {n}" if n else "a performer"
-
-
 # -- the log ----------------------------------------------------------------
 
 #: Fewer cases than this hold a number: its distribution is not shown.
@@ -232,11 +177,12 @@ def _spread(column: str, values: Any, cases: Any) -> List[Optional[float]]:
     return [float(f"{q:.2g}") for q in each.quantile([0.05, 0.5, 0.95])]
 
 
-def _other_columns(log: Any, known: Any, names: "Performers", masked: bool,
+def _other_columns(log: Any, known: Any, performers: Set[str], masked: bool,
                    clip: Any) -> List[A.OtherColumn]:
     """The columns that say nothing when a case begins: events hold them, once
     or several times. ``known``: the attributes that a first event gives.
-    ``masked``: the log is pseudonymised, and no number of it is described."""
+    ``masked``: the log is pseudonymised, and no number of it is described;
+    neither is the number of a performer."""
     case, act = log["case:concept:name"], log["concept:name"]
     rows = []
     for col in log.columns:
@@ -255,7 +201,7 @@ def _other_columns(log: Any, known: Any, names: "Performers", masked: bool,
         text = values.astype(str)
         per_case = text.groupby(case[held]).nunique()
         p5, median, p95 = (
-            (None, None, None) if masked or names.hidden(plain)
+            (None, None, None) if masked or plain in performers
             else _spread(plain, values, case[held]))
         where = act[held].value_counts()
         rows.append(A.OtherColumn(
@@ -331,8 +277,8 @@ def _order_notes(log: Any, attributes: Any, clip: Any) -> List[str]:
     return out
 
 
-def describe(project: Project, config: Mapping[str, Any], show: bool,
-             clip: Any) -> A.LogDescription:
+def describe(project: Project, config: Mapping[str, Any], clip: Any
+             ) -> A.LogDescription:
     import warnings
 
     import pandas as pd
@@ -344,6 +290,7 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
     from ..algo.performance import compute_performance_stats
     from ..project.privacy import privacy_of
     from ..util.data_quality import data_quality_report
+    from ..util.names import attribute_names
     from ..util.timing import case_durations
     ready = analysed(project, config)
     log = ready.log
@@ -357,7 +304,7 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
         warnings.simplefilter("ignore")
         specs, raw = detect_case_attributes(log, single_values=True)
         at_first, _ = detect_case_attributes(log, late_values=False)
-    names, attributes = Performers(log, config, show), []
+    attributes = []
     for s in list(specs.values()):
         if s.source_name.startswith("@@") or raw is None:
             continue
@@ -368,7 +315,7 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
             attribute=clip(s.source_name), kind=str(s.type),
             distinct_values=int(values.nunique()),
             cases_with_a_value=len(values),
-            frequent_values=[] if names.hidden(s.source_name) else [
+            frequent_values=[
                 A.ValueRow(value=clip(v), cases=int(n), value_ref=(
                     "" if clip(v) == v else value_ref(
                         values.index[values.astype(str) == v])),
@@ -404,7 +351,8 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
         attributes=attributes[:MAX_ATTRIBUTES],
         other_columns=_other_columns(
             log, {s.source_name.removeprefix("case:")
-                  for s in at_first.values()}, names,
+                  for s in at_first.values()},
+            set(attribute_names(config["resource_attribute"] or "")),
             bool(privacy_of(config["filter_spec"])), clip)[:MAX_ATTRIBUTES],
         quality_notes=[clip(n.message, 400) for n in notes]
         + _order_notes(log, raw, clip))
@@ -421,7 +369,7 @@ WAITS_OVERLAP = (
 
 
 def hotspots(source: str, log: Any, ready: Any, config: Mapping[str, Any],
-             model: Optional[ModelData], replay: Any, names: Performers,
+             model: Optional[ModelData], replay: Any,
              top: int, clip: Any) -> A.HotspotsAnswer:
     from ..algo.hotspots import find_hotspots
     who = performer_attribute(config, log)
@@ -433,15 +381,13 @@ def hotspots(source: str, log: Any, ready: Any, config: Mapping[str, Any],
         resource_attribute=who, calendar=ready.calendar)
     measures = []
     for r in got.rankings.values():
-        people = r.measure in ("handover_delay", "performer_time")
         unit = (config["currency"] or "in the currency of the log"
                 if r.unit == "cost" else r.unit)
         measures.append(A.Measure(
             measure=r.measure, unit=unit, missing=r.missing,
             total=None if r.missing else round(r.total, 2),
             places=[A.HotSpot(
-                place=" -> ".join(clip(names.name(who, n) if people and who
-                                       else n) for n in p.name),
+                place=" -> ".join(clip(n) for n in p.name),
                 total=round(p.value, 2), share_of_total=round(p.share, 4),
                 occurrences=p.occurrences, cases=p.cases,
                 median=money(p.median), p90=money(p.p90),
@@ -474,7 +420,7 @@ def hotspots(source: str, log: Any, ready: Any, config: Mapping[str, Any],
 
 
 def waiting(source: str, log: Any, project_calendar: Any, first: str,
-            second: str, names: Performers, clip: Any) -> A.WaitingAnswer:
+            second: str, clip: Any) -> A.WaitingAnswer:
     from ..algo.waiting import explain_waiting
     got = explain_waiting(log, first, second, calendar=project_calendar)
     reasons = []
@@ -482,8 +428,7 @@ def waiting(source: str, log: Any, project_calendar: Any, first: str,
         figures: Dict[str, Any] = {}
         for k, v in r.figures.items():
             if k in ("shortest", "longest"):
-                label = names.name(str(r.figures["attribute"]), v[0])
-                figures[f"{k}_median"] = {"value": clip(label),
+                figures[f"{k}_median"] = {"value": clip(v[0]),
                                           "seconds": seconds(v[1])}
             else:
                 figures[k] = (float(f"{v:.4g}") if isinstance(v, float)

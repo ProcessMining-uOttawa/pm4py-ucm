@@ -16,7 +16,7 @@ from typing import (
     Union)
 
 from pydantic import (
-    BaseModel, ConfigDict, Field, create_model, model_validator)
+    BaseModel, ConfigDict, Field, create_model, field_validator, model_validator)
 
 from ..project import costing
 from ..project.registry import (
@@ -51,7 +51,7 @@ class Privacy(_Strict):
     cases: bool = Field(True, description="Case ids.")
     resources: bool = Field(True, description="Values of org:resource.")
     roles: bool = Field(False, description="Values of org:role.")
-    attributes: Dict[str, Literal["drop", "pseudonymise", "bin"]] = Field(
+    attributes: Dict[str, Literal["drop", "pseudonymise", "bin", "numbers"]] = Field(
         default_factory=dict, description="Other columns: what to do with "
                                           "each one that must not be kept.")
     time_shift: bool = Field(
@@ -121,6 +121,12 @@ class CostRow(_Strict):
         None, ge=0, description="Hours an execution takes, instead of those "
                                 "measured; activities only.")
     valid_from: Optional[str] = Field(None, description="YYYY-MM-DD.")
+
+    @field_validator("name")
+    @classmethod
+    def _default_has_none(cls, name: str, info: Any) -> str:
+        # Left out, not refused: it changes nothing, and could name someone.
+        return "" if info.data.get("kind") == "default" else name
 
 
 class Costs(_Strict):
@@ -414,10 +420,20 @@ def _store(setting_id: str, value: Any, before: Any) -> Any:
     return value
 
 
-def shown(config: Mapping[str, Any],
-          performers: bool = False) -> Dict[str, Any]:
-    """The settings an assistant can change, readable. Rates of individual
-    performers are counted, not named, unless ``performers``."""
+def shown(config: Mapping[str, Any], *, protected: bool) -> Dict[str, Any]:
+    """The settings an assistant can change, readable. On a ``protected``
+    server the rates and shifts of roles and performers are counted, not
+    named: they are typed against the original log."""
+    hidden: Dict[str, int] = {}
+    if protected:
+        from ..project.privacy import without_people
+        rows = _show_costs(config["cost_model"])["rows"] \
+            if config["cost_model"] else []
+        for kind, word in (("resource", "rates_of_individual_performers"),
+                           ("role", "rates_of_roles")):
+            hidden[word] = sum(r["kind"] == kind for r in rows)
+        shifts = len((config["business_calendar"] or {}).get("assign") or ())
+        config = {**config, **without_people(config)[0]}
     out: Dict[str, Any] = {}
     for s in exposed():
         v = config[s.id]
@@ -425,14 +441,13 @@ def shown(config: Mapping[str, Any],
             v = _show_filters(v)
         elif s.id == "business_calendar" and v:
             v = _show_calendar(v)
+            if protected and shifts:
+                v["calendars_of_performers"] = shifts
         elif s.id == "dependencies" and v:
             v = _show_needs(v)
         elif s.id == "cost_model" and v:
             v = _show_costs(v)
-            named = [r for r in v["rows"] if r["kind"] == "resource"]
-            if named and not performers:
-                v["rows"] = [r for r in v["rows"] if r["kind"] != "resource"]
-                v["rates_of_individual_performers"] = len(named)
+            v.update({word: n for word, n in hidden.items() if n})
         elif s.id == "decomposition":
             v = ("off" if v in (None, "off", "", [], {}) else
                  "auto" if as_dict(v) == as_dict(APP_START["decomposition"])
@@ -488,24 +503,44 @@ def changed(config: Mapping[str, Any], changes: Any,
 def protect(config: Mapping[str, Any], log: Any) -> Dict[str, Any]:
     """``config`` with the privacy step on for everything it can cover: ids,
     performers, roles, and each other column. What the project asks beyond
-    that (a shift of the dates) is kept."""
+    that (a shift of the dates) is kept. Who confirmed or decided something
+    is not: only that someone did."""
     import pandas as pd
 
+    from ..algo.cost_model import MODEL_COST_COLUMN
+    from ..project.privacy import unsigned
+
+    from ..util.names import attribute_names
     from ..util.privacy import core_columns
     spec = as_dict(config["filter_spec"])
     asked = as_dict(spec.get("pseudonymise"))
-    costs = set(config["cost_columns"] or ())
+    # A column that names performers or roles is masked, even if it is called
+    # a cost, and with one pseudonym each, even if it holds numbers: ranges
+    # would mix people up, and no rate or shift would find them.
+    who = {*attribute_names(config["resource_attribute"] or "")}
+    model = config["cost_model"] or {}
+    for named in (model, model.get("working_hours") or {},
+                  config["business_calendar"] or {}):
+        who |= {named.get("role_column"), named.get("resource_column")}
+    # The model's own prices are always amounts, whether it is used or not: so
+    # an action on them is the project's or the user's, never one set here.
+    costs = (set(config["cost_columns"] or ()) | {MODEL_COST_COLUMN}) - who
     actions: Dict[str, str] = {}
     for c in log.columns:
-        if c in core_columns(log) or c in costs:
+        if c in core_columns(log) or pd.api.types.is_bool_dtype(log[c]):
             continue
-        if pd.api.types.is_bool_dtype(log[c]):
+        if c in costs and pd.api.types.is_numeric_dtype(log[c]):
+            continue
+        if c in costs and not pd.api.types.is_datetime64_any_dtype(log[c]):
+            # A cost can be written as text, and hold a word here and there.
+            actions[c] = "numbers"
             continue
         actions[c] = ("drop" if pd.api.types.is_datetime64_any_dtype(log[c])
                       else "bin" if pd.api.types.is_numeric_dtype(log[c])
+                      and c not in who
                       else "pseudonymise")
     for c, how in as_dict(asked.get("attributes")).items():
-        if how == "drop":
+        if how == "drop" or (c == MODEL_COST_COLUMN and how != "numbers"):
             actions[c] = how
     asked.update(cases=True, resources=True, roles=True,
                  attributes=[list(p) for p in sorted(actions.items())])
@@ -513,7 +548,9 @@ def protect(config: Mapping[str, Any], log: Any) -> Dict[str, Any]:
                        ("seed", 0)):
         asked.setdefault(key, start)
     spec["pseudonymise"] = [[k, asked[k]] for k in sorted(asked)]
-    return {**config, "filter_spec": [[k, spec[k]] for k in sorted(spec)]}
+    out = {**config, "filter_spec": [[k, spec[k]] for k in sorted(spec)]}
+    unsigned(out)
+    return out
 
 
 def problems(config: Mapping[str, Any], log: Any) -> List[str]:
@@ -566,6 +603,8 @@ def problems(config: Mapping[str, Any], log: Any) -> List[str]:
     for name in config["cost_columns"] or ():
         if name not in columns:
             out.append(f"cost_columns: the log has no column {name!r}.")
+        elif not pd.to_numeric(log[name], errors="coerce").notna().any():
+            out.append(f"cost_columns: {name!r} holds no amount.")
     names = attribute_names(config["resource_attribute"] or "")
     if names and not columns & set(names) and (
             config["resource_attribute"] != "org:role"):
@@ -589,9 +628,47 @@ def problems(config: Mapping[str, Any], log: Any) -> List[str]:
     return out
 
 
-def checked_stored(config: Mapping[str, Any]) -> List[str]:
-    """What is wrong with the *form* of the settings of a project file."""
+def _known_words() -> "set[str]":
+    """The names of the fields of the structured settings."""
+    words: "set[str]" = set()
+    todo: "List[type[BaseModel]]" = [Filters, Calendar, Costs, CostRow, Needs, Target,
+                          Rules, Decomposition, Privacy, Repeats]
+    while todo:
+        for name, f in todo.pop().model_fields.items():
+            words.add(name)
+            for part in (f.annotation, *getattr(f.annotation, "__args__", ())):
+                if (isinstance(part, type) and issubclass(part, BaseModel)
+                        and not set(part.model_fields) <= words):
+                    todo.append(part)
+    return words
+
+
+def _row_at_fault(read: Any, value: Any) -> str:
+    """Which row of a table cannot be read: ``rows.3``, or nothing."""
+    for key in ("rows", "assign"):
+        rows = value.get(key) if isinstance(value, Mapping) else None
+        if not isinstance(rows, (list, tuple)):
+            continue
+        for n in range(len(rows) + 1):
+            try:
+                read({**value, key: rows[:n]})
+            except (TypeError, ValueError, KeyError, AttributeError):
+                return f"{key}.{n}" if n else ""
+    return ""
+
+
+def checked_stored(config: Mapping[str, Any], *,
+                   quote: bool = True) -> List[str]:
+    """What is wrong with the *form* of the settings of a project file.
+    Without ``quote``, where it is and nothing of what is there: it can name
+    someone."""
     from pydantic import TypeAdapter, ValidationError
+
+    from ..algo.cost_model import CostModel
+    from ..algo.estimate import Dependencies
+    tables = {"cost_model": CostModel.from_dict,
+              "business_calendar": BusinessCalendar.from_dict,
+              "dependencies": Dependencies.from_dict}
     out = []
     for s in exposed():
         value = config.get(s.id, s.default)
@@ -609,11 +686,9 @@ def checked_stored(config: Mapping[str, Any]) -> List[str]:
             elif s.id == "route_rules":
                 Rules.model_validate(value)
             elif s.id == "dependencies":
-                from ..algo.estimate import Dependencies
                 Dependencies.from_dict(value)
                 Needs.model_validate(_show_needs(value))
             elif s.id == "cost_model":
-                from ..algo.cost_model import CostModel
                 CostModel.from_dict(value)
             elif s.id == "decomposition":
                 if value not in ("", "off", [], {}):
@@ -622,9 +697,15 @@ def checked_stored(config: Mapping[str, Any]) -> List[str]:
                 TypeAdapter(_annotation(s)).validate_python(value)
         except ValidationError as exc:
             first = exc.errors()[0]
-            where = ".".join(map(str, first["loc"]))
+            loc = [w if quote or isinstance(w, int) or w in _known_words()
+                   else "(a name)" for w in first["loc"]]
+            where = ".".join(map(str, loc))
             out.append(f"{s.id}{': ' + where if where else ''}: "
-                       f"{first['msg']}")
+                       + (first["msg"] if quote else "not valid"))
         except (TypeError, ValueError, KeyError, AttributeError) as exc:
-            out.append(f"{s.id}: {exc}")
+            if quote:
+                out.append(f"{s.id}: {exc}")
+                continue
+            row = _row_at_fault(tables[s.id], value) if s.id in tables else ""
+            out.append(f"{s.id}{': ' + row if row else ''}: not valid")
     return out

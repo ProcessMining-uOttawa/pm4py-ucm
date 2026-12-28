@@ -128,7 +128,7 @@ def test_before_and_after_a_date(folder):
     assert none[0] and "no case" in none[2]
 
 
-def test_automation_and_workload_name_no_one_and_give_no_score(folder):
+def test_automation_and_workload_give_no_score(folder):
     async def steps(call, _client):
         p = await opened(call)
         return (ok(await call("screen_automation", source=p)),
@@ -141,14 +141,14 @@ def test_automation_and_workload_name_no_one_and_give_no_score(folder):
     assert auto["activities"][0]["activity"] in ("Verify", "Authorize")
     assert auto["to_ask"] and "score" not in json.dumps(auto)
     assert {r["name"] for r in work["rows"]} == {
-        "Resource 1", "Resource 2", "Resource 3"}
+        "Alice Martin", "Bo", "Cy"}
     for r in work["rows"]:
         assert len(r["arrived"]) == len(work["periods"])
         assert sum(r["arrived"]) == sum(r["ended"]) == r["pieces_of_work"]
     assert steps_["every"] == "month" and len(steps_["periods"]) == 4
     assert ids[0]
     said = json.dumps([auto, work, steps_])
-    assert "Alice" not in said and "request-" not in said
+    assert "request-" not in said
 
 
 RULES = {"rules": [

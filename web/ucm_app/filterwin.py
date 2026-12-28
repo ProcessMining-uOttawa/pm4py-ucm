@@ -156,7 +156,7 @@ PRIVACY_DEFAULTS = (("attributes", ()), ("case_jitter", 0), ("cases", True),
                     ("time_shift", False))
 #: The largest per-case shift the window offers, in weeks (a year).
 MAX_CASE_JITTER = 52
-ATTRIBUTE_ACTIONS = ("keep", "drop", "pseudonymise", "bin")
+ATTRIBUTE_ACTIONS = ("keep", "drop", "pseudonymise", "bin", "numbers")
 
 
 def coerce_privacy(value) -> Optional[Tuple]:
