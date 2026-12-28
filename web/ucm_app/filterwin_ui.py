@@ -568,6 +568,7 @@ def _fw_priv_changed(ctx) -> None:
     names = _fw_draft().get("priv_rows") or ()
     numeric = set(_fw_draft().get("priv_numeric") or ())
     used = _privacy_in_use()
+    cost = set(ss.get("cfg_cost_cols") or ())
     notes = []
     for i, change in ((ss.get("fw_priv_attrs") or {}).get(
             "edited_rows") or {}).items():
@@ -576,6 +577,10 @@ def _fw_priv_changed(ctx) -> None:
             continue
         col, how = names[i], change["Action"]
         how = next((k for k, v in _PRIV_LABEL.items() if v == how), how)
+        if col in cost and how not in ("keep", "numbers"):
+            how = "numbers"
+            notes.append(f"`{col}` is a cost: its numbers are kept, and "
+                         "anything else is left out.")
         if how == "bin" and col not in numeric:
             how = "pseudonymise"
             notes.append(f"`{col}` is not numeric: pseudonymised instead "
@@ -668,7 +673,8 @@ def _fw_privacy_tab(ctx, dspec) -> None:
                    "time window selects.")
 
     cost = set(ss.get("cfg_cost_cols") or ())
-    shown = sorted((r for r in rows if r[0] not in cost),
+    # A cost read as text can hold a word, even a name: it is listed.
+    shown = sorted((r for r in rows if r[0] not in cost or not r[2]),
                    key=lambda r: r[0].lower())
     if shown:
         acts = dict(opts.get("attributes") or ())
@@ -681,7 +687,7 @@ def _fw_privacy_tab(ctx, dspec) -> None:
             "Examples": [r[4] for r in shown],
             "Action": [_PRIV_LABEL[acts.get(r[0], "keep")] for r in shown]})
         st.markdown("**Other attributes**" + (
-            " — the cost columns ("
+            " — the numbers of the cost columns ("
             + ", ".join(f"`{c}`" for c in sorted(cost)) + ") are kept"
             if cost else ""))
         st.data_editor(
@@ -693,7 +699,8 @@ def _fw_privacy_tab(ctx, dspec) -> None:
                 required=True, width="small",
                 help="keep · drop the column · pseudonymise its values "
                      "(name 1, 2 … by frequency) · bin numbers into five "
-                     "ranges")},
+                     "ranges · keep numbers only, for amounts among which "
+                     "someone typed a word")},
             height=min(36 * (len(shown) + 1) + 3, 320))
     for note in d.get("priv_notes") or ():
         st.caption(":material/info: " + note)

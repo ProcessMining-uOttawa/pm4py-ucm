@@ -193,7 +193,7 @@ def test_prices_of_an_active_model_are_not_put_in_ranges():
 
 
 @pytest.mark.parametrize("people", [
-    ["007", "012"], ["007", "7"], ["1e3", "x"], ["NA", "007"]])
+    ["007", "012"], ["1e3", "x"]])
 def test_text_identifiers_keep_costs_and_shifts(people):
     from pm4py_ucm import BusinessCalendar
     from pm4py_ucm.util.timing import worked_seconds
@@ -210,12 +210,11 @@ def test_text_identifiers_keep_costs_and_shifts(people):
         return apply_cost_model(data, CostModel.from_dict(
             cfg["cost_model"]))["cost:model"].tolist()
     assert costs(c, source) == costs(saved, frame) == [20, 4]
-    if people in (["007", "012"], ["1e3", "x"]):    # still told apart
-        for cfg, data in ((c, source), (saved, frame)):
-            assert list(worked_seconds(
-                data["start_timestamp"], data["time:timestamp"],
-                BusinessCalendar.from_dict(cfg["business_calendar"]),
-                frame=data)) == [3600, 7200]
+    for cfg, data in ((c, source), (saved, frame)):
+        assert list(worked_seconds(
+            data["start_timestamp"], data["time:timestamp"],
+            BusinessCalendar.from_dict(cfg["business_calendar"]),
+            frame=data)) == [3600, 7200]
 
 
 WHO = "Alice SECRET"

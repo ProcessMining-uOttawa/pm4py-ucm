@@ -441,10 +441,15 @@ else:
             return True
 
         def close(self) -> None:
-            for fd in (self._fd, self._root):
+            held, self._fd, self._root = (self._fd, self._root), None, None
+            for fd in held:
                 if fd is not None:
-                    os.close(fd)
-            self._fd = self._root = None
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        # Nothing is written through these two: a failure
+                        # says nothing about the files, already checked.
+                        pass
 
 
 def write_folder(policy: Policy, name: str, files: Dict[str, bytes],

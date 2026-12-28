@@ -522,9 +522,9 @@ def protect(config: Mapping[str, Any], log: Any) -> Dict[str, Any]:
     for named in (model, model.get("working_hours") or {},
                   config["business_calendar"] or {}):
         who |= {named.get("role_column"), named.get("resource_column")}
-    costs = set(config["cost_columns"] or ()) - who
-    if costing.active(model):
-        costs.add(MODEL_COST_COLUMN)
+    # The model's own prices are always amounts, whether it is used or not: so
+    # an action on them is the project's or the user's, never one set here.
+    costs = (set(config["cost_columns"] or ()) | {MODEL_COST_COLUMN}) - who
     actions: Dict[str, str] = {}
     for c in log.columns:
         if c in core_columns(log) or pd.api.types.is_bool_dtype(log[c]):
@@ -540,7 +540,7 @@ def protect(config: Mapping[str, Any], log: Any) -> Dict[str, Any]:
                       and c not in who
                       else "pseudonymise")
     for c, how in as_dict(asked.get("attributes")).items():
-        if how == "drop":
+        if how == "drop" or (c == MODEL_COST_COLUMN and how != "numbers"):
             actions[c] = how
     asked.update(cases=True, resources=True, roles=True,
                  attributes=[list(p) for p in sorted(actions.items())])

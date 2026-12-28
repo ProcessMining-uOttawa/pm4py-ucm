@@ -102,6 +102,18 @@ def parse_timestamps(raw, dayfirst: bool = False):
         return None
 
 
+class NotDates(ValueError):
+    """A column mapped as a date holds none. The text quotes its first values,
+    for whoever chose the column; ``unquoted`` does not."""
+
+    def __init__(self, what: str, column: object, sample: str, hint: str):
+        self.unquoted = (f"The column mapped as {what}, `{column}`, does not "
+                         f"contain dates or times. {hint}")
+        super().__init__(
+            f"The column mapped as {what}, `{column}`, does not contain "
+            f"dates or times (first values: {sample or 'empty'}). {hint}")
+
+
 def read_timestamps(raw, dayfirst: bool = False, column: str = "",
                     what: str = "timestamp"):
     """:func:`parse_timestamps`, accepted only when at least one value and
@@ -115,9 +127,7 @@ def read_timestamps(raw, dayfirst: bool = False, column: str = "",
     n_parsed = int(parsed.notna().sum()) if parsed is not None else 0
     if n_parsed == 0 or n_parsed < 0.5 * n_present:
         sample = ", ".join(repr(v) for v in raw.dropna().astype(str).head(3))
-        raise ValueError(
-            f"The column mapped as {what}, `{column or raw.name}`, does not "
-            f"contain dates or times (first values: {sample or 'empty'}). "
-            + _HINTS.get(what, _HINTS["timestamp"]))
+        raise NotDates(what, column or raw.name, sample,
+                       _HINTS.get(what, _HINTS["timestamp"]))
     return parsed
 

@@ -63,8 +63,8 @@ trial with users is still to do. What to know:
   that writes calls `policy.check` first and creates files only through
   `write_folder` (`mcp/policy.py`), and is added to `WRITERS` in
   `tests/test_mcp_write_levels.py`. Tests start the server with `export-log`.
-  Exports are staged in a private folder and renamed. The Linux and macOS half
-  of that code has not run on macOS.
+  Exports are staged in a private folder and renamed. The CI job *MCP file
+  tests (macOS)* runs the half for Linux and macOS there.
 - **Performers are named everywhere unless `--protected`** (the maintainer's
   decision, 2026-12-27). The numbering as *Resource 1* is gone.
   `--protected` does not cover activity labels (#382). What it shows and writes

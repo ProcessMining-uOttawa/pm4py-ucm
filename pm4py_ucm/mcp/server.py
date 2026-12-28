@@ -1071,7 +1071,7 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
         proj = store.project(made.project_id if made else str(project))
 
         def work() -> A.SavedAnswer:
-            from ..project.privacy import prices_hidden
+            from ..project.privacy import NamesLost, prices_hidden
             from . import exports
             config, revision = srv.config(proj)
             if made is not None:
@@ -1086,8 +1086,11 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
                         step.get(k) for k in ("cases", "resources", "roles")):
                     raise ToolError("This server does not write the log as "
                                     "it is.")
-                data, gone = exports.bundle_and_left_out(
-                    proj, doc, protected=policy.protected)
+                try:
+                    data, gone = exports.bundle_and_left_out(
+                        proj, doc, protected=policy.protected)
+                except NamesLost as exc:
+                    raise ToolError(f"Nothing was saved. {exc}") from None
                 hidden = prices_hidden(config)
                 name = f"{base}.ucmproj.zip"
                 note = (f"It holds the whole log, not only the filtered "

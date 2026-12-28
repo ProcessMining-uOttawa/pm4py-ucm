@@ -452,11 +452,12 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
             return "pseudonymised" if opts.get("roles") else "original"
         if is_date(col):
             return date_treatment
+        how = actions.get(col, "keep")
+        if how in ("pseudonymise", "bin"):
+            return "pseudonymised" if how == "pseudonymise" else "binned"
         if col in cost:
             return "kept (cost)"
-        how = actions.get(col, "keep")
-        return {"pseudonymise": "pseudonymised", "bin": "binned"}.get(
-            how, "kept")
+        return "numbers only" if how == "numbers" else "kept"
 
     def per_value(col):
         """(cases per value, whether each case has one value)."""
@@ -525,7 +526,8 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
             mostly_alone = alone / len(cpv) > _UNIQUE_SHARE
         else:
             mostly_alone = not numeric and _reads_like_prose(cpv.index[0])
-        if treat == "kept" and col not in core and mostly_alone:
+        if (treat in ("kept", "numbers only") and col not in core
+                and mostly_alone):
             # The cases those one-case values belong to: several of them
             # can sit in one case (an event attribute).
             alone_cases = int(case[log_df[col].isin(

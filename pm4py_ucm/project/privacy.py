@@ -22,7 +22,7 @@ from .bundle import write_bundle
 from .io import dumps
 from .schema import LogRef, ProjectDoc
 
-__all__ = ["pseudonymised_bundle", "pseudonymised_log_name",
+__all__ = ["NamesLost", "pseudonymised_bundle", "pseudonymised_log_name",
            "prices_hidden", "strip_privacy", "privacy_of", "unsigned",
            "without_people"]
 
@@ -165,66 +165,105 @@ def prices_hidden(config) -> bool:
 
 
 def _people_columns(cfg) -> List[str]:
-    """The columns of the log's own that rates or shifts name people from. The
-    standard ones are read back as text."""
+    """The columns that rates or shifts name people from."""
     model = cfg.get("cost_model") or {}
     tables = (model, model.get("working_hours") or {},
               cfg.get("business_calendar") or {})
-    return sorted({str(t[k]) for t in tables
-                   for k in ("role_column", "resource_column") if t.get(k)}
-                  - {"org:role", "org:resource"})
+    return sorted({str(t.get(f"{k}_column") or f"org:{k}") for t in tables
+                   for k in ("role", "resource")})
+
+
+class NamesLost(ValueError):
+    """The shared CSV would give a rate or a shift to the wrong person."""
+
+    def __init__(self, column: str):
+        super().__init__(
+            f"A CSV file does not keep apart, or loses, some names of the "
+            f"column {column!r} (007 and 7 are the same number, and NA is an "
+            f"empty cell), so a rate or a shift could go to the wrong person. "
+            f"Choose \"pseudonymise\" for this column in the privacy step.")
+
+
+def _as_read(log_df, column):
+    """``column`` as whoever opens the CSV gets it: a text ``007`` is the
+    number 7 there, unless the column is one that the reader keeps as text.
+    The reader itself says so, on a small table with each value once."""
+    import pandas as pd
+
+    from .tables import read_event_log
+    values = log_df[column]
+    key = values.astype(str).where(values.notna(), "\0")
+    once = values[~key.duplicated()]
+    n = len(once)
+    table = pd.DataFrame({
+        "case:concept:name": [f"c{i}" for i in range(n)],
+        "concept:name": ["a"] * n,
+        "time:timestamp": ["2026-01-05T09:00:00+00:00"] * n,
+        "pm4py_ucm:row": range(n)})
+    table[column] = once.to_numpy()
+    back = read_event_log(table.to_csv(index=False).encode("utf-8"), "csv", [
+        *_STD, *(column if column == c else ""
+                 for c in ("org:role", "org:resource"))])
+    # A row whose case or activity is missing is not in the log.
+    back = back.set_index("pm4py_ucm:row")[column].reindex(range(n))
+    return key.map(dict(zip(key[once.index], back.to_numpy()))
+                   ).astype(back.dtype)
 
 
 def _read_back(log_df, columns):
-    """``log_df`` with ``columns`` as whoever opens the CSV gets them: a text
-    ``007`` is the number 7 there."""
-    import pandas as pd
-
-    from .tables import read_table_bytes
-    out = log_df
-    for col in columns:
-        if col not in log_df.columns:
-            continue
-        # A second column, or an empty cell would be an empty line.
-        text = pd.DataFrame({"n": range(len(log_df)),
-                             col: log_df[col].to_numpy()}).to_csv(index=False)
-        out = out.assign(**{col: read_table_bytes(
-            text.encode("utf-8"), "csv")[col].to_numpy()})
-    return out
+    """``log_df`` with ``columns`` as whoever opens the CSV gets them."""
+    return log_df.assign(**{c: _as_read(log_df, c) for c in columns
+                            if c in log_df.columns})
 
 
 def _name_as_read(cfg, log_df) -> None:
     """Give the people of rates and shifts the names they have once the CSV
-    is read back, where these still tell them apart."""
-    from ..util.names import name_keys
-    new: Dict[str, Dict[str, str]] = {}
-    columns = [c for c in _people_columns(cfg) if c in log_df.columns]
-    back = _read_back(log_df, columns)
-    for col in columns:
-        pairs = {(a, b) for a, b in zip(name_keys(log_df[col]),
-                                        name_keys(back[col]))
-                 if a is not None and b is not None}
-        if len(pairs) == len({a for a, _ in pairs}) == len(
-                {b for _, b in pairs}):
-            new[col] = {a: b for a, b in pairs if a != b}
+    is read back. A row for somebody the log does not have is left out if it
+    would then match someone else. :class:`NamesLost` if a name no longer
+    tells who gets a rate or a shift."""
+    import pandas as pd
 
-    def renamed(table, key):
+    from ..util.names import name_key, name_keys
+    read: Dict[str, set] = {}
+
+    def pairs(column):
+        if column not in read:
+            there = (column in log_df.columns and not
+                     pd.api.types.is_datetime64_any_dtype(log_df[column]))
+            read[column] = set(zip(
+                name_keys(log_df[column]),
+                name_keys(_as_read(log_df, column)))) if there else set()
+        return read[column]
+
+    def fitted(table, key):
         out = dict(table)
-        rows = []
-        for r in out.get(key) or ():
-            names = new.get(str(out.get(f"{r[0]}_column")), {})
-            rows.append([r[0], names.get(r[1], r[1]), *list(r)[2:]])
-        if rows:
+        rows = list(out.get(key) or ())
+        for kind in ("role", "resource"):
+            mine = {name_key(r[1]) for r in rows if r[0] == kind}
+            if not mine:
+                continue
+            column = str(out.get(f"{kind}_column") or f"org:{kind}")
+            told: Dict[Any, set] = {}
+            for name, then in pairs(column):
+                told.setdefault(then, set()).add(
+                    name if name in mine else None)
+            if (any(len(names) > 1 for names in told.values())
+                    or told.get(None, {None}) != {None}):
+                raise NamesLost(column)
+            new = {name: then for name, then in pairs(column)}
+            rows = [[r[0], new.get(name_key(r[1]), r[1]), *list(r)[2:]]
+                    if r[0] == kind else r for r in rows
+                    if r[0] != kind or name_key(r[1]) in new
+                    or name_key(r[1]) not in told]
+        if out.get(key):
             out[key] = rows
         if out.get("working_hours"):
-            out["working_hours"] = renamed(out["working_hours"], "assign")
+            out["working_hours"] = fitted(out["working_hours"], "assign")
         return out
-    if any(new.values()):
-        if cfg.get("cost_model"):
-            cfg["cost_model"] = renamed(cfg["cost_model"], "rows")
-        if cfg.get("business_calendar"):
-            cfg["business_calendar"] = renamed(cfg["business_calendar"],
-                                               "assign")
+    for setting, key in (("cost_model", "rows"),
+                         ("business_calendar", "assign")):
+        if cfg.get(setting):
+            cfg[setting] = fitted(cfg[setting], key)
 
 
 def bundle_log(doc: ProjectDoc, log_df, mapping, original_log=None, *,
@@ -508,7 +547,10 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
 
     ``strict`` leaves out every rate, shift and permission that has no
     pseudonym in ``log_df``, also those the log could not have matched, and
-    what this version does not know in the project."""
+    what this version does not know in the project.
+
+    Raises :class:`NamesLost` when a column that the step leaves as it is
+    names people by text that a CSV file does not keep."""
     log_df, frozen_model = bundle_log(doc, log_df, mapping, original_log,
                                       strict=strict)
     freeze = frozen_model is not None

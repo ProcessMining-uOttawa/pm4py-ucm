@@ -1054,8 +1054,14 @@ relax them.
   column (`cost:model`). The shifts of people who cannot be told apart any more
   are not kept: working time is then counted on the calendar of the process.
   A privacy step that itself drops or changes `cost:model` goes first: neither
-  the prices nor the cost model are shared, and the answer says so. Prices are
-  compared as the file will be read back, where a text `007` becomes a 7.
+  the prices nor the cost model are shared, and the answer says so.
+- **Rates and shifts keep their person** in a project saved with its log. A
+  CSV reader makes a 7 of the text `007`, so their names are written as they
+  will be read back, and a row for somebody whom the log does not have is left
+  out if it would then match someone else. Where two people become one, or a
+  name is lost, nothing is saved, and the answer names the column to
+  pseudonymise (`NamesLost`). With `--protected` such columns always have
+  pseudonyms.
 - **What `--protected` does to the other columns.** Text becomes pseudonyms,
   numbers become ranges, and dates are left out. A column of performers or
   roles gets pseudonyms even if it holds numbers. True or false values stay.
@@ -1064,6 +1070,8 @@ relax them.
   Event times are kept unless the project shifts them.
 - **A project that cannot be opened**, with `--protected`: the answer says
   which setting is wrong, and in which row, but quotes nothing of it.
+  With or without `--protected`, a table whose dates cannot be read is refused
+  without quoting its values.
 - **Saving.** `save_project` writes the settings without the log. A bundle,
   which contains the log, must be asked for, and the answer says that it holds
   the whole log and not only the filtered cases. With `--protected`, a bundle

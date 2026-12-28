@@ -846,3 +846,25 @@ def test_the_rail_returns_what_the_script_reads_of_it():
     assert {"_rail_card", "_split_slot", "_transforms_slot"} <= set(bound)
     assert rail_ui.Inputs._fields == ("version", "prerelease")
 
+
+
+@pytest.mark.parametrize("asked, kept", [
+    ("keep numbers only", "numbers"), ("drop", "numbers"),
+    ("pseudonymise", "numbers"), ("keep", None)])
+def test_a_cost_written_as_text_keeps_its_numbers_only(monkeypatch, asked,
+                                                       kept):
+    """#381: a name typed among the amounts could not be taken out, since
+    the Privacy tab did not list the cost columns."""
+    from types import SimpleNamespace
+
+    from ucm_app import filterwin_ui as ui
+    draft = {"filters": {}, "priv_rows": ["fee"], "priv_numeric": []}
+    got = []
+    monkeypatch.setattr(ui, "st", SimpleNamespace(session_state={
+        "fw_priv_on": True, "cfg_cost_cols": ["fee"],
+        "fw_priv_attrs": {"edited_rows": {"0": {"Action": asked}}}}))
+    monkeypatch.setattr(ui, "_fw_draft", lambda: draft)
+    monkeypatch.setattr(ui, "_fw_priv_set", lambda ctx, new: got.append(new))
+    ui._fw_priv_changed({})
+    assert dict(dict(got[0])["attributes"]).get("fee") == kept
+    assert bool(draft["priv_notes"]) is (asked in ("drop", "pseudonymise"))
