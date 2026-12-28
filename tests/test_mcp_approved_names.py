@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import gzip
 import io
+import itertools
 import json
 import re
 import subprocess
@@ -334,7 +335,9 @@ RICH = {
 
 
 def _places(value, path=()):
-    """Where a text can be, and a key that nobody knows."""
+    """Every value and table, and a key that nobody knows."""
+    if path:
+        yield path
     if isinstance(value, dict):
         for k, v in value.items():
             yield from _places(v, (*path, k))
@@ -342,8 +345,6 @@ def _places(value, path=()):
     elif isinstance(value, (list, tuple)):
         for i, v in enumerate(value):
             yield from _places(v, (*path, i))
-    elif isinstance(value, str) or value is None:
-        yield path
 
 
 def _put(value, path, text):
@@ -353,7 +354,7 @@ def _put(value, path, text):
     at = out
     for p in path[:-1]:
         at = at[p]
-    at["of " + text if path[-1] == "+" else path[-1]] = text
+    at["of Dupont" if path[-1] == "+" else path[-1]] = text
     return out
 
 
@@ -364,7 +365,8 @@ def _settings():
 
 @pytest.mark.parametrize("setting", _settings())
 def test_a_name_in_any_text_of_any_setting_stays_here(setting):
-    """In turn, in each place of each setting: a new one is covered too."""
+    """In turn, in each place of each setting, as a text and inside a list or
+    a table where none belongs: a new setting is covered too."""
     from types import SimpleNamespace
 
     from pm4py_ucm.mcp import exports as E
@@ -388,10 +390,15 @@ def test_a_name_in_any_text_of_any_setting_stays_here(setting):
     if value in (None, []):
         value = {list: ["q"], dict: {}}.get(s.type, "")
     tried = 0
-    for path in _places(json.loads(json.dumps(value))):
-        config = {**base, setting: _put(value, path, "Dupont")}
-        if S.checked_stored(config, quote=False):
-            continue                        # refused when it is opened
+    for path, text in itertools.product(
+            _places(json.loads(json.dumps(value))),
+            ("Dupont", ["Dupont"], {"Dupont": 1})):
+        config = {**base, setting: _put(value, path, text)}
+        try:
+            if S.checked_stored(config, quote=False):
+                continue                    # refused when it is opened
+        except Exception as exc:
+            raise AssertionError((setting, path, text)) from exc
         tried += 1
         config, lost = approved_settings(
             compute.complete(config), shown, translate=True)
@@ -437,7 +444,9 @@ def test_a_wrong_currency_alone_is_left_out():
     _out, shown = N.approved_log(_log("A"), None)
     rows = [["default", "", 2, None, None, None]]
     for said, kept in (("Dr Rowan", False), ("ZOE", False), ("CAD", True),
-                       ("$", True), ("", True)):
+                       ("$", True), ("", True), ("€", True), ("C$", True),
+                       (["Dr Rowan"], False), ({"Dr Rowan": 1}, False),
+                       (7, False), ("!?", False), ("--", False)):
         model = {"rows": rows, "source": "model", "currency": said}
         got, lost = approved_settings(
             {**start_config(), "cost_model": model}, shown, translate=True)
@@ -644,6 +653,106 @@ def test_an_old_name_that_became_the_name_of_another_is_not_guessed():
         _got, lost = approved_settings(
             {**start_config(), **change}, shown, translate=False)
         assert not lost
+
+
+@pytest.mark.parametrize("condition, cases", [
+    # A is now B, and the original B is Activity 1. Site has the values A and
+    # B, which are no activities and keep their names.
+    ('count("A") > 0', [1, 0]), ('count("B") > 0', None),
+    ('contains("C")', [0, 1]), ('time_between("A", "B") > 0', None),
+    ('starts_with("A", "C")', [1, 0]), ('starts_with("A", "B")', None),
+    ('timestamp("B") > 0', None), ('not ends_with("B")', None),
+    ('attr("Site") == "B"', [0, 1]), ('"B" == attr("Site")', [0, 1]),
+    ('contains("A") and attr("Site") != "B"', [1, 0]),
+    # A value that nobody approved: not what an activity of that name became.
+    ('attr("Site") == "A"', None),
+    ('has_value("Size")', [1, 1]), ('attr("Size") > 1', [0, 1]),
+    ('has_value("Unit")', None), ('attr("Unit") > 1', None)])
+def test_a_stored_condition_keeps_its_cases_or_is_left_out(condition, cases):
+    """The cases of the project, or a warning: never other ones."""
+    from pm4py_ucm.algo.dashboards import predicate_case_ids
+    from pm4py_ucm.mcp.approved import approved_settings
+    from pm4py_ucm.mcp.settings import start_config
+    raw = pd.DataFrame({
+        "case:concept:name": ["0", "0", "1", "1"],
+        "concept:name": ["A", "D", "B", "C"],
+        "time:timestamp": pd.date_range("2024-01-01", periods=4, tz="UTC"),
+        "case:Site": ["A", "A", "B", "B"], "case:Size": [1, 1, 2, 2],
+        "case:Unit": [3, 3, 1, 1]})
+    log, shown = N.approved_log(raw, _read(
+        "what,name,new_name\nactivity,A,B\ncolumn,Site,Site\n"
+        "column,Size,Unit\n"))
+    got, lost = approved_settings(
+        {**start_config(), "filter_spec": [["attr_expr", condition]]}, shown,
+        translate=True)
+    if cases is None:
+        assert not got["filter_spec"] and lost == ["filter_spec.attr_expr"]
+        return
+    assert not lost
+    ids = [str(i) for i, kept in enumerate(cases) if kept]
+    assert sorted(predicate_case_ids(raw, condition)) == ids
+    assert sorted(predicate_case_ids(
+        log, got["filter_spec"][0][1])) == ids
+
+
+def test_a_log_saved_under_its_names_opens_as_it_is():
+    """Each small file, on each small log: once more changes nothing."""
+    words = ("Activity 1", "Activity 2", "Column 1", "Column 2", "Review")
+    logs = [_log(*acts).assign(**dict.fromkeys(cols, 1))
+            for acts, cols in ((("Activity 1", "Other", "Other"),
+                                ("case:Column 1", "Other")),
+                               (("Other", "Else"), ("Other", "Else")),
+                               (("Activity 2", "Review", "Other"),
+                                ("Column 2", "Review", "Other")))]
+    tried = 0
+    for rows in itertools.chain(
+            itertools.product(words, words),
+            itertools.product(words, words, ("Other",), words)):
+        table = "".join(f"{what},{a},{b}\n" for a, b in zip(
+            rows[::2], rows[1::2]) for what in ("activity", "column"))
+        try:
+            names = _read("what,name,new_name\n" + table)
+        except N.NamesError:
+            continue
+        for log in logs:
+            first, _ = N.approved_log(log, names)
+            again, shown = N.approved_log(first, names)
+            tried += 1
+            assert list(again["concept:name"]) == list(
+                first["concept:name"]), table
+            assert list(again.columns) == list(first.columns), table
+    assert tried > 100
+
+
+@pytest.mark.parametrize("step", [False, True])
+def test_only_a_privacy_step_changes_the_values(step):
+    """A log saved for its names alone keeps everything else."""
+    from types import SimpleNamespace
+
+    from pm4py_ucm.mcp import exports as E
+    from pm4py_ucm.mcp.settings import start_config
+    from pm4py_ucm.project.io import load
+    from pm4py_ucm.project.schema import LogRef, ProjectDoc
+    raw = _log("A", "A").assign(**{
+        "lifecycle:transition": ["triaged", "complete"],
+        "org:resource": "Dupont", "case:Site": "North",
+        "time:timestamp": pd.Timestamp("2024-01-01", tz="UTC")})
+    log, shown = N.approved_log(raw, _read("name,new_name\nA,Review\n"),
+                                strict=False)
+    config = start_config()
+    if step:
+        config["filter_spec"] = [["pseudonymise", [
+            ["cases", True], ["resources", True]]]]
+    doc = ProjectDoc(LogRef("upload", "log.csv", "csv", ""), config)
+    _doc, (_name, data) = load(E.bundle(SimpleNamespace(
+        log=log, doc=doc, shown=shown), doc, protected=False))
+    out = pd.read_csv(io.BytesIO(data), dtype=str)
+    assert set(out["concept:name"]) == {"Review"}
+    if step:
+        assert not {"triaged", "Dupont"} & set(out.to_numpy().ravel())
+    else:
+        same = [c for c in log if c != "time:timestamp"]
+        assert out[same].equals(log[same].astype(str))
 
 
 def test_numbers_are_stable_and_nothing_is_merged_unasked():

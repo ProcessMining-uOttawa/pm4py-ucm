@@ -69,7 +69,9 @@ is not merged with them unless it has such a row too: a protected server gives
 it a number, and any other refuses to open the log. A new name cannot be the old
 name of another row that changes.
 
-The numbers belong to one log and one names file. In next month's log,
+A number never takes a name that is in the names file: a log saved under its
+new names opens again with the same ones. The numbers belong to one log and one
+names file. In next month's log,
 *Activity 3* can be another activity: do not compare two logs by these numbers.
 
 ## In the app

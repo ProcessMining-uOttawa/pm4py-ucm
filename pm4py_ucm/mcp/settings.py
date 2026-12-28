@@ -698,7 +698,8 @@ def _row_at_fault(read: Any, value: Any) -> str:
         for n in range(len(rows) + 1):
             try:
                 read({**value, key: rows[:n]})
-            except (TypeError, ValueError, KeyError, AttributeError):
+            except (TypeError, ValueError, KeyError, AttributeError,
+                    IndexError):
                 return f"{key}.{n}" if n else ""
     return ""
 
@@ -710,13 +711,16 @@ def checked_stored(config: Mapping[str, Any], *,
     someone."""
     from pydantic import TypeAdapter, ValidationError
 
+    from ..algo.authorisation import Permissions
     from ..algo.cost_model import CostModel
     from ..algo.estimate import Dependencies
-    tables = {"cost_model": CostModel.from_dict,
+    tables = {"permissions": Permissions.from_dict,
+              "cost_model": CostModel.from_dict,
               "business_calendar": BusinessCalendar.from_dict,
               "dependencies": Dependencies.from_dict}
     out = []
-    for s in exposed():
+    # Permissions are carried and not shown, and are read all the same.
+    for s in [*exposed(), *(s for s in REGISTRY if s.id == "permissions")]:
         value = config.get(s.id, s.default)
         if value is None and s.default is None:
             continue
@@ -736,8 +740,8 @@ def checked_stored(config: Mapping[str, Any], *,
             elif s.id == "dependencies":
                 Dependencies.from_dict(value)
                 Needs.model_validate(_show_needs(value))
-            elif s.id == "cost_model":
-                CostModel.from_dict(value)
+            elif s.id in ("cost_model", "permissions"):
+                tables[s.id](value)
             elif s.id == "decomposition":
                 if value not in ("", "off", [], {}):
                     Decomposition.model_validate(as_dict(value))
@@ -750,7 +754,8 @@ def checked_stored(config: Mapping[str, Any], *,
             where = ".".join(map(str, loc))
             out.append(f"{s.id}{': ' + where if where else ''}: "
                        + (first["msg"] if quote else "not valid"))
-        except (TypeError, ValueError, KeyError, AttributeError) as exc:
+        except (TypeError, ValueError, KeyError, AttributeError,
+                IndexError) as exc:
             if quote:
                 out.append(f"{s.id}: {exc}")
                 continue

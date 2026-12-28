@@ -136,6 +136,14 @@ def _bin(series):
     return cats.map(labels).astype(object)
 
 
+def no_mapping():
+    """The mapping of a log without a privacy step: nothing is replaced."""
+    import pandas as pd
+    out = pd.DataFrame(columns=["column", "original", "pseudonym"])
+    out.attrs.update(weeks=0, case_jitter=0, protected=[], keys_by_alias={})
+    return out
+
+
 def pseudonymise(log_df, cases: bool = True, resources: bool = True,
                  roles: bool = False,
                  attributes: Optional[Mapping[str, str]] = None,

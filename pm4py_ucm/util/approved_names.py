@@ -229,6 +229,9 @@ def _table(here: Sequence[str], approved: Mapping[str, str], kind: str,
                 "another one already has. Give that other one a row too.")
         else:
             left.append(name)
+    # A number that the file speaks of is not free: a log saved under it would
+    # be renamed once more when it is opened again.
+    taken.update(map(_alike, (*approved, *approved.values())))
     n = 0
     for name in left:
         stem = ("Activity" if kind == "activity" else

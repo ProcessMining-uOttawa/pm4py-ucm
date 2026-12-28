@@ -9,6 +9,7 @@ go, so that a setting added later is covered too.
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import (
     Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Tuple)
 
@@ -25,6 +26,9 @@ _TABLE_KEYS = frozenset({
     "role_column", "resource_column", "week", "holidays", "timezone",
     "shifts", "assign", "process_holidays",
     "days", "start", "end"})        # the first form of working hours
+#: Of them, those with names or free texts: each has a rule of its own.
+_WITH_NAMES = frozenset({
+    "rows", "working_hours", "week", "holidays", "shifts", "assign"})
 #: Codes and signs of currencies: any other three letters can be initials.
 _MONEY = frozenset(
     "AED AFN ALL AMD AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB "
@@ -124,7 +128,9 @@ class _Refused(Exception):
 
 
 def _formula(text: str, words: Vocabulary, translate: bool) -> str:
-    """A condition on the cases with its names approved."""
+    """A condition on the cases with its names approved. What a function reads
+    is an activity or a column, and nothing else will do; a text that is
+    compared is a value of an attribute, and never becomes a new name."""
     from ..algo.dashboards.formula import (
         _KEYWORDS, FUNCTIONS, FormulaError, _tokenize)
     try:
@@ -136,11 +142,13 @@ def _formula(text: str, words: Vocabulary, translate: bool) -> str:
         if t.kind == "ident" and t.value not in {*FUNCTIONS, *_KEYWORDS}:
             raise _Refused
         if t.kind == "str":
-            column = before[-1] in ("attr", "has_value")
-            new = (words.column if column else words.activity)(
-                t.value, translate)
-            if new is None and words.has(t.value):
-                new = t.value
+            new: Optional[str]
+            if before[-1] in ("attr", "has_value"):
+                new = words.column(t.value, translate)
+            elif before[-1] in FUNCTIONS:
+                new = words.activity(t.value, translate)
+            else:
+                new = t.value if words.has(t.value) else None
             if new is None or '"' in new:
                 raise _Refused
             out += [text[at:t.pos], f'"{new}"']
@@ -206,6 +214,9 @@ def approved_settings(config: Mapping[str, Any], shown: ShownNames, *,
     def filters(value: Any) -> List[Any]:
         def pair(p: Any) -> List[str]:
             old, new = p
+            # Renamed to what another activity was called: to its new name.
+            if translate and str(new) in words._activity:
+                new = activity(new)
             if not words.has(str(new)):
                 raise _Refused
             return [activity(old), str(new)]
@@ -255,12 +266,14 @@ def approved_settings(config: Mapping[str, Any], shown: ShownNames, *,
         out = dict(value)
         for key, v in value.items():
             if key in ("role_column", "resource_column", "timezone"):
-                continue
+                continue            # below
             try:
                 if key not in _TABLE_KEYS:
                     raise _Refused
-                if isinstance(v, str):
-                    out[key] = currency(v) if key == "currency" else plain(v)
+                if key == "currency":
+                    out[key] = currency(v)
+                elif key not in _WITH_NAMES:
+                    plain(v)
             except _Refused:
                 lost.append(f"{what}.{key}" if key in _TABLE_KEYS else what)
                 del out[key]
@@ -280,7 +293,7 @@ def approved_settings(config: Mapping[str, Any], shown: ShownNames, *,
             out["working_hours"] = tables(out["working_hours"], what)
         if out.get("timezone"):
             from zoneinfo import available_timezones
-            if out["timezone"] not in available_timezones():
+            if str(out["timezone"]) not in available_timezones():
                 lost.append(what)
                 out["timezone"] = "UTC"
         return out
@@ -310,8 +323,12 @@ def approved_settings(config: Mapping[str, Any], shown: ShownNames, *,
         from ..util.names import attribute_names
         return ", ".join(column(c) for c in attribute_names(value))
 
-    def currency(value: str) -> str:
-        if value not in _MONEY and not re.fullmatch(r"[^\w\s]{0,2}", value):
+    def currency(value: Any) -> str:
+        if value is None:
+            return ""
+        if not isinstance(value, str) or value not in _MONEY and not (
+                len(value) < 2 and all(unicodedata.category(c) == "Sc"
+                                       for c in value)):
             raise _Refused
         return value
 

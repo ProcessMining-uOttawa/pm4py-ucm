@@ -387,11 +387,12 @@ def bundle_and_left_out(project: Project, doc: ProjectDoc, *,
     if not privacy and not project.shown:
         return save_bundle(doc, project.doc.log.name, project.file), 0
     from ..project.privacy import left_out, pseudonymised_bundle
-    from ..util.privacy import pseudonymise
+    from ..util.privacy import no_mapping, pseudonymise
     # The file has the names that are not to be shown: the log is written.
-    opts = dict(privacy or {"cases": False, "resources": False})
+    opts = dict(privacy or {})
     opts["attributes"] = dict(opts.get("attributes") or ())
-    log, mapping = pseudonymise(project.log, **opts)
+    log, mapping = (pseudonymise(project.log, **opts) if privacy
+                    else (project.log, no_mapping()))
     return pseudonymised_bundle(doc, log, mapping, project.doc.log.name,
                                 original_log=project.log, strict=protected
                                 ), left_out(doc, mapping,
