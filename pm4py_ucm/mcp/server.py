@@ -8,6 +8,7 @@ server answers at once when a client starts it.
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 import json
 import os
@@ -25,9 +26,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from ..util import approved_names
 from . import answers as A
 from . import jobs as J
 from . import settings as S
+from .approved import Vocabulary, approved_settings
 from .lean import LeanServer, format_of
 from .logs import Columns, ReadError
 from .policy import (
@@ -608,6 +611,58 @@ class _Server:
         out = compute.resolved(compute.complete(config), log)
         return S.protect(out, log) if self.policy.protected else out
 
+    def shown_columns(self) -> Any:
+        """How the columns of a table are named before it is read, or None
+        when they have their own names."""
+        if self.policy.names is None and not self.policy.protected:
+            return None
+
+        def named(columns: List[str]) -> List[str]:
+            table = approved_names.shown_columns(
+                columns, self.policy.names, strict=self.policy.protected)[0]
+            return [_shown_column(c, table) for c in columns]
+        return named
+
+    def approved(self, got: Any) -> Any:
+        """A log just read (``logs.FileRead``) under its approved names. All
+        that is computed, told or written comes after this."""
+        policy = self.policy
+        if policy.names is None and not policy.protected:
+            return got
+        try:
+            log, shown = approved_names.approved_log(
+                got.log, policy.names, strict=policy.protected,
+                among=got.table.columns if got.table else None)
+        except approved_names.NamesError as exc:
+            raise ToolError(str(exc)) from None
+        table = got.table
+        if table is not None:
+            names = approved_names.shown_columns(
+                table.columns, policy.names, strict=policy.protected)[0]
+            table = dataclasses.replace(
+                table,
+                columns=tuple(_shown_column(c, names) for c in table.columns),
+                mapping=tuple((role, _shown_column(c, names))
+                              for role, c in table.mapping))
+        name = got.name
+        if policy.protected:
+            ends = {"csv": ".csv", "xlsx": ".xlsx", "parquet": ".parquet",
+                    "zip": ".zip"}.get(got.kind, ".xes")
+            name = f"log-{digest(got.data)[:6]}{ends}"
+        return got._replace(
+            log=log, name=name, table=table, shown=shown,
+            columns=got.table.columns if got.table else ())
+
+    def without_names(self, message: str) -> str:
+        """An error of a protected server, without the names it quotes."""
+        words = [Vocabulary(s) for s in self.store.vocabularies()] or [
+            Vocabulary(approved_names.ShownNames({}, {}))]
+        known = words[0]
+        for other in words[1:]:
+            known.activities |= other.activities
+            known.columns |= other.columns
+        return known.quoted(message)
+
     def config(self, project: Project) -> Tuple[Dict[str, Any], int]:
         return dict(project.doc.config), project.revision
 
@@ -623,7 +678,9 @@ class _Server:
         return self.store.add_result(
             kind=kind, project_id=project.id, revision=revision,
             log=project.doc.log, log_sha256=project.sha256, settings=config,
-            versions=_versions(), model=model, arguments=arguments)
+            versions=_versions(), model=model, arguments=arguments,
+            shown=project.shown, column_numbers=_column_numbers(project),
+            names_given=self.policy.names is not None)
 
     def source(self, handle: str) -> Tuple[Any, Any, Dict[str, Any],
                                            Optional[ModelData]]:
@@ -679,6 +736,45 @@ class _Server:
             may_write=self.policy.allow, closed_projects=closed or [])
 
 
+def _shown_column(name: str, table: Dict[str, str]) -> str:
+    base = name.removeprefix("case:")
+    return name[:len(name) - len(base)] + table.get(base, base)
+
+
+def _column_numbers(project: Project) -> Optional[List[Any]]:
+    """The mapping of a table by the numbers of its columns, from 1, for a
+    program that must not hold their names."""
+    from pm4py_ucm.project.tables import mapped_sheet, mapped_start
+    given = project.doc.log.csv_columns
+    if not (project.shown and given and project.columns):
+        return None
+    there = list(project.columns)
+    out = [there.index(c) + 1 if c in there else 0 for c in given[:5]]
+    start = mapped_start(given)
+    return [*out, bool(len(given) > 5 and given[5]),
+            there.index(start) + 1 if start in there else 0,
+            bool(mapped_sheet(given))]
+
+
+def _names_note(shown: Any, protected: bool) -> List[str]:
+    """What was done to the names of the log, for the user, without them."""
+    if shown is None:
+        return []
+    out = []
+    if shown.activities_replaced or shown.columns_replaced:
+        out.append(f"{shown.activities_replaced} activities and "
+                   f"{shown.columns_replaced} columns have a number instead "
+                   f"of their name: nobody approved these names. The user can, "
+                   f"in the file given to --names (--list-names makes one).")
+    if shown.merged:
+        out.append(f"{shown.merged} activities were made one with another, as "
+                   f"the names file asks.")
+    if shown.not_in_log:
+        out.append(f"{shown.not_in_log} rows of the names file match nothing "
+                   f"in this log: they may be for another log, or misspelt.")
+    return out
+
+
 def build_server(policy: Policy, store: "Store | None" = None, *,
                  wait_s: float = J.WAIT_S) -> MCPServer:
     """The server for these folders, not yet running. ``wait_s`` is how long
@@ -699,6 +795,8 @@ def build_server(policy: Policy, store: "Store | None" = None, *,
     improve.add_tools(app, srv)
     _job_tools(app, srv)
     _documents(app, policy)
+    if policy.protected:
+        app.without_names = srv.without_names
     if not policy.allows(EXPORT):
         # Not listed, so that nobody asks for them. Calling one all the same
         # is refused, and says how to allow it.
@@ -741,6 +839,10 @@ def _pictures(srv: _Server) -> Apps:
         # digest, and the picture itself if there is no file.
         kept = made.model.replay.setdefault("pictures", {})
 
+        def told(result_id: str) -> str:
+            file = kept[result_id][0]
+            return srv.policy.told(file) if file else ""
+
         def ready() -> Optional[bytes]:
             """The picture as it was made, or None."""
             file, sha, packed = kept.get(made.id, (None, "", None))
@@ -771,7 +873,7 @@ def _pictures(srv: _Server) -> Apps:
                                      gzip.compress(svg, mtime=0))
             return A.PictureAnswer(
                 result=made.id, caption=_caption(made),
-                file=str(kept[made.id][0] or ""),
+                file=told(made.id),
                 note="Call show_picture again: it is ready to be shown.")
         svg = ready()
         if svg is None:
@@ -803,7 +905,7 @@ def _pictures(srv: _Server) -> Apps:
                 f"not {'export or ' if writes else ''}draw it again. "
                 f"{legend}").strip()
         said = A.PictureAnswer(
-            result=made.id, shown=shows, file=str(kept[made.id][0] or ""),
+            result=made.id, shown=shows, file=told(made.id),
             caption=_caption(made), note=note)
         return CallToolResult(
             content=[TextContent(type="text", text=said.model_dump_json())],
@@ -893,8 +995,9 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
             project = store.find_log(sha, source_key)
             closed: List[str] = []
             if project is None:
-                got = logs.read(file.name, data, policy.max_log_bytes,
-                                columns=columns)
+                got = srv.approved(logs.read(
+                    file.name, data, policy.max_log_bytes, columns=columns,
+                    shown=srv.shown_columns()))
                 config = {**S.start_config(),
                           **overlay_at_start(got.log)}
                 config["resource_attribute"] = _performer_column(got.log)
@@ -904,18 +1007,19 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
                     clip(got.name), got.kind, digest(got.data), got.log,
                     profile_log(got.log), source_key, config=config,
                     csv_columns=got.csv_columns, file=got.data,
-                    file_sha256=sha, table=got.table)
+                    file_sha256=sha, table=got.table, shown=got.shown,
+                    columns=got.columns)
             p, risk = project.profile, screen_mining(project.profile)
             notes = data_quality_report(project.log, project.table)
             return A.LogAnswer(
                 project=project.id, log=project.doc.log.name, events=p.events,
                 cases=p.cases, activities=p.activities,
                 pictures_available=_can_draw(),
-                columns_used={k: clip(v) for k, v in logs.columns_used(
-                    project.doc.log.csv_columns).items()},
+                columns_used=_columns_used(project),
                 performers_from=analysis.performer_attribute(
                     project.doc.config, project.log) or "",
-                quality_notes=[clip(n.message, 400) for n in notes],
+                quality_notes=_names_note(project.shown, policy.protected)
+                + [clip(n.message, 400) for n in notes],
                 distinct_sequences=p.seq_variants,
                 mining_may_be_slow=risk.high,
                 mining_note=risk.reason, may_write=policy.allow,
@@ -936,6 +1040,17 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
         return srv.run(
             ctx, "describe_log", [proj.id, revision],
             lambda: analysis.describe(proj, config, clip))
+
+
+def _columns_used(project: Project) -> Dict[str, str]:
+    """Which column was read as what, by the names that may be shown."""
+    from .logs import columns_used
+    out = columns_used(project.doc.log.csv_columns)
+    if project.shown and project.table:
+        there = dict(zip(project.columns, project.table.columns))
+        out = {k: there.get(v, "yes" if k == "day_first" else "given")
+               for k, v in out.items()}
+    return {k: clip(v) for k, v in out.items()}
 
 
 def _performer_column(log: Any) -> str:
@@ -1028,6 +1143,18 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
                 # What was wrong before is not this change's doing.
                 wrong = [p for p in S.problems(new, proj.log)
                          if p not in before]
+                if policy.protected:
+                    # First, since a problem repeats what it is about.
+                    seen, lost = approved_settings(new, proj.shown,
+                                                   translate=False)
+                    # Rules are numbered when their name is a text.
+                    new = {**new, "route_rules": seen["route_rules"]}
+                    if lost:
+                        raise ToolError(
+                            f"Nothing was changed. {', '.join(lost)}: this "
+                            f"holds a text that this server does not know. "
+                            f"With --protected, use the names of describe_log "
+                            f"and no others; no column is a measurement.")
                 if wrong:
                     raise ToolError("Nothing was changed. "
                                     + " ".join(clip(w, 600) for w in wrong))
@@ -1097,9 +1224,13 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
                         f"cases: whoever gets it can read every event. Case "
                         f"ids: {who['case_ids']}; names of performers: "
                         f"{who['performers']}; of roles: {who['roles']}. "
-                        + ("The privacy step may change other columns too, "
-                           "never the activities." if step else
-                           "Nothing in it is hidden."))
+                        + ("The privacy step may change other columns too. "
+                           if step else "Nothing in it is hidden. "
+                           if not proj.shown else "")
+                        + ("Activities have the names that this server "
+                           "shows." if proj.shown else
+                           "Activities have the names of the log."
+                           if step else "")).rstrip()
                 if gone:
                     note += (f" {gone} rates, shifts or permissions are left "
                              f"out: they match nobody that this log still "
@@ -1113,7 +1244,7 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
                         config, policy.protected or bool(step)):
                     note += (" A filter, or the values chosen for a split, "
                              "can name someone.")
-                if step and doc.dashboards:
+                if (step or proj.shown) and doc.dashboards:
                     note += " The dashboards are left out."
             else:
                 from ..project.io import save_settings
@@ -1123,8 +1254,9 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
                     doc, gone = exports.without_people(doc)
                     note += (f"Left out, since they can name someone: the "
                              f"dashboards, and {gone} rates, shifts and "
-                             f"permissions. A filter, or the values chosen "
-                             f"for a split, can still name someone.")
+                             f"permissions. It names activities and columns "
+                             f"as this server shows them: open it here, with "
+                             f"the same log and names file.")
                 else:
                     note += ("Rates, shifts, filters and dashboards in it "
                              "can name someone.")
@@ -1132,8 +1264,9 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
             folder, paths = _write(policy, f"{proj.id}-project", {name: data},
                                    holds_log=include_log)
             return A.SavedAnswer(
-                project=proj.id, revision=revision, folder=str(folder),
-                files=[str(p) for p in paths], contains_log=include_log,
+                project=proj.id, revision=revision, folder=policy.told(folder),
+                files=[policy.told(p) for p in paths],
+                contains_log=include_log,
                 note=note)
         return srv.run(ctx, "save_project", [proj.id, result, include_log,
                                              object()], work)
@@ -1165,6 +1298,7 @@ def _open_project(srv: _Server, file: Path, log_file: Optional[Path],
         raise ToolError("This project has settings that cannot be used: "
                         + " ".join(clip(w, 200) for w in wrong[:5]))
     J.step("reading the log")
+    named = "" if srv.policy.protected else f", {clip(doc.log.name)!r}"
     if log_file is not None:
         if log_file.stat().st_size > limit:
             raise ToolError("This log is larger than the server accepts.")
@@ -1173,25 +1307,36 @@ def _open_project(srv: _Server, file: Path, log_file: Optional[Path],
         name, data = inside
     else:
         raise ToolError(
-            f"This project does not hold its log, {clip(doc.log.name)!r}. "
+            f"This project does not hold its log{named}. "
             f"Give the path of that file as log_path.")
-    got = logs.read(name, data, limit, csv_columns=doc.log.csv_columns
-                    or config["csv_columns"])
+    got = srv.approved(logs.read(
+        name, data, limit, csv_columns=doc.log.csv_columns
+        or config["csv_columns"], shown=srv.shown_columns()))
     sha = digest(got.data)
     known = doc.log.sha256
     if known and not (sha.startswith(known) or digest(data).startswith(
             known)) and not accept_other_log and log_file is not None:
         raise ToolError(
             f"This is not the log the project was saved with "
-            f"({clip(doc.log.name)!r}): its contents differ. Ask the user, "
+            f"{named.strip(', ')}: its contents differ. Ask the user, "
             f"then call again with accept_other_log to use it anyway.")
     profile = profile_log(got.log)
+    lost: List[str] = []
+    if srv.policy.protected:
+        config, lost = approved_settings(config, got.shown, translate=True)
+        doc = dataclasses.replace(doc, dashboards=None, extra={})
     config = srv.new_config(config, got.log)
     J.commit()
     project, closed = srv.store.add_project(
         clip(got.name), got.kind, sha, got.log, profile, config=config,
-        doc=doc, csv_columns=got.csv_columns, file=got.data, table=got.table)
-    return srv.project_answer(project, closed)
+        doc=doc, csv_columns=got.csv_columns, file=got.data, table=got.table,
+        shown=got.shown, columns=got.columns)
+    answer = srv.project_answer(project, closed)
+    answer.warnings[:0] = _names_note(got.shown, srv.policy.protected) + ([
+        f"Left out, wholly or in part, since they hold a text that nobody "
+        f"approved: {', '.join(lost)}. The results can differ from those of "
+        f"the project: tell the user."] if lost else [])
+    return answer
 
 
 def _write(policy: Policy, name: str, contents: Dict[str, bytes], *,
@@ -1513,7 +1658,9 @@ def _compare(store: Store, base: Result, a: str, b: str
         revision=base.revision, log=base.log, log_sha256=base.log_sha256,
         settings=base.settings, versions=base.versions, model=model,
         arguments={"scenario_a": a, "scenario_b": b},
-        summary=answer.model_dump(exclude={"result"}), comparison=cmp)
+        summary=answer.model_dump(exclude={"result"}), comparison=cmp,
+        shown=base.shown, column_numbers=base.column_numbers,
+        names_given=base.names_given)
     answer.result = made.id
     return answer
 
@@ -1566,20 +1713,32 @@ def _export(policy: Policy, store: Store, made: Result, files: List[str]
     note = ("Give the user the paths; do not read the files back. "
             f"They list no case id. "
             f"{exports.named_in_files(made, policy.protected)} "
-            "They keep activity labels, and the manifest the log's file "
-            "name; these can name someone.")
+            + ("Activities and columns are named as in the answers. The paths "
+               "are those inside the folder this server writes to."
+               if policy.protected else
+               "They keep activity labels, and the manifest the log's file "
+               "name; these can name someone."))
     if "comparison.svg" in contents or "model.svg" in contents:
         note += (" In the picture, pointing at a step, a path or a role "
                  "shows its figures, and clicking a [+] step opens its map.")
     if made.kind != "comparison" and drawn:
         note += " " + exports.legend(made)
     if {"python", "notebook"} & set(files):
-        note += (f" The program expects {clip(made.log.name)} beside it, or "
-                 f"the path of the log as its argument, and needs pm4py-ucm. "
-                 "What it writes when run does list case ids.")
+        if made.shown:
+            note += (" The program reads the original log, whose path is its "
+                     "argument" + (
+                         ", and the names file, to be copied beside it as "
+                         "names.csv" if policy.names else "")
+                     + ". It needs pm4py-ucm. ")
+        else:
+            note += (f" The program expects {clip(made.log.name)} beside it, "
+                     f"or the path of the log as its argument, and needs "
+                     f"pm4py-ucm. ")
+        note += ("What it writes when run does list case ids.")
     folder, paths = _write(policy, f"{made.project_id}-{made.id}", contents)
     return A.ExportAnswer(
-        result=made.id, folder=str(folder), files=[str(f) for f in paths],
+        result=made.id, folder=policy.told(folder),
+        files=[policy.told(f) for f in paths],
         current=store.revision_now(made.project_id) == made.revision,
         note=note)
 

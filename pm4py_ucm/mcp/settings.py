@@ -242,6 +242,26 @@ class Rules(_Strict):
         return self
 
 
+class Measurement(_Strict):
+    column: str
+    unit: str = Field(min_length=1, max_length=30, description=(
+        "As the user gives it. Not for money: that is cost_columns."))
+    counts_once_per: Literal["case", "event"] = Field(description=(
+        "case: the median of each case counts, so that one measured a "
+        "thousand times does not decide. event: every value counts."))
+
+
+class Measurements(_Strict):
+    columns: List[Measurement] = Field(min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def _once(self) -> "Measurements":
+        if len({m.column.removeprefix("case:") for m in self.columns}
+               ) < len(self.columns):
+            raise ValueError("a column is there twice")
+        return self
+
+
 class Decomposition(_Strict):
     max_leaves_per_map: Union[int, Literal["auto"]] = "auto"
     min_leaves_to_decompose: Union[int, Literal["auto"]] = "auto"
@@ -257,6 +277,7 @@ STRUCTURED: Dict[str, Any] = {
     "filter_spec": Filters, "cost_model": Costs, "business_calendar": Calendar,
     "decomposition": Union[Literal["auto", "off"], Decomposition],
     "target": Target, "dependencies": Needs, "route_rules": Rules,
+    "measurements": Measurements,
 }
 
 #: Entries of ``filter_spec`` the web app makes with one click, which name the
@@ -409,7 +430,7 @@ def _store(setting_id: str, value: Any, before: Any) -> Any:
         return _store_costs(value)
     if isinstance(value, Needs):
         return _store_needs(value)
-    if isinstance(value, (Target, Rules)):
+    if isinstance(value, (Target, Rules, Measurements)):
         return value.model_dump()
     if setting_id == "decomposition":
         if value == "auto":
@@ -606,6 +627,23 @@ def problems(config: Mapping[str, Any], log: Any) -> List[str]:
         elif not pd.to_numeric(log[name], errors="coerce").notna().any():
             out.append(f"cost_columns: {name!r} holds no amount.")
     names = attribute_names(config["resource_attribute"] or "")
+    from ..algo.cost import detect_cost_columns
+    from ..util.approved_names import STANDARD
+    for m in (config.get("measurements") or {}).get("columns") or ():
+        name = m["column"]
+        if name not in columns:
+            name = f"case:{name.removeprefix('case:')}"
+        if name not in columns:
+            out.append(f"measurements: the log has no column "
+                       f"{m['column']!r}.")
+        elif name in STANDARD or name in names:
+            out.append(f"measurements: {m['column']!r} is not a measurement: "
+                       f"it says who, what or when.")
+        elif name in (config["cost_columns"] or detect_cost_columns(log)):
+            out.append(f"measurements: {m['column']!r} is a cost, and a cost "
+                       f"is not a measurement. See cost_columns.")
+        elif not pd.to_numeric(log[name], errors="coerce").notna().any():
+            out.append(f"measurements: {m['column']!r} holds no number.")
     if names and not columns & set(names) and (
             config["resource_attribute"] != "org:role"):
         out.append(f"resource_attribute: the log has no column {names[0]!r}.")
@@ -632,7 +670,7 @@ def _known_words() -> "set[str]":
     """The names of the fields of the structured settings."""
     words: "set[str]" = set()
     todo: "List[type[BaseModel]]" = [Filters, Calendar, Costs, CostRow, Needs, Target,
-                          Rules, Decomposition, Privacy, Repeats]
+                          Rules, Decomposition, Privacy, Repeats, Measurements]
     while todo:
         for name, f in todo.pop().model_fields.items():
             words.add(name)
@@ -683,6 +721,8 @@ def checked_stored(config: Mapping[str, Any], *,
                 BusinessCalendar.from_dict(value)
             elif s.id == "target":
                 Target.model_validate(value)
+            elif s.id == "measurements":
+                Measurements.model_validate(value)
             elif s.id == "route_rules":
                 Rules.model_validate(value)
             elif s.id == "dependencies":

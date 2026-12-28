@@ -22,7 +22,7 @@ NOTICE = (
     "that it may write, if your assistant is allowed to read files. Case ids "
     "are left out of the answers. The names of performers, roles, attributes "
     "of the cases, activity labels and file names are not, and can name "
-    "someone: --protected replaces the first three by pseudonyms.")
+    "someone: --protected replaces them. That does not make a log anonymous.")
 #: What is said at the start of what may be written.
 WRITES = {
     ANALYSE: "It writes no file: --allow export lets it write those you ask "
@@ -87,10 +87,51 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--protected", action="store_true",
         help="replace case ids, performers, roles and the attributes of "
-             "every log by pseudonyms before anything is computed. The "
-             "assistant cannot turn it off. Activity labels and file names "
-             "stay.")
+             "every log by pseudonyms before anything is computed, and every "
+             "activity and column that --names does not approve by a number. "
+             "The assistant cannot turn it off.")
+    p.add_argument(
+        "--names", metavar="FILE",
+        help="a table (CSV) of the names of activities and columns that may "
+             "be shown, and under which name. Keep it out of the folders "
+             "above. Make one to fill in with --list-names.")
+    p.add_argument(
+        "--list-names", nargs=2, metavar=("LOG", "FILE"),
+        help="do not start the server: write to a new FILE the names of "
+             "activities and columns of LOG, those to look at first, to be "
+             "approved for --names.")
     return p
+
+
+def list_names(policy: Policy, log: str, target: str) -> int:
+    """Write the names of ``log`` to a new file, for its owner to approve."""
+    from pathlib import Path
+
+    from ..util.approved_names import names_to_review, template
+    from . import logs
+    try:
+        file = policy.input_file(log)
+        got = logs.read(file.name, file.read_bytes(), policy.max_log_bytes)
+        rows = names_to_review(got.log)
+        with open(Path(target).expanduser(), "xb") as out:
+            out.write(template(rows))
+    except (logs.ReadError, PolicyError) as exc:
+        print(f"pm4py-ucm-mcp: {exc}", file=sys.stderr)
+        return 2
+    except FileExistsError:
+        print("pm4py-ucm-mcp: the file to write already exists; nothing was "
+              "changed.", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"pm4py-ucm-mcp: the file could not be written "
+              f"({type(exc).__name__}).", file=sys.stderr)
+        return 2
+    look = sum(bool(r["look_at"]) for r in rows)
+    print(f"{len(rows)} names to approve, {look} to look at first. Write in "
+          f"new_name the name to show, or the same name to approve it as it "
+          f"is. An empty new_name is not approved. Then start the server "
+          f"with --names and this file.", file=sys.stderr)
+    return 0
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -103,7 +144,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         policy = Policy.create(args.workdir, args.read,
                                args.max_log_mb * 1024 ** 2,
                                protected=args.protected, allow=args.allow,
-                               write_to=args.write_to)
+                               write_to=args.write_to, names=args.names)
+        if args.list_names:
+            return list_names(policy, *args.list_names)
     except PolicyError as exc:
         print(f"pm4py-ucm-mcp: {exc}", file=sys.stderr)
         return 2

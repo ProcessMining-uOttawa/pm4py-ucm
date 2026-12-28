@@ -26,7 +26,8 @@ def test_another_log_drops_the_windows_working_copies(monkeypatch):
         "cfg_cost_model": {"rows": [["role", "Clerk", 30]]},
         "_keep::cfg_cost_model": {"rows": [["role", "Clerk", 30]]},
         # Stated about the process of the log before, and not shown.
-        "cfg_target": {"hours": 5}, "cfg_dependencies": {"rows": []},
+        "cfg_target": {"hours": 5}, "cfg_measurements": {"columns": []},
+        "cfg_dependencies": {"rows": []},
         "cfg_route_rules": {"rules": []},
     }
     monkeypatch.setattr(st, "session_state", state)
@@ -34,7 +35,8 @@ def test_another_log_drops_the_windows_working_copies(monkeypatch):
     for gone in ("_draft::cm::cfg_cost_model", "_draft::cal::cfg_calendar",
                  "_draft::split::cfg_split_attr", "_cm_rows",
                  "_cm_roles_df_3", "_cal_week_in_2", "_auth_df_1",
-                 "cfg_target", "cfg_dependencies", "cfg_route_rules"):
+                 "cfg_target", "cfg_measurements", "cfg_dependencies",
+                 "cfg_route_rules"):
         assert gone not in state, gone
     for kept in ("_cm_gen", "_cal_gen", "_auth_gen", "_cal_requested",
                  "cfg_cost_model", "_keep::cfg_cost_model"):

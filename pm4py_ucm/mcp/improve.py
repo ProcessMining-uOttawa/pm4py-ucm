@@ -184,8 +184,8 @@ def _proposal_tools(app: MCPServer, srv: "_Server") -> None:
                 {"change.svg": checked_svg(
                     got.svg.encode("utf-8"))})
             return A.ChangePictureAnswer(
-                source=source, folder=str(folder),
-                files=[str(p) for p in paths], changes=says,
+                source=source, folder=srv.policy.told(folder),
+                files=[srv.policy.told(p) for p in paths], changes=says,
                 case_that_gains=_shown(got.gains),
                 case_that_does_not=_shown(got.unchanged),
                 note="The picture gives the times of two real cases, from "
@@ -597,6 +597,10 @@ def _redesign_tools(app: MCPServer, srv: "_Server") -> None:
                     "(route_rules). list_scenarios with with_routes gives "
                     "the routes of today.")
             changed = _read_model(srv, file)
+            hidden = 0
+            if srv.policy.protected:
+                hidden = _number_unknown(
+                    changed, set(_log["concept:name"].dropna().astype(str)))
             J.step("searching the routes of the model")
             try:
                 got = R.check_redesign(
@@ -605,7 +609,9 @@ def _redesign_tools(app: MCPServer, srv: "_Server") -> None:
                     stop=lambda: J.step("searching the routes of the model"))
             except ValueError as exc:
                 raise ToolError(clip(exc, 400)) from None
-            return _redesign(source, file.name, got, model is not None)
+            answer = _redesign(source, file.name, got, model is not None)
+            return _unnamed(answer, hidden) if srv.policy.protected \
+                else answer
         at = file.stat()
         return srv.run(ctx, "check_redesign", [
             _s._state(srv, source), _s.stated_now(srv, source), str(file),
@@ -628,6 +634,49 @@ def _read_model(srv: "_Server", file: Any) -> Any:
     if not any(m.nodes for m in ucm.maps):
         raise ToolError("This model has no map with elements.")
     return ucm
+
+
+def _number_unknown(ucm: Any, known: "set[str]") -> int:
+    """Give a number to the activities of a changed model that the log does
+    not have under these names: nobody approved what someone typed there. How
+    many they are."""
+    from ..algo.scenario_evidence import is_loop_control
+    from ..objects.ucm.obj import UCM
+    new: Dict[str, str] = {}
+    done: "set[int]" = set()
+    for m in ucm.maps:
+        for n in m.nodes:
+            if not isinstance(n, UCM.RespRef) or is_loop_control(n):
+                continue
+            for holder in (n, n.resp_def):
+                if holder is None or id(holder) in done:
+                    continue
+                done.add(id(holder))
+                name = str(holder.name or "")
+                if name and name not in known:
+                    holder.set_name(new.setdefault(
+                        name, f"New activity {len(new) + 1}"))
+    return len(new)
+
+
+def _unnamed(answer: A.RedesignAnswer, hidden: int) -> A.RedesignAnswer:
+    """The answer of a protected server, without the texts of the model."""
+    rows = []
+    for row in answer.rules:
+        found = {what: (None if f is None else f.model_copy(update={
+            "conditions_on_it": [f"{len(f.conditions_on_it)} conditions, not "
+                                 f"shown"] if f.conditions_on_it else []}))
+            for what, f in (("in_the_changed_model", row.in_the_changed_model),
+                            ("today", row.today))}
+        rows.append(row.model_copy(update=found))
+    lost = len(answer.scenarios_that_no_longer_run)
+    return answer.model_copy(update={
+        "changed_model": "the changed model", "rules": rows,
+        "scenarios_that_no_longer_run": [f"{lost} scenarios, not named here"]
+        if lost else [],
+        "reading": answer.reading + (
+            f" Names of the changed model that nobody approved, and that have "
+            f"a number instead: {hidden}." if hidden else "")})
 
 
 def _redesign(source: str, name: str, got: Any, has_present: bool

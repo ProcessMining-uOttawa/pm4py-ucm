@@ -7,9 +7,10 @@ the full models whatever is listed here.
 from __future__ import annotations
 
 from inspect import cleandoc
-from typing import Any, Dict, List, Set
+from typing import Any, Callable, Dict, List, Optional, Set
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import Tool
 
 from . import settings as S
@@ -107,6 +108,17 @@ class LeanServer(MCPServer):
 
     #: Tools that the user did not allow.
     unlisted: Set[str] = set()
+    #: On a protected server: an error without the names it quotes.
+    without_names: Optional[Callable[[str], str]] = None
+
+    async def call_tool(self, name: str, arguments: Dict[str, Any],
+                        context: Any = None) -> Any:
+        try:
+            return await super().call_tool(name, arguments, context)
+        except ToolError as exc:
+            if self.without_names is None:
+                raise
+            raise ToolError(self.without_names(str(exc))) from None
 
     async def list_tools(self) -> List[Tool]:
         listed = []

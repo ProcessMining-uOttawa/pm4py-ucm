@@ -67,13 +67,23 @@ trial with users is still to do. What to know:
   tests (macOS)* runs the half for Linux and macOS there.
 - **Performers are named everywhere unless `--protected`** (the maintainer's
   decision, 2026-12-27). The numbering as *Resource 1* is gone.
-  `--protected` does not cover activity labels (#382). What it shows and writes
+  What it shows and writes
   of settings goes through `without_people` (`project/privacy.py`): a setting
   that can name someone is handled there, or in `_translate_people` for a
   project saved with its log. Say what a file reveals with `exports.named` and
   `settings_may_name_people`, never from the flag. An error about a stored
   setting is worded by `checked_stored(quote=False)` there: a validator's own
   text can hold a name.
+- **Names of activities and columns** (#382, branch `feat/mcp-approved-names`,
+  stacked on `feat/mcp-write-levels`): `util/approved_names.py` applies the
+  names file as the log is read, so nothing computed later knows the old names.
+  Settings go through the list of `mcp/approved.py`, setting by setting, and
+  one without a rule there is left out. Every result needs `shown`,
+  `column_numbers` and `names_given`, which have no default: one that forgot
+  them wrote the old column names in a program. `tests/test_mcp_approved_names.py`
+  plants a name everywhere and reads every answer, picture and file: **add new
+  tools and files there.** A new setting of the server also needs its line in
+  `web/sessions/registry.py`, without which the web app cannot save a project.
 - **Whether a project uses its cost model** is `costing.active`, and nothing
   else: `CostModel` alone takes a missing `source` as "model".
 - **A change to the privacy step needs a test that reopens the project** and
@@ -87,7 +97,7 @@ trial with users is still to do. What to know:
 - A new setting needs its `mcp` and `about` in `project/registry.py`. A new
   public name needs a line in `tests/test_mcp_capabilities.py`. A changed tool
   is recorded with `PM4PY_UCM_RECORD_MCP=1`.
-- The settings `target`, `dependencies` and `route_rules` have no control in the app. It
+- The settings `target`, `dependencies`, `route_rules` and `measurements` have no control in the app. It
   carries them (`CARRIED` in `web/sessions/registry.py`) until it shows them.
 - `algo/redesign.py` searches the whole model, so "impossible" is a proof
   within the paths. Anything it does not understand must add a *doubt*, which
@@ -104,7 +114,8 @@ trial with users is still to do. What to know:
   `demo/output` when they start, which breaks another that is running.
 - **Open issues.** #164 is the umbrella of the MCP server. Before it leaves
   *experimental*: #380 (stop long work, bound time and memory), #381 (what the
-  server may write; built, to be merged), #382 (activity labels and numbers), #385 (small local
+  server may write; built, to be merged), #382 (activity labels and numbers;
+  built, to be reviewed), #385 (small local
   models, then the trial). On their own: #383 (Python API), #384 (an Improve page), #386 (command line,
   a trial), #387 (decision record). The conditions are in the issues, and
   `docs/mcp_server.md` says what is built. Older ideas: #158, #159, #163, #166.

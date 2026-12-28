@@ -10,7 +10,7 @@ from __future__ import annotations
 import io
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import pandas as pd
 import pm4py
@@ -581,3 +581,20 @@ def read_event_log(log_bytes: bytes, log_kind: str, csv_columns,
             dayfirst, mapped_start(csv_columns))
 
     return read_xes(log_bytes, log_kind)
+
+
+def table_columns(log_path: Any, kind: str, sheet: str = "") -> List[str]:
+    """The names of the columns of a table file, in their order. A program
+    that must not hold these names gives a column by its number."""
+    import gzip
+
+    data, low = Path(log_path).read_bytes(), str(log_path).lower()
+    if low.endswith(".zip"):
+        member = zip_table_member(data)
+        if member is None:
+            raise ValueError("No table file found inside the zip log.")
+        data = member[1]
+    elif low.endswith(".gz"):
+        data = gzip.decompress(data)
+    return [str(c) for c in read_table_bytes(data, kind, sheet,
+                                             nrows=5).columns]

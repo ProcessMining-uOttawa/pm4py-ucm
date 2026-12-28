@@ -150,8 +150,11 @@ def test_performers_are_hidden_everywhere_or_nowhere(tmp_path, protected):
                             protected=protected)
     sent = gzip.decompress(base64.b64decode(
         shown.meta["pm4py-ucm/picture"]["svg"]))
-    assert sent == Path(shown.structured_content["file"]).read_bytes()
-    for data in [sent] + [Path(f).read_bytes() for f in files["files"]]:
+    # A protected server names no folder of the machine.
+    assert Path(files["folder"]).is_absolute() is not protected
+    assert sent == (tmp_path / shown.structured_content["file"]).read_bytes()
+    for data in [sent] + [(tmp_path / f).read_bytes()
+                          for f in files["files"]]:
         assert not protected or b"Dr Name" not in data
     assert (b"Dr Name" in sent) is not protected
     assert ("files: pseudonyms" if protected else "files: as in the log") in files["note"]
@@ -190,33 +193,80 @@ def _values(n, column, value, name="v.csv"):
             for c in range(n) for i, a in enumerate(("In", "Test"))]
 
 
-@pytest.mark.parametrize("column, value, n, shown", [
-    ("CRP", lambda c: 10.5 + c, 40, True),
-    ("Rare", lambda c: 10.5 + c, 12, False),            # few cases
-    ("EmployeeNumber", lambda c: 821 + c / 7, 40, False),
-    ("patient_id", lambda c: 5.5 + c, 40, False),
-    ("Badge", lambda c: 821793 + c, 40, False),         # numbers that name
-    ("Badge no", lambda c: 100 + c, 40, False),
-    ("Dossier", lambda c: 100 + c, 40, False),
-    ("Flag", lambda c: str(c % 2), 40, False),          # a code
-    ("Ratio", lambda c: float("inf") if c == 3 else c / 7, 40, False),
-    ("Remark", lambda c: f"told to {c}", 40, False)])
-def test_no_number_that_can_name_someone(tmp_path, column, value, n, shown):
+@pytest.mark.parametrize("column, value, n, median, left_out", [
+    ("CRP", lambda c: 10.5 + c, 40, 30.0, 0),
+    ("Rare", lambda c: 10.5 + c, 12, None, 0),              # few cases
+    ("Badge", lambda c: 100 + c, 40, 120.0, 0),             # a short number
+    ("Platelets", lambda c: 200000 + c, 40, 200000.0, 0),   # a high one
+    ("Flag", lambda c: str(c % 2), 40, 0.5, 0),             # a code
+    ("Ratio", lambda c: float("inf") if c == 3 else c, 40, 20.0, 1),
+    ("Mixed", lambda c: "lost" if c == 3 else c, 40, 20.0, 1)])
+def test_a_number_is_only_counted_until_the_user_says_what_it_is(
+        tmp_path, column, value, n, median, left_out):
+    """Whatever its name and its values are: neither tells a measurement from
+    a badge."""
     _csv(tmp_path, _values(n, column, value))
+    said_so = {"measurements": {"columns": [{
+        "column": column, "unit": "mg/L", "counts_once_per": "case"}]}}
 
     async def steps(call, _client):
         p = (await call("open_log", path="log.csv", columns={
             k: v for k, v in COLUMNS.items() if k not in ("start", "resource")
         }))["project"]
-        return await call("describe_log", project=p)
-    said = _session(tmp_path, steps)
-    row, = [c for c in said["other_columns"] if c["column"] == column]
-    assert row["cases_with_a_value"] == n
-    assert (row["median"] is not None) == shown
-    if shown:
-        assert row["median"] == 30.0            # 30.0 of 10.5 to 49.5
-    protected = _session(tmp_path, steps, protected=True)
-    assert all(c["median"] is None for c in protected["other_columns"])
+        out = [await call("describe_log", project=p)]
+        if not protected:
+            await call("update_settings", project=p, changes=said_so)
+            out.append(await call("describe_log", project=p))
+        return out
+    protected = False
+    before, after = _session(tmp_path, steps)
+    row, = [c for c in before["other_columns"] if c["column"] == column]
+    assert row["cases_with_a_value"] == n and row["distinct_values"]
+    assert [row[k] for k in ("unit", "p5", "median", "p95")] == [None] * 4
+    row, = [c for c in after["other_columns"] if c["column"] == column]
+    assert (row["unit"], row["each_counts"]) == ("mg/L", "case")
+    assert row["median"] == median and row["not_numbers"] == left_out
+    protected = True
+    [said] = _session(tmp_path, steps, protected=True)
+    assert all(c["median"] is None for c in said["other_columns"])
+
+
+def test_the_same_rule_for_the_attributes_of_a_case(tmp_path):
+    """Those of two values are read as booleans, and 0 and 1 are a code."""
+    rows = [{**r, "code": int(r["case"][1:]) % 2, "ward": 4 + c % 3,
+             "urgent": str(c // 2 % 2 == 0), "fee cost": 5}
+            for c, r in enumerate(_two_sites())]
+    first = {r["case"]: r for r in reversed(rows)}
+    rows = [{**r, **{k: first[r["case"]][k] for k in (
+        "code", "ward", "urgent")}} for r in rows]
+    _csv(tmp_path, rows)
+
+    async def steps(call, client):
+        p = (await call("open_log", path="log.csv", columns=COLUMNS))[
+            "project"]
+        said = [await call("describe_log", project=p)]
+        wrong = [await client.call_tool("update_settings", {
+            "project": p, "changes": {"measurements": {"columns": [
+                {"column": c, "unit": "$", "counts_once_per": "event"}]}}})
+            for c in ("fee cost", "org:resource", "nothing", "site")]
+        await call("update_settings", project=p, changes={
+            "measurements": {"columns": [{
+                "column": "ward", "unit": "beds",
+                "counts_once_per": "case"}]}})
+        return [*said, await call("describe_log", project=p)], [
+            w.content[0].text for w in wrong if w.is_error]
+    (before, after), wrong = _session(tmp_path, steps)
+    seen = {a["attribute"].removeprefix("case:"): a
+            for a in before["attributes"]}
+    for name in ("code", "ward"):
+        assert seen[name]["holds_numbers"] and seen[name]["distinct_values"]
+        assert not seen[name]["frequent_values"], name
+        assert seen[name]["median"] is None
+    assert seen["urgent"]["frequent_values"] and seen["site"][
+        "frequent_values"]
+    assert len(wrong) == 4 and "is a cost" in wrong[0]
+    ward, = [a for a in after["attributes"] if a["attribute"].endswith("ward")]
+    assert ward["unit"] == "beds" and ward["median"] and ward["p95"]
 
 
 def test_a_column_that_follows_the_routes_is_not_explained_away():
@@ -308,7 +358,11 @@ def test_one_case_does_not_decide_what_a_measurement_is_like():
     from pm4py_ucm.mcp.analysis import _spread
     cases = pd.Series([f"c{i}" for i in range(19)] + ["often"] * 1000)
     values = pd.Series([12.0] * 19 + [998.7] * 999 + [5.0])
-    assert _spread("CRP", values, cases) == [12.0, 12.0, 61.0]
+    said = {"unit": "mg/L", "counts_once_per": "case"}
+    got = _spread(said, values, cases)
+    assert [got[k] for k in ("p5", "median", "p95")] == [12.0, 12.0, 61.0]
+    got = _spread({**said, "counts_once_per": "event"}, values, cases)
+    assert got["median"] == 1000.0      # each value counts: 998.7
 
 
 SPLIT_BY_PEOPLE = [

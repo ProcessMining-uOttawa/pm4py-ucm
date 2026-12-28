@@ -146,6 +146,9 @@ WIDGETS: Dict[str, Widget] = {
     "permissions": Widget(
         "cfg_permissions", "key", _dict_or_none, _dict_or_none),
     "target": Widget("cfg_target", "key", _dict_or_none, _dict_or_none),
+    # What the user said of the numeric columns, to an assistant (#382).
+    "measurements": Widget(
+        "cfg_measurements", "key", _dict_or_none, _dict_or_none),
     "dependencies": Widget(
         "cfg_dependencies", "key", _dict_or_none, _dict_or_none),
     "route_rules": Widget(
@@ -175,7 +178,7 @@ WIDGETS: Dict[str, Widget] = {
 #: Keys of :data:`WIDGETS` that no control of the app edits: it keeps what the
 #: project it opened says (the MCP server writes and uses it), and forgets it
 #: with the log, since it was stated about that process.
-CARRIED: Tuple[str, ...] = ("cfg_target", "cfg_dependencies",
+CARRIED: Tuple[str, ...] = ("cfg_target", "cfg_measurements", "cfg_dependencies",
                             "cfg_route_rules")
 
 

@@ -9,7 +9,7 @@ import gzip
 import io
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -44,6 +44,10 @@ class FileRead(NamedTuple):
     data: bytes               # what a bundle carries and the hash is of
     csv_columns: Optional[List[Any]]
     table: Any                # data_quality.TableProfile, for a table
+    #: ``approved_names.ShownNames`` once the log has its approved names.
+    shown: Any = None
+    #: The columns of the table, by their own names, when they are not shown.
+    columns: Tuple[str, ...] = ()
 
 
 def file_kind(name: str) -> str:
@@ -110,7 +114,8 @@ def _is_table(name: str) -> bool:
     return table_kind(name) is not None
 
 
-def _guess(data: bytes, kind: str, sheet: str = "") -> List[Any]:
+def _guess(data: bytes, kind: str, sheet: str = "",
+           shown: Callable[[List[str]], List[str]] = list) -> List[Any]:
     """The columns by their usual names, or ReadError with what there is."""
     from ..project import tables as T
     names = [str(c) for c in
@@ -118,7 +123,9 @@ def _guess(data: bytes, kind: str, sheet: str = "") -> List[Any]:
     found = {key: T.autopick_column(names, wanted, include_none=True,
                                     fallback_index=0, none="")
              for key, wanted, _optional in T.COLUMN_CANDIDATES}
-    listed = ", ".join(n[:80] for n in names[:60])
+    listed = ", ".join(n[:80] for n in shown(names)[:60])
+    def shown_one(name: str) -> str:
+        return dict(zip(names, shown(names)))[name]
     missing = [what for what, key in (
         ("case", "csv_case"), ("activity", "csv_activity"),
         ("timestamp", "csv_timestamp")) if not found[key]]
@@ -130,7 +137,7 @@ def _guess(data: bytes, kind: str, sheet: str = "") -> List[Any]:
             f"{listed}.")
     if T.dayfirst_ambiguous(data, kind, sheet, found["csv_timestamp"]):
         raise ReadError(
-            f"The dates of {found['csv_timestamp']!r} can be read day first "
+            f"The dates of {shown_one(found['csv_timestamp'])!r} can be read day first "
             f"or month first. Ask the user which, then call open_log again "
             f"with `columns` and its day_first. The columns are: {listed}.")
     return T.mapping_tuple(
@@ -149,9 +156,11 @@ def _given(columns: Columns) -> List[Any]:
 
 def read(name: str, data: bytes, limit: int, *,
          columns: Optional[Columns] = None,
-         csv_columns: Optional[List[Any]] = None) -> FileRead:
+         csv_columns: Optional[List[Any]] = None,
+         shown: Optional[Callable[[List[str]], List[str]]] = None) -> FileRead:
     """The event log in ``data``, a file called ``name``. ``csv_columns`` is
-    the mapping a project keeps."""
+    the mapping a project keeps. ``shown``: the names to give to the columns
+    of a table, where they are listed and in ``columns``."""
     from ..project import tables as T
     from ..project.logs import AmbiguousLog, LogTooLarge, read_xes
     name, data, kind = _unwrap(name, data, limit)
@@ -176,11 +185,20 @@ def read(name: str, data: bytes, limit: int, *,
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             if sum(i.file_size for i in zf.infolist()) > limit:
                 raise _too_large(limit)
+    real: List[str] = []
+    listed: List[str] = []
     try:
         if csv_columns is None:
-            csv_columns = _given(columns) if columns else _guess(data, kind)
-        there = {str(c) for c in T.read_table_bytes(
-            data, kind, T.mapped_sheet(csv_columns), nrows=5).columns}
+            csv_columns = (_given(columns) if columns else
+                           _guess(data, kind, shown=shown or list))
+        real = [str(c) for c in T.read_table_bytes(
+            data, kind, T.mapped_sheet(csv_columns), nrows=5).columns]
+        listed = shown(real) if shown else real
+        if shown and columns:       # given by the names that were shown
+            back = dict(zip(listed, real))
+            csv_columns = [back.get(c, c) if i in (0, 1, 2, 3, 4, 6) else c
+                           for i, c in enumerate(csv_columns)]
+        there = set(real)
         asked = zip(("case", "activity", "timestamp", "role", "resource",
                      "start"),
                     (*csv_columns[:5], T.mapped_start(csv_columns)))
@@ -191,7 +209,7 @@ def read(name: str, data: bytes, limit: int, *,
                     (f"There is no column {c!r}." if columns else
                      f"The column that the project reads as {what} is not in "
                      f"this table.") + " The columns are: "
-                    f"{', '.join(sorted(there)[:60])}.")
+                    f"{', '.join(sorted(listed)[:60])}.")
         profile: List[Any] = []
         log = T.read_event_log(data, kind, csv_columns, profile)
     except ReadError:
@@ -199,6 +217,10 @@ def read(name: str, data: bytes, limit: int, *,
     except (ImportError, ValueError) as exc:
         # What a column holds is not quoted: it can name someone.
         said = getattr(exc, "unquoted", str(exc))
+        if shown and _written_here(exc):    # it can name a column
+            for old, new in sorted(zip(real, listed), key=lambda p: -len(p[0])):
+                said = said.replace(repr(old), repr(new)).replace(
+                    f"`{old}`", f"`{new}`")
         raise ReadError(said if _written_here(exc) else
                         f"This table could not be read "
                         f"({type(exc).__name__}).") from exc

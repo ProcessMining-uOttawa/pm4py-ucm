@@ -303,12 +303,18 @@ class OtherColumn(BaseModel):
     events_with_a_value: int
     cases_with_a_value: int
     distinct_values: int
+    unit: Optional[str] = Field(None, description=(
+        "Of a column that the user named as a measurement (setting "
+        "measurements). Other numbers are only counted, since they can be a "
+        "code or name someone: ask the user what the column is."))
+    each_counts: Optional[str] = Field(None, description=(
+        "In the percentiles: case, by the median of its values, or event."))
     p5: Optional[float] = Field(None, description=(
-        "Percentiles over the cases, each by the median of its values, to "
-        "two digits. None for few cases, codes of two values, or numbers "
-        "that may identify someone."))
+        "Percentiles of a measurement, to two digits. None for few cases."))
     median: Optional[float] = None
     p95: Optional[float] = None
+    not_numbers: Optional[int] = Field(None, description=(
+        "Values of a measurement left out: a text, or infinite."))
     recorded_with: List[str] = Field(
         default_factory=list, description="At most 3: the activities whose "
         "events hold it, with how many do.")
@@ -343,6 +349,16 @@ class AttributeRow(BaseModel):
     cases_with_a_value: int
     frequent_values: List[ValueRow] = Field(
         description="At most 8, each held by 5 cases or more.")
+    holds_numbers: bool = Field(False, description=(
+        "Its values are numbers and are not listed: they can be a code or "
+        "name someone. Ask the user what it is (setting measurements)."))
+    unit: Optional[str] = Field(
+        None, description="Of a measurement named by the user.")
+    each_counts: Optional[str] = None
+    p5: Optional[float] = None
+    median: Optional[float] = None
+    p95: Optional[float] = None
+    not_numbers: Optional[int] = None
 
 
 class LogDescription(BaseModel):

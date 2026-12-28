@@ -418,6 +418,14 @@ REGISTRY: Tuple[Setting, ...] = (
                 "model).")),
             type=int,
             mcp=NotExposed("the export check is part of the web app")),
+    # Which numeric columns are measurements (#382): nothing is computed from
+    # it, it says what may be described, and in which unit.
+    Setting("measurements", "transform", None,
+            export=NotExported("the exported script describes no column"),
+            type=dict,
+            about="Numeric columns that the user says are measurements, with "
+                  "their unit: ask, never guess. Others are only counted.",
+            mcp=Exposed()),
     # Column mapping of a CSV / Excel / Parquet log (case, activity,
     # timestamp, role, resource; optional day-first, start, worksheet).
     Setting("csv_columns", "csv", None,

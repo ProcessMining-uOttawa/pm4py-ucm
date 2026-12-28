@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
+from ..util.approved_names import NamesError, NamesFile, read_names
+
 #: The most a log may take once decompressed, unless the command says
 #: otherwise. In memory it takes several times that.
 MAX_LOG_BYTES = 1024 ** 3
@@ -61,20 +63,35 @@ class Policy:
     output: Path = Path()
     #: Which folder that was when the server started.
     output_id: Tuple[int, int] = (0, 0)
+    #: The names that may be shown (``--names``), and the file they came from,
+    #: which no tool reads.
+    names: Optional[NamesFile] = None
+    names_file: Optional[Path] = None
 
     @classmethod
     def create(cls, workdir, read: Iterable = (),
                max_log_bytes: int = MAX_LOG_BYTES, *,
                protected: bool = False, allow: str = ANALYSE,
-               write_to: Union[str, Path, None] = None) -> "Policy":
+               write_to: Union[str, Path, None] = None,
+               names: Union[str, Path, None] = None) -> "Policy":
         """The policy for these folders, resolved; they must exist."""
         if allow not in LEVELS:
             raise PolicyError(f"what to allow is one of {', '.join(LEVELS)}")
         work = _folder(workdir, "working folder")
         output = work if write_to is None else _folder(
             write_to, "folder to write to")
+        table, file = None, None
+        if names is not None:
+            try:
+                file = Path(names).expanduser().resolve(strict=True)
+                table = read_names(file.read_bytes())
+            except OSError:
+                raise PolicyError("the names file cannot be read") from None
+            except NamesError as exc:
+                raise PolicyError(str(exc)) from None
         return cls(work, tuple(_folder(r, "folder to read") for r in read),
-                   max_log_bytes, protected, allow, output, _identity(output))
+                   max_log_bytes, protected, allow, output, _identity(output),
+                   table, file)
 
     def allows(self, level: str) -> bool:
         return LEVELS.index(self.allow) >= LEVELS.index(level)
@@ -93,6 +110,13 @@ class Policy:
             f"Nothing was written: this server may not write files. The user "
             f"can allow it with --allow {level}, in the command that starts "
             f"the server.")
+
+    def told(self, path: Union[str, Path]) -> str:
+        """A path written to, as an answer gives it. A protected server names
+        no folder of the machine, which can hold the name of its user."""
+        if not self.protected:
+            return str(path)
+        return Path(path).relative_to(self.output).as_posix()
 
     @property
     def roots(self) -> Tuple[Path, ...]:
@@ -113,7 +137,9 @@ class Policy:
             try:
                 resolved = candidate.resolve()
                 inside = any(resolved.is_relative_to(r) for r in self.roots)
-                if inside and resolved.is_file():
+                if inside and resolved.is_file() and not (
+                        self.names_file is not None
+                        and resolved.samefile(self.names_file)):
                     return resolved
             except (OSError, ValueError):   # unreadable, or not a path
                 continue
@@ -200,9 +226,11 @@ class _Folder:
                 self._share()
                 self._check(MOVED_LATE)
                 if self._found() != self.ours:
-                    raise PolicyError(CHANGED.format(path=self.path))
+                    raise PolicyError(CHANGED.format(
+                        path=self.policy.told(self.path)))
             except OSError as exc:
-                raise PolicyError(UNSURE.format(path=self.path)) from exc
+                raise PolicyError(UNSURE.format(
+                    path=self.policy.told(self.path))) from exc
             return
         raise PolicyError(f"Nothing was written: there are too many folders "
                           f"named {stem} in the folder to write to.")
