@@ -1,11 +1,25 @@
-# Handoff — 0.10.3: Python 3.11, XES dates, the Safari fix
+# Handoff — after 0.10.3: the lean MCP server, the split-scenario fix
 
-## State on arrival (2026-12-24)
+## State on arrival (2026-12-27)
 
-**0.10.3 is prepared on `release/0.10.3`** (check the tag and PyPI for
-whether it is out). A patch release at the maintainer's choice, although it
-drops Python 3.10: the changelog opens with that. It is the version the ICPM
-2027 demo paper will cite, with a new Zenodo package to follow. It gathers:
+**Unreleased, on `main`: a fix that users of split models need.** In 0.10.3
+and before, every scenario of a split model (*Split by attribute*) took the
+first value's branch when it was run. The guards sat one arc after the fork,
+past the bend that the layout adds, where the scenario engine does not look
+(seen in ours; jUCMNav itself was not tried). They are now on the arcs that
+leave the fork (#377, `assemble_split`; `tests/test_split_routes.py`).
+**Lift a guard with `_pull_condition_onto_direct_arc` whenever it is set
+before `_insert_routing_for_map`.** `.jucm` files of split models exported before
+are to be exported again. The same PR gives a log's own value "Unknown" or
+"Other" its own guard, apart from the missing and the rare ones, and draws
+names from the log as text: one written as Graphviz markup could become a
+link in the SVG. #376 removed two defects of the conversion from process
+trees (an unreachable map, arcs beside silent steps).
+
+**0.10.3 is released** (tag `v0.10.3`, on PyPI since 2026-12-24). A patch
+release at the maintainer's choice, although it drops Python 3.10: the
+changelog opens with that. It is the version the ICPM 2027 demo paper will
+cite, with a new Zenodo package to follow. It gathers:
 
 - **#364, the Safari failure.** `st.stop()` dropped a rerun that waited for
   the start page to finish drawing, so a file dropped too early was uploaded
@@ -29,9 +43,29 @@ drops Python 3.10: the changelog opens with that. It is the version the ICPM
 **The MCP server (#164) is in no release.** Stages 1 and 1.5 are on `main`
 (#370, #371), with clicks and hover in the comparison picture (#372), stage 2,
 the first release's tools (#373), and stage 3, `estimate_change` (#374) and the
-other tools for improvements (#375). `docs/mcp_server.md` §15 says what
-comes next; its trial with users is still to do. What to know:
+other tools for improvements (#375). The **lean server** (#377) came from the
+maintainer's first real use. `docs/mcp_server.md` §15 says what comes next; its
+trial with users is still to do. What to know:
 
+- **The tool list is read again at each step of an assistant.**
+  `mcp/lean.py` cuts it from 98,000 to 39,000 characters, and
+  `tests/test_mcp_lean.py` caps it. `pm4py-ucm://tools` has the full schemas.
+- **`show_picture`** draws in the chat where the client has MCP Apps
+  (`mcp/documents/picture.html`), and always writes the SVG and gives its
+  path, since a client may show nothing. `checked_svg` accepts only what our
+  renderers write: a new style or attribute in a renderer must be added there
+  and in the page. **Look at a drawn SVG** after changing what is around it:
+  a clipped legend passed every test.
+- **A split model** is mined, pruned, replayed and measured per value, by
+  `compute.split_model` and `assembly.annotate_split`, as in the web app.
+- **Performers are numbered in chat pictures** unless `--show-performers`.
+  Files that are exported keep the real names. `--protected` does not cover
+  activity labels.
+- **Parity tests skip silently** without `PM4PY_UCM_PARITY_TESTS=1` and an
+  importable `mcp`.
+- Not done, from the reviews: stopping long work at once, bounds on memory,
+  levels of permission, and a documented Python API for the analyses of
+  stages 2 and 3.
 - `web/sessions/*` and the readers and filters of the app are now shims over
   `pm4py_ucm/project/`. **Fix the library's module, not the shim.**
 - `project/compute.py` is the server's; the app has its own cached functions.
@@ -55,6 +89,15 @@ comes next; its trial with users is still to do. What to know:
 - **Run the demo notebooks one after another.** Two of them empty
   `demo/output` when they start, which breaks another that is running.
 - **Open issues: feature ideas only** (#158, #159, #163, #164, #166).
+- **Known, not fixed: a value missing on a case's first event.** The split
+  reads the first event only and puts the case in *Unknown*; the split
+  advisor reads the first value that is set and counts it under that value.
+  The same first event feeds the mined conditions of forks. Which rule is
+  right is the maintainer's call.
+- **A browser test that gives a file to the Open window** goes through
+  `_open_file` (`tests/browser/test_journeys_playwright.py`). In WebKit a
+  file given while the window is being drawn was listed but not read; the
+  test now waits, and gives it again. The app itself is unchanged.
 - **A new PM4Py release turns the fast miner and the fast aligner off**
   until it is checked. To add one: read the upstream diff, install it with
   `pip install --no-deps --target DIR pm4py==X`, put DIR first on
