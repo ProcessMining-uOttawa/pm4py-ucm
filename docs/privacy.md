@@ -160,7 +160,9 @@ copy of the calendar. When the step **shifts the dates**, the model's
 prices are computed on the original log and shipped in the shared log (its
 `cost:model` column, the model marked `priced_in_log`): pricing the shifted
 events again would read other dated rates, holidays and daylight-saving
-changes, and the same event would cost something else. The recipient sees
+changes, and the same event would cost something else. The same is done
+whenever pricing the shared log again gives other amounts, as when a
+performers' column that the rates name was dropped or put in ranges. The recipient sees
 the rates, and the **Cost model…** window shows the shipped total; Apply
 without a change keeps those prices, and a change re-prices the shared log
 on its shifted dates (the window says so, with both totals).

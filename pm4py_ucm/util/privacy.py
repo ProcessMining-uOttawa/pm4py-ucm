@@ -49,12 +49,31 @@ REFERENCE_WEEK = "2000-01-03"
 _BINS = 5
 
 
+#: The columns the privacy settings treat on their own.
+CORE_COLUMNS = (_CASE, _ACT, _TS, _START, _RES, _ROLE, "lifecycle:transition")
+
+
 def core_columns(log_df) -> Tuple[str, ...]:
     """The columns the privacy settings treat on their own (case id,
     activity, timestamps, resource, role); every other column is an
     attribute with its own action."""
-    return tuple(c for c in (_CASE, _ACT, _TS, _START, _RES, _ROLE,
-                             "lifecycle:transition") if c in log_df.columns)
+    return tuple(c for c in CORE_COLUMNS if c in log_df.columns)
+
+
+def column_action(column: str, privacy) -> str:
+    """What :func:`pseudonymise` with the settings ``privacy`` does to a
+    column: one of :data:`ATTRIBUTE_ACTIONS`. An action asked for one of
+    :data:`CORE_COLUMNS` as if it were an attribute counts for nothing."""
+    step = dict(privacy or ())
+    flags = {_CASE: ("cases", True), _RES: ("resources", True),
+             _ROLE: ("roles", False)}
+    if not step:
+        return "keep"
+    if column in flags:
+        return "pseudonymise" if step.get(*flags[column]) else "keep"
+    if column in CORE_COLUMNS:
+        return "keep"
+    return dict(step.get("attributes") or ()).get(column) or "keep"
 
 
 def _label(column: str) -> str:

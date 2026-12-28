@@ -797,7 +797,8 @@ def _pictures(srv: _Server) -> Apps:
             note = ("This assistant cannot show pictures in the chat: give "
                     "the user the path of the file.")
         if writes:
-            note += f" {exports.named_in_files(made)}"
+            note += " " + exports.named_in_files(
+                made, srv.policy.protected)
         note = (f"{note} Pointing at a step in it shows all its figures. Do "
                 f"not {'export or ' if writes else ''}draw it again. "
                 f"{legend}").strip()
@@ -1084,7 +1085,8 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
                         step.get(k) for k in ("cases", "resources", "roles")):
                     raise ToolError("This server does not write the log as "
                                     "it is.")
-                data = exports.bundle(proj, doc, protected=policy.protected)
+                data, gone = exports.bundle_and_left_out(
+                    proj, doc, protected=policy.protected)
                 name = f"{base}.ucmproj.zip"
                 note = (f"It holds the whole log, not only the filtered "
                         f"cases: whoever gets it can read every event. Case "
@@ -1093,6 +1095,14 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
                         + ("The privacy step may change other columns too, "
                            "never the activities." if step else
                            "Nothing in it is hidden."))
+                if gone:
+                    note += (f" {gone} rates, shifts or permissions are left "
+                             f"out, since nobody in this log has their name; "
+                             f"costs stay the same.")
+                if exports.settings_may_name_people(
+                        config, policy.protected or bool(step)):
+                    note += (" A filter, or the values chosen for a split, "
+                             "can name someone.")
                 if step and doc.dashboards:
                     note += " The dashboards are left out."
             else:
@@ -1543,7 +1553,8 @@ def _export(policy: Policy, store: Store, made: Result, files: List[str]
     contents["manifest.json"] = exports.manifest(
         made, contents, protected=policy.protected)
     note = ("Give the user the paths; do not read the files back. "
-            f"They list no case id. {exports.named_in_files(made)} "
+            f"They list no case id. "
+            f"{exports.named_in_files(made, policy.protected)} "
             "They keep activity labels, and the manifest the log's file "
             "name; these can name someone.")
     if "comparison.svg" in contents or "model.svg" in contents:

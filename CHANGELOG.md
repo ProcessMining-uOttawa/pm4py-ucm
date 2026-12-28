@@ -22,8 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The MCP server writes no file unless the user allows it** (#381), with
   `--allow export`, or `--allow export-log` for a file that contains the log.
   Without them it shows its pictures in the chat only. `--write-to` names
-  another folder for the files. An export is complete or absent, and never
-  replaces a file. The answer and the manifest say whether performers and roles
+  another folder for the files. A failure leaves no partial export, and no file
+  is replaced. The answer and the manifest say whether performers and roles
   are named in it.
 - **The MCP server costs less and shows its own pictures** (#164): the list of
   its tools and its instructions, read again at each step of an assistant, went
@@ -110,6 +110,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A pseudonymised project could cost something else once reopened**, when the
+  column of performers that the rates name was dropped or put in ranges. The
+  project now keeps the prices, as it did when dates move. The web app has the
+  same correction.
 - **Each drawing of a model left an empty `.gv` file** in the system's temporary
   folder.
 - **The scenarios of a model split by an attribute all took the first value's

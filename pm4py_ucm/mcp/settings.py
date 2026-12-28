@@ -16,7 +16,7 @@ from typing import (
     Union)
 
 from pydantic import (
-    BaseModel, ConfigDict, Field, create_model, model_validator)
+    BaseModel, ConfigDict, Field, create_model, field_validator, model_validator)
 
 from ..project import costing
 from ..project.registry import (
@@ -121,6 +121,12 @@ class CostRow(_Strict):
         None, ge=0, description="Hours an execution takes, instead of those "
                                 "measured; activities only.")
     valid_from: Optional[str] = Field(None, description="YYYY-MM-DD.")
+
+    @field_validator("name")
+    @classmethod
+    def _default_has_none(cls, name: str, info: Any) -> str:
+        # Left out, not refused: it changes nothing, and could name someone.
+        return "" if info.data.get("kind") == "default" else name
 
 
 class Costs(_Strict):
@@ -501,16 +507,24 @@ def protect(config: Mapping[str, Any], log: Any) -> Dict[str, Any]:
     is not: only that someone did."""
     import pandas as pd
 
+    from ..algo.cost_model import MODEL_COST_COLUMN
     from ..project.privacy import unsigned
 
     from ..util.names import attribute_names
     from ..util.privacy import core_columns
     spec = as_dict(config["filter_spec"])
     asked = as_dict(spec.get("pseudonymise"))
-    # A column that names performers is masked, even if it is called a cost.
-    costs = set(config["cost_columns"] or ()) - {
-        *attribute_names(config["resource_attribute"] or ""),
-        (config["cost_model"] or {}).get("resource_column")}
+    # A column that names performers or roles is masked, even if it is called
+    # a cost, and with one pseudonym each, even if it holds numbers: ranges
+    # would mix people up, and no rate or shift would find them.
+    who = {*attribute_names(config["resource_attribute"] or "")}
+    model = config["cost_model"] or {}
+    for named in (model, model.get("working_hours") or {},
+                  config["business_calendar"] or {}):
+        who |= {named.get("role_column"), named.get("resource_column")}
+    costs = set(config["cost_columns"] or ()) - who
+    if model.get("priced_in_log"):
+        costs.add(MODEL_COST_COLUMN)
     actions: Dict[str, str] = {}
     for c in log.columns:
         if c in core_columns(log) or c in costs:
@@ -519,6 +533,7 @@ def protect(config: Mapping[str, Any], log: Any) -> Dict[str, Any]:
             continue
         actions[c] = ("drop" if pd.api.types.is_datetime64_any_dtype(log[c])
                       else "bin" if pd.api.types.is_numeric_dtype(log[c])
+                      and c not in who
                       else "pseudonymise")
     for c, how in as_dict(asked.get("attributes")).items():
         if how == "drop":

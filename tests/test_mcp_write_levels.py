@@ -395,7 +395,7 @@ NAMED = {
                   "route_rules": {"rules": [{
                       "name": "x", "status": "permitted",
                       "activities": ["A"], "decided_by": HOW,
-                      "reason": HOW}]}},
+                      "reason": HOW, "date": HOW}]}},
     "an unknown setting": {"of_a_newer_version": HOW}}
 
 
@@ -718,6 +718,36 @@ def test_nothing_of_another_program_is_deleted(out, places, monkeypatch):
     assert _files(left[0]) == ["a.txt", "c.txt"]
     assert {(left[0] / n).read_bytes() for n in _files(left[0])} == {
         b"theirs"}
+
+
+def test_a_file_edited_before_the_end_stops_the_export(
+        out, places, monkeypatch):
+    """The same file, with other contents."""
+    _during(monkeypatch, "_found", lambda folder: (
+        folder.path / "a.txt").write_bytes(b"x"))
+    with pytest.raises(P.PolicyError, match="another program changed"):
+        P.write_folder(out, "r", TWO)
+    assert _files(places / "out") == []
+
+
+def test_a_file_removed_at_the_last_moment_is_said(out, places, monkeypatch):
+    _during(monkeypatch, "_rename", lambda folder: (
+        folder.path / "a.txt").unlink())
+    with pytest.raises(P.PolicyError, match="changed or") as said:
+        P.write_folder(out, "r", TWO)
+    assert str(places / "out" / "r") in str(said.value)
+    assert _files(places / "out") == ["r", "r/b.txt"]   # not taken back
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux and macOS")
+def test_a_folder_whose_rights_cannot_change_stays_closed(
+        out, monkeypatch):
+    def refuse(*_a):
+        raise PermissionError("no rights here")
+    monkeypatch.setattr(os, "fchmod", refuse)
+    folder, files = P.write_folder(out, "r", TWO)
+    assert files[0].read_bytes() == b"1"
+    assert folder.stat().st_mode & 0o777 == 0o700
 
 
 @pytest.mark.parametrize("step", ["_create", "_before", "_rename"])

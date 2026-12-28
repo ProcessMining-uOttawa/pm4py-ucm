@@ -63,7 +63,7 @@ def _cm_check(log_bytes: bytes, log_kind: str, csv_columns, model_json: str,
     model = CostModel.from_dict(_json.loads(model_json))
     rm = dict(rename_spec)
     # As the app will price: a model priced in the log keeps the log's
-    # prices (a shared bundle whose dates were shifted).
+    # prices (a shared, pseudonymised bundle).
     total = float(apply_cost_model(df, model, rename_map=rm)[
         MODEL_COST_COLUMN].sum())
     check = (check_cost_model(df, model, list(own_cols), rename_map=rm)
@@ -371,7 +371,7 @@ def _cost_model_window():
                    f"**{format_cost(total, cur)}**.")
             if draft.get("priced_in_log"):
                 msg += (" These prices came with the shared log: they were "
-                        "computed before its dates were shifted.")
+                        "computed before it was pseudonymised.")
             else:
                 _shipped = ss.get(_win.draft_key("cm", "cfg_cost_model")) \
                     or {}
@@ -384,8 +384,8 @@ def _cost_model_window():
                     except Exception:
                         _was = None
                     if _was is not None:
-                        msg += (" Applying re-prices the shared log on its "
-                                "shifted dates; the prices it came with "
+                        msg += (" Applying re-prices the shared log as it "
+                                "is, pseudonymised; the prices it came with "
                                 f"total **{format_cost(_was, cur)}**.")
             if check and check["events"]:
                 share = check["agree"] / check["events"]

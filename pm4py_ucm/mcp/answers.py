@@ -1,8 +1,8 @@
 """What the tools return: the output schema an assistant sees.
 
 Figures carry their unit in their name, and a share names what it is a
-share of. No field holds a case id; a performer's name is only given when the
-server was started with ``--show-performers``.
+share of. No field holds a case id. Performers have their names, unless the
+server was started with ``--protected`` or the project hides them.
 """
 from __future__ import annotations
 

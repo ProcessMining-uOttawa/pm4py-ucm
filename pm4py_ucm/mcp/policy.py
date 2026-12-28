@@ -127,6 +127,8 @@ MOVED = ("Nothing was written: the folder to write to is not the one this "
          "server started with. The user can check it, and restart the server.")
 MOVED_LATE = ("The files were written, but the folder that holds them was moved "
               "or replaced meanwhile: this server cannot say where they are.")
+CHANGED = ("Files were written to {path}, but another program changed or "
+           "removed some of them at the same time. The user can look at them.")
 TOUCHED = ("Nothing was written: another program changed the files while they "
            "were being prepared. Try again.")
 
@@ -138,14 +140,15 @@ class _Folder:
 
     What is removed after a failure is only what is still private and still
     the very file written here. A program that runs with the same rights as
-    the server can always move or change its files; the checks then stop an
-    export, but cannot promise to come before every such change."""
+    the server can always move or change its files. The checks find what was
+    changed before them, and no more."""
 
     def __init__(self, policy: Policy) -> None:
         self.policy = policy
         self.name = f".ucm-{secrets.token_hex(6)}"
         self.published = False
         self.ours: Dict[str, Tuple[int, int]] = {}
+        self._data: Dict[str, bytes] = {}
         try:
             if _identity(policy.output) != policy.output_id:
                 raise PolicyError(MOVED)
@@ -167,6 +170,7 @@ class _Folder:
         self._check(MOVED)
         with os.fdopen(self._create(name), "wb") as fh:
             self.ours[name] = _identity(fh.fileno())
+            self._data[name] = data
             self._before(fh.fileno(), name)
             fh.write(data)
 
@@ -174,15 +178,28 @@ class _Folder:
         """Give the folder its name: ``stem``, or the next one free."""
         for n in range(1, 1000):
             self._check(MOVED)
-            if self._found() != self.ours:
+            if self._found() != self.ours or not all(
+                    self._holds(f, data) for f, data in self._data.items()):
                 raise PolicyError(TOUCHED)
             name = stem if n == 1 else f"{stem}-{n}"
             if self._rename(name):
                 self.name, self.published = name, True
                 self._check(MOVED_LATE)
+                if self._found() != self.ours:
+                    raise PolicyError(CHANGED.format(path=self.path))
                 return
         raise PolicyError(f"Nothing was written: there are too many folders "
                           f"named {stem} in the folder to write to.")
+
+    def _holds(self, name: str, data: bytes) -> bool:
+        """Whether a file still has the contents it was given."""
+        with os.fdopen(self._open(name), "rb") as fh:
+            at, size = 0, 1 << 20
+            while at < len(data):
+                if fh.read(size) != data[at:at + size]:
+                    return False
+                at += size
+            return not fh.read(1)
 
     def discard(self) -> bool:
         """Remove what is still private, and say whether nothing is left."""
@@ -190,9 +207,8 @@ class _Folder:
             self.close()
             return True
         try:
-            found = self._found()
             for name, which in self.ours.items():
-                if found.get(name) == which:
+                if self._found().get(name) == which:
                     self._unlink(name)
         except OSError:
             pass
@@ -207,6 +223,7 @@ class _Folder:
     def _make(self) -> None: raise NotImplementedError
     def _check(self, message: str) -> None: raise NotImplementedError
     def _create(self, name: str) -> int: raise NotImplementedError
+    def _open(self, name: str) -> int: raise NotImplementedError
     def _before(self, fd: int, name: str) -> None: pass
     def _found(self) -> Dict[str, Tuple[int, int]]: raise NotImplementedError
     def _rename(self, name: str) -> bool: raise NotImplementedError
@@ -274,11 +291,16 @@ if sys.platform == "win32":
             self._handle = _hold(self.path)
 
         def _check(self, message: str) -> None:
-            if _where(self._handle) != os.path.normcase(self.path):
+            if (_where(self._handle) != os.path.normcase(self.path)
+                    or _identity(self.policy.output)
+                    != self.policy.output_id):
                 raise PolicyError(message)
 
         def _create(self, name: str) -> int:
             return os.open(self.path / name, _NEW, 0o666)
+
+        def _open(self, name: str) -> int:
+            return os.open(self.path / name, os.O_RDONLY | os.O_BINARY)
 
         def _before(self, fd: int, name: str) -> None:
             if _where(msvcrt.get_osfhandle(fd)) != os.path.normcase(
@@ -352,6 +374,9 @@ else:
         def _create(self, name: str) -> int:
             return os.open(name, _NEW, 0o666, dir_fd=self._fd)
 
+        def _open(self, name: str) -> int:
+            return os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=self._fd)
+
         def _found(self) -> Dict[str, Tuple[int, int]]:
             return {} if self._fd is None else {
                 n: _identity(n, self._fd) for n in os.listdir(self._fd)}
@@ -365,6 +390,13 @@ else:
                 return False
             mode = os.stat(name, dir_fd=self._root,
                            follow_symlinks=False).st_mode & 0o777
+            assert self._fd is not None
+            try:
+                # Before the last step, so that nothing can fail after it. If
+                # it is refused, the folder stays closed to other users.
+                os.fchmod(self._fd, mode)
+            except OSError:
+                pass
             try:
                 os.rename(self.name, name, src_dir_fd=self._root,
                           dst_dir_fd=self._root)
@@ -377,8 +409,6 @@ else:
                 except OSError:
                     pass
                 raise
-            assert self._fd is not None
-            os.fchmod(self._fd, mode)
             return True
 
         def _unlink(self, name: str) -> None:

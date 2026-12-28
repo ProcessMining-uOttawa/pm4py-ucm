@@ -313,56 +313,88 @@ def document(project: Project, config: Mapping[str, Any]) -> ProjectDoc:
 
 
 AS_IS, PARTLY = "as in the log", "in some columns as in the log"
+NONE = "none in the log"
+_OUTCOMES = {"keep": AS_IS, "pseudonymise": "pseudonyms", "bin": "ranges",
+             "drop": "left out"}
 
 
 def named(config: Mapping[str, Any], columns: Any) -> Dict[str, str]:
     """How case ids, performers and roles are written once the privacy step
-    of ``config`` is applied, for a log with these ``columns``."""
+    of ``config`` is applied, for a log with these ``columns``: in every
+    column that some setting reads them from."""
     from ..util.names import attribute_names
-    step = dict(privacy_of(config["filter_spec"]) or ())
-    how = dict(step.get("attributes") or ())
-    hidden = {"case:concept:name": step.get("cases", True),
-              "org:resource": step.get("resources", True),
-              "org:role": step.get("roles", False)} if step else {}
+    from ..util.privacy import column_action
+    step, here = privacy_of(config["filter_spec"]), set(columns)
 
     def said(among: Any) -> str:
-        here = [c for c in dict.fromkeys(among) if c in set(columns)]
-        masked = [bool(hidden.get(c)) or how.get(c, "keep") != "keep"
-                  for c in here]
-        return ("none in the log" if not here else
-                "pseudonyms" if all(masked) else
-                PARTLY if any(masked) else AS_IS)
-    people = {"org:resource", *attribute_names(
-        config["resource_attribute"] or ""),
-        (config["cost_model"] or {}).get("resource_column")}
-    return {"case_ids": said(["case:concept:name"]),
-            "performers": said(sorted(filter(None, people - {
-                "org:role", "concept:name", "case:concept:name"}))),
-            "roles": said(["org:role"])}
+        got = {_OUTCOMES[column_action(c, step)] for c in among
+               if c in here or column_action(c, step) == "drop"}
+        return (NONE if not got else PARTLY if AS_IS in got and len(got) > 1
+                else " or ".join(sorted(got)))
+    model = config["cost_model"] or {}
+    tables = (model, model.get("working_hours") or {},
+              config["business_calendar"] or {})
+    not_people = {None, "", "concept:name", "case:concept:name"}
+    people = {"org:resource",
+              *attribute_names(config["resource_attribute"] or ""),
+              *(t.get("resource_column") for t in tables)}
+    roles = {"org:role", *(t.get("role_column") for t in tables)}
+    return {"case_ids": said({"case:concept:name"}),
+            "performers": said(people - not_people - {"org:role"}),
+            "roles": said(roles - not_people - {"org:resource"})}
 
 
-def named_in_files(result: Result) -> str:
-    """A sentence on the people named in the files of a result."""
+def settings_may_name_people(config: Mapping[str, Any],
+                             protected: bool) -> bool:
+    """Whether the settings, as a file repeats them, can hold a name as it
+    was typed, whatever the privacy step does to the log."""
+    spec = dict(config["filter_spec"] or ())
+    typed = (spec.get("attr_expr"), config.get("family_include_values"),
+             config.get("compare_a"), config.get("compare_b"))
+    if any(typed):
+        return True
+    return not protected and bool(
+        people_in(config)
+        or (config["dependencies"] or {}).get("confirmed_by")
+        or any(r.get("decided_by") or r.get("reason") for r in (
+            config["route_rules"] or {}).get("rules") or ()))
+
+
+def named_in_files(result: Result, protected: bool) -> str:
+    """What a user is told of the people named in the files of a result."""
     who = named(result.settings, result.model.mined.log.columns)
     return (f"Names of performers in the files: {who['performers']}; "
-            f"of roles: {who['roles']}.")
+            f"of roles: {who['roles']}."
+            + (" The manifest, and a program, also repeat the settings, in "
+               "which names can stand as they were typed."
+               if settings_may_name_people(result.settings, protected)
+               else ""))
 
 
 def bundle(project: Project, doc: ProjectDoc, *,
            protected: bool = False) -> bytes:
-    """The project with its log. With the privacy step on, the log is the one
+    """The project with its log: see :func:`bundle_and_left_out`."""
+    return bundle_and_left_out(project, doc, protected=protected)[0]
+
+
+def bundle_and_left_out(project: Project, doc: ProjectDoc, *,
+                        protected: bool = False) -> Tuple[bytes, int]:
+    """The project with its log, and how many rates, shifts and permissions
+    were left out since the log has nobody of that name. With the privacy step on, the log is the one
     after that step (:func:`named` says what the step hides)."""
     from ..project.io import save_bundle
     privacy = privacy_of(doc.config["filter_spec"])
     if not privacy:
-        return save_bundle(doc, project.doc.log.name, project.file)
-    from ..project.privacy import pseudonymised_bundle
+        return save_bundle(doc, project.doc.log.name, project.file), 0
+    from ..project.privacy import left_out, pseudonymised_bundle
     from ..util.privacy import pseudonymise
     opts = dict(privacy)
     opts["attributes"] = dict(opts.get("attributes") or ())
     log, mapping = pseudonymise(project.log, **opts)
     return pseudonymised_bundle(doc, log, mapping, project.doc.log.name,
-                                original_log=project.log, strict=protected)
+                                original_log=project.log, strict=protected
+                                ), left_out(doc, mapping,
+                                            strict=protected)["people"]
 
 
 def without_people(doc: ProjectDoc) -> Tuple[ProjectDoc, int]:
@@ -372,7 +404,8 @@ def without_people(doc: ProjectDoc) -> Tuple[ProjectDoc, int]:
 
     from ..project.privacy import without_people as limited
     config, gone = limited(doc.config)
-    return dataclasses.replace(doc, config=config, dashboards=None), gone
+    return dataclasses.replace(doc, config=config, dashboards=None,
+                               extra={}), gone
 
 
 def people_in(config: Mapping[str, Any]) -> int:
@@ -474,6 +507,8 @@ def manifest(result: Result, files: Mapping[str, bytes], *,
         "log": {"name": result.log.name, "sha256": result.log_sha256},
         "settings": settings,
         "performers": who["performers"], "roles": who["roles"],
+        "settings_may_name_people": settings_may_name_people(
+            result.settings, protected),
         "arguments": dict(result.arguments),
         "versions": dict(result.versions), "miner": dict(model.miner),
         "clock": analysis.clock_of(result.settings),
