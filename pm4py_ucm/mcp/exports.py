@@ -333,7 +333,7 @@ def checked_svg(data: bytes) -> bytes:
     class Page(ET.TreeBuilder):
         """What stands before the drawing can name a file elsewhere."""
 
-        def pi(self, target: str, text: Any = None) -> None:
+        def pi(self, target: str, text: Any = None) -> Any:
             refuse("an instruction to the reader")
 
         def doctype(self, *_what: Any) -> None:

@@ -912,8 +912,8 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
     def get_settings(
         ctx: Context,
         project: ProjectArg,
-        formats: Annotated[Optional[List[Literal[
-            tuple(S.STRUCTURED)]]], Field(description=(  # type: ignore
+        formats: Annotated[Optional[List[Literal[  # type: ignore[valid-type]
+            tuple(S.STRUCTURED)]]], Field(description=(
                 "Also give the form of these settings, to change them."
             ))] = None,
     ) -> A.ProjectAnswer:
