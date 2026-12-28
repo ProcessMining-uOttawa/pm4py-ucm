@@ -1120,12 +1120,15 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
             got["activities_left_out"] = [
                 clip(a) for a in got["activities_left_out"][:50]]
             split = config["split_attribute"]
+            which = " ".join(a.value_note for a in (
+                model.split.family.attributes if model.split else ()))
             return A.ModelAnswer(
                 result=made.id, project=proj.id, revision=made.revision,
                 noise_threshold=config["noise_threshold"], **got,
                 note=f"The model has one part per value of {clip(split)}. "
                      f"Each case is judged, and measured, on the part of "
-                     f"its value." if split else "")
+                     f"its value. {clip(which, 400)}".rstrip()
+                if split else "")
         return srv.run(ctx, "discover_model", [proj.id, proj.revision], work)
 
     @app.tool(annotations=_READ_ONLY)

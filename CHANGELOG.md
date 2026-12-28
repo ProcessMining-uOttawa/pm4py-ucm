@@ -88,6 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`pm4py_ucm.algo.scenario_evidence`**: two scenarios of a model compared,
   with cases, durations and steps kept apart and each count beside what it is
   a share of.
+- **A split or a family by having a value or not.** An attribute with one
+  value, missing in some cases, can now be chosen (#379). Before, it was
+  refused as telling nothing.
 
 ### Changed
 
@@ -113,7 +116,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are now grouped by the first value that is set, also in dashboards, the
   attribute filter and comparisons of groups, so **groups can change for such
   logs**, and an attribute recorded only later in the case can now be chosen.
-  Mined branch conditions still use the first event only.
+  Mined branch conditions still use the first event only. The web app and the
+  MCP server say how many cases took a later value, or have several.
 - **A name from the log could be a link in a picture**: a role, a map or an
   activity named as Graphviz markup, between `<` and `>`, was drawn as markup,
   with its links. Every name is now drawn as text, backslashes included.

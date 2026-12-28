@@ -125,3 +125,167 @@ def test_a_log_without_gaps_is_read_as_before(late):
     before = detect_case_attributes(whole, late_values=False)[1]
     after = detect_case_attributes(whole)[1]
     pd.testing.assert_frame_equal(before, after)
+
+
+# ---- Known against missing, and what is said of the values ------------------
+
+@pytest.mark.parametrize("value, typed", [
+    ("A", "enumeration"), (True, "boolean"), ("true", "boolean"),
+    (3, "integer")])
+def test_cases_with_the_value_against_cases_without(value, typed, tmp_path):
+    import pm4py_ucm
+    from pm4py_ucm.algo.scenario_traversal import traverse_all
+    cases = {f"k{k}": ("PQ", (value, value)) for k in range(4)}
+    cases.update({f"n{k}": ("XY", (None, None)) for k in range(3)})
+    log = _log(cases)
+    label = str(value).lower() if typed == "boolean" else str(value)
+    ucm, family = pm4py_ucm.discover_ucm_by_attribute(
+        log, "case:site", return_family=True)
+    assert family.attributes[0].spec.type == typed
+    assert {c.label: c.n_cases for c in family.cells} == {
+        label: 4, "Unknown": 3}
+    pm4py_ucm.write_ucm(ucm, str(tmp_path / "m.jucm"))
+    for model in (ucm, pm4py_ucm.read_ucm(str(tmp_path / "m.jucm"))):
+        assert {r.scenario: (r.ok, list(r.responsibilities))
+                for r in traverse_all(model)} == {
+            label: (True, ["P", "Q"]), "Unknown": (True, ["X", "Y"])}
+
+
+def test_one_value_everywhere_still_divides_nothing():
+    log = _log({f"c{k}": ("PQ", "AA") for k in range(5)})
+    with pytest.raises(ValueError, match="nothing to partition on"):
+        partition_log(log, ["case:site"])
+
+
+def test_one_value_is_offered_only_where_cases_are_partitioned():
+    log = _log({"a": ("PQ", "AA"), "b": ("PQ", (None, None))})
+    assert detect_case_attributes(log, single_values=True)[0]
+    assert detect_case_attributes(log)[0] == {}
+    assert suggest_splits(log) == []
+
+
+def test_the_partition_counts_the_late_and_the_mixed_cases(late):
+    axis = partition_log(late, ["case:site"], min_cases=1).attributes[0]
+    assert (axis.late_cases, axis.mixed_cases) == (8, 0)
+    assert axis.value_note == (
+        "site: 8 cases without a value on the first event, grouped by the "
+        "first value after it.")
+    cases = {f"c{k:03}": ("PQ", "AB"[k % 2] * 2) for k in range(400)}
+    cases.update(spelled=("PQ", "aA"), late=("PQR", (None, "B", "A")), both=("PQ", "AB"),
+                 none=("PQ", (None, None)))
+    axis = partition_log(_log(cases), ["case:site"],
+                         min_cases=1).attributes[0]
+    # "a" and "A" are one value here, as on the axis.
+    assert (axis.late_cases, axis.mixed_cases) == (1, 2)
+    assert "2 cases with more than one value" in axis.value_note
+
+
+@pytest.mark.parametrize("first, expected", [("A", 0), (None, 1)])
+def test_events_without_a_case_id_are_counted_as_the_split_does(
+        first, expected):
+    log = _log({"a": ("PQ", "AA"), "b": ("PQ", "BB"), "x": ("PQ", (first, "A"))})
+    log["case:concept:name"] = log["case:concept:name"].where(
+        log["case:concept:name"] != "x")
+    part = partition_log(log, ["case:site"], min_cases=1)
+    assert {c.label: c.n_cases for c in part.cells} == {"A": 2, "B": 1}
+    assert part.attributes[0].late_cases == expected
+
+
+def test_nothing_is_said_when_every_case_has_one_value(late):
+    whole = late.assign(**{"case:site": late["case:site"].bfill()})
+    assert partition_log(whole, ["case:site"]).attributes[0].value_note == ""
+
+
+# ---- A split whose figures were calculated by hand --------------------------
+
+#: site: (cases, hours of the review, its cost)
+SITES = {"A": (10, 1, 10.0), "B": (10, 10, 100.0), "C": (1, 20, 7.0),
+         None: (2, 3, 5.0)}
+
+
+def _sites():
+    monday = pd.Timestamp("2026-01-05 09:00", tz="UTC")
+    rows = []
+    for site, (n, hours, cost) in SITES.items():
+        for k in range(n):
+            t = monday + pd.Timedelta(weeks=k)
+            for act, h, c in (("Start", 0, 0.0), ("Review", hours, cost)):
+                rows.append({
+                    "case:concept:name": f"{site}{k}", "concept:name": act,
+                    "start_timestamp": t, "case:site": site,
+                    "time:timestamp": t + pd.Timedelta(hours=h),
+                    "cost:total": c})
+    # One case of A takes a path of its own.
+    for act in ("Start", "Rare"):
+        rows.append({"case:concept:name": "A-rare", "concept:name": act,
+                     "start_timestamp": monday, "time:timestamp": monday,
+                     "case:site": "A", "cost:total": 0.0})
+    return pd.DataFrame(rows)
+
+
+@pytest.mark.parametrize("drop", [False, True])
+@pytest.mark.parametrize("working, hours", [
+    (False, {"A": 1, "B": 10, "C": 20, "Unknown": 3}),
+    # Nine to five: ten hours from nine hold eight, and so do twenty.
+    (True, {"A": 1, "B": 8, "C": 8, "Unknown": 3})])
+def test_each_part_has_its_own_figures(drop, working, hours):
+    import pm4py_ucm
+    from pm4py_ucm.objects.ucm.obj import UCM
+    from pm4py_ucm.util.timing import BusinessCalendar
+    parameters = {"cost_columns": ["cost:total"], "resource_attribute": False}
+    if working:
+        parameters["calendar"] = BusinessCalendar()
+    ucm, family = pm4py_ucm.discover_ucm_by_attribute(
+        _sites(), "case:site", return_family=True, parameters=parameters,
+        node_metrics=["frequency", "median_time", "cost_total"],
+        prune={"min_cases": 2, "drop_cases": True} if drop else None)
+    # Pruning removes a branch, so the one case of C keeps its model.
+    assert [(c.label, c.n_cases) for c in family.cells] == [
+        ("A", 10 if drop else 11), ("B", 10), ("C", 1), ("Unknown", 2)]
+    figures = {}
+    for m in ucm.maps[1:]:
+        for n in m.nodes:
+            if isinstance(n, UCM.RespRef) and n.resp_def.name == "Review":
+                here = {d.name: d.value for d in n.metadata}
+                figures[m.name] = [
+                    float(here[f"perf_{k}"].split("h")[0].split(" ")[0]
+                          .replace(",", ""))
+                    for k in ("frequency", "median_time", "cost_total")]
+    assert figures == {
+        "A": [10, hours["A"], 100], "B": [10, hours["B"], 1000],
+        "C": [1, hours["C"], 7], "Unknown": [2, hours["Unknown"], 10]}
+
+
+# ---- What the interfaces say ------------------------------------------------
+
+def test_the_server_says_which_cases_were_given_a_later_value(
+        late, tmp_path):
+    pytest.importorskip("mcp")
+    from tests.test_mcp_review import _session
+    late.to_csv(tmp_path / "log.csv", index=False)
+
+    async def steps(call, _client):
+        p = (await call("open_log", path="log.csv", columns={
+            "case": "case:concept:name", "activity": "concept:name",
+            "timestamp": "time:timestamp"}))["project"]
+        await call("update_settings", project=p,
+                   changes={"split_attribute": "site"})
+        return await call("discover_model", project=p)
+    said = _session(tmp_path, steps)
+    assert "8 cases without a value on the first event" in said["note"]
+
+
+def test_the_web_app_offers_one_value_against_none(monkeypatch):
+    pytest.importorskip("streamlit")
+    from ucm_app import logdata, mining
+    from ucm_app.split_ui import split_size
+    log = _log({"a": ("PQ", "AA"), "b": ("PQ", (None, None))})
+    for module in (mining, logdata):
+        monkeypatch.setattr(module, "_filtered_log_df", lambda *_a: log)
+    nothing = (b"one-or-none", "xes", None, (), "one-or-none")
+    assert mining._split_attributes.__wrapped__(*nothing) == {"case:site": 1}
+    rows = logdata._detect_family_attributes.__wrapped__(*nothing)
+    assert [(r["attribute"], r["distinct"], r["missing_pct"])
+            for r in rows] == [("case:site", 1, 50.0)]
+    assert split_size(1) == "with or without a value"
+    assert split_size(4) == "4 values"

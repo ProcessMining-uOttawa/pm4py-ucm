@@ -124,6 +124,16 @@ same way. Mined branch conditions differ: they use the value on the case's
 when the choice was made. An outcome recorded at the end can therefore
 divide the cases, but never explains a branch.
 
+An attribute may have more than one value in up to 1% of the cases; the
+first value counts. `PartitionAttribute.late_cases` and `mixed_cases` give
+the number of cases that took their value from a later event and that have
+several, and `value_note` says it in words. The web app and the MCP server
+show that note.
+
+An attribute with **one value that some cases do not have** can be used too:
+it compares the cases that have it with those that do not (**Unknown**). It
+is offered for splits and families, but not suggested by the advisors.
+
 Per attribute type:
 
 | Type          | Partitioning                                                                    |

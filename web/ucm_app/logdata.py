@@ -749,7 +749,7 @@ def _detect_family_attributes(
 
     df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
                           _file_hash)
-    specs, per_case_raw = detect_case_attributes(df)
+    specs, per_case_raw = detect_case_attributes(df, single_values=True)
     rows: List[Dict[str, Any]] = []
     for spec in specs.values():
         series = per_case_raw[spec.source_name]

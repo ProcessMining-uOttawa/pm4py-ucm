@@ -117,6 +117,7 @@ from ucm_app.columns_ui import (  # noqa: F401
 from ucm_app.split_ui import (  # noqa: F401
     _SPLIT_WINDOW,
     _split_dialog,
+    split_size,
 )
 from ucm_app.rename_ui import (  # noqa: F401
     _rename_dialog,
@@ -1108,7 +1109,7 @@ split_attribute: Optional[str] = (
 
 
 
-_split_label = (f"Split by: {_split_pick} ({_split_choices[_split_pick]} values)"
+_split_label = (f"Split by: {_split_pick} ({split_size(_split_choices[_split_pick])})"
                 if split_attribute else "Split by attribute…")
 if _split_slot.button(_split_label, width="stretch", key="open_split",
                       icon=":material/call_split:",

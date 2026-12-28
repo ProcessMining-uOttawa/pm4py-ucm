@@ -88,8 +88,7 @@ trial with users is still to do. What to know:
 - **Open issues.** #164 is the umbrella of the MCP server. Before it leaves
   *experimental*: #380 (stop long work, bound time and memory), #381 (what the
   server may write), #382 (activity labels and numbers), #385 (small local
-  models, then the trial). On their own: #379 (which value a case has; the
-  rest of it), #383 (Python API), #384 (an Improve page), #386 (command line,
+  models, then the trial). On their own: #383 (Python API), #384 (an Improve page), #386 (command line,
   a trial), #387 (decision record). Older ideas: #158, #159, #163, #166.
 - **Which value a case has** (the maintainer's decision, 2026-12-27).
   Grouping uses the first value that is set (`detect_case_attributes`).

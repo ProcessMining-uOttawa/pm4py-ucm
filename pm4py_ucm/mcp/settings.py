@@ -579,7 +579,7 @@ def problems(config: Mapping[str, Any], log: Any) -> List[str]:
         out.append("cost_model: hours 'calendar' needs a business_calendar.")
     if config["split_attribute"]:
         from ..algo.discovery.families.partition import detect_case_attributes
-        specs, _raw = detect_case_attributes(log)
+        specs, _raw = detect_case_attributes(log, single_values=True)
         have = {s.source_name for s in specs.values()}
         if not {config["split_attribute"],
                 f"case:{config['split_attribute']}"} & have:

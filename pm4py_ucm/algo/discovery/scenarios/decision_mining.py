@@ -369,6 +369,7 @@ def extract_case_features(
     max_enum_cardinality: int = 20,
     numeric_coercion_threshold: float = DEFAULT_NUMERIC_COERCION_THRESHOLD,
     late_values: bool = False,
+    single_values: bool = False,
 ) -> Tuple[Any, Dict[str, AttributeSpec], List[str], Any]:
     """Pull every case-constant attribute out of ``log_df``,
     classify each into a jUCMNav-compatible type, and return a
@@ -390,6 +391,10 @@ def extract_case_features(
         recorded later may not have been known when the choice was made.
         ``True``: a case has its first value that is set, on whichever
         event. This is for grouping cases (splits, families).
+    single_values
+        ``True``: also keep an attribute with one value that some cases do
+        not have. It tells nothing in a condition, but cases can be grouped
+        by having it or not.
 
     Returns
     -------
@@ -467,7 +472,9 @@ def extract_case_features(
     for col in candidate_cols:
         series = per_case[col]
         nunique = series.nunique(dropna=True)
-        if nunique <= 1:
+        known_or_not = (single_values and nunique == 1
+                        and bool(series.isna().any()))
+        if nunique <= 1 and not known_or_not:
             columns_to_drop.append(col)
             continue  # constants carry no information
         # Booleans: every value is a boolean literal — native bool,
@@ -477,7 +484,9 @@ def extract_case_features(
         # rather than a two-value enumeration.
         non_null = series.dropna()
         bool_values = {_boolean_value(v) for v in non_null.unique()}
-        if bool_values == {True, False}:
+        if bool_values == {True, False} or (
+                known_or_not and str(non_null.iloc[0]).strip().casefold()
+                in ("true", "false")):
             spec = AttributeSpec(
                 source_name=col,
                 jucmnav_name=_sanitise_jucmnav_name(col),

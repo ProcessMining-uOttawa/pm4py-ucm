@@ -155,6 +155,7 @@ def _family_preview(
         "total_cases": part.total_cases,
         "covered_cases": part.covered_cases,
         "dropped_cases": part.dropped_cases,
+        "notes": [a.value_note for a in part.attributes if a.value_note],
         "axes": {
             a.display_name: [v.label for v in a.values]
             for a in part.attributes
@@ -1100,6 +1101,8 @@ def _cells_tab(inputs: CellsTab) -> None:
         )
         pm3.metric("Case coverage", f"{cov:.1f}%")
         pm4.metric("Dropped cases", preview["dropped_cases"])
+        for note in preview["notes"]:
+            st.caption(note)
         if prune_spec:
             st.caption(
                 ":material/content_cut: These numbers are the "

@@ -107,6 +107,25 @@ class PartitionAttribute:
     spec: AttributeSpec
     values: List[PartitionValue] = field(default_factory=list)
     binned: bool = False
+    #: Cases of the log whose first event has no value, and a later one has.
+    late_cases: int = 0
+    #: Cases of the log with more than one value: the first one counts.
+    mixed_cases: int = 0
+
+    @property
+    def value_note(self) -> str:
+        """What to know about which value a case was given; ``""`` when every
+        case has one value, from its first event on."""
+        def cases(n: int) -> str:
+            return f"{n:,} case{'s' if n != 1 else ''}"
+        said = []
+        if self.late_cases:
+            said.append(f"{cases(self.late_cases)} without a value on the "
+                        "first event, grouped by the first value after it")
+        if self.mixed_cases:
+            said.append(f"{cases(self.mixed_cases)} with more than one "
+                        "value, grouped by the first")
+        return f"{self.display_name}: {'; '.join(said)}." if said else ""
 
     @property
     def source_name(self) -> str:
@@ -201,6 +220,7 @@ def detect_case_attributes(
     max_enum_cardinality: int = DEFAULT_MAX_ENUM_CARDINALITY,
     numeric_coercion_threshold: float = DEFAULT_NUMERIC_COERCION_THRESHOLD,
     late_values: bool = True,
+    single_values: bool = False,
 ):
     """Detect the case-constant attributes of ``log_df`` usable as
     partition axes.
@@ -213,6 +233,10 @@ def detect_case_attributes(
     a site recorded from the second event on is still the case's site. With
     ``late_values=False`` it is the value of the first event only, for a use
     where the value has to be known from the start.
+
+    ``single_values`` also gives the attributes with one value that some
+    cases do not have: a partition can compare the cases with it and those
+    without.
 
     Returns
     -------
@@ -229,6 +253,7 @@ def detect_case_attributes(
         max_enum_cardinality=max_enum_cardinality,
         numeric_coercion_threshold=numeric_coercion_threshold,
         late_values=late_values,
+        single_values=single_values,
     )
     return specs or {}, per_case_raw
 
@@ -413,6 +438,23 @@ def _assign_enumeration(
             None if pd.isna(v) else value_for_raw.get(str(v))
         )
     return axis, assignment
+
+
+def _late_and_mixed(log_df, column: str, case_id_col: str,
+                    ignore_case: bool) -> Tuple[int, int]:
+    """How many cases have their first value after their first event, and
+    how many have more than one."""
+    from pandas.api.types import is_numeric_dtype
+    known = log_df[[case_id_col, column]].dropna(subset=[column])
+    values = known[column]
+    if ignore_case and not is_numeric_dtype(values):
+        values = values.map(lambda v: str(v).casefold())
+    # Events without a case ID are one case here, as in the partition.
+    kinds = values.groupby(
+        known[case_id_col], sort=False, dropna=False).nunique()
+    first = log_df.drop_duplicates(subset=case_id_col, keep="first")
+    at_first = int(first[column].notna().sum())
+    return len(kinds) - at_first, int((kinds > 1).sum())
 
 
 def _assign_boolean(series, spec: AttributeSpec):
@@ -603,6 +645,7 @@ def partition_log(
         log_df, case_id_col=case_id_col,
         max_enum_cardinality=max_enum_cardinality,
         numeric_coercion_threshold=numeric_coercion_threshold,
+        single_values=True,
     )
     if not specs:
         raise ValueError(
@@ -670,9 +713,11 @@ def partition_log(
                     assignment[cid] = _EXCLUDED
             axis = kept_axis
 
-        part_attrs.append(
-            PartitionAttribute(spec=spec, values=list(axis), binned=binned)
-        )
+        late, mixed = _late_and_mixed(
+            log_df, spec.source_name, case_id_col, ignore_value_case)
+        part_attrs.append(PartitionAttribute(
+            spec=spec, values=list(axis), binned=binned,
+            late_cases=late, mixed_cases=mixed))
         assignments.append(assignment)
 
     # ------------------------------------------------------------------

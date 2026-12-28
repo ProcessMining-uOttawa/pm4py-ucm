@@ -184,7 +184,8 @@ def _model_view(inputs: "Inputs") -> None:
             "its own cases. The root map has one stub per value, with its "
             "number of cases; click a stub to open that value's model. "
             f"Largest map: {_split_info['largest_map']:,} elements. "
-            "Change it under **Decomposition** in the sidebar.")
+            "Change it under **Decomposition** in the sidebar."
+            + (f" {_split_info['note']}" if _split_info.get("note") else ""))
     _fit_note(mined.get("fit"))
     _prune_note(mined.get("prune"))
     if prune_spec_wanted and not prune_spec:
