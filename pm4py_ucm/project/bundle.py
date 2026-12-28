@@ -69,7 +69,7 @@ def read_bundle(zip_bytes: bytes, max_log_bytes: Optional[int] = None
             if info.is_dir() or not name.startswith(_LOG_DIR):
                 continue
             if not _is_safe_member(name):
-                raise ProjectError(f"Unsafe path in bundle: {name!r}")
+                raise ProjectError("Unsafe path in bundle.")
             if info.file_size > limit:
                 raise ProjectError("The log in this project is too large.")
             log_entry = info

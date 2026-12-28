@@ -315,7 +315,7 @@ def document(project: Project, config: Mapping[str, Any]) -> ProjectDoc:
 AS_IS, PARTLY = "as in the log", "in some columns as in the log"
 NONE = "none in the log"
 _OUTCOMES = {"keep": AS_IS, "pseudonymise": "pseudonyms", "bin": "ranges",
-             "drop": "left out"}
+             "drop": "left out", "numbers": "numbers only"}
 
 
 def named(config: Mapping[str, Any], columns: Any) -> Dict[str, str]:

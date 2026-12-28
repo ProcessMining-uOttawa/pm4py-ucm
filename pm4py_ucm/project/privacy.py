@@ -23,7 +23,8 @@ from .io import dumps
 from .schema import LogRef, ProjectDoc
 
 __all__ = ["pseudonymised_bundle", "pseudonymised_log_name",
-           "strip_privacy", "privacy_of", "unsigned", "without_people"]
+           "prices_hidden", "strip_privacy", "privacy_of", "unsigned",
+           "without_people"]
 
 _STD = ("case:concept:name", "concept:name", "time:timestamp")
 
@@ -149,6 +150,83 @@ def _freeze_prices(cfg, log_df, prices):
     return out, frozen
 
 
+def prices_hidden(config) -> bool:
+    """Whether the privacy step drops or changes the column of the prices
+    that the cost model gives to events. That is the user's choice, and goes
+    before costs that stay the same: a shared project then has neither the
+    prices, nor the model that would give them again, or others."""
+    from ..algo.cost_model import MODEL_COST_COLUMN
+    from ..util.privacy import column_action
+    from .costing import active
+    cfg = dict(config or {})
+    return active(cfg.get("cost_model")) and column_action(
+        MODEL_COST_COLUMN, privacy_of(cfg.get("filter_spec"))) not in (
+            "keep", "numbers")
+
+
+def _people_columns(cfg) -> List[str]:
+    """The columns of the log's own that rates or shifts name people from. The
+    standard ones are read back as text."""
+    model = cfg.get("cost_model") or {}
+    tables = (model, model.get("working_hours") or {},
+              cfg.get("business_calendar") or {})
+    return sorted({str(t[k]) for t in tables
+                   for k in ("role_column", "resource_column") if t.get(k)}
+                  - {"org:role", "org:resource"})
+
+
+def _read_back(log_df, columns):
+    """``log_df`` with ``columns`` as whoever opens the CSV gets them: a text
+    ``007`` is the number 7 there."""
+    import pandas as pd
+
+    from .tables import read_table_bytes
+    out = log_df
+    for col in columns:
+        if col not in log_df.columns:
+            continue
+        # A second column, or an empty cell would be an empty line.
+        text = pd.DataFrame({"n": range(len(log_df)),
+                             col: log_df[col].to_numpy()}).to_csv(index=False)
+        out = out.assign(**{col: read_table_bytes(
+            text.encode("utf-8"), "csv")[col].to_numpy()})
+    return out
+
+
+def _name_as_read(cfg, log_df) -> None:
+    """Give the people of rates and shifts the names they have once the CSV
+    is read back, where these still tell them apart."""
+    from ..util.names import name_keys
+    new: Dict[str, Dict[str, str]] = {}
+    columns = [c for c in _people_columns(cfg) if c in log_df.columns]
+    back = _read_back(log_df, columns)
+    for col in columns:
+        pairs = {(a, b) for a, b in zip(name_keys(log_df[col]),
+                                        name_keys(back[col]))
+                 if a is not None and b is not None}
+        if len(pairs) == len({a for a, _ in pairs}) == len(
+                {b for _, b in pairs}):
+            new[col] = {a: b for a, b in pairs if a != b}
+
+    def renamed(table, key):
+        out = dict(table)
+        rows = []
+        for r in out.get(key) or ():
+            names = new.get(str(out.get(f"{r[0]}_column")), {})
+            rows.append([r[0], names.get(r[1], r[1]), *list(r)[2:]])
+        if rows:
+            out[key] = rows
+        if out.get("working_hours"):
+            out["working_hours"] = renamed(out["working_hours"], "assign")
+        return out
+    if any(new.values()):
+        if cfg.get("cost_model"):
+            cfg["cost_model"] = renamed(cfg["cost_model"], "rows")
+        if cfg.get("business_calendar"):
+            cfg["business_calendar"] = renamed(cfg["business_calendar"],
+                                               "assign")
+
+
 def bundle_log(doc: ProjectDoc, log_df, mapping, original_log=None, *,
                strict: bool = False):
     """``(log, frozen_model)``: the log a pseudonymised bundle writes, and
@@ -158,12 +236,17 @@ def bundle_log(doc: ProjectDoc, log_df, mapping, original_log=None, *,
     model's prices in a column of their own when the step shifted the
     dates, or when pricing the shared log again gives other amounts: a
     performer's column dropped or put in ranges matches no rate (see
-    :func:`_freeze_prices`). The second needs ``original_log``. Whatever describes the bundle's
+    :func:`_freeze_prices`). The second needs ``original_log``. When the
+    prices are hidden (:func:`prices_hidden`) none are added, and the model
+    returned is empty: it is not shared. Whatever describes the bundle's
     contents (the export check) must read this, not ``log_df``."""
+    from .costing import active
     cfg0 = dict(doc.config or {})
     model0 = cfg0.get("cost_model") or {}
-    if not model0 or model0.get("source", "model") == "log":
+    if not active(model0):
         return log_df, None
+    if prices_hidden(cfg0):
+        return log_df, {}
     moved = _dates_moved(mapping)
     if original_log is None:
         if not moved:
@@ -177,7 +260,9 @@ def bundle_log(doc: ProjectDoc, log_df, mapping, original_log=None, *,
         import numpy as np
         shared = copy.deepcopy(cfg0)
         _translate_people(shared, mapping, strict)
-        if np.allclose(prices, _prices(shared, log_df), rtol=1e-9,
+        _name_as_read(shared, log_df)
+        read = _read_back(log_df, _people_columns(shared))
+        if np.allclose(prices, _prices(shared, read), rtol=1e-9,
                        atol=1e-9, equal_nan=True):
             return log_df, None
     return _freeze_prices(cfg0, log_df, prices)
@@ -371,7 +456,8 @@ def unsigned(cfg: Dict[str, Any]) -> None:
 def left_out(doc: ProjectDoc, mapping, *,
              strict: bool = False) -> Dict[str, Any]:
     """What a protected bundle of ``doc`` does not carry, for the sender
-    to be told before the download: the number of ``dashboards``, and the
+    to be told before the download: the number of ``dashboards``, whether the
+    ``cost_model`` stays behind (:func:`prices_hidden`), and the
     number of rates, shift assignments and permissions (``people``) that
     name someone the protected log does not hold; of them, the
     ``permissions`` (rows) and ``uncovered`` (the activities left with no
@@ -385,6 +471,9 @@ def left_out(doc: ProjectDoc, mapping, *,
     could be wrong, since a value such as ``Resource 1`` may be a
     pseudonym or a real name. They stay in the sender's browser."""
     cfg = copy.deepcopy(dict(doc.config or {}))
+    hidden = prices_hidden(cfg)
+    if hidden:
+        cfg["cost_model"] = None
     privacy = privacy_of(cfg.get("filter_spec"))
     people = _limit_people(cfg, mapping, privacy, strict) if privacy else 0
     registry = (doc.dashboards or {}).get("registry") or {}
@@ -400,6 +489,7 @@ def left_out(doc: ProjectDoc, mapping, *,
         uncovered = [a for a in before.activities()
                      if a in had and a not in has]
     return {"dashboards": len(boards), "people": int(people),
+            "cost_model": hidden,
             "permissions": len(gone), "uncovered": uncovered}
 
 
@@ -438,8 +528,9 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
                      csv_columns=csv_columns)
     cfg: Dict[str, Any] = dict(new.config or {})
     if freeze:
-        cfg["cost_model"] = frozen_model
+        cfg["cost_model"] = frozen_model or None
     _translate_people(cfg, mapping, strict)
+    _name_as_read(cfg, log_df)
     if strict:
         _tidy(cfg)
         new.extra = {}

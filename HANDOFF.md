@@ -71,7 +71,11 @@ trial with users is still to do. What to know:
   of settings goes through `without_people` (`project/privacy.py`): a setting
   that can name someone is handled there, or in `_translate_people` for a
   project saved with its log. Say what a file reveals with `exports.named` and
-  `settings_may_name_people`, never from the flag.
+  `settings_may_name_people`, never from the flag. An error about a stored
+  setting is worded by `checked_stored(quote=False)` there: a validator's own
+  text can hold a name.
+- **Whether a project uses its cost model** is `costing.active`, and nothing
+  else: `CostModel` alone takes a missing `source` as "model".
 - **A change to the privacy step needs a test that reopens the project** and
   compares costs, not only names (`tests/test_mcp_saved_projects.py`).
 - **Parity tests skip silently** without `PM4PY_UCM_PARITY_TESTS=1` and an

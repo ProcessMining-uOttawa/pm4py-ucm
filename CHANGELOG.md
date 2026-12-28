@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another folder for the files. A failure leaves no partial export, and no file
   is replaced. The answer and the manifest say whether performers and roles
   are named in it.
+- **Sharing a pseudonymised project respects a hidden price.** A log that came
+  with the prices of a cost model (`cost:model`) can be shared again without
+  them: neither the prices nor the cost model are then in the bundle, and the
+  window says so. The Privacy tab has a new action, *keep numbers only*, for a
+  column of amounts in which someone typed a word. Costs stay the same for
+  identifiers such as `007` in a column of your own.
 - **The MCP server costs less and shows its own pictures** (#164): the list of
   its tools and its instructions, read again at each step of an assistant, went
   from 98,000 to 39,000 characters. `get_settings` gives the form of a

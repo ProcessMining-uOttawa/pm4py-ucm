@@ -1071,6 +1071,7 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
         proj = store.project(made.project_id if made else str(project))
 
         def work() -> A.SavedAnswer:
+            from ..project.privacy import prices_hidden
             from . import exports
             config, revision = srv.config(proj)
             if made is not None:
@@ -1087,6 +1088,7 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
                                     "it is.")
                 data, gone = exports.bundle_and_left_out(
                     proj, doc, protected=policy.protected)
+                hidden = prices_hidden(config)
                 name = f"{base}.ucmproj.zip"
                 note = (f"It holds the whole log, not only the filtered "
                         f"cases: whoever gets it can read every event. Case "
@@ -1097,8 +1099,13 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
                            "Nothing in it is hidden."))
                 if gone:
                     note += (f" {gone} rates, shifts or permissions are left "
-                             f"out, since nobody in this log has their name; "
-                             f"costs stay the same.")
+                             f"out: they match nobody that this log still "
+                             f"names.")
+                if hidden:
+                    note += (" The cost model is left out: the privacy step "
+                             "hides the prices it gives to events.")
+                elif gone and config["cost_model"]:
+                    note += " Costs stay the same."
                 if exports.settings_may_name_people(
                         config, policy.protected or bool(step)):
                     note += (" A filter, or the values chosen for a split, "
@@ -1149,7 +1156,8 @@ def _open_project(srv: _Server, file: Path, log_file: Optional[Path],
                         "PM4Py-UCM. Update this server to open it.")
     from ..project import compute
     config = compute.complete(doc.config)
-    wrong = S.checked_stored(config)
+    # Said before anything is hidden: on a protected server, without quoting.
+    wrong = S.checked_stored(config, quote=not srv.policy.protected)
     if wrong:
         raise ToolError("This project has settings that cannot be used: "
                         + " ".join(clip(w, 200) for w in wrong[:5]))

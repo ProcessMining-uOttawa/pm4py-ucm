@@ -11,6 +11,13 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 HOURS = ("24/7", "calendar")
 
 
+def active(model: Optional[Mapping[str, Any]]) -> bool:
+    """Whether a project uses its cost model. One that does not say so is
+    kept and not used, though :class:`CostModel` alone would price with it."""
+    return bool(model) and dict(model or {}).get("source") in (
+        "model", "both")
+
+
 def hours_of(model: Optional[Mapping[str, Any]]) -> str:
     """"24/7" or "calendar" for a committed model: its ``hours``, or for a
     stage-1 model, whether it had working hours of its own."""
@@ -27,7 +34,7 @@ def effective_columns(log_columns: Sequence[str],
     from pm4py_ucm.algo.cost_model import MODEL_COST_COLUMN
 
     own = tuple(c for c in log_columns if c != MODEL_COST_COLUMN)
-    if not model or model.get("source") not in ("model", "both"):
+    if not model or not active(model):
         return own
     if model["source"] == "model":
         return (MODEL_COST_COLUMN,)

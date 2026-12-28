@@ -127,6 +127,8 @@ MOVED = ("Nothing was written: the folder to write to is not the one this "
          "server started with. The user can check it, and restart the server.")
 MOVED_LATE = ("The files were written, but the folder that holds them was moved "
               "or replaced meanwhile: this server cannot say where they are.")
+UNSURE = ("Files were written to {path}, but the check that follows failed: they "
+          "may be complete. The user can look at them before asking again.")
 CHANGED = ("Files were written to {path}, but another program changed or "
            "removed some of them at the same time. The user can look at them.")
 TOUCHED = ("Nothing was written: another program changed the files while they "
@@ -177,17 +179,28 @@ class _Folder:
     def publish(self, stem: str) -> None:
         """Give the folder its name: ``stem``, or the next one free."""
         for n in range(1, 1000):
+            name = stem if n == 1 else f"{stem}-{n}"
+            # Passed over without reading the files again; that a name is
+            # free is only sure once it is taken.
+            if os.path.lexists(self.policy.output / name):
+                continue
             self._check(MOVED)
             if self._found() != self.ours or not all(
                     self._holds(f, data) for f, data in self._data.items()):
                 raise PolicyError(TOUCHED)
-            name = stem if n == 1 else f"{stem}-{n}"
-            if self._rename(name):
-                self.name, self.published = name, True
+            if not self._rename(name):
+                continue
+            # The files are public from here on: nothing is taken back, and
+            # what goes wrong is told with their place.
+            self.name, self.published = name, True
+            try:
+                self._share()
                 self._check(MOVED_LATE)
                 if self._found() != self.ours:
                     raise PolicyError(CHANGED.format(path=self.path))
-                return
+            except OSError as exc:
+                raise PolicyError(UNSURE.format(path=self.path)) from exc
+            return
         raise PolicyError(f"Nothing was written: there are too many folders "
                           f"named {stem} in the folder to write to.")
 
@@ -227,6 +240,7 @@ class _Folder:
     def _before(self, fd: int, name: str) -> None: pass
     def _found(self) -> Dict[str, Tuple[int, int]]: raise NotImplementedError
     def _rename(self, name: str) -> bool: raise NotImplementedError
+    def _share(self) -> None: pass
     def _unlink(self, name: str) -> None: raise NotImplementedError
     def _remove(self) -> bool: raise NotImplementedError
     def close(self) -> None: raise NotImplementedError
@@ -351,6 +365,7 @@ else:
         _root: Optional[int] = None
         _fd: Optional[int] = None
         _made = False
+        _mode = 0o700
 
         def _make(self) -> None:
             flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -388,16 +403,9 @@ else:
                 os.mkdir(name, dir_fd=self._root)
             except FileExistsError:
                 return False
-            mode = os.stat(name, dir_fd=self._root,
-                           follow_symlinks=False).st_mode & 0o777
-            assert self._fd is not None
             try:
-                # Before the last step, so that nothing can fail after it. If
-                # it is refused, the folder stays closed to other users.
-                os.fchmod(self._fd, mode)
-            except OSError:
-                pass
-            try:
+                self._mode = os.stat(name, dir_fd=self._root,
+                                     follow_symlinks=False).st_mode & 0o777
                 os.rename(self.name, name, src_dir_fd=self._root,
                           dst_dir_fd=self._root)
             except OSError as exc:
@@ -410,6 +418,15 @@ else:
                     pass
                 raise
             return True
+
+        def _share(self) -> None:
+            """The rights of any new folder, once it is complete. If they are
+            refused, it stays closed to other users."""
+            assert self._fd is not None
+            try:
+                os.fchmod(self._fd, self._mode)
+            except OSError:
+                pass
 
         def _unlink(self, name: str) -> None:
             os.unlink(name, dir_fd=self._fd)

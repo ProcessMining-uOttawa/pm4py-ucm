@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from .costing import effective_columns, in_spec
+from .costing import active, effective_columns, in_spec
 from .filters import apply_log_filters, as_hashable
 from .registry import as_dict, defaults
 
@@ -58,7 +58,7 @@ def analysed_log(raw: Any, config: Mapping[str, Any]) -> AnalysedLog:
     model = config["cost_model"]
     calendar = config["business_calendar"]
     own = _log_cost_columns(raw, config)
-    if model and model.get("source") in ("model", "both"):
+    if active(model):
         spec = in_spec(spec, model, calendar)
     on_clock = calendar if config["clock"] == "working" else None
     privacy = dict(spec).get("pseudonymise")

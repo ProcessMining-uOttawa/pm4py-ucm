@@ -21,12 +21,12 @@ person, so the people you share with must still be trusted with the data.
 | Case IDs (on) | `Case 1 … Case n` | when the case starts (its earliest start, after any per-case shift), ties in log order |
 | Resources (on) | `Resource 1 …` (`org:resource`) | events, busiest first |
 | Roles (off) | `Role 1 …` (`org:role`) | events, most first |
-| Each other attribute | *keep*, *drop*, *pseudonymise* (`<name> 1 …` by frequency) or *bin* (numbers into five quantile ranges) | — |
+| Each other attribute | *keep*, *drop*, *pseudonymise* (`<name> 1 …` by frequency), *bin* (numbers into five quantile ranges) or *keep numbers only* (amounts as they are; a word among them, which can be a name, is left out) | — |
 | Shift dates (off) | every date column moved by a whole number of weeks, so the first event falls in the week of 3 January 2000 | — |
 | …and each case by ± N weeks (0 = off) | each case moved, on top of that, by its own random whole number of weeks between −N and +N | — |
 
 The cost columns are always kept. A column used by a split, the family or a
-custom performer attribute can be pseudonymised but not dropped or binned.
+custom performer attribute can be pseudonymised but not dropped, binned or reduced to its numbers.
 A performer column of your own (not `org:resource`) is pseudonymised from
 the attribute table.
 
@@ -162,7 +162,10 @@ prices are computed on the original log and shipped in the shared log (its
 events again would read other dated rates, holidays and daylight-saving
 changes, and the same event would cost something else. The same is done
 whenever pricing the shared log again gives other amounts, as when a
-performers' column that the rates name was dropped or put in ranges. The recipient sees
+performers' column that the rates name was dropped or put in ranges. If the
+step itself drops or changes `cost:model`, as when a log that came with prices
+is shared again without them, that choice goes first: neither the prices nor
+the cost model are in the bundle, and the window says so. The recipient sees
 the rates, and the **Cost model…** window shows the shipped total; Apply
 without a change keeps those prices, and a change re-prices the shared log
 on its shifted dates (the window says so, with both totals).

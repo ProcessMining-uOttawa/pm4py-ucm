@@ -1053,11 +1053,17 @@ relax them.
   out or put in ranges, or the dates moved, each event keeps its price in a
   column (`cost:model`). The shifts of people who cannot be told apart any more
   are not kept: working time is then counted on the calendar of the process.
+  A privacy step that itself drops or changes `cost:model` goes first: neither
+  the prices nor the cost model are shared, and the answer says so. Prices are
+  compared as the file will be read back, where a text `007` becomes a 7.
 - **What `--protected` does to the other columns.** Text becomes pseudonyms,
   numbers become ranges, and dates are left out. A column of performers or
   roles gets pseudonyms even if it holds numbers. True or false values stay.
-  The columns used as costs keep their amounts, and event times are kept unless
-  the project shifts them.
+  The columns used as costs keep their amounts, and anything in them that is
+  not a number is left out. A column without any amount is refused as a cost.
+  Event times are kept unless the project shifts them.
+- **A project that cannot be opened**, with `--protected`: the answer says
+  which setting is wrong, and in which row, but quotes nothing of it.
 - **Saving.** `save_project` writes the settings without the log. A bundle,
   which contains the log, must be asked for, and the answer says that it holds
   the whole log and not only the filtered cases. With `--protected`, a bundle
@@ -1080,8 +1086,10 @@ relax them.
   another empty folder put there would be replaced. After a failure, only files
   that are still private and still the server's own are removed. If the server
   is stopped by force, a private or an empty folder can stay, and can be
-  deleted. Where the rights of the folder cannot be set, it stays closed to
-  other users.
+  deleted. The folder is opened to other users, as any new one, only once it
+  has its final name; where its rights cannot be set, it stays closed. If the
+  check after that step fails, the answer gives the place of the files and does
+  not report an export.
 - **Where files go.** The server checks that the folder is still the one it
   started with, and that the private folder is still in it, before each file
   and before and after the final step. A link or a junction in its place

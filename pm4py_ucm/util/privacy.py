@@ -40,7 +40,7 @@ _CASE, _ACT, _TS, _START = ("case:concept:name", "concept:name",
 _RES, _ROLE = "org:resource", "org:role"
 
 #: What can happen to an attribute column.
-ATTRIBUTE_ACTIONS = ("keep", "drop", "pseudonymise", "bin")
+ATTRIBUTE_ACTIONS = ("keep", "drop", "pseudonymise", "bin", "numbers")
 
 #: The Monday the shifted log's first event falls in (a whole number of
 #: weeks from the original, so weekdays and business calendars line up).
@@ -141,7 +141,9 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
 
     ``attributes`` maps a column to ``"keep"`` (the default for any column
     not named), ``"drop"``, ``"pseudonymise"`` (values → ``<name> 1…``) or
-    ``"bin"`` (numbers → five quantile ranges). ``time_shift`` moves every
+    ``"bin"`` (numbers → five quantile ranges) or ``"numbers"`` (the numbers as
+    they are, anything else left out: a column of amounts in which someone
+    typed a name). ``time_shift`` moves every
     datetime column by whole weeks so the first event falls in the week of
     :data:`REFERENCE_WEEK`; the shift is in ``mapping.attrs["weeks"]`` (and
     a ``(time shift)`` row).
@@ -230,6 +232,8 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
             df = df.drop(columns=[col])
         elif how == "pseudonymise":
             _apply(col, _numbered(log_df[col], _label(col)))
+        elif how == "numbers":
+            df[col] = pd.to_numeric(log_df[col], errors="coerce")
         else:
             df[col] = _bin(log_df[col])
 

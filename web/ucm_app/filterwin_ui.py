@@ -499,7 +499,7 @@ def _fw_kept(ctx, pop, extra) -> str:
 _FW_PRIV_KEYS = {"cases": "fw_priv_cases", "resources": "fw_priv_res",
                  "roles": "fw_priv_roles", "time_shift": "fw_priv_time"}
 _PRIV_LABEL = {"keep": "keep", "drop": "drop", "pseudonymise": "pseudonymise",
-               "bin": "bin (numbers)"}
+               "bin": "bin (numbers)", "numbers": "keep numbers only"}
 
 
 def _privacy_in_use() -> set:
@@ -580,7 +580,7 @@ def _fw_priv_changed(ctx) -> None:
             how = "pseudonymise"
             notes.append(f"`{col}` is not numeric: pseudonymised instead "
                          "of binned.")
-        if how in ("drop", "bin") and col in used:
+        if how in ("drop", "bin", "numbers") and col in used:
             how = "pseudonymise"
             notes.append(f"`{col}` is used by a split, the family or the "
                          "performers: pseudonymised instead.")

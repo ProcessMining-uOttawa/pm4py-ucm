@@ -706,8 +706,10 @@ def _save_window(doc, dash_snapshot, _save_ctx):
                 _parts.append(
                     f"{_n} stored reference{'s' if _n != 1 else ''} (a "
                     "rate, a shift assignment or a permission) to someone "
-                    "who is not in "
-                    "the log")
+                    "whom the shared log does not name")
+            if _out["cost_model"]:
+                _parts.append("your cost model (the privacy step hides the "
+                              "prices it gives to events, `cost:model`)")
             if _parts:
                 st.caption(":material/visibility_off: Left out of this "
                            "bundle: " + "; ".join(_parts) + ".")
