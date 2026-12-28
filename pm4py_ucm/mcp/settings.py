@@ -414,10 +414,20 @@ def _store(setting_id: str, value: Any, before: Any) -> Any:
     return value
 
 
-def shown(config: Mapping[str, Any],
-          performers: bool = False) -> Dict[str, Any]:
-    """The settings an assistant can change, readable. Rates of individual
-    performers are counted, not named, unless ``performers``."""
+def shown(config: Mapping[str, Any], *, protected: bool) -> Dict[str, Any]:
+    """The settings an assistant can change, readable. On a ``protected``
+    server the rates and shifts of roles and performers are counted, not
+    named: they are typed against the original log."""
+    hidden: Dict[str, int] = {}
+    if protected:
+        from ..project.privacy import without_people
+        rows = _show_costs(config["cost_model"])["rows"] \
+            if config["cost_model"] else []
+        for kind, word in (("resource", "rates_of_individual_performers"),
+                           ("role", "rates_of_roles")):
+            hidden[word] = sum(r["kind"] == kind for r in rows)
+        shifts = len((config["business_calendar"] or {}).get("assign") or ())
+        config = {**config, **without_people(config)[0]}
     out: Dict[str, Any] = {}
     for s in exposed():
         v = config[s.id]
@@ -425,14 +435,13 @@ def shown(config: Mapping[str, Any],
             v = _show_filters(v)
         elif s.id == "business_calendar" and v:
             v = _show_calendar(v)
+            if protected and shifts:
+                v["calendars_of_performers"] = shifts
         elif s.id == "dependencies" and v:
             v = _show_needs(v)
         elif s.id == "cost_model" and v:
             v = _show_costs(v)
-            named = [r for r in v["rows"] if r["kind"] == "resource"]
-            if named and not performers:
-                v["rows"] = [r for r in v["rows"] if r["kind"] != "resource"]
-                v["rates_of_individual_performers"] = len(named)
+            v.update({word: n for word, n in hidden.items() if n})
         elif s.id == "decomposition":
             v = ("off" if v in (None, "off", "", [], {}) else
                  "auto" if as_dict(v) == as_dict(APP_START["decomposition"])
@@ -488,8 +497,11 @@ def changed(config: Mapping[str, Any], changes: Any,
 def protect(config: Mapping[str, Any], log: Any) -> Dict[str, Any]:
     """``config`` with the privacy step on for everything it can cover: ids,
     performers, roles, and each other column. What the project asks beyond
-    that (a shift of the dates) is kept."""
+    that (a shift of the dates) is kept. Who confirmed or decided something
+    is not: only that someone did."""
     import pandas as pd
+
+    from ..project.privacy import unsigned
 
     from ..util.names import attribute_names
     from ..util.privacy import core_columns
@@ -517,7 +529,9 @@ def protect(config: Mapping[str, Any], log: Any) -> Dict[str, Any]:
                        ("seed", 0)):
         asked.setdefault(key, start)
     spec["pseudonymise"] = [[k, asked[k]] for k in sorted(asked)]
-    return {**config, "filter_spec": [[k, spec[k]] for k in sorted(spec)]}
+    out = {**config, "filter_spec": [[k, spec[k]] for k in sorted(spec)]}
+    unsigned(out)
+    return out
 
 
 def problems(config: Mapping[str, Any], log: Any) -> List[str]:

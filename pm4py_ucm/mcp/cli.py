@@ -70,7 +70,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--write-to", metavar="FOLDER",
         help="write files here and not in the working folder. It must exist. "
-             "Nothing is read from it, unless --read names it too.")
+             "It is not one more folder to read from: name it in --read too "
+             "for that.")
     p.add_argument(
         "--read", action="append", default=[], metavar="FOLDER",
         help="another folder logs may be read from (repeatable)")

@@ -110,7 +110,7 @@ count them.
 |---|---|
 | `--read FOLDER` | One more folder to read from |
 | `--allow LEVEL` | What may be written. `analyse` (the default): nothing. `export`: the files you ask for. `export-log`: also a file that contains the log |
-| `--write-to FOLDER` | Write there, and not in the working folder. Nothing is read from it unless `--read` names it too |
+| `--write-to FOLDER` | Write there, and not in the working folder. It adds no folder to read from: for that, name it in `--read` too |
 | `--protected` | Case IDs, performers, roles and the values of case attributes become pseudonyms as soon as a log is opened, in answers and in files. No tool can switch it off |
 | `--max-log-mb N` | The largest log accepted, once decompressed |
 
@@ -999,7 +999,7 @@ relax them.
 |---|---|---|
 | `--workdir` | required | The only folder read, unless `--read` adds others, and the one written to, if files are allowed |
 | `--allow` | `analyse` | What may be written: see below |
-| `--write-to` | the working folder | The only folder written to |
+| `--write-to` | the working folder | The only folder written to. It is not one more folder to read from; if it is inside one of those, it can be read. The server reads back only the pictures it wrote, to see that they are unchanged |
 | `--read` | none | More folders to read logs from |
 | `--protected` | off | The privacy step of [`privacy.md`](privacy.md) applies to every log when it is opened, and cannot be switched off |
 
@@ -1016,7 +1016,7 @@ relax them.
   allows it, and refused again where files are created (`mcp/policy.py`). The
   answers of `open_log` and `get_settings` tell the level in `may_write`. A
   client that cannot show pictures gets none in `analyse`, but how to allow
-  files.
+  files. One that says it can and shows nothing is told of in the answer.
 - **What the server does not control.** The assistant, its provider, and other
   programs. An assistant with other tools can read and write files by itself.
   One that says *the user agreed* proves nothing: only the command counts.
@@ -1026,12 +1026,24 @@ relax them.
   out when the description is composed, and the server always uses it. The
   library's default does not change, since the IDs help an analyst who works
   alone. A script exported by the server uses the option too.
-- **Performers** have their real names in answers, in pictures and in files, and
-  the answer about a file says so. The names therefore reach the assistant's
-  provider. With `--protected` they are pseudonyms in all of these. A project
-  made without protection can hold rates, shifts and approvals that name
-  people, and dashboards: they are left out of what a protected server writes,
-  and it refuses to write a program that needs such rates.
+- **Performers** have their real names in answers, in pictures and in files,
+  unless the project has a privacy step that hides them. The names therefore
+  reach the assistant's provider. The answer about a file, and its manifest,
+  say how performers and roles are written in it, from the step that was
+  applied; for a file with the log, case IDs too. With `--protected` they are
+  pseudonyms in all of these.
+- **Settings that name people**, with `--protected`. Rates, shifts and
+  permissions are typed against the real names of performers and roles. The
+  server uses the rates and the shifts, but its answers only count them, and
+  its files leave them out, whichever column they name and whether or not they
+  are used. A project saved with its log keeps those that have a pseudonym in
+  it, under that pseudonym. The names of holidays and shifts, who approved
+  something and why, and dashboards are left out too. A program that needs
+  such rates is refused. One function decides all this
+  (`project/privacy.py`, `without_people`).
+- **What `--protected` does to the other columns.** Text becomes pseudonyms,
+  numbers become ranges, and dates are left out. True or false values stay. The columns used as costs keep
+  their amounts, and event times are kept unless the project shifts them.
 - **Saving.** `save_project` writes the settings without the log. A bundle,
   which contains the log, must be asked for, and the answer says that it holds
   the whole log and not only the filtered cases. With `--protected`, a bundle
@@ -1041,13 +1053,25 @@ relax them.
   attributes, not the activity labels. Nor does it cover the log's file name
   and the folders' names, which appear in answers and in the manifest. A rare
   path can still point to someone. This is pseudonymisation, not
-  anonymisation.
+  anonymisation. A filter of a project, the values chosen for a split and the
+  labels given to things are free text as well, and can name someone: this is
+  left to [#382](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/382).
 - **Files.** Paths are resolved, links and Windows junctions included, before
-  being checked against the allowed folders. Files are created under new
-  names and **never overwrite** an existing one, even one that another program
-  creates at the last moment; no argument changes that. Each export gets a new
-  folder, which the server holds open while it writes: a link or a junction
-  put in its place, or in place of the folder written to, receives nothing.
+  being checked against the allowed folders. Each export is prepared in a
+  private folder (`.ucm-…`, closed to other users on Linux and macOS), which
+  then takes its final name in one step. So an export is complete or absent,
+  and **never overwrites** a file, even one that another program creates at the
+  last moment; no argument changes that. After a failure, only files that are
+  still private and still the server's own are removed. If the server is
+  stopped by force, such a folder can stay, and can be deleted.
+- **Where files go.** The server checks that the folder is still the one it
+  started with, and that the private folder is still in it, before each file
+  and before and after the final step. A link or a junction in its place
+  receives nothing. Windows does not let the folder be moved meanwhile. Linux
+  and macOS do, to a program with the same rights as the user: if that happens
+  between a check and the next step, a file can be written where that program
+  moved the folder. The server then removes its files, or says that it cannot
+  tell where they are, and does not report an export.
 - **Text from the log is data.** Labels are length-limited and returned in
   data fields, never mixed into instructions.
 - **Limits.** Size of an answer, size of a log once decompressed (1 GB unless

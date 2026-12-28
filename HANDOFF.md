@@ -63,9 +63,14 @@ trial with users is still to do. What to know:
   that writes calls `policy.check` first and creates files only through
   `write_folder` (`mcp/policy.py`), and is added to `WRITERS` in
   `tests/test_mcp_write_levels.py`. Tests start the server with `export-log`.
+  Exports are staged in a private folder and renamed. The Linux and macOS half
+  of that code has not run on macOS.
 - **Performers are named everywhere unless `--protected`** (the maintainer's
   decision, 2026-12-27). The numbering as *Resource 1* is gone.
-  `--protected` does not cover activity labels (#382).
+  `--protected` does not cover activity labels (#382). What it shows and writes
+  of settings goes through `without_people` (`project/privacy.py`): a setting
+  that can name someone is handled there, once. Say what a file reveals with
+  `exports.named`, never from the flag.
 - **Parity tests skip silently** without `PM4PY_UCM_PARITY_TESTS=1` and an
   importable `mcp`.
 - `web/sessions/*` and the readers and filters of the app are now shims over

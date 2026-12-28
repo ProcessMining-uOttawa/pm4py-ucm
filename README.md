@@ -1359,14 +1359,21 @@ change.
 
 ```bash
 python -m pip install ".[mcp]"      # from a checkout: in no release yet
+pm4py-ucm-mcp --workdir C:/Users/me/process-mining
+```
+
+Started like this, it reads logs in that folder only, answers, shows pictures
+in the chat where the assistant can display them, and writes no file. To have
+files:
+
+```bash
 pm4py-ucm-mcp --workdir C:/Users/me/process-mining --allow export
 ```
 
-It writes no file unless you allow it. Without `--allow`, it answers and shows
-pictures in the chat, where the assistant can display them. With
-`--allow export` it also writes the files you ask for, and with
-`--allow export-log` a file that contains the log. The assistant cannot change
-this, and no file is ever replaced.
+`--allow export` writes the files you ask for, and `--allow export-log` also a
+file that contains the log. They go to new folders of the working folder, or of
+the one that `--write-to` names, and never replace a file. `--read` adds a
+folder to read from. The assistant can change none of this.
 
 You can then ask, in plain words:
 
@@ -1385,8 +1392,9 @@ The log stays on your machine, but what the tools answer goes to your
 assistant's model provider. Case IDs are left out. **The names of performers
 are not**, nor are roles, attribute values, activity labels and file names.
 With `--protected`, performers, roles and attribute values become pseudonyms,
-in the chat and in files. An assistant that can read your files by other means
-is beyond its control. The configuration, the tools and
+in the chat and in files. These limits hold for this server only: an assistant
+that has other tools, or another program, can still read and change your files.
+The configuration, the tools and
 the limits are in [`docs/mcp_server.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/mcp_server.md).
 
 ## Module layout

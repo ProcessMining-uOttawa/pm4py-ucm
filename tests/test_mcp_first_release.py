@@ -635,7 +635,7 @@ def test_performers_have_their_names_and_cases_no_id(claims):
     assert "Resource 1" not in said
     for f in out["files"]:
         assert "SECRETCASE" not in Path(f).read_text("utf-8")
-    assert "real names" in out["note"]
+    assert "performers in the files: as in the log" in out["note"]
     assert "whole log" in bundle["note"] and "names" in bundle["note"]
     assert "SECRETCASE" in _unzipped(bundle["files"][0]), "as asked"
 

@@ -22,8 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The MCP server writes no file unless the user allows it** (#381), with
   `--allow export`, or `--allow export-log` for a file that contains the log.
   Without them it shows its pictures in the chat only. `--write-to` names
-  another folder for the files. No file is ever replaced, also on Linux and
-  macOS, and a link put in the place of a folder receives nothing.
+  another folder for the files. An export is complete or absent, and never
+  replaces a file. The answer and the manifest say whether performers and roles
+  are named in it.
 - **The MCP server costs less and shows its own pictures** (#164): the list of
   its tools and its instructions, read again at each step of an assistant, went
   from 98,000 to 39,000 characters. `get_settings` gives the form of a

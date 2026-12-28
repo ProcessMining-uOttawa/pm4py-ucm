@@ -609,16 +609,6 @@ def test_no_scenario_says_why(cases, undetermined, threshold, said, advised):
     assert ("lower noise_threshold" in text) is advised
 
 
-def test_a_partial_file_of_another_program_is_left_alone(tmp_path):
-    policy = Policy.create(tmp_path, allow="export")
-    with policy.new_folder("r") as folder:
-        other = folder.path / "manifest.json.part"
-        other.write_bytes(b"not ours")
-        with pytest.raises(FileExistsError):
-            folder.write("manifest.json", b"new")
-    assert other.read_bytes() == b"not ours"
-
-
 @needs_sdk
 def test_scenarios_not_shown_are_in_the_manifest(workdir):
     async def steps(call, _client):
@@ -750,18 +740,14 @@ def test_a_link_out_of_the_folder_is_not_followed(tmp_path):
 
 def test_files_are_written_whole_and_never_over_another(tmp_path):
     policy = Policy.create(tmp_path, allow="export")
-    with policy.new_folder("a/../b") as one, policy.new_folder(
-            "a/../b") as two:
-        first = one.path
-        assert first.parent == two.path.parent == tmp_path.resolve()
-        assert first != two.path
-        one.write("m.jucm", b"one")
-        with pytest.raises(FileExistsError):
-            one.write("m.jucm", b"two")
-        with pytest.raises(ValueError):
-            one.write("../m.jucm", b"two")
-    assert [p.name for p in first.iterdir()] == ["m.jucm"]
-    assert (first / "m.jucm").read_bytes() == b"one"
+    (first, files), (second, _) = [
+        write_folder(policy, "a/../b", {"m.jucm": b}) for b in (b"1", b"2")]
+    assert first.parent == second.parent == tmp_path.resolve()
+    assert first != second and files == [first / "m.jucm"]
+    assert files[0].read_bytes() == b"1"
+    with pytest.raises(ValueError):
+        write_folder(policy, "c", {"../m.jucm": b"3"})
+    assert len(list(tmp_path.iterdir())) == 2
 
 
 def test_a_failed_export_leaves_nothing_behind(tmp_path):

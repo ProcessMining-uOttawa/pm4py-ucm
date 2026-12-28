@@ -154,7 +154,7 @@ def test_performers_are_hidden_everywhere_or_nowhere(tmp_path, protected):
     for data in [sent] + [Path(f).read_bytes() for f in files["files"]]:
         assert not protected or b"Dr Name" not in data
     assert (b"Dr Name" in sent) is not protected
-    assert ("pseudonyms" if protected else "real names") in files["note"]
+    assert ("files: pseudonyms" if protected else "files: as in the log") in files["note"]
 
 
 @needs_dot

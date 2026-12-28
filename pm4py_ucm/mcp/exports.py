@@ -312,20 +312,57 @@ def document(project: Project, config: Mapping[str, Any]) -> ProjectDoc:
         config=compute.resolved(config, project.log))
 
 
-def bundle(project: Project, doc: ProjectDoc) -> Tuple[bytes, bool]:
-    """``(bytes, pseudonymised)``: the project with its log. With the
-    privacy step on, the log is the one after that step."""
+AS_IS, PARTLY = "as in the log", "in some columns as in the log"
+
+
+def named(config: Mapping[str, Any], columns: Any) -> Dict[str, str]:
+    """How case ids, performers and roles are written once the privacy step
+    of ``config`` is applied, for a log with these ``columns``."""
+    from ..util.names import attribute_names
+    step = dict(privacy_of(config["filter_spec"]) or ())
+    how = dict(step.get("attributes") or ())
+    hidden = {"case:concept:name": step.get("cases", True),
+              "org:resource": step.get("resources", True),
+              "org:role": step.get("roles", False)} if step else {}
+
+    def said(among: Any) -> str:
+        here = [c for c in dict.fromkeys(among) if c in set(columns)]
+        masked = [bool(hidden.get(c)) or how.get(c, "keep") != "keep"
+                  for c in here]
+        return ("none in the log" if not here else
+                "pseudonyms" if all(masked) else
+                PARTLY if any(masked) else AS_IS)
+    people = {"org:resource", *attribute_names(
+        config["resource_attribute"] or ""),
+        (config["cost_model"] or {}).get("resource_column")}
+    return {"case_ids": said(["case:concept:name"]),
+            "performers": said(sorted(filter(None, people - {
+                "org:role", "concept:name", "case:concept:name"}))),
+            "roles": said(["org:role"])}
+
+
+def named_in_files(result: Result) -> str:
+    """A sentence on the people named in the files of a result."""
+    who = named(result.settings, result.model.mined.log.columns)
+    return (f"Names of performers in the files: {who['performers']}; "
+            f"of roles: {who['roles']}.")
+
+
+def bundle(project: Project, doc: ProjectDoc, *,
+           protected: bool = False) -> bytes:
+    """The project with its log. With the privacy step on, the log is the one
+    after that step (:func:`named` says what the step hides)."""
     from ..project.io import save_bundle
     privacy = privacy_of(doc.config["filter_spec"])
     if not privacy:
-        return save_bundle(doc, project.doc.log.name, project.file), False
+        return save_bundle(doc, project.doc.log.name, project.file)
     from ..project.privacy import pseudonymised_bundle
     from ..util.privacy import pseudonymise
     opts = dict(privacy)
     opts["attributes"] = dict(opts.get("attributes") or ())
     log, mapping = pseudonymise(project.log, **opts)
     return pseudonymised_bundle(doc, log, mapping, project.doc.log.name,
-                                original_log=project.log), True
+                                original_log=project.log, strict=protected)
 
 
 def without_people(doc: ProjectDoc) -> Tuple[ProjectDoc, int]:
@@ -339,8 +376,8 @@ def without_people(doc: ProjectDoc) -> Tuple[ProjectDoc, int]:
 
 
 def people_in(config: Mapping[str, Any]) -> int:
-    """The rates, shifts and permissions of ``config`` that name people the
-    privacy step hides."""
+    """How many rates, shifts and permissions of ``config`` name people or
+    roles."""
     from ..project.privacy import without_people as limited
     return limited(config)[1]
 
@@ -356,10 +393,15 @@ def stem(name: str) -> str:
     return re.sub(r"[^\w.-]+", "_", base).strip("._-")[:60] or "project"
 
 
-def program(result: Result, notebook: bool) -> bytes:
+def program(result: Result, notebook: bool, *,
+            protected: bool = False) -> bytes:
     """The Python that computes this result again from the log."""
     from ..project import codegen
-    doc = ProjectDoc(log=result.log, config=config_of(result))
+    from ..project.privacy import without_people as limited
+    config = config_of(result)
+    if protected:                   # no row is lost: see people_in
+        config = limited(config)[0]
+    doc = ProjectDoc(log=result.log, config=config)
     make = codegen.generate_notebook if notebook else codegen.generate_script
     return make(
         doc, include_scenarios=result.kind != "model", include_family=False,
@@ -421,6 +463,7 @@ def manifest(result: Result, files: Mapping[str, bytes], *,
 
     from ..algo.scenario_evidence import case_assignment
     model, settings, gone = result.model, dict(result.settings), 0
+    who = named(settings, model.mined.log.columns)
     if protected:
         from ..project.privacy import without_people as limited
         settings, gone = limited(settings)
@@ -430,7 +473,7 @@ def manifest(result: Result, files: Mapping[str, bytes], *,
         "project": result.project_id, "revision": result.revision,
         "log": {"name": result.log.name, "sha256": result.log_sha256},
         "settings": settings,
-        "performers": "pseudonyms" if protected else "as in the log",
+        "performers": who["performers"], "roles": who["roles"],
         "arguments": dict(result.arguments),
         "versions": dict(result.versions), "miner": dict(model.miner),
         "clock": analysis.clock_of(result.settings),

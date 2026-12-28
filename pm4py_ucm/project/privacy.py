@@ -169,10 +169,13 @@ def bundle_log(doc: ProjectDoc, log_df, mapping, original_log=None):
     return _freeze_prices(cfg0, log_df, original_log)
 
 
-def _limit_people(cfg, mapping, privacy):
+def _limit_people(cfg, mapping, privacy, strict=False):
     """Discard rate, shift and permission references without a target in
-    protected columns."""
-    options = dict(privacy)
+    protected columns. ``strict``: in any column, also one that the log lacks
+    or that nothing protects, so that only pseudonyms can remain."""
+    options = dict(privacy or ())
+    if strict:
+        options.update(resources=True, roles=True)
     protected = {col for col, action in options.get("attributes", ())
                  if action != "keep"}
     if options.get("resources", True):
@@ -192,14 +195,15 @@ def _limit_people(cfg, mapping, privacy):
             if kind not in ("role", "resource"):
                 return True
             col = out.get(kind + "_column") or "org:" + kind
-            return col not in protected or name_key(name) in known.get(col, {})
+            return (not strict and col not in protected
+                    or name_key(name) in known.get(col, {}))
         if out.get(key):
             kept = [r for r in out[key] if keep(r)]
             dropped.append(len(out[key]) - len(kept))
             out[key] = kept
         if out.get("working_hours"):
             out["working_hours"] = limit(out["working_hours"], "assign")
-        return out
+        return _unlabelled(out) if strict else out
 
     if cfg.get("business_calendar"):
         cfg["business_calendar"] = limit(cfg["business_calendar"], "assign")
@@ -233,17 +237,44 @@ def _limit_people(cfg, mapping, privacy):
     return sum(dropped)
 
 
+def _unlabelled(cal: Dict[str, Any]) -> Dict[str, Any]:
+    """A calendar without the free text of its holidays and shifts (*Alice's
+    leave*), nor the shifts that nobody follows. Nothing is computed from
+    these. A cost model has neither, and stays as it is."""
+    out = dict(cal)
+    if out.get("holidays"):
+        out["holidays"] = [[*list(h)[:2], ""] for h in out["holidays"]]
+    if out.get("shifts"):
+        used = sorted({str(a[2]) for a in out.get("assign") or ()})
+        new = {name: f"Shift {n}" for n, name in enumerate(used, 1)}
+        out["shifts"] = {new[n]: s for n, s in out["shifts"].items()
+                         if n in new}
+        out["assign"] = [[k, w, new[str(c)]]
+                         for k, w, c in out.get("assign") or ()]
+    return out
+
+
 def without_people(config) -> "tuple[Dict[str, Any], int]":
-    """``config`` without the rates, shifts and permissions of the people
-    that its privacy step hides, nor who confirmed what, and how many rows
-    that is. For the settings alone, where no pseudonym can stand for them:
-    they are typed against the original log."""
+    """``config`` without the rates, shifts and permissions of people and
+    roles, whichever column they name and whether or not they are used, nor
+    who confirmed what; and how many rows that is. For the settings alone,
+    where no pseudonym can stand for them: they are typed against the original
+    log. This is the one rule for what a protected MCP server shows and writes
+    of its settings."""
     cfg = copy.deepcopy(dict(config or {}))
-    privacy = privacy_of(cfg.get("filter_spec"))
-    gone = _limit_people(cfg, None, privacy) if privacy else 0
-    cfg.pop("_permissions_left_out", None)
-    unsigned(cfg)
+    gone = _limit_people(cfg, None, None, strict=True)
+    _tidy(cfg)
     return cfg, gone
+
+
+def _tidy(cfg: Dict[str, Any]) -> None:
+    """Take out what cannot be checked for names: the free text, and the
+    settings this version does not know."""
+    from .registry import REGISTRY
+    known = {s.id for s in REGISTRY}
+    for key in [k for k in cfg if k not in known]:
+        del cfg[key]
+    unsigned(cfg)
 
 
 def unsigned(cfg: Dict[str, Any]) -> None:
@@ -294,7 +325,8 @@ def left_out(doc: ProjectDoc, mapping) -> Dict[str, Any]:
 
 
 def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
-                         log_name: str, original_log=None) -> bytes:
+                         log_name: str, original_log=None, *,
+                         strict: bool = False) -> bytes:
     """The bundle bytes: ``log_df`` (the log after the privacy step only)
     as CSV, with ``doc`` pointed at it. ``mapping`` translates the values
     the project names (family values, rates, calendars); it is not written.
@@ -303,7 +335,10 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
     events, pass ``original_log`` (the log before the privacy step, row for
     row): the prices are computed on it and shipped in the log, so the
     shared project costs what the original did (see :func:`_freeze_prices`).
-    Without it such a bundle refuses, rather than share other prices."""
+    Without it such a bundle refuses, rather than share other prices.
+
+    ``strict`` leaves out every rate, shift and permission that has no
+    pseudonym in ``log_df``, also those the log could not have matched."""
     log_df, frozen_model = bundle_log(doc, log_df, mapping, original_log)
     freeze = frozen_model is not None
     cols = list(log_df.columns)
@@ -325,7 +360,9 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
         cfg["cost_model"] = frozen_model
     privacy = privacy_of(cfg.get("filter_spec"))
     if privacy:
-        _limit_people(cfg, mapping, privacy)
+        _limit_people(cfg, mapping, privacy, strict)
+    if strict:
+        _tidy(cfg)
     cfg.pop("_permissions_left_out", None)
     if "filter_spec" in cfg:
         cfg["filter_spec"] = strip_privacy(cfg["filter_spec"])

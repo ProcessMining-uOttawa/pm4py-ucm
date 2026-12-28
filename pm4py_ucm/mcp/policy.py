@@ -6,8 +6,10 @@ made here, where files are created, so that no tool can go around it.
 """
 from __future__ import annotations
 
+import errno
 import os
 import re
+import secrets
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,8 +30,10 @@ class PolicyError(ValueError):
     this server may not write."""
 
 
-def _identity(folder: Union[Path, int]) -> Tuple[int, int]:
-    found = os.stat(folder)
+def _identity(what: Any, within: Optional[int] = None) -> Tuple[int, int]:
+    """What a path (not followed if it is a link), or an open file, is."""
+    found = os.fstat(what) if isinstance(what, int) else os.stat(
+        what, dir_fd=within, follow_symlinks=False)
     return found.st_dev, found.st_ino
 
 
@@ -118,146 +122,105 @@ class Policy:
             "of a file in its working folder; the user can add a folder with "
             "--read when starting the server.")
 
-    def new_folder(self, name: str) -> "NewFolder":
-        """A folder of the output folder that did not exist before."""
-        self.check(EXPORT)
-        stem = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._-") or "result"
-        for n in range(1, 1000):
-            try:
-                return NewFolder(self, stem if n == 1 else f"{stem}-{n}")
-            except FileExistsError:
-                continue
-        raise PolicyError(f"Too many folders named {stem} in the folder to "
-                          f"write to.")
-
 
 MOVED = ("Nothing was written: the folder to write to is not the one this "
          "server started with. The user can check it, and restart the server.")
+MOVED_LATE = ("The files were written, but the folder that holds them was moved "
+              "or replaced meanwhile: this server cannot say where they are.")
+TOUCHED = ("Nothing was written: another program changed the files while they "
+           "were being prepared. Try again.")
 
 
-class NewFolder:
-    """A folder just made, held until it is closed, so that files go to this
-    very folder even if another program puts a link in its place.
+class _Folder:
+    """A new folder, private until it is complete. Its files are written
+    under a name that nobody knows, and the whole folder then takes its final
+    name, unless something has that name.
 
-    Linux and macOS create the files relative to the open folder. Windows
-    has no such call: there, an open folder can be neither renamed nor removed,
-    and each file says where it really is before anything is written in it."""
+    What is removed after a failure is only what is still private and still
+    the very file written here. A program that runs with the same rights as
+    the server can always move or change its files; the checks then stop an
+    export, but cannot promise to come before every such change."""
 
-    def __init__(self, policy: Policy, name: str) -> None:
-        self.path = policy.output / name
-        self._fd: Optional[int] = None
-        self._handle: Any = None
-        self._root: Optional[int] = None
-        self._name = name
+    def __init__(self, policy: Policy) -> None:
+        self.policy = policy
+        self.name = f".ucm-{secrets.token_hex(6)}"
+        self.published = False
+        self.ours: Dict[str, Tuple[int, int]] = {}
         try:
             if _identity(policy.output) != policy.output_id:
                 raise PolicyError(MOVED)
-            if sys.platform == "win32":
-                os.mkdir(self.path)
-                self._handle = _hold(self.path)
-                return
-            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-            self._root = os.open(policy.output, flags)
-            if _identity(self._root) != policy.output_id:
-                raise PolicyError(MOVED)
-            os.mkdir(name, dir_fd=self._root)
-            self._fd = os.open(name, flags, dir_fd=self._root)
-        except FileExistsError:
-            self.close()
-            raise
-        except FileNotFoundError:
-            self.close()
-            raise PolicyError(MOVED) from None
-        except BaseException:
-            self.close()
+            self._make()
+            self._check(MOVED)
+        except BaseException as exc:
+            self.discard()
+            if isinstance(exc, FileNotFoundError):
+                raise PolicyError(MOVED) from None
             raise
 
-    def _at(self, name: str) -> Any:
-        return self.path / name if self._fd is None else name
+    @property
+    def path(self) -> Path:
+        return self.policy.output / self.name
 
-    def write(self, name: str, data: bytes) -> Path:
-        """Write the file ``name``, complete or not at all, never over
-        another, even one created at the last moment."""
+    def write(self, name: str, data: bytes) -> None:
         if Path(name).name != name:
             raise ValueError("a file name, without a folder")
-        part = self._at(f"{name}.part")
-        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL
-                     | getattr(os, "O_BINARY", 0), 0o666, dir_fd=self._fd)
-        # From here, the part is ours to remove.
-        try:
-            with os.fdopen(fd, "wb") as fh:
-                if self._fd is None and os.path.normcase(
-                        _where(fh.fileno())) != os.path.normcase(part):
-                    raise PolicyError(MOVED)
-                fh.write(data)
-            self._publish(part, self._at(name), data)
-        except BaseException:
-            self.remove(f"{name}.part")
-            raise
-        return self.path / name
+        self._check(MOVED)
+        with os.fdopen(self._create(name), "wb") as fh:
+            self.ours[name] = _identity(fh.fileno())
+            self._before(fh.fileno(), name)
+            fh.write(data)
 
-    def _publish(self, part: Any, target: Any, data: bytes) -> None:
-        """Give the finished file its name, unless the name is taken."""
-        if self._fd is None:
-            os.rename(part, target)     # Windows refuses a name that is taken
-            return
-        try:
-            # Renaming would replace a file; a second name for it does not.
-            os.link(part, target, src_dir_fd=self._fd, dst_dir_fd=self._fd,
-                    follow_symlinks=False)
-        except FileExistsError:
-            raise
-        except OSError:                 # a disk without such names
-            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666,
-                         dir_fd=self._fd)
-            try:
-                with os.fdopen(fd, "wb") as fh:
-                    fh.write(data)
-            except BaseException:
-                os.unlink(target, dir_fd=self._fd)
-                raise
-        os.unlink(part, dir_fd=self._fd)
+    def publish(self, stem: str) -> None:
+        """Give the folder its name: ``stem``, or the next one free."""
+        for n in range(1, 1000):
+            self._check(MOVED)
+            if self._found() != self.ours:
+                raise PolicyError(TOUCHED)
+            name = stem if n == 1 else f"{stem}-{n}"
+            if self._rename(name):
+                self.name, self.published = name, True
+                self._check(MOVED_LATE)
+                return
+        raise PolicyError(f"Nothing was written: there are too many folders "
+                          f"named {stem} in the folder to write to.")
 
-    def remove(self, name: str) -> None:
+    def discard(self) -> bool:
+        """Remove what is still private, and say whether nothing is left."""
+        if self.published:
+            self.close()
+            return True
         try:
-            os.unlink(self._at(name), dir_fd=self._fd)
+            found = self._found()
+            for name, which in self.ours.items():
+                if found.get(name) == which:
+                    self._unlink(name)
         except OSError:
             pass
-
-    def discard(self) -> None:
-        """Remove the folder, only if it is empty: nobody else's file is
-        lost."""
-        root, self._root = self._root, None
-        self.close()
         try:
-            if root is None:
-                os.rmdir(self.path)
-            else:
-                os.rmdir(self._name, dir_fd=root)
+            return self._remove()       # only an empty folder can be removed
         except OSError:
-            pass
+            return False
         finally:
-            if root is not None:
-                os.close(root)
+            self.close()
 
-    def close(self) -> None:
-        for fd in (self._fd, self._root):
-            if fd is not None:
-                os.close(fd)
-        if self._handle is not None:
-            _release(self._handle)
-        self._fd = self._root = self._handle = None
+    # What the two kinds of systems do in their own way.
+    def _make(self) -> None: raise NotImplementedError
+    def _check(self, message: str) -> None: raise NotImplementedError
+    def _create(self, name: str) -> int: raise NotImplementedError
+    def _before(self, fd: int, name: str) -> None: pass
+    def _found(self) -> Dict[str, Tuple[int, int]]: raise NotImplementedError
+    def _rename(self, name: str) -> bool: raise NotImplementedError
+    def _unlink(self, name: str) -> None: raise NotImplementedError
+    def _remove(self) -> bool: raise NotImplementedError
+    def close(self) -> None: raise NotImplementedError
 
-    def __enter__(self) -> "NewFolder":
-        return self
 
-    def __exit__(self, *_exc: Any) -> None:
-        self.close()
-
+_NEW = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
 
 if sys.platform == "win32":
     import ctypes
     import msvcrt
+    import time
     from ctypes import wintypes
 
     _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -268,42 +231,173 @@ if sys.platform == "win32":
     _k32.CloseHandle.argtypes = [wintypes.HANDLE]
     _k32.GetFinalPathNameByHandleW.argtypes = [
         wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
+    _k32.SetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+
+    class _Rename(ctypes.Structure):
+        _fields_ = [("replace", wintypes.DWORD), ("root", wintypes.HANDLE),
+                    ("length", wintypes.DWORD), ("name", wintypes.WCHAR * 1)]
 
     def _hold(folder: Path) -> Any:
         """Open ``folder`` itself, not what a link leads to, without sharing
-        its deletion."""
+        its deletion: neither it nor a folder above it can then be renamed or
+        removed, except through this handle."""
         handle = _k32.CreateFileW(
-            str(folder), 0x1,           # to list it: less would not hold it
-            0x1 | 0x2, None,            # share reading and writing
-            3,                          # OPEN_EXISTING
+            str(folder), 0x1 | 0x10000,     # to list it and to rename it
+            0x1 | 0x2, None,                # share reading and writing
+            3,                              # OPEN_EXISTING
             0x02000000 | 0x00200000, None)  # a folder; not through a link
         if handle == wintypes.HANDLE(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())
         return handle
 
-    def _release(handle: Any) -> None:
-        _k32.CloseHandle(handle)
-
-    def _where(fd: int) -> str:
-        """The real path of an open file, links and junctions followed."""
+    def _where(handle: Any) -> str:
+        """The real path of what is open, links and junctions followed."""
         room = ctypes.create_unicode_buffer(32768)
-        n = _k32.GetFinalPathNameByHandleW(
-            msvcrt.get_osfhandle(fd), room, len(room), 0)
+        n = _k32.GetFinalPathNameByHandleW(handle, room, len(room), 0)
         if not n or n >= len(room):
             raise ctypes.WinError(ctypes.get_last_error())
         path = room.value
         if path.startswith("\\\\?\\UNC\\"):
-            return "\\\\" + path[8:]
-        return path.removeprefix("\\\\?\\")
+            path = "\\\\" + path[8:]
+        return os.path.normcase(path.removeprefix("\\\\?\\"))
+
+    class NewFolder(_Folder):
+        """On Windows, the folder is held open, and each file says where it
+        really is before anything is written in it."""
+        _handle: Any = None
+        _made = False
+
+        def _make(self) -> None:
+            os.mkdir(self.path)
+            self._made = True
+            self._handle = _hold(self.path)
+
+        def _check(self, message: str) -> None:
+            if _where(self._handle) != os.path.normcase(self.path):
+                raise PolicyError(message)
+
+        def _create(self, name: str) -> int:
+            return os.open(self.path / name, _NEW, 0o666)
+
+        def _before(self, fd: int, name: str) -> None:
+            if _where(msvcrt.get_osfhandle(fd)) != os.path.normcase(
+                    self.path / name):
+                raise PolicyError(MOVED)
+
+        def _found(self) -> Dict[str, Tuple[int, int]]:
+            return {n: _identity(self.path / n)
+                    for n in os.listdir(self.path)} if self._made else {}
+
+        def _rename(self, name: str) -> bool:
+            target = str(self.policy.output / name)
+            text = target.encode("utf-16-le")
+            at = _Rename.name.offset
+            info = ctypes.create_string_buffer(at + len(text) + 2)
+            head = _Rename.from_buffer(info)
+            head.replace, head.root, head.length = 0, None, len(text)
+            ctypes.memmove(ctypes.addressof(info) + at, text, len(text))
+            for attempt in range(30):
+                if _k32.SetFileInformationByHandle(      # 3: FileRenameInfo
+                        self._handle, 3, info, len(info)):
+                    return True
+                error = ctypes.get_last_error()
+                if error in (80, 183) or os.path.lexists(target):
+                    return False
+                if error not in (5, 32):
+                    break
+                time.sleep(0.1)     # a virus scanner reads the files
+            raise ctypes.WinError(error)
+
+        def _unlink(self, name: str) -> None:
+            os.unlink(self.path / name)
+
+        def _remove(self) -> bool:
+            self.close()
+            if self._made:
+                os.rmdir(self.path)
+            return True
+
+        def close(self) -> None:
+            if self._handle is not None:
+                _k32.CloseHandle(self._handle)
+            self._handle = None
 else:
-    def _hold(folder: Path) -> Any:
-        raise NotImplementedError
+    class NewFolder(_Folder):
+        """Linux and macOS reach the files from the open folder, whatever its
+        path leads to by then. Other users cannot enter it before the end."""
+        _root: Optional[int] = None
+        _fd: Optional[int] = None
+        _made = False
 
-    def _release(handle: Any) -> None:
-        raise NotImplementedError
+        def _make(self) -> None:
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            self._root = os.open(self.policy.output, flags)
+            if _identity(self._root) != self.policy.output_id:
+                raise PolicyError(MOVED)
+            os.mkdir(self.name, 0o700, dir_fd=self._root)
+            self._made = True
+            self._fd = os.open(self.name, flags, dir_fd=self._root)
 
-    def _where(fd: int) -> str:
-        raise NotImplementedError
+        def _check(self, message: str) -> None:
+            try:
+                here = (_identity(self.policy.output) == self.policy.output_id
+                        and _identity(self.name, self._root)
+                        == _identity(self._fd))
+            except FileNotFoundError:
+                here = False
+            if not here:
+                raise PolicyError(message)
+
+        def _create(self, name: str) -> int:
+            return os.open(name, _NEW, 0o666, dir_fd=self._fd)
+
+        def _found(self) -> Dict[str, Tuple[int, int]]:
+            return {} if self._fd is None else {
+                n: _identity(n, self._fd) for n in os.listdir(self._fd)}
+
+        def _rename(self, name: str) -> bool:
+            # A folder can take the place of an empty one only: this one is
+            # made here, and whoever puts something in it keeps it.
+            try:
+                os.mkdir(name, dir_fd=self._root)
+            except FileExistsError:
+                return False
+            mode = os.stat(name, dir_fd=self._root,
+                           follow_symlinks=False).st_mode & 0o777
+            try:
+                os.rename(self.name, name, src_dir_fd=self._root,
+                          dst_dir_fd=self._root)
+            except OSError as exc:
+                if exc.errno in (errno.ENOTEMPTY, errno.EEXIST,
+                                 errno.ENOTDIR):
+                    return False
+                try:
+                    os.rmdir(name, dir_fd=self._root)
+                except OSError:
+                    pass
+                raise
+            assert self._fd is not None
+            os.fchmod(self._fd, mode)
+            return True
+
+        def _unlink(self, name: str) -> None:
+            os.unlink(name, dir_fd=self._fd)
+
+        def _remove(self) -> bool:
+            if self._made:
+                # If it was moved, what has its name now is not ours.
+                if self._fd is not None and _identity(
+                        self.name, self._root) != _identity(self._fd):
+                    return False
+                os.rmdir(self.name, dir_fd=self._root)
+            return True
+
+        def close(self) -> None:
+            for fd in (self._fd, self._root):
+                if fd is not None:
+                    os.close(fd)
+            self._fd = self._root = None
 
 
 def write_folder(policy: Policy, name: str, files: Dict[str, bytes],
@@ -311,14 +405,19 @@ def write_folder(policy: Policy, name: str, files: Dict[str, bytes],
     """Write ``files`` into a new folder: all of them, or nothing.
     ``holds_log``: one of them contains the log."""
     policy.check(EXPORT_LOG if holds_log else EXPORT)
-    with policy.new_folder(name) as folder:
-        written: List[Path] = []
-        try:
-            for file, data in files.items():
-                written.append(folder.write(file, data))
-        except BaseException:
-            for path in written:
-                folder.remove(path.name)
-            folder.discard()
-            raise
-        return folder.path, written
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._-") or "result"
+    folder = NewFolder(policy)
+    try:
+        for file, data in files.items():
+            folder.write(file, data)
+        folder.publish(stem)
+    except BaseException as exc:
+        if not folder.discard() and isinstance(exc, (OSError, PolicyError)):
+            raise PolicyError(
+                f"The export failed, and an unfinished folder, {folder.name}, "
+                f"could not be removed: another program moved it or put "
+                f"something in it. The user can look at it and delete it."
+                ) from exc
+        raise
+    folder.close()
+    return folder.path, [folder.path / f for f in files]

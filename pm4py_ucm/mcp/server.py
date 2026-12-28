@@ -669,7 +669,7 @@ class _Server:
             cases_in_log=project.profile.cases,
             cases_analysed=int(ready.log["case:concept:name"].nunique()),
             events_analysed=len(ready.log),
-            settings=S.shown(config, not self.policy.protected),
+            settings=S.shown(config, protected=self.policy.protected),
             kept_not_used=[A.SettingKept(setting=clip(k), reason=why)
                            for k, why in S.kept(config)],
             dashboards_kept=len(boards),
@@ -796,6 +796,8 @@ def _pictures(srv: _Server) -> Apps:
         else:
             note = ("This assistant cannot show pictures in the chat: give "
                     "the user the path of the file.")
+        if writes:
+            note += f" {exports.named_in_files(made)}"
         note = (f"{note} Pointing at a step in it shows all its figures. Do "
                 f"not {'export or ' if writes else ''}draw it again. "
                 f"{legend}").strip()
@@ -819,10 +821,10 @@ def _pictures(srv: _Server) -> Apps:
 
 
 NO_PICTURE = (
-    "This assistant cannot show pictures in the chat, and this server may not "
-    "write files, so the user would see nothing. They can allow files with "
-    "--allow export, in the command that starts the server: the picture is "
-    "then written as a file to open in a browser. Nothing was drawn.")
+    "This chat cannot show pictures, and no file was written. To have the "
+    "picture as a file, the user can restart the server with --allow export, "
+    "which also allows the other files they ask for. Then open the log and "
+    "make the model again.")
 
 
 def _caption(made: Result) -> str:
@@ -1076,17 +1078,22 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
             doc = exports.document(proj, config)
             base = exports.stem(proj.doc.log.name)
             if include_log:
-                data, masked = exports.bundle(proj, doc)
-                name = f"{base}.ucmproj.zip"
-                note = ("It holds the whole log with the pseudonyms of the "
-                        "privacy step, not the original names." if masked else
-                        "It holds the whole log, not only the filtered "
-                        "cases, with its case ids and the names of the "
-                        "performers: whoever gets it can read every event.")
-                if policy.protected and not masked:     # never the original
+                who = exports.named(config, proj.log.columns)
+                step = dict(exports.privacy_of(config["filter_spec"]) or ())
+                if policy.protected and not all(    # never the original
+                        step.get(k) for k in ("cases", "resources", "roles")):
                     raise ToolError("This server does not write the log as "
                                     "it is.")
-                if masked and doc.dashboards:
+                data = exports.bundle(proj, doc, protected=policy.protected)
+                name = f"{base}.ucmproj.zip"
+                note = (f"It holds the whole log, not only the filtered "
+                        f"cases: whoever gets it can read every event. Case "
+                        f"ids: {who['case_ids']}; names of performers: "
+                        f"{who['performers']}; of roles: {who['roles']}. "
+                        + ("The privacy step may change other columns too, "
+                           "never the activities." if step else
+                           "Nothing in it is hidden."))
+                if step and doc.dashboards:
                     note += " The dashboards are left out."
             else:
                 from ..project.io import save_settings
@@ -1096,7 +1103,8 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
                     doc, gone = exports.without_people(doc)
                     note += (f"Left out, since they can name someone: the "
                              f"dashboards, and {gone} rates, shifts and "
-                             f"permissions. A filter can still name someone.")
+                             f"permissions. A filter, or the values chosen "
+                             f"for a split, can still name someone.")
                 else:
                     note += ("Rates, shifts, filters and dashboards in it "
                              "can name someone.")
@@ -1135,9 +1143,6 @@ def _open_project(srv: _Server, file: Path, log_file: Optional[Path],
     if wrong:
         raise ToolError("This project has settings that cannot be used: "
                         + " ".join(clip(w, 200) for w in wrong[:5]))
-    if srv.policy.protected:
-        from ..project.privacy import unsigned
-        unsigned(config)
     J.step("reading the log")
     if log_file is not None:
         if log_file.stat().st_size > limit:
@@ -1503,7 +1508,7 @@ def _export(policy: Policy, store: Store, made: Result, files: List[str]
         raise ToolError(
             "Nothing was written. A program must hold the settings that it "
             "computes with, and some rates or shifts here are those of named "
-            "people, which this server keeps to itself. Ask for the other "
+            "people or roles, which this server keeps to itself. Ask for the other "
             "files alone.")
     drawn = [f for f in ("svg", "png") if f in files]
     if drawn:
@@ -1530,17 +1535,17 @@ def _export(policy: Policy, store: Store, made: Result, files: List[str]
     if "bpmn" in files:
         contents["model.bpmn"] = exports.bpmn(made)
     if "python" in files:
-        contents["pipeline.py"] = exports.program(made, notebook=False)
+        contents["pipeline.py"] = exports.program(
+            made, notebook=False, protected=policy.protected)
     if "notebook" in files:
-        contents["pipeline.ipynb"] = exports.program(made, notebook=True)
+        contents["pipeline.ipynb"] = exports.program(
+            made, notebook=True, protected=policy.protected)
     contents["manifest.json"] = exports.manifest(
         made, contents, protected=policy.protected)
     note = ("Give the user the paths; do not read the files back. "
-            "They list no case id, and the performers "
-            + ("have pseudonyms in them. " if policy.protected else
-               "have their real names in them. ")
-            + "They keep activity labels, and the manifest the log's file "
-              "name; these can name someone.")
+            f"They list no case id. {exports.named_in_files(made)} "
+            "They keep activity labels, and the manifest the log's file "
+            "name; these can name someone.")
     if "comparison.svg" in contents or "model.svg" in contents:
         note += (" In the picture, pointing at a step, a path or a role "
                  "shows its figures, and clicking a [+] step opens its map.")
