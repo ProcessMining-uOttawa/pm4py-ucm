@@ -22,6 +22,20 @@ from ucm_app.mining import _SPLIT_MAX_VALUES
 _SPLIT_WINDOW = {"cfg_split_attr": _NONE_OPT}
 
 
+def split_size(values: int) -> str:
+    """How many parts an attribute gives, in words. One value is offered
+    only when some cases do not have it."""
+    return f"{values} values" if values > 1 else "with or without a value"
+
+
+def value_note(note: str, mixed: int) -> None:
+    """Which cases took a later value, or one of several
+    (``PartitionAttribute.value_note``): a warning when some have several,
+    since these could be in another group."""
+    if note:
+        (st.warning if mixed else st.caption)(note)
+
+
 @st.dialog("Split by attribute", width="large")
 def _split_dialog(choices: Dict[str, int], current: str, rows, advised):
     st.caption(
@@ -33,7 +47,8 @@ def _split_dialog(choices: Dict[str, int], current: str, rows, advised):
         "exactly its own cases. Mined as one, such a log gives maps that "
         "follow no real boundary. The Scenarios view keeps the single "
         "model. Categorical case attributes with 2 to "
-        f"{_SPLIT_MAX_VALUES} values are offered.")
+        f"{_SPLIT_MAX_VALUES} values are offered, and those with one value "
+        "that some cases do not have.")
     if rows:
         top = rows[0]
         if top["verdict"] == "split":
@@ -87,7 +102,7 @@ def _split_dialog(choices: Dict[str, int], current: str, rows, advised):
     st.selectbox(
         "Split by", opts, key=_dk,
         format_func=lambda a: (a if a == _NONE_OPT
-                               else f"{a} ({choices[a]} values)"),
+                               else f"{a} ({split_size(choices[a])})"),
         help="(none) mines the whole log as one model. Opens on the "
              "advisor's top candidate while no split is set.")
     _win.buttons("split", _SPLIT_WINDOW, key_prefix="split_dlg")

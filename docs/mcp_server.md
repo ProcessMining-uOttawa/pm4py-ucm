@@ -10,6 +10,20 @@ and twice on 2026-12-25, to help people find improvements (§5), then after a
 third review and a research note by Codex (§17). To try it, see
 [Using what is built](#using-what-is-built).
 
+This document describes what is built, and why. **What is planned, and when it
+is done, is in the issues**: [#380](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/380) (stop long work,
+bound time and memory),
+[#381](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/381) (what the server
+may write), [#382](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/382) (names in
+labels, and numbers),
+[#385](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/385) (small local
+models, then the trial), and on their own
+[#383](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/383) (Python API),
+[#384](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/384) (a page without an
+assistant), [#386](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/386)
+(command line) and
+[#387](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/387) (decision record).
+
 Related documents: [`sessions.md`](sessions.md) (the project document this
 design reuses), [`code_export.md`](code_export.md) (the Python export),
 [`privacy.md`](privacy.md), [`ai_insights.md`](ai_insights.md) (the rule that
@@ -889,8 +903,9 @@ as they were when it started, so a late job never changes a newer result.
 `cancel_job` acts at the next progress step and otherwise discards the
 result, and says that the computer may stay busy until then. Files are
 written under a temporary name and renamed at the end, so **a cancelled job
-never leaves a file**. Stopping at once needs a separate process, to be added
-only if people need it.
+never leaves a file**. Stopping at once needs a separate process. It is not
+built, and is needed before the server is supported
+([#380](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/380)).
 
 **One computation at a time.** Quick calls are still answered meanwhile.
 
@@ -961,6 +976,13 @@ jUCMNav*. They are shortcuts: everything also works by asking in plain words.
 
 ## 11. Privacy and safety
 
+This is what the server does today. Three things are to change before it is
+supported: the user will choose whether it may write at all
+([#381](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/381)), activity labels
+and numbers will be covered
+([#382](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/382)), and time and memory
+will be bounded ([#380](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/380)).
+
 **Local does not mean private.** The log stays on the machine, but whatever a
 tool returns goes to the assistant's model provider. Many assistants can also
 read files on the machine, so **an exported file can reach the provider too**.
@@ -1008,7 +1030,10 @@ relax them.
   data fields, never mixed into instructions.
 - **Limits.** Size of an answer, size of a log once decompressed (1 GB unless
   `--max-log-mb` says otherwise), and number of logs and results kept. They
-  bound the number of objects, not the memory they take. Quotas and queues belong to a hosted version.
+  bound the number of objects, not the memory they take. A bound on
+  memory and on the queue is part of
+  [#380](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/380); quotas for several
+  users belong to a hosted version.
 - **No network and no shell** during analysis. Graphviz is the only program
   started. Installing with `uvx` does use the network.
 
@@ -1198,7 +1223,16 @@ the decomposed export in jUCMNav (2026-12-24). The README, the command and the c
 say so. The compatibility promise of §6 starts with the first release: until
 then, names and answers may change.
 
-**The trial.** Three to five people, analysts and process owners. It was to
+**The trial.** It now comes in steps, tracked in
+[#385](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/385): a first look at a
+small local model on logs that are not sensitive; then the first question of
+the page without an assistant ([#384](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/384))
+and the minimal record of a decision
+([#387](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/387)); then people, who
+do the same tasks with that page and with an assistant. What follows is the
+part about pictures and answers, which still holds.
+
+Three to five people, analysts and process owners. It was to
 come before stage 2, which the maintainer chose to build first
 (2026-12-25). An analyst asks for the comparison in their own words; a
 process owner gets only the picture. We note the time taken, the wrong
@@ -1220,12 +1254,14 @@ the server: the first answer written by hand to question 2 missed the queue.
 Two questions decide later work: do they need cases compared with a **service
 target** (late or not), and is the picture enough, or do they want a **one-page
 briefing** with text around it? The target is built, for `estimate_change`,
-`compare_changes`, `compare_periods` and `find_hotspots`; the briefing is not
-planned until they say so.
+`compare_changes`, `compare_periods` and `find_hotspots`. A minimal briefing,
+the record of one decision, is now planned before the trial
+([#387](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/387)).
 
-**The issue.** #164 lists families and dashboards among its first tools, so
-stage 2 does not complete it. It should become an umbrella with one issue per
-stage, or its checklist should be changed. That is the maintainer's to do.
+**The issue.** [#164](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/164) is the
+umbrella. It gives three steps: a trial from the repository, an experimental
+release and a supported one, with the conditions of each. Families and
+dashboards are among its later ideas.
 
 One thing differs from §5 in stage 1. The
 steps of a comparison are activities, each with the ID of its element in the

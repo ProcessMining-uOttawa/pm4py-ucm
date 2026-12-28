@@ -643,6 +643,7 @@ the inferred result type. The same language is the **Cases (ƒ)** tab of
 | `starts_with("a", "b", …)` | `1` if the case starts with any of the activities (the one at its earliest start; every one on a tie), else `0` |
 | `ends_with("y", "z", …)` | `1` if the case ends with any of the activities (at its latest completion), else `0` |
 | `attr("name")` | a **numeric** case attribute; null if absent or non-numeric. For a categorical one use the equality form `attr("name") == "value"` (or `!=`), which yields `1` / `0` |
+| `has_value("name")` | `1` if the case has a value of the attribute, else `0`; `not has_value("name")` is the cases without one, which no comparison matches |
 
 **Operators**, from lowest to highest precedence: the trailing `where` <
 `or` < `and` < `not` < comparisons (`==` `!=` `>` `>=` `<` `<=`) < `+` `-`

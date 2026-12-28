@@ -6,6 +6,7 @@ the full models whatever is listed here.
 """
 from __future__ import annotations
 
+from inspect import cleandoc
 from typing import Any, Dict, List, Set
 
 from mcp.server import MCPServer
@@ -112,6 +113,8 @@ class LeanServer(MCPServer):
                 schema = _settings_in_brief(schema)
             # The answers name their fields; their schemas were half of the
             # list. The structured content is sent all the same.
+            # Before Python 3.13, a docstring keeps the indentation of the code.
             listed.append(tool.model_copy(update={
+                "description": cleandoc(tool.description or ""),
                 "input_schema": schema, "output_schema": None}))
         return listed

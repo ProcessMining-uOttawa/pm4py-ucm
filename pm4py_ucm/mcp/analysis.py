@@ -234,8 +234,9 @@ def _spread(column: str, values: Any, cases: Any) -> List[Optional[float]]:
 
 def _other_columns(log: Any, known: Any, names: "Performers", masked: bool,
                    clip: Any) -> List[A.OtherColumn]:
-    """The columns that are not attributes to compare cases by. ``masked``:
-    the log is pseudonymised, and no number of it is described."""
+    """The columns that say nothing when a case begins: events hold them, once
+    or several times. ``known``: the attributes that a first event gives.
+    ``masked``: the log is pseudonymised, and no number of it is described."""
     case, act = log["case:concept:name"], log["concept:name"]
     rows = []
     for col in log.columns:
@@ -249,7 +250,7 @@ def _other_columns(log: Any, known: Any, names: "Performers", masked: bool,
             rows.append(A.OtherColumn(
                 column=clip(plain), changes_within_cases=False,
                 events_with_a_value=0, cases_with_a_value=0,
-                distinct_values=0))
+                distinct_values=0, p5=None))
             continue
         text = values.astype(str)
         per_case = text.groupby(case[held]).nunique()
@@ -338,7 +339,8 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
 
     from ..algo.cohorts import value_ref
     from ..algo.complexity import profile_log
-    from ..algo.discovery.families.partition import detect_case_attributes
+    from ..algo.discovery.families.partition import (
+        detect_case_attributes, one_spelling)
     from ..algo.performance import compute_performance_stats
     from ..project.privacy import privacy_of
     from ..util.data_quality import data_quality_report
@@ -353,12 +355,14 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
                     key=lambda kv: (-kv[1]["frequency"], kv[0]))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        specs, raw = detect_case_attributes(log)
+        specs, raw = detect_case_attributes(log, single_values=True)
+        at_first, _ = detect_case_attributes(log, late_values=False)
     names, attributes = Performers(log, config, show), []
     for s in list(specs.values()):
         if s.source_name.startswith("@@") or raw is None:
             continue
-        values = raw[s.source_name].dropna()
+        written = raw[s.source_name].dropna().astype(str)
+        values = one_spelling(raw[s.source_name], s.type).dropna()
         counts = values.astype(str).value_counts()
         attributes.append(A.AttributeRow(
             attribute=clip(s.source_name), kind=str(s.type),
@@ -367,7 +371,9 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
             frequent_values=[] if names.hidden(s.source_name) else [
                 A.ValueRow(value=clip(v), cases=int(n), value_ref=(
                     "" if clip(v) == v else value_ref(
-                        values.index[values.astype(str) == v])))
+                        values.index[values.astype(str) == v])),
+                    also_written=[clip(w) for w in sorted(set(
+                        written[values.astype(str) == v]) - {v})][:5])
                 for v, n in counts.items() if n >= MIN_SHARED][:8]))
     notes = data_quality_report(log, performer=config["resource_attribute"]
                                 or None)
@@ -398,7 +404,7 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
         attributes=attributes[:MAX_ATTRIBUTES],
         other_columns=_other_columns(
             log, {s.source_name.removeprefix("case:")
-                  for s in specs.values()}, names,
+                  for s in at_first.values()}, names,
             bool(privacy_of(config["filter_spec"])), clip)[:MAX_ATTRIBUTES],
         quality_notes=[clip(n.message, 400) for n in notes]
         + _order_notes(log, raw, clip))

@@ -283,11 +283,13 @@ class ActivityRow(BaseModel):
 
 
 class OtherColumn(BaseModel):
-    """A column that no filter or comparison of cases uses."""
+    """A column whose values come with events, not when a case begins. With one
+    value per case it can be among the attributes too."""
 
     column: str
     changes_within_cases: bool = Field(description=(
-        "False for one value per case, of too many kinds to be compared."))
+        "False for one value per case: a text of too many kinds to be "
+        "compared, or a value recorded after the first event."))
     events_with_a_value: int
     cases_with_a_value: int
     distinct_values: int
@@ -308,14 +310,18 @@ class ValueRow(BaseModel):
     value_ref: str = Field("", description=(
         "Given when the value is shortened here: use it to select these "
         "cases."))
+    also_written: List[str] = Field(default_factory=list, description=(
+        "Other spellings of this value, counted with it here and in a split. "
+        "A filter tells them apart: name each one."))
 
     @model_serializer(mode="wrap")
     def _short(self, handler: Any) -> Dict[str, Any]:
-        """Without the reference when there is none: 200 of them, empty,
-        were a third of the description of a log."""
+        """Without the fields that say nothing: 200 references, empty, were
+        a third of the description of a log."""
         out = handler(self)
-        if not self.value_ref:
-            out.pop("value_ref", None)
+        for name in ("value_ref", "also_written"):
+            if not getattr(self, name):
+                out.pop(name, None)
         return out
 
 

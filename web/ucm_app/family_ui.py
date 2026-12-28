@@ -46,6 +46,7 @@ from ucm_app.mining import (
     _wants_traversal,
     _without_cases,
 )
+from ucm_app.split_ui import value_note
 from ucm_app.state import _rv, _sticky, _sticky_save, _sticky_seed
 from ucm_app.ui import (
     _AB_PICK_CSS,
@@ -155,6 +156,7 @@ def _family_preview(
         "total_cases": part.total_cases,
         "covered_cases": part.covered_cases,
         "dropped_cases": part.dropped_cases,
+        "notes": [(a.value_note, a.mixed_cases) for a in part.attributes],
         "axes": {
             a.display_name: [v.label for v in a.values]
             for a in part.attributes
@@ -1100,6 +1102,8 @@ def _cells_tab(inputs: CellsTab) -> None:
         )
         pm3.metric("Case coverage", f"{cov:.1f}%")
         pm4.metric("Dropped cases", preview["dropped_cases"])
+        for note, mixed in preview["notes"]:
+            value_note(note, mixed)
         if prune_spec:
             st.caption(
                 ":material/content_cut: These numbers are the "

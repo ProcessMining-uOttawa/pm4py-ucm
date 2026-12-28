@@ -507,7 +507,20 @@ def _formula_base(table: FactTable) -> Dict[str, Any]:
         out[missing] = np.nan
         return out
 
+    def has_value(name: str):
+        """Per-case 1.0 / 0.0: does the case have a value of the attribute?
+        NaN for an attribute the log does not have."""
+        values, spec = case_attribute_values(table, name)
+        if values is None or spec is None:
+            return np.full(table.n_cases, np.nan)
+        if spec.type == "integer":
+            return np.isfinite(np.asarray(values, dtype=np.float64)
+                               ).astype(np.float64)
+        return (np.asarray(values) < len(spec.values or [])
+                ).astype(np.float64)
+
     return {
+        "has_value": has_value,
         "duration": lambda: per_case_values(table, "duration"),
         "contains": lambda a: per_case_values(table, "actPresence",
                                               {"activity": a}),

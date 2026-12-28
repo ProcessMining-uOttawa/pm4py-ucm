@@ -88,7 +88,7 @@ class Filters(_Strict):
         None, max_length=2000, description=(
             "Keep the cases for which this is true. For example attr("
             "\"Channel\") == \"Web\" and duration() < 30 (days), or contains("
-            "\"Pay\"). Attribute names are those of describe_log, without "
+            "\"Pay\"), or not has_value(\"Channel\"). Attribute names are those of describe_log, without "
             "case:."))
     activity_ranks: Optional[Pair] = Field(
         None, description="Keep the events of the activities ranked so by "
@@ -579,7 +579,7 @@ def problems(config: Mapping[str, Any], log: Any) -> List[str]:
         out.append("cost_model: hours 'calendar' needs a business_calendar.")
     if config["split_attribute"]:
         from ..algo.discovery.families.partition import detect_case_attributes
-        specs, _raw = detect_case_attributes(log)
+        specs, _raw = detect_case_attributes(log, single_values=True)
         have = {s.source_name for s in specs.values()}
         if not {config["split_attribute"],
                 f"case:{config['split_attribute']}"} & have:

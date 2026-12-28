@@ -341,7 +341,9 @@ def _case_attributes(rows: Any, log_df: Any, case_id_col: str,
     from .discovery.families.partition import detect_case_attributes
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=".*case-constant attr.*")
-        specs, raw = detect_case_attributes(log_df, case_id_col=case_id_col)
+        # A value recorded after the wait cannot be a reason for it.
+        specs, raw = detect_case_attributes(log_df, case_id_col=case_id_col,
+                                            late_values=False)
     found: List[Tuple[str, Dict[str, Any]]] = []
     for spec in (specs or {}).values():
         col = spec.source_name

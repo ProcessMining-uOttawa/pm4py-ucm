@@ -1043,6 +1043,7 @@ export function heat(u, dark, palette) {
 
 export const FORMULA_FUNCTIONS = {
   duration: 0, contains: 1, count: 1, time_between: 2, timestamp: 1, attr: 1,
+  has_value: 1,
   // -1 = one or more arguments (any of these activities).
   starts_with: -1, ends_with: -1,
 };
@@ -1270,7 +1271,7 @@ function formulaReferencesTime(node) {
 export function formulaResultType(ast) {
   const top = ast.t === "where" ? ast.e : ast;
   if (top.t === "cmp" || top.t === "logic" || top.t === "not") return "percent";
-  if (top.t === "call" && ["contains", "starts_with", "ends_with"].includes(top.fn)) return "percent";
+  if (top.t === "call" && ["contains", "starts_with", "ends_with", "has_value"].includes(top.fn)) return "percent";
   if (formulaReferencesTime(ast)) return "time";
   return "count";
 }
@@ -1309,7 +1310,8 @@ export function formulaUnknownNames(ast, activities, attributes) {
   }
   for (const [a, b] of formulaPairs(ast, [])) { usedActs.add(a); usedActs.add(b); }
   const missing = [...usedActs].filter((a) => !acts.has(a)).sort();
-  const usedAttrs = new Set(formulaStringArgs(ast, "attr", []));
+  const usedAttrs = new Set([...formulaStringArgs(ast, "attr", []),
+    ...formulaStringArgs(ast, "has_value", [])]);
   for (const a of [...usedAttrs].sort()) if (!attrs.has(a)) missing.push(`attr:${a}`);
   return missing;
 }
@@ -1493,6 +1495,19 @@ function formulaBase(t) {
     }
     return out;
   };
+  // Does the case have a value? NaN for an attribute the log lacks.
+  // Mirror of engine._formula_base.has_value.
+  const hasValue = (name) => {
+    const attr = attributeOf(t, name);
+    const out = new Float64Array(t.nCases).fill(NaN);
+    const buf = attr && t.buffers[attr.buffer];
+    if (!buf) return out;
+    const n = (attr.values || []).length;
+    for (let i = 0; i < t.nCases; i++) {
+      out[i] = (attr.type === "integer" ? Number.isFinite(buf[i]) : buf[i] < n) ? 1 : 0;
+    }
+    return out;
+  };
   const timestampOf = (act) => {
     const code = t.activities.indexOf(act);
     const out = new Float64Array(t.nCases).fill(NaN);
@@ -1541,6 +1556,7 @@ function formulaBase(t) {
     timestamp: timestampOf,
     attr: attrOf,
     attr_eq: attrEq,
+    has_value: hasValue,
   };
 }
 

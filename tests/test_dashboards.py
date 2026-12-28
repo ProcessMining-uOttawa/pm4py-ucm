@@ -1874,6 +1874,12 @@ _PARITY_SPECS = [
      "params": {"formula": 'attr("country") == "AUS" or attr("country") == "NZL"'}},
     {"id": "cust-cat-where", "metric": "custom", "viz": "kpi", "agg": "avg",
      "params": {"formula": 'duration() where attr("country") == "AUS"'}},
+    {"id": "cust-has-value", "metric": "custom", "viz": "kpi",
+     "params": {"formula": 'has_value("country")'}},
+    {"id": "cust-has-no-value", "metric": "custom", "viz": "kpi",
+     "params": {"formula": 'duration() where not has_value("country")'}},
+    {"id": "cust-has-value-unknown", "metric": "custom", "viz": "kpi",
+     "params": {"formula": 'not has_value("nowhere")'}},
     # A summed time — the aggregation a pie needs, now offered for times
     # as well as counts.
     {"id": "kpi-duration-sum", "metric": "duration", "viz": "kpi",

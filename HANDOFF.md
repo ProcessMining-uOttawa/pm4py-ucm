@@ -63,9 +63,6 @@ trial with users is still to do. What to know:
   activity labels.
 - **Parity tests skip silently** without `PM4PY_UCM_PARITY_TESTS=1` and an
   importable `mcp`.
-- Not done, from the reviews: stopping long work at once, bounds on memory,
-  levels of permission, and a documented Python API for the analyses of
-  stages 2 and 3.
 - `web/sessions/*` and the readers and filters of the app are now shims over
   `pm4py_ucm/project/`. **Fix the library's module, not the shim.**
 - `project/compute.py` is the server's; the app has its own cached functions.
@@ -88,12 +85,25 @@ trial with users is still to do. What to know:
   #363). Fitness and counts can rise on large models since then.
 - **Run the demo notebooks one after another.** Two of them empty
   `demo/output` when they start, which breaks another that is running.
-- **Open issues: feature ideas only** (#158, #159, #163, #164, #166).
-- **Known, not fixed: a value missing on a case's first event.** The split
-  reads the first event only and puts the case in *Unknown*; the split
-  advisor reads the first value that is set and counts it under that value.
-  The same first event feeds the mined conditions of forks. Which rule is
-  right is the maintainer's call.
+- **Open issues.** #164 is the umbrella of the MCP server. Before it leaves
+  *experimental*: #380 (stop long work, bound time and memory), #381 (what the
+  server may write), #382 (activity labels and numbers), #385 (small local
+  models, then the trial). On their own: #383 (Python API), #384 (an Improve page), #386 (command line,
+  a trial), #387 (decision record). The conditions are in the issues, and
+  `docs/mcp_server.md` says what is built. #381 proposes that the server write
+  nothing by default and hide performers in exports: the maintainer's to confirm. Older ideas: #158, #159, #163, #166.
+- **Which value a case has** (the maintainer's decision, 2026-12-27).
+  Grouping uses the first value that is set (`detect_case_attributes`).
+  Mined conditions and `explain_waiting` use the first event only
+  (`late_values=False`), so that nothing is explained by what was recorded
+  after it. A measurement taken once per case is now an attribute too, and
+  `describe_log` lists it in both places. `tests/test_late_case_values.py`.
+  Spellings are merged by one rule: `same_value_keys` to tell whether a case
+  has several values, `one_spelling` to name a value. Use them, not
+  `groupby().first()` or `nunique()`, wherever a group is said to be that of a
+  split; `tests/test_same_groups.py` compares the case IDs. Dashboards and
+  filters keep the log's spelling on purpose: saved filters name it.
+  `has_value` is in the formula engine twice, Python and JavaScript.
 - **A browser test that gives a file to the Open window** goes through
   `_open_file` (`tests/browser/test_journeys_playwright.py`). In WebKit a
   file given while the window is being drawn was listed but not read; the

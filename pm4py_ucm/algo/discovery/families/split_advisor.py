@@ -56,7 +56,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from .partition import detect_case_attributes
+from .partition import detect_case_attributes, one_spelling
 
 #: An attribute whose values keep at least this share of the activities
 #: to themselves separates the log into different processes.
@@ -195,8 +195,11 @@ def suggest_splits(
             continue
         if col not in log_df.columns:
             continue
-        # The case's value: the first set one (case-constant by detection).
-        values = keyed.groupby(case_id_col, sort=False)[col].first()
+        # The case's value, as the split gives it: the first one that is
+        # set, and one spelling for each.
+        values = one_spelling(per_case[col], spec.type)
+        values.index = values.index.astype(str)
+        values = values[~values.index.duplicated()]
         present = values.dropna()
         n_values = int(present.nunique())
         if n_values < 2 or n_values > max_values:

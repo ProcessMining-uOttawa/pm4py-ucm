@@ -138,12 +138,14 @@ class Group(BaseModel):
         "With performs: 2 for the cases that repeat it."))
     does_not_perform: Optional[str] = None
     attribute: Optional[str] = Field(None, description=(
-        "Cases with one value of this attribute; give value or value_ref "
-        "too."))
+        "Cases with one value of this attribute; give value, value_ref or "
+        "without_value too."))
     value: Optional[str] = None
     value_ref: Optional[str] = Field(None, description=(
         "Instead of value: the reference that compare_cohorts or describe_log "
         "gives beside it. It selects the very cases counted there."))
+    without_value: bool = Field(False, description=(
+        "With attribute: the cases that have no value of it."))
     started_from: Optional[str] = Field(None, description=(
         "Cases whose first event is at this date or later. A date without a "
         "time zone is in UTC."))
@@ -390,9 +392,11 @@ def _group(group: Group, log: Any, model: Optional[ModelData],
     if len(given) != 1:
         raise ToolError("A group needs exactly one of scenario, performs, "
                         "does_not_perform, attribute and a period.")
-    if group.attribute is None and (group.value, group.value_ref) != (
-            None, None):
-        raise ToolError("value and value_ref go with attribute.")
+    if group.attribute is None and (
+            group.value, group.value_ref, group.without_value) != (
+            None, None, False):
+        raise ToolError("value, value_ref and without_value go with "
+                        "attribute.")
     ids = log["case:concept:name"].astype(str)
     if group.scenario is not None:
         if model is None or model.clustering is None:
@@ -414,10 +418,14 @@ def _group(group: Group, log: Any, model: Optional[ModelData],
             said.append(f"before {group.started_before}")
         return sorted(map(str, start.index)), "started " + ", ".join(said)
     if group.attribute is not None:
-        if (group.value is None) == (group.value_ref is None):
-            raise ToolError("With attribute, give value or value_ref.")
+        if sum((group.value is not None, group.value_ref is not None,
+                group.without_value)) != 1:
+            raise ToolError("With attribute, give value or value_ref, or "
+                            "without_value.")
         if names.hidden(group.attribute):
             raise ToolError(HIDDEN)
+        if group.without_value:
+            return _without_value(log, group.attribute)
         return _with_value(log, group.attribute, group.value, group.value_ref)
     activity = group.performs or group.does_not_perform or ""
     _known_activity(log, activity)
@@ -449,6 +457,19 @@ def _of_group(group: Optional[Group], log: Any, model: Optional[ModelData],
         raise ToolError("This group has no case.")
     return (log[log["case:concept:name"].astype(str).isin(set(ids))],
             clip(label))
+
+
+def _without_value(log: Any, attribute: str) -> Tuple[List[str], str]:
+    from pm4py_ucm.algo.cohorts import case_values, cases_without_value
+    try:
+        ids = cases_without_value(case_values(log, attribute, grouped=False))
+    except (KeyError, ValueError):
+        raise ToolError(_no_attribute(attribute)) from None
+    if not ids:
+        raise ToolError(f"Every case has a value of {clip(attribute)}.")
+    return sorted(ids), f"no value of {attribute}"
+
+
 def _with_value(log: Any, attribute: str, value: Optional[str],
                 ref: Optional[str]) -> Tuple[List[str], str]:
     """The cases with a value of an attribute, given as an answer shows it (an
@@ -467,6 +488,10 @@ def _with_value(log: Any, attribute: str, value: Optional[str],
              for v, ids in by_value.items()
              if (value_ref(ids) == ref if ref is not None
                  else value in (v, clip(v)))}
+    if not found and value is not None:     # another spelling of a value
+        found = {frozenset(ids): v for by_value in groups
+                 for v, ids in by_value.items()
+                 if v.casefold() == value.casefold()}
     if len(found) == 1:
         [(ids, v)] = found.items()
         return sorted(ids), f"{attribute} = {v}"
@@ -912,8 +937,8 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
     def get_settings(
         ctx: Context,
         project: ProjectArg,
-        formats: Annotated[Optional[List[Literal[
-            tuple(S.STRUCTURED)]]], Field(description=(  # type: ignore
+        formats: Annotated[Optional[List[Literal[  # type: ignore[valid-type]
+            tuple(S.STRUCTURED)]]], Field(description=(
                 "Also give the form of these settings, to change them."
             ))] = None,
     ) -> A.ProjectAnswer:
@@ -1120,12 +1145,15 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
             got["activities_left_out"] = [
                 clip(a) for a in got["activities_left_out"][:50]]
             split = config["split_attribute"]
+            which = " ".join(a.value_note for a in (
+                model.split.family.attributes if model.split else ()))
             return A.ModelAnswer(
                 result=made.id, project=proj.id, revision=made.revision,
                 noise_threshold=config["noise_threshold"], **got,
                 note=f"The model has one part per value of {clip(split)}. "
                      f"Each case is judged, and measured, on the part of "
-                     f"its value." if split else "")
+                     f"its value. {clip(which, 400)}".rstrip()
+                if split else "")
         return srv.run(ctx, "discover_model", [proj.id, proj.revision], work)
 
     @app.tool(annotations=_READ_ONLY)

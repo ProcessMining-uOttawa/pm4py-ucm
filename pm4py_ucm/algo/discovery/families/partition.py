@@ -37,8 +37,10 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from ..scenarios.decision_mining import (
     DEFAULT_NUMERIC_COERCION_THRESHOLD,
     AttributeSpec,
+    _boolean_value,
     _sanitise_jucmnav_name,
     extract_case_features,
+    same_value_keys,
 )
 
 
@@ -46,8 +48,9 @@ from ..scenarios.decision_mining import (
 OTHER_LABEL = "Other"
 UNKNOWN_LABEL = "Unknown"
 
-#: Sentinel marking a case whose attribute value was excluded by an
-#: ``include_values`` filter — dropped from the partition (and counted
+#: Sentinel marking a case whose attribute value was excluded, by an
+#: ``include_values`` filter or as a rare value without an ``Other``
+#: bucket — dropped from the partition (and counted
 #: in ``dropped_cases``), distinct from a *missing* value (``None``),
 #: which the Unknown bucket may still absorb.
 _EXCLUDED = object()
@@ -107,6 +110,33 @@ class PartitionAttribute:
     spec: AttributeSpec
     values: List[PartitionValue] = field(default_factory=list)
     binned: bool = False
+    #: Cases of the log whose first event has no value, and a later one has.
+    late_cases: int = 0
+    #: Cases of the log with more than one value: the first one counts.
+    #: Two spellings of a value are one.
+    mixed_cases: int = 0
+    #: Cases of the log, those left out of the partition included: what
+    #: ``late_cases`` and ``mixed_cases`` are a part of.
+    total_cases: int = 0
+
+    @property
+    def value_note(self) -> str:
+        """What to know about which value a case was given; ``""`` when every
+        case has one value, from its first event on. The counts are those of
+        the log, before any case is left out."""
+        said = []
+        if self.late_cases:
+            n = self.late_cases
+            said.append(f"{n:,} {'has' if n == 1 else 'have'} no value on the "
+                        f"first event and {'takes' if n == 1 else 'take'} the "
+                        "first one recorded after it")
+        if self.mixed_cases:
+            n = self.mixed_cases
+            said.append(f"{n:,} {'has' if n == 1 else 'have'} different values "
+                        f"and {'takes' if n == 1 else 'take'} the first one")
+        return (f"{self.display_name}: of the {self.total_cases:,} cases of "
+                f"the log, before any is left out, {'; '.join(said)}."
+                if said else "")
 
     @property
     def source_name(self) -> str:
@@ -200,6 +230,9 @@ def detect_case_attributes(
     case_id_col: str = "case:concept:name",
     max_enum_cardinality: int = DEFAULT_MAX_ENUM_CARDINALITY,
     numeric_coercion_threshold: float = DEFAULT_NUMERIC_COERCION_THRESHOLD,
+    late_values: bool = True,
+    single_values: bool = False,
+    ignore_value_case: bool = True,
 ):
     """Detect the case-constant attributes of ``log_df`` usable as
     partition axes.
@@ -207,6 +240,23 @@ def detect_case_attributes(
     Thin wrapper over
     :func:`~pm4py_ucm.algo.discovery.scenarios.decision_mining.extract_case_features`
     keeping only what partitioning needs.
+
+    A case's value is the first one that is set, on whichever of its events:
+    a site recorded from the second event on is still the case's site. With
+    ``late_values=False`` it is the value of the first event only, for a use
+    where the value has to be known from the start.
+
+    ``single_values`` also gives the attributes with one value that some
+    cases do not have: a partition can compare the cases with it and those
+    without.
+
+    An attribute has to keep one value in at least 99% of the cases. Values
+    that a partition would put together (``A`` and ``a`` with
+    ``ignore_value_case``, ``TRUE`` and ``1``) are one; with
+    ``late_values=False`` they are compared as they are written.
+
+    The *first* event is the first row of the case: the rows have to be in
+    the order of the events, as PM4Py's readers and the app give them.
 
     Returns
     -------
@@ -222,6 +272,9 @@ def detect_case_attributes(
         case_id_col=case_id_col,
         max_enum_cardinality=max_enum_cardinality,
         numeric_coercion_threshold=numeric_coercion_threshold,
+        late_values=late_values,
+        single_values=single_values,
+        ignore_value_case=ignore_value_case if late_values else None,
     )
     return specs or {}, per_case_raw
 
@@ -329,8 +382,8 @@ def _assign_enumeration(
     ignore_case: bool = True,
 ):
     """Return ``(values_axis, {case_id: PartitionValue or None})`` for an
-    enumeration attribute. ``None`` marks a dropped case (trimmed value
-    with ``other_bucket=False``).
+    enumeration attribute. ``None`` marks a case without a value, and
+    ``_EXCLUDED`` one whose value is trimmed (``other_bucket=False``).
 
     With ``ignore_case`` (the default), raw values that differ only in
     letter case (``"F"`` / ``"f"``) are **one** partition value: the
@@ -374,7 +427,7 @@ def _assign_enumeration(
         kept = sorted(by_freq[: max_values - 1])
         merged = sorted(set(raw_sorted) - set(kept))
 
-    value_for_raw: Dict[str, Optional[PartitionValue]] = {}
+    value_for_raw: Dict[str, Any] = {}
     axis: List[PartitionValue] = []
     for value in kept:
         pv = PartitionValue(
@@ -396,7 +449,8 @@ def _assign_enumeration(
         if other is not None:
             axis.append(other)
         for form in merged_forms:
-            value_for_raw[form] = other
+            # Left out, and not *Unknown*: these cases do have a value.
+            value_for_raw[form] = _EXCLUDED if other is None else other
 
     import pandas as pd
 
@@ -408,6 +462,38 @@ def _assign_enumeration(
     return axis, assignment
 
 
+def _late_and_mixed(log_df, column: str, case_id_col: str,
+                    ignore_case: bool, numeric_threshold: float,
+                    ) -> Tuple[int, int]:
+    """How many cases have their first value after their first event, and
+    how many have more than one, as the detection of attributes counts."""
+    values = same_value_keys(log_df[column], ignore_case, numeric_threshold)
+    # Events without a case ID are one case here, as in the partition.
+    kinds = values.groupby(
+        log_df[case_id_col], sort=False, dropna=False).nunique()
+    first = log_df.drop_duplicates(subset=case_id_col, keep="first")
+    at_first = int(first[column].notna().sum())
+    return int((kinds > 0).sum()) - at_first, int((kinds > 1).sum())
+
+
+def one_spelling(series, attr_type: str):
+    """``series`` with one spelling for each value: the most frequent one, a
+    tie going to the one that sorts first. The groups are those of
+    :func:`partition_log`, which calls the two values of a boolean ``true``
+    and ``false``; numbers are left as they are."""
+    if attr_type == "integer":
+        return series
+    known = series.dropna()
+    counts = known.map(str).value_counts()
+    best: Dict[Any, Any] = {}
+    of: Dict[Any, Any] = {}
+    for v in sorted(known.unique(), key=lambda v: (-counts[str(v)], str(v))):
+        flag = _boolean_value(v) if attr_type == "boolean" else None
+        of[v] = best.setdefault(
+            str(v).casefold() if flag is None else flag, v)
+    return series.map(lambda v: of[v], na_action="ignore")
+
+
 def _assign_boolean(series, spec: AttributeSpec):
     """``(values_axis, {case_id: PartitionValue or None})`` for booleans."""
     true_pv = PartitionValue(label="true", token="true", kind="value",
@@ -416,11 +502,7 @@ def _assign_boolean(series, spec: AttributeSpec):
                               raw_values=("false",))
 
     def classify(v):
-        if v is True or v == 1 or str(v).casefold() == "true":
-            return true_pv
-        if v is False or v == 0 or str(v).casefold() == "false":
-            return false_pv
-        return None
+        return {True: true_pv, False: false_pv}.get(_boolean_value(v))
 
     assignment = {cid: classify(v) for cid, v in series.dropna().items()}
     axis = [pv for pv in (true_pv, false_pv)
@@ -532,7 +614,8 @@ def partition_log(
     Parameters
     ----------
     log_df
-        Event log as a pandas DataFrame (one row per event).
+        Event log as a pandas DataFrame (one row per event, in the order
+        of the events within each case).
     attributes
         One or two attribute names — source column names
         (``"case:cancer_type"``) or their sanitised jUCMNav forms.
@@ -596,6 +679,8 @@ def partition_log(
         log_df, case_id_col=case_id_col,
         max_enum_cardinality=max_enum_cardinality,
         numeric_coercion_threshold=numeric_coercion_threshold,
+        single_values=True,
+        ignore_value_case=ignore_value_case,
     )
     if not specs:
         raise ValueError(
@@ -663,9 +748,13 @@ def partition_log(
                     assignment[cid] = _EXCLUDED
             axis = kept_axis
 
-        part_attrs.append(
-            PartitionAttribute(spec=spec, values=list(axis), binned=binned)
-        )
+        late, mixed = _late_and_mixed(
+            log_df, spec.source_name, case_id_col, ignore_value_case,
+            numeric_coercion_threshold)
+        part_attrs.append(PartitionAttribute(
+            spec=spec, values=list(axis), binned=binned,
+            late_cases=late, mixed_cases=mixed,
+            total_cases=len(per_case_raw.index)))
         assignments.append(assignment)
 
     # ------------------------------------------------------------------
