@@ -36,6 +36,20 @@ def test_the_list_of_tools_stays_short(workdir):  # noqa: F811
     assert size < 42_000, size
 
 
+def test_descriptions_are_sent_without_the_indentation_of_the_code():
+    """Python 3.13 removes it from docstrings; earlier versions do not."""
+    import asyncio
+
+    from pm4py_ucm.mcp.lean import LeanServer
+    server = LeanServer("t")
+
+    def tool() -> str:
+        return ""
+    tool.__doc__ = "One.\n\n        Two.\n        "
+    server.tool()(tool)
+    assert asyncio.run(server.list_tools())[0].description == "One.\n\nTwo."
+
+
 def test_the_schemas_listed_are_whole(workdir):  # noqa: F811
     from pm4py_ucm.mcp.lean import _used
     for tool in _listed(workdir)[1]:
