@@ -283,11 +283,13 @@ class ActivityRow(BaseModel):
 
 
 class OtherColumn(BaseModel):
-    """A column that no filter or comparison of cases uses."""
+    """A column whose values come with events, not when a case begins. With one
+    value per case it can be among the attributes too."""
 
     column: str
     changes_within_cases: bool = Field(description=(
-        "False for one value per case, of too many kinds to be compared."))
+        "False for one value per case: a text of too many kinds to be "
+        "compared, or a value recorded after the first event."))
     events_with_a_value: int
     cases_with_a_value: int
     distinct_values: int

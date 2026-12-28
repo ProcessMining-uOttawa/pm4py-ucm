@@ -107,6 +107,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A value called "Unknown" or "Other" in the log** shared its condition with
   the group of the missing or the rare values. Where the log has such a value,
   the group is now "Unknown (missing)" or "Other (rare values)".
+- **A case whose first event has no value for an attribute** was put in
+  *Unknown* by the split and by model families, even when its later events had
+  the value, while the split's suggestions counted it under that value. Cases
+  are now grouped by the first value that is set, also in dashboards, the
+  attribute filter and comparisons of groups, so **groups can change for such
+  logs**, and an attribute recorded only later in the case can now be chosen.
+  Mined branch conditions still use the first event only.
 - **A name from the log could be a link in a picture**: a role, a map or an
   activity named as Graphviz markup, between `<` and `>`, was drawn as markup,
   with its links. Every name is now drawn as text, backslashes included.

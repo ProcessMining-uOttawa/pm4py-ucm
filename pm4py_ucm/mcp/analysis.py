@@ -234,8 +234,9 @@ def _spread(column: str, values: Any, cases: Any) -> List[Optional[float]]:
 
 def _other_columns(log: Any, known: Any, names: "Performers", masked: bool,
                    clip: Any) -> List[A.OtherColumn]:
-    """The columns that are not attributes to compare cases by. ``masked``:
-    the log is pseudonymised, and no number of it is described."""
+    """The columns that say nothing when a case begins: events hold them, once
+    or several times. ``known``: the attributes that a first event gives.
+    ``masked``: the log is pseudonymised, and no number of it is described."""
     case, act = log["case:concept:name"], log["concept:name"]
     rows = []
     for col in log.columns:
@@ -249,7 +250,7 @@ def _other_columns(log: Any, known: Any, names: "Performers", masked: bool,
             rows.append(A.OtherColumn(
                 column=clip(plain), changes_within_cases=False,
                 events_with_a_value=0, cases_with_a_value=0,
-                distinct_values=0))
+                distinct_values=0, p5=None))
             continue
         text = values.astype(str)
         per_case = text.groupby(case[held]).nunique()
@@ -354,6 +355,7 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         specs, raw = detect_case_attributes(log)
+        at_first, _ = detect_case_attributes(log, late_values=False)
     names, attributes = Performers(log, config, show), []
     for s in list(specs.values()):
         if s.source_name.startswith("@@") or raw is None:
@@ -398,7 +400,7 @@ def describe(project: Project, config: Mapping[str, Any], show: bool,
         attributes=attributes[:MAX_ATTRIBUTES],
         other_columns=_other_columns(
             log, {s.source_name.removeprefix("case:")
-                  for s in specs.values()}, names,
+                  for s in at_first.values()}, names,
             bool(privacy_of(config["filter_spec"])), clip)[:MAX_ATTRIBUTES],
         quality_notes=[clip(n.message, 400) for n in notes]
         + _order_notes(log, raw, clip))

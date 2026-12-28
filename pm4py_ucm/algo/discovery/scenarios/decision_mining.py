@@ -345,12 +345,30 @@ def _numeric_view(series, min_convertible_fraction: float):
     return pd.to_numeric(series, errors="coerce")
 
 
+def _with_late_values(log_df, per_case, case_id_col: str):
+    """``per_case`` with each missing value replaced by the first one that is
+    set on a later event of the case. A column with nothing to fill is left
+    as it is, dtype included."""
+    filled = per_case.copy()
+    for col in per_case.columns:
+        if not per_case[col].isna().any():
+            continue
+        known = log_df[[case_id_col, col]].dropna(subset=[col])
+        first = known.drop_duplicates(
+            subset=case_id_col, keep="first",
+        ).set_index(case_id_col)[col]
+        if len(first) > per_case[col].notna().sum():
+            filled[col] = first.reindex(per_case.index)
+    return filled
+
+
 def extract_case_features(
     log_df,
     case_id_col: str = "case:concept:name",
     constancy_threshold: float = 0.99,
     max_enum_cardinality: int = 20,
     numeric_coercion_threshold: float = DEFAULT_NUMERIC_COERCION_THRESHOLD,
+    late_values: bool = False,
 ) -> Tuple[Any, Dict[str, AttributeSpec], List[str], Any]:
     """Pull every case-constant attribute out of ``log_df``,
     classify each into a jUCMNav-compatible type, and return a
@@ -366,6 +384,12 @@ def extract_case_features(
         ``1.0`` to disable coercion entirely and restore dtype-only
         numeric typing. Columns named in :data:`IDENTIFIER_COLUMNS` are
         never coerced whatever this is set to.
+    late_values
+        ``False`` (default): a case has the value of its first event, and
+        none if that event has none. A mined condition needs this: a value
+        recorded later may not have been known when the choice was made.
+        ``True``: a case has its first value that is set, on whichever
+        event. This is for grouping cases (splits, families).
 
     Returns
     -------
@@ -434,6 +458,8 @@ def extract_case_features(
     per_case = log_df.drop_duplicates(
         subset=case_id_col, keep="first",
     ).set_index(case_id_col)[candidate_cols]
+    if late_values:
+        per_case = _with_late_values(log_df, per_case, case_id_col)
 
     # Classify each column.
     attribute_specs: Dict[str, AttributeSpec] = {}

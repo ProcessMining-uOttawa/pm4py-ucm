@@ -200,6 +200,7 @@ def detect_case_attributes(
     case_id_col: str = "case:concept:name",
     max_enum_cardinality: int = DEFAULT_MAX_ENUM_CARDINALITY,
     numeric_coercion_threshold: float = DEFAULT_NUMERIC_COERCION_THRESHOLD,
+    late_values: bool = True,
 ):
     """Detect the case-constant attributes of ``log_df`` usable as
     partition axes.
@@ -207,6 +208,11 @@ def detect_case_attributes(
     Thin wrapper over
     :func:`~pm4py_ucm.algo.discovery.scenarios.decision_mining.extract_case_features`
     keeping only what partitioning needs.
+
+    A case's value is the first one that is set, on whichever of its events:
+    a site recorded from the second event on is still the case's site. With
+    ``late_values=False`` it is the value of the first event only, for a use
+    where the value has to be known from the start.
 
     Returns
     -------
@@ -222,6 +228,7 @@ def detect_case_attributes(
         case_id_col=case_id_col,
         max_enum_cardinality=max_enum_cardinality,
         numeric_coercion_threshold=numeric_coercion_threshold,
+        late_values=late_values,
     )
     return specs or {}, per_case_raw
 

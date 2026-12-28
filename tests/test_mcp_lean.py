@@ -210,6 +210,8 @@ def test_the_description_covers_what_filters_cannot_use(tmp_path):
     crp = other["CRP"]
     assert crp["events_with_a_value"] == crp["cases_with_a_value"] == 12
     assert crp["recorded_with"] == ["CRP (12)"]
+    # Measured once per case, it can also serve to compare the cases.
+    assert "CRP" in {a["attribute"] for a in said["attributes"]}
     assert crp["median"] is None                # of too few cases
     assert other["Note"]["distinct_values"] == 12
     assert "free text" not in json.dumps(said)
