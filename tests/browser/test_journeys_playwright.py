@@ -1371,6 +1371,88 @@ def test_a_widget_saved_four_wide_fits_a_two_column_grid(page, tmp_path):
         assert g["table"] >= sum(g["cols"]) - 2, (width, g)
 
 
+#: Keeps the dashboards bridge waiting (so its write too) until
+#: ``__start``, then holds what it and the recent-projects bridge answer;
+#: ``__release`` gives the page both in one tick, the recent projects' first.
+_HOLD_ANSWERS = """
+if (window === window.top) {
+  const held = {}; let ready = null, started = false, holding = true;
+  const pass = (m) => window.dispatchEvent(new MessageEvent('message', m));
+  window.addEventListener('message', (e) => {
+    if (!holding || !e.isTrusted || !e.data) return;
+    const from = [...document.querySelectorAll('iframe')]
+      .find((f) => f.contentWindow === e.source);
+    const name = from && (from.src.match(/ucm_(recent|dashboards)_bridge/)
+                          || [])[1];
+    if (!name) return;
+    const kept = { data: e.data, origin: e.origin, source: e.source };
+    if (e.data.type === 'streamlit:setComponentValue') held[name] = kept;
+    else if (e.data.type === 'streamlit:componentReady' && !started &&
+             name === 'dashboards') ready = kept;
+    else return;
+    e.stopImmediatePropagation();
+  }, true);
+  window.__waiting = () => ready !== null;
+  window.__start = () => { started = true; pass(ready); };
+  window.__held = () => Object.keys(held).sort().join();
+  window.__release = () => {
+    holding = false;
+    pass(held.recent);
+    pass(held.dashboards);
+  };
+}
+"""
+
+
+def test_a_project_s_board_shows_when_two_bridges_answer_at_once(
+        page, tmp_path):
+    """Streamlit's page sends the answers of one tick as ONE request, for
+    the fragment of the first. The dashboards bridge's "written" that came
+    second reached the app without its fragment running, so the app never
+    drew again a board drawn before the write: the project opened on the
+    default Overview, for good (WebKit, CI, 2026-12-29). Here the
+    bridge writes once the Overview is on screen, and the two answers
+    arrive together."""
+    page.add_init_script(_HOLD_ANSWERS)
+    page.reload()
+    page.wait_for_load_state("networkidle")
+    from sessions import LogRef, ProjectDoc
+    from sessions.dashboards import wrap_registry
+    from sessions.io import save_bundle
+    doc = ProjectDoc(LogRef("upload", "claims.csv", "csv", "",
+                            ["key", "step", "end", "", "worker", False,
+                             "start"]), {"active_view": "Dashboards"})
+    doc.dashboards = wrap_registry({"active": "d", "dashboards": [
+        {"id": "d", "name": "Saved board", "filters": [], "specs": [
+            {"id": "w", "viz": "kpi", "metric": "duration",
+             "agg": "avg"}]}]})
+    path = tmp_path / "board.ucmproj.zip"
+    path.write_bytes(save_bundle(doc, "claims.csv", _NAMES_LOG))
+    _open_project(page, path)
+    page.wait_for_function("() => window.__waiting()", timeout=120000)
+
+    def board():
+        try:
+            return _dashboard_frame(page).evaluate(
+                "() => { const s = document.querySelector('select');"
+                " return s && s.selectedOptions[0].textContent.trim(); }")
+        except Exception:   # noqa: BLE001 - a rerun detached the frame
+            return None
+
+    _dashboard_frame(page)
+    _idle(page, timeout=120000)
+    before = board()
+    assert before == "Overview"
+    page.evaluate("() => window.__start()")
+    page.wait_for_function("() => window.__held() === 'dashboards,recent'",
+                           timeout=30000)
+    page.evaluate("() => window.__release()")
+    deadline = time.monotonic() + 30
+    while board() != "Saved board":
+        assert time.monotonic() < deadline, (before, board())
+        page.wait_for_timeout(300)
+
+
 def test_a_raw_log_after_a_protected_project_is_not_called_protected(
         page, tmp_path):
     """Codex's review of #357: opening a raw log from the Dashboards view of

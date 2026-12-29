@@ -121,6 +121,10 @@ def _run_tutorial_bridge() -> None:
         **_tut_bridge_rev(save, ss.get("_tut_clear", "")))
     if not ss.get(_BRIDGES_INLINE) and ss.get("_opening"):
         st.rerun()      # a click came in with the bridge's answer: see above
+    if not ss.get(_BRIDGES_INLINE):
+        # Imported here: projects_ui imports this module.
+        from ucm_app.projects_ui import _take_waiting_dashboards_answer
+        _take_waiting_dashboards_answer()
     if _tut_other_tab_reset(value):
         if not ss.get(_BRIDGES_INLINE):
             st.rerun()                  # the button and the strip follow
