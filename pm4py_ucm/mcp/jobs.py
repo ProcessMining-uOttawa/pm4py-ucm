@@ -93,6 +93,8 @@ class Job:
         self.id = f"j-{uuid.uuid4().hex[:8]}"
         self.tool, self.key, self.call = tool, key, call
         self.answer: Any = None
+        #: About what the answer takes (``_size``).
+        self.size = 0
         self.error: Optional[Exception] = None
         #: What the caller has to know besides the answer.
         self.note = ""
@@ -254,7 +256,7 @@ class Jobs:
         ended = [j for j in self._jobs.values() if j.finished]
         size = 0
         for n, job in enumerate(reversed(ended), 1):
-            size += _size(job.answer)
+            size += job.size
             if n > MAX_JOBS or size > MAX_ANSWER_BYTES:
                 del self._jobs[job.id]
 
@@ -384,6 +386,19 @@ class Jobs:
         spent: Dict[str, float] = {}
         asked: Optional[float] = None
         looked = 0.0
+
+        def in_time(at: float) -> bool:
+            """Whether the step had time left; if not, the job is stopped,
+            unless it was before, or may already record."""
+            most = self.limits.seconds.get(kind, 0)
+            if not most or spent.get(kind, 0.0) + at - since <= most \
+                    or asked is not None or job.stopping:
+                return True
+            why = (f"{job.message} took longer than the {most:g} seconds "
+                   f"that this server gives to it")
+            if not job.stop(TIMED_OUT, why):
+                job.why = why
+            return False
         while True:
             most = self.limits.seconds.get(kind, 0)
             left = most - spent.get(kind, 0.0) - (time.monotonic() - since)
@@ -392,15 +407,10 @@ class Jobs:
             now = time.monotonic()
             what = message[0] if message else ""
             # The time first: what arrives too late changes nothing.
-            if most and spent.get(kind, 0.0) + now - since > most \
-                    and asked is None and not job.stopping:
-                why = (f"{job.message} took longer than the {most:g} seconds "
-                       f"that this server gives to it")
-                if not job.stop(TIMED_OUT, why) and what != "answer":
-                    # It was recording: only its end is certain.
-                    job.why = why
-                    if engine.can_end and engine.kill():
-                        return self._ended(job, late=True)
+            if not in_time(now) and job.committed and what != "answer" \
+                    and engine.can_end and engine.kill():
+                # It was recording: only its end is certain.
+                return self._ended(job, late=True)
             if what == "step":
                 spent[kind] = spent.get(kind, 0.0) + now - since
                 kind, since = kind_of(message[1]), now
@@ -410,6 +420,8 @@ class Jobs:
                 # Those that wait now: what is asked later comes after this
                 # change, and is told if it closed what it names.
                 with self._change:
+                    # Again: having the queue to itself can have taken long.
+                    in_time(time.monotonic())
                     granted = job.commit()
                     needed = _needs([job, *self._queue])
                 engine.send(("grant", granted, needed))
@@ -450,13 +462,15 @@ class Jobs:
         if how == "memory":
             self._engine.kill()
             return self._ended(job, memory=True)
+        size = _size(said) if how == "ok" else 0
         if job.stopping == TIMED_OUT:
             job.finish(TIMED_OUT, error=self._too_long(job, job.note))
-        elif how == "ok" and _size(said) > MAX_ANSWER_BYTES:
+        elif size > MAX_ANSWER_BYTES:
             from .engine import Stopped
             job.finish(FAILED, error=Stopped(TOO_LARGE.format(
-                _size(said) // 1024 ** 2)))
+                size // 1024 ** 2)))
         elif how == "ok":
+            job.size = size
             job.finish(DONE, answer=said)
         elif how == "stopped":          # it gave up by itself
             job.finish(CANCELLED)
@@ -545,13 +559,16 @@ class Jobs:
             self._another()             # loads while nobody waits for it
 
     def _make_room(self) -> None:
-        """Between two jobs: let go of the oldest results if the engine holds
-        too much, but of none that a waiting job needs."""
+        """Between two jobs: let go of what the engine holds above its limits,
+        in number or in memory, but of nothing that a waiting job needs."""
         engine = self._engine
-        if engine is None or not engine.can_end:
+        if engine is None:
             return
         self.peak = max(self.peak, engine.peak)
-        if engine.memory() <= self.limits.keep_bytes:
+        projects, results, _gone = self._state
+        if engine.memory() <= self.limits.keep_bytes \
+                and len(projects) <= self.limits.projects \
+                and len(results) <= self.limits.results:
             return
         with self._change:
             needed = _needs(self._queue)

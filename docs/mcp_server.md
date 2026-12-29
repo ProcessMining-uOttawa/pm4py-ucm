@@ -952,7 +952,9 @@ beside it, so a late one never changes a newer revision. So:
 - *A cancel is repeated*: the same answer, and nothing more happens.
 - *A project is closed* to open others: not while a job waits that names it, or
   one of its results, when the other is recorded. What is asked after that moment
-  comes after the change, and is told that the project was closed.
+  comes after the change, and is told that the project was closed. There can so
+  be more logs or results than the limit while jobs wait for them. The least
+  recently used go once these are done, but not one that was just opened.
 - *The client drops a call*: the job goes on. Asking the same thing again finds
   it, unless it writes files, or a job that changes the settings of the project
   was asked in between.
@@ -976,7 +978,7 @@ beside it, so a late one never changes a newer revision. So:
 | `--time-limit analyse=SECONDS` | 900: everything else | enforced |
 | `--max-memory-mb` | half of the machine's memory | Windows refuses more to the process and what it starts. Linux and macOS: measured twice a second, and ended when above, so it can be exceeded for a moment |
 | `--max-waiting` | 8 jobs | enforced: one more is refused, with the handles of the others |
-| logs and results kept | 5 and 20 | enforced |
+| logs and results kept | 5 and 20 | enforced, but for those that a waiting job needs |
 | `--preset 16gb` | off | 4096 MB, 4 waiting, 2 logs, 8 results, no second process. Any option given goes first |
 
 - A limit adds up the steps of one kind in one job. The queue does not count, nor
@@ -1002,8 +1004,12 @@ is ended before that, the server removes the private folder, but only the very
 files that the process said it made. If it was ended between making one and saying
 which it is, that one is left, and the answer names the folder. Its temporary
 files are in a folder of its own. It uses no other, does not start without it,
-and removes it only if it is still the same one. If the server is ended by force
-on Windows, that folder can stay.
+and removes it only if it is still the same one.
+
+If the server itself is ended by force, the process sees it, removes both folders
+in the same way and ends. It cannot while a step lets no other thread run: on
+Linux and macOS it then does so after that step. Windows ends it at once, so an
+unfinished `.ucm-` folder and that of the temporary files can stay there.
 
 **What the server prints.** The program that starts it can keep its standard
 error. With `--protected`, only the kind of an unexpected error goes there, with

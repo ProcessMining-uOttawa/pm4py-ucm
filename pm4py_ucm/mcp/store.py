@@ -139,16 +139,40 @@ class Store:
         self._keep_bytes = keep_bytes
         #: Handles of the present job and of those that wait: never let go.
         self.needed: Set[str] = set()
+        #: Those that came when nothing else could go, until they are used:
+        #: whoever asked for them has just been given them.
+        self._spared: Set[str] = set()
         #: Why a handle no longer names anything, the oldest first.
         self.gone: Dict[str, str] = {}
         #: Reads the log of a project again; raises NotFound if it changed.
         self.wake: Callable[[Project], None] = lambda project: None
 
-    def _oldest(self, kept: "OrderedDict[str, Any]") -> Optional[str]:
-        """The least recently used, but not the last one, nor one that is
-        needed."""
+    def _oldest(self, kept: "OrderedDict[str, Any]",
+                all_of_them: bool = False) -> Optional[str]:
+        """The least recently used, but not one that is needed, nor the last
+        one, which is the one just added, unless ``all_of_them``."""
         needed = self._needed()
-        return next((k for k in list(kept)[:-1] if k not in needed), None)
+        free = [k for k in (list(kept) if all_of_them else list(kept)[:-1])
+                if k not in needed]
+        return next((k for k in free if k not in self._spared),
+                    free[0] if free else None)
+
+    def _close_some(self, all_of_them: bool = False) -> List[str]:
+        """Close the oldest projects above the limit, but none that is needed:
+        there can be more of them until then."""
+        closed: List[str] = []
+        while len(self._projects) > self._max_projects and (
+                old := self._oldest(self._projects, all_of_them)):
+            del self._projects[old]
+            closed.append(old)
+            self._gone(old, "it was closed to open others")
+        return closed
+
+    def _drop_some(self, all_of_them: bool = False) -> None:
+        """Likewise for the results."""
+        while len(self._results) > self._max_results and (
+                old := self._oldest(self._results, all_of_them)):
+            self._drop(old, "newer results replaced it")
 
     def _needed(self) -> Set[str]:
         """The handles of ``needed``, and the projects of its results."""
@@ -160,6 +184,7 @@ class Store:
         self._gone(result_id, why)
 
     def _gone(self, handle: str, why: str) -> None:
+        self._spared.discard(handle)
         self.gone[handle] = why
         while len(self.gone) > 200:
             del self.gone[next(iter(self.gone))]
@@ -187,11 +212,14 @@ class Store:
             self.gone.update(gone)
 
     def make_room(self, needed: Set[str]) -> None:
-        """Let go of the least recently used results, then of the logs, which
-        are read again when needed, until this process takes less."""
+        """Let go of what was kept above the limits for a job that waited.
+        Then of the least recently used results, and of the logs, which are
+        read again when needed, until this process takes less."""
         from .memory import freed
         with self._lock:
             self.needed = set(needed)
+            self._drop_some(True)
+            self._close_some(True)
             needed = self._needed()
             while self._keep_bytes and freed() > self._keep_bytes:
                 old = self._oldest(self._results)
@@ -255,18 +283,16 @@ class Store:
         """Open it. Gives the handles closed to make room for it."""
         with self._lock:
             self._projects[project.id] = project
-            closed: List[str] = []
-            while len(self._projects) > self._max_projects and (
-                    old := self._oldest(self._projects)):
-                del self._projects[old]
-                closed.append(old)
-                self._gone(old, "it was closed to open others")
+            closed = self._close_some()
+            if len(self._projects) > self._max_projects:
+                self._spared.add(project.id)
             return closed
 
     def project(self, project_id: str) -> Project:
         with self._lock:
             try:
                 self._projects.move_to_end(project_id)
+                self._spared.discard(project_id)
                 project = self._projects[project_id]
             except KeyError:
                 raise NotFound(
@@ -291,9 +317,9 @@ class Store:
         with self._lock:
             result = Result(id=f"r-{uuid.uuid4().hex[:8]}", **values)
             self._results[result.id] = result
-            while len(self._results) > self._max_results and (
-                    old := self._oldest(self._results)):
-                self._drop(old, "newer results replaced it")
+            self._drop_some()
+            if len(self._results) > self._max_results:
+                self._spared.add(result.id)
             return result
 
     def vocabularies(self) -> List[Any]:
@@ -305,6 +331,7 @@ class Store:
         with self._lock:
             try:
                 self._results.move_to_end(result_id)
+                self._spared.discard(result_id)
                 return self._results[result_id]
             except KeyError:
                 if result_id in self.gone:

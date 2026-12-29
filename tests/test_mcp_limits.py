@@ -419,6 +419,64 @@ def test_a_process_whose_server_is_gone_removes_only_its_own(faults):
         engine.close()
 
 
+#: Only the tools are replaced: the process, its pipes and what writes files
+#: are the real ones. It pauses once the files are written.
+_WRITES_AND_PAUSES = """
+import sys, time
+from types import SimpleNamespace
+def tools_of(policy, store):
+    from pm4py_ucm.mcp import policy as P, jobs as J
+    class App:
+        async def call_tool(self, tool, arguments):
+            def pause():
+                J.step("writing the files")
+                if tool == "stuck":
+                    time.sleep(60)
+                J.commit()
+            P.write_folder(policy, "final", {"report.txt": b"one"},
+                           commit=pause)
+    return App(), SimpleNamespace(store=store, policy=policy)
+sys.modules["pm4py_ucm.mcp.server"] = SimpleNamespace(tools_of=tools_of)
+"""
+
+
+@pytest.mark.parametrize("how", ["asks", pytest.param(
+    "stuck", marks=pytest.mark.skipif(
+        sys.platform == "win32", reason="a folder in use cannot be removed; "
+        "there, the process is ended with its server"))])
+def test_a_server_that_is_gone_leaves_no_unfinished_files(tmp_path,
+                                                          monkeypatch, how):
+    planted, out = tmp_path / "planted", tmp_path / "out"
+    planted.mkdir()
+    out.mkdir()
+    (planted / "sitecustomize.py").write_text(_WRITES_AND_PAUSES)
+    (out / "prior.txt").write_text("keep")
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(
+        [str(planted), *sys.path]))
+    engine = E.ProcessEngine(P.Policy.create(out, allow="export"),
+                             Limits(spare=False))
+    try:
+        end = time.monotonic() + 90
+        while (engine.receive(0.1) or ("",))[0] != "hello":
+            assert time.monotonic() < end
+        engine.send(("go", STATE))
+        engine.send(("call", "j-1", how, {}, False, set()))
+        while (engine.receive(0.1) or ("",))[0] != "step":
+            assert time.monotonic() < end
+        assert list(out.glob(".ucm-*/report.txt"))
+        engine._proc.stdin.close()
+        engine._proc.wait(20)
+        end = time.monotonic() + 10
+        while os.path.exists(engine._tmp):
+            assert time.monotonic() < end
+            time.sleep(0.05)
+        assert [f.name for f in out.iterdir()] == ["prior.txt"]
+    finally:
+        engine.kill()
+        engine.close()
+
+
 @pytest.mark.parametrize("wrong", ["gone", "another", "unusable", "not said"])
 def test_no_folder_but_its_own_is_used_or_removed(tmp_path, monkeypatch,
                                                   wrong):
@@ -587,6 +645,38 @@ def test_what_arrives_after_the_time_changes_nothing(monkeypatch, late,
     assert not any(m[:2] == ("grant", True) for m in engine.sent)
 
 
+def test_the_time_is_over_while_the_queue_is_busy(monkeypatch):
+    """The request to record is in time, but the decision is not: another
+    question held the queue meanwhile."""
+    import threading
+    clock = SimpleNamespace(now=100.0)
+    asked = threading.Event()
+
+    class Queue(threading.Condition):
+        def __enter__(self):
+            if asked.is_set():
+                asked.clear()
+                clock.now += .02
+            return super().__enter__()
+
+    def request():
+        clock.now += .045
+        asked.set()
+        return ("commit",)
+    jobs = J.Jobs(_Engine, Limits(spare=False).with_(seconds={"read": .05}))
+    jobs._change = Queue()
+    engine = jobs._engine = _Engine(
+        ("step", "reading the log", 0, 0), request,
+        ("answer", "ok", None, STATE))
+    job = J.Job("open_log", "open_log", ("open_log", {}, False))
+    job.begin()
+    with monkeypatch.context() as m:
+        m.setattr(J, "time", SimpleNamespace(monotonic=lambda: clock.now))
+        jobs._do(job)
+    assert ("grant", False, set()) in engine.sent
+    assert job.status == J.TIMED_OUT and "read=SECONDS" in str(job.error)
+
+
 def test_an_answer_recorded_in_time_is_given():
     """Its files are there: that its answer comes late takes nothing back."""
     def wait():
@@ -654,6 +744,60 @@ def test_what_is_asked_while_a_log_opens_is_not_closed():
     jobs._do(job)
     kept = [p.id for p in store.state()[0]]
     assert a in kept and b not in kept
+
+
+def test_what_was_kept_for_a_waiting_job_goes_after_it():
+    """Above the number of logs and results only while they are needed. The
+    new one is not what goes: its handle was just given."""
+    store = Store(max_projects=2, max_results=2)
+
+    def project(name):
+        return store.add_project(name, "csv", name, object(), None,
+                                 config={})[0].id
+
+    def result(of):
+        return store.add_result(
+            kind="model", project_id=of, revision=1, log=None, log_sha256="",
+            settings={}, versions={}, model=None, shown=None,
+            column_numbers=None, names_given=False).id
+    a, b = project("a"), project("b")
+    r, s = result(a), result(b)
+    store.needed = {a, b, r, s}
+    c = project("c")
+    t = result(c)
+    assert len(store.state()[0]) == len(store.state()[1]) == 3
+    for handle in (a, b):
+        store.project(handle)
+    for handle in (r, s):
+        store.result(handle)
+    store.make_room({r})
+    assert {p.id for p in store.state()[0]} == {a, c}, "r needs a"
+    assert set(store.state()[1]) == {r, t}
+    with pytest.raises(NotFound, match="closed to open others"):
+        store.project(b)
+    store.project(c)                    # used: from now on like the others
+    store.project(a)
+    project("d")
+    assert c not in [p.id for p in store.state()[0]]
+
+
+@pytest.mark.parametrize("held, asks", [(2, False), (3, True)])
+def test_the_queue_has_it_let_go_between_two_jobs(held, asks):
+    projects = tuple(SimpleNamespace(id=f"p-{n}") for n in range(held))
+    engine = _Engine(("answer", "ok", "x", (projects, (), {})),
+                     on=lambda m: m[0] == "trim" and engine.says.append(
+                         ("state", STATE)))
+    jobs, job = _run(engine, projects=2)
+    _ends(job)
+    if not asks:                        # nothing came in between
+        engine.says.append(("answer", "ok", "x", STATE))
+        _ends(jobs.submit("describe_log", {}, False))
+    end = time.monotonic() + 5
+    while asks and jobs._state != STATE:
+        assert time.monotonic() < end
+        time.sleep(.005)
+    assert any(m[0] == "trim" for m in engine.sent) is asks
+    jobs.close()
 
 
 def test_the_same_question_after_a_change_is_asked_again():

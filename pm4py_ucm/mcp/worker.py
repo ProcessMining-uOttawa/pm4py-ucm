@@ -20,6 +20,9 @@ from typing import Any, Callable, Optional, Set, Tuple
 from . import jobs as J
 
 
+#: How long the work may take to end by itself once the server is gone.
+LEAVE_S = 1.0
+
 #: Where this module says what went wrong; None is the standard error.
 _says: Any = None
 
@@ -32,13 +35,14 @@ class Work:
                  ) -> None:
         self.job, self._send, self._need = job, send, need
         self.stop = threading.Event()
+        self.ended = threading.Event()
         #: Whether it may record, and the handles that must not be let go.
         self.granted: "queue.Queue[Tuple[bool, Set[str]]]" = queue.Queue()
-        self._committed = False
+        self.committed = False
         self._said = ("", 0.0)
 
     def report(self, message: str, done: int = 0, total: int = 0) -> None:
-        if self.stop.is_set() and not self._committed:
+        if self.stop.is_set() and not self.committed:
             raise J.Cancelled
         now = time.monotonic()
         # The library counts in thousands of small steps.
@@ -47,7 +51,7 @@ class Work:
             self._send(("step", message, int(done), int(total)))
 
     def commit(self) -> None:
-        if self._committed:
+        if self.committed:
             return
         if self.stop.is_set():
             raise J.Cancelled
@@ -56,7 +60,7 @@ class Work:
         if not granted:
             raise J.Cancelled
         self._need(needed)
-        self._committed = True
+        self.committed = True
 
 
 def _because_of(exc: Optional[BaseException], kind: type) -> bool:
@@ -90,10 +94,11 @@ def _said(exc: Exception, protected: bool, work: Work, tool: str) -> None:
 
 def serve(receive: Callable[[], Any], send: Callable[[Any], None], app: Any,
           srv: Any, *, stopped: Callable[[], None] = lambda: None,
-          left: Callable[[], None] = lambda: None) -> None:
+          left: Callable[[Optional[Work]], None] = lambda work: None
+          ) -> None:
     """Do the calls that ``receive`` gives, until it gives None. ``stopped``
     is called, in another thread, when the present call has to stop, and
-    ``left`` when the server is no longer there."""
+    ``left``, with that call, when the server is no longer there."""
     calls: "queue.Queue[Any]" = queue.Queue()
     now: "list[Optional[Work]]" = [None]
 
@@ -105,8 +110,11 @@ def serve(receive: Callable[[], Any], send: Callable[[Any], None], app: Any,
                 if work:
                     work.stop.set()
                     work.granted.put((False, set()))
+                    stopped()
+                    # It then removes what it was writing.
+                    work.ended.wait(LEAVE_S)
                 # First: a process ends as soon as its calls do.
-                left()
+                left(work)
                 return calls.put(None)
             if message[0] == "stop":
                 if work and work.job == message[1]:
@@ -136,6 +144,7 @@ def serve(receive: Callable[[], Any], send: Callable[[Any], None], app: Any,
             send(("state", store.state()))
         elif message[0] == "call":
             send(_done(app, srv, work, *message[2:]))
+            work.ended.set()
 
 
 def _done(app: Any, srv: Any, work: Work, tool: str, arguments: Any,
@@ -195,6 +204,9 @@ def main() -> None:
     import signal
     import subprocess
 
+    from . import policy as P
+    from .engine import Files
+
     # The two pipes are for the server alone. What a library prints goes to
     # standard error, and what is started here reads nothing.
     source = os.fdopen(os.dup(0), "rb")
@@ -224,9 +236,12 @@ def main() -> None:
 
     def send(message: Any) -> None:
         data = pickle.dumps(message)
-        with writing:
-            target.write(data)
-            target.flush()
+        try:
+            with writing:
+                target.write(data)
+                target.flush()
+        except OSError:
+            pass                        # the server is gone: receive says so
 
     def receive() -> Any:
         try:
@@ -257,9 +272,26 @@ def main() -> None:
             except OSError:
                 pass
 
-    def left() -> None:
+    # Re-entrant: removing the folder is told too.
+    files, noting = Files(), threading.RLock()
+
+    def tell(*said: Any) -> None:
+        with noting:
+            files.note(*said)
+        send(("file", *said))
+
+    def left(work: Optional[Work]) -> None:
         """The server is gone: so is this process, whatever it was doing."""
         stopped()
+        # Never given back: the other thread writes no more file.
+        noting.acquire()
+        # Once it may record, its files can get their name at any moment.
+        if files.folder and not (work and work.committed):
+            try:
+                P.remove_private(policy, files.folder, files.which,
+                                 files.names)
+            except Exception:  # noqa: BLE001 - as far as possible
+                pass
         remove_temp()
         if sys.platform != "win32":
             os.killpg(0, signal.SIGKILL)
@@ -271,10 +303,9 @@ def main() -> None:
 
     from ..project import compute  # noqa: F401
     from . import analysis, exports  # noqa: F401
-    from . import policy as P
     from .server import tools_of
     from .store import Store
-    P.tell = lambda *said: send(("file", *said))
+    P.tell = tell
     if policy.protected:
         # No log was read so far. From here on, what a library or Graphviz
         # prints can quote one, and the program that started the server may
