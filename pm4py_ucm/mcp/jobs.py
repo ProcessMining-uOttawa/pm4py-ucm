@@ -44,6 +44,10 @@ QUEUED, RUNNING, CANCELLING = "queued", "running", "cancelling"
 DONE, FAILED, CANCELLED = "done", "failed", "cancelled"
 TIMED_OUT = "timed_out"
 
+#: What a job answers when its answer is larger than all that is kept.
+TOO_LARGE = ("The answer is too large to be handed over ({:,} MB). Ask for "
+             "less, such as with a filter, or for a file.")
+
 #: Asked twice, these write twice.
 _OWN = {"export_files", "export_change_picture", "save_project"}
 _HANDLE = re.compile(r"\b[pr]-[0-9a-f]{8}\b")
@@ -170,6 +174,22 @@ def _needs(jobs: List[Job]) -> Set[str]:
     return {h for j in jobs for h in _HANDLE.findall(j.key)}
 
 
+def _changes(job: Job, handles: Set[str]) -> bool:
+    """Whether a job can change the settings that a question about ``handles``
+    is answered with. A result says nothing of its project here, so it can be
+    that of any."""
+    tool, arguments, _shows = job.call
+    if tool != "update_settings" and not (
+            # It leaves the project with the settings it was given.
+            tool == "synthesize_scenarios" and any(
+                arguments.get(k) is not None
+                for k in ("noise_threshold", "max_loop_iterations"))):
+        return False
+    ours = _needs([job])
+    return bool(ours & handles) or any(
+        h.startswith("r-") for h in ours | handles)
+
+
 class Jobs:
     """The queue, and the thread that has its jobs done one at a time.
 
@@ -201,13 +221,14 @@ class Jobs:
         """The new job, or the one already doing the same."""
         key = tool + json.dumps([arguments, shows], sort_keys=True,
                                 default=repr)
+        handles = set(_HANDLE.findall(key))
         with self._change:
             live = ([self._now] if self._now else []) + self._queue
             for job in reversed(live):
                 if job.key == key and not job.stopping and not job.finished \
                         and tool not in _OWN:
                     return job
-                if job.tool == "update_settings":
+                if _changes(job, handles):
                     break           # the same question on other settings
             running = self._now is not None and not self._now.finished
             if len(self._queue) + running > self.limits.waiting:
@@ -234,7 +255,7 @@ class Jobs:
         size = 0
         for n, job in enumerate(reversed(ended), 1):
             size += _size(job.answer)
-            if n > MAX_JOBS or (n > 1 and size > MAX_ANSWER_BYTES):
+            if n > MAX_JOBS or size > MAX_ANSWER_BYTES:
                 del self._jobs[job.id]
 
     def get(self, job_id: str) -> Job:
@@ -355,6 +376,7 @@ class Jobs:
         if not self._ready(job):
             return
         engine = self._engine
+        engine.files.forget()           # those of the job before
         with self._change:
             needed = _needs([job, *self._queue])
         engine.send(("call", job.id, *job.call, needed))
@@ -363,33 +385,41 @@ class Jobs:
         asked: Optional[float] = None
         looked = 0.0
         while True:
-            message = self._receive(0.1)
+            most = self.limits.seconds.get(kind, 0)
+            left = most - spent.get(kind, 0.0) - (time.monotonic() - since)
+            message = self._receive(
+                left if most and 0 < left < 0.1 else 0.1)
             now = time.monotonic()
             what = message[0] if message else ""
+            # The time first: what arrives too late changes nothing.
+            if most and spent.get(kind, 0.0) + now - since > most \
+                    and asked is None and not job.stopping:
+                why = (f"{job.message} took longer than the {most:g} seconds "
+                       f"that this server gives to it")
+                if not job.stop(TIMED_OUT, why) and what != "answer":
+                    # It was recording: only its end is certain.
+                    job.why = why
+                    if engine.can_end and engine.kill():
+                        return self._ended(job, late=True)
             if what == "step":
                 spent[kind] = spent.get(kind, 0.0) + now - since
                 kind, since = kind_of(message[1]), now
                 if not job.stopping:
                     job.message, job.done, job.total = message[1:]
             elif what == "commit":
-                engine.send(("grant", job.commit()))
+                # Those that wait now: what is asked later comes after this
+                # change, and is told if it closed what it names.
+                with self._change:
+                    granted = job.commit()
+                    needed = _needs([job, *self._queue])
+                engine.send(("grant", granted, needed))
             elif what == "answer":
+                self._tidy(job)
                 return self._answered(job, *message[1:])
             elif what == "lost":
                 return self._ended(job)
             if self._closing and not job.committed and not engine.can_end:
                 return job.finish(CANCELLED)
-
-            most = self.limits.seconds.get(kind, 0)
-            if most and spent.get(kind, 0.0) + now - since > most \
-                    and asked is None:
-                why = (f"{job.message} took longer than the {most:g} seconds "
-                       f"that this server gives to it")
-                if not job.stop(TIMED_OUT, why):
-                    # It was recording: only its end is certain.
-                    job.why = why
-                    if engine.can_end and engine.kill():
-                        return self._ended(job, late=True)
             if now - looked > 0.5:
                 looked, took = now, engine.memory()
                 self.peak = max(self.peak, took)
@@ -407,19 +437,34 @@ class Jobs:
                     and engine.kill():
                 return self._ended(job)
 
+    def _tidy(self, job: Job) -> None:
+        """Remove the private folder that a job could not remove itself."""
+        files = self._engine.files
+        if files.folder:
+            if self._clean(files) == LEFT:
+                job.note = _left(files)
+            files.forget()
+
     def _answered(self, job: Job, how: str, said: Any, state: Any) -> None:
         self._state = state
         if how == "memory":
             self._engine.kill()
-            self._ended(job, memory=True)
-        elif job.stopping == TIMED_OUT:
-            job.finish(TIMED_OUT, error=self._too_long(job, ""))
+            return self._ended(job, memory=True)
+        if job.stopping == TIMED_OUT:
+            job.finish(TIMED_OUT, error=self._too_long(job, job.note))
+        elif how == "ok" and _size(said) > MAX_ANSWER_BYTES:
+            from .engine import Stopped
+            job.finish(FAILED, error=Stopped(TOO_LARGE.format(
+                _size(said) // 1024 ** 2)))
         elif how == "ok":
             job.finish(DONE, answer=said)
         elif how == "stopped":          # it gave up by itself
             job.finish(CANCELLED)
         else:
-            job.finish(FAILED, error=said)
+            job.finish(FAILED, error=type(said)(f"{said} {job.note}")
+                       if job.note else said)
+        with self._change:
+            self._forget()
 
     def _too_long(self, job: Job, lost: str) -> Exception:
         from .engine import Stopped
@@ -460,19 +505,12 @@ class Jobs:
                 lost += (" Projects keep their handles and their settings, "
                          "and files already written stay.")
         if files is not None and found == LEFT:
-            lost += (f" An unfinished folder, {files.folder}, could "
-                     f"not be removed: the user can look at it and delete it.")
+            lost += " " + _left(files)
         if job is None:
             return
         job.note = lost.strip()
-        error: Exception
-        if memory:
-            error = Stopped(
-                f"Stopped: this needs more than the "
-                f"{self.limits.memory_mb:,} MB of memory that this server "
-                f"may use. Ask for less, such as with a filter; or the user "
-                f"can allow more with --max-memory-mb. {lost}".strip())
-        elif late or job.committed:
+        place = ""
+        if late or job.committed:
             place = "Nothing was recorded."
             if files is not None and files.published:
                 place = (f"The files were written, in the folder "
@@ -480,6 +518,15 @@ class Jobs:
             elif found == MISSING:
                 place = ("Files may have been written, in a new folder: the "
                          "user can look, before asking again.")
+        error: Exception
+        if memory:
+            error = Stopped(
+                f"Stopped: this needs more than the "
+                f"{self.limits.memory_mb:,} MB of memory that this server "
+                f"may use. Ask for less, such as with a filter; or the user "
+                f"can allow more with --max-memory-mb. {place} {lost}"
+                .replace("  ", " ").strip())
+        elif place:
             error = Stopped(
                 f"The process that computes ended while it recorded the "
                 f"result{': ' + job.why if job.why else ''}. {place} {lost}"
@@ -520,11 +567,25 @@ class Jobs:
         self._ended(None)
 
 
+def _left(files: Any) -> str:
+    return (f"An unfinished folder, {files.folder}, could not be removed: the "
+            f"user can look at it and delete it.")
+
+
 def _size(answer: Any) -> int:
-    """About what an answer takes: its texts and its picture."""
+    """About what an answer takes: the characters of all its texts, its
+    picture included, and 8 for each other value."""
+    def of(what: Any) -> int:
+        if isinstance(what, (str, bytes)):
+            return len(what)
+        if isinstance(what, dict):
+            return sum(of(k) + of(v) for k, v in what.items())
+        if isinstance(what, (list, tuple)):
+            return sum(map(of, what))
+        return 0 if what is None else 8
     if answer is None:
         return 0
-    meta = getattr(answer, "meta", None) or {}
-    return sum(len(getattr(c, "text", "")) for c in answer.content) + sum(
-        len(v) for m in meta.values() if isinstance(m, dict)
-        for v in m.values() if isinstance(v, str))
+    return of([getattr(c, "text", "") for c in getattr(
+        answer, "content", ())]) + of(
+        [getattr(answer, "meta", None),
+         getattr(answer, "structured_content", None)])

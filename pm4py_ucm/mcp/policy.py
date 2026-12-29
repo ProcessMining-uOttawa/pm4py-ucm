@@ -555,8 +555,8 @@ REMOVED, LEFT, MISSING = "removed", "left", "missing"
 def remove_private(policy: Policy, name: str, which: Optional[Tuple[int, int]],
                    files: Dict[str, Optional[Tuple[int, int]]]) -> str:
     """Remove the private folder of a process that was ended while it wrote,
-    with ``files``: only if they are still the very ones that it made. One
-    that was announced and not yet identified is removed if it is empty."""
+    with ``files``: only if they are still the very ones that it made. What was
+    announced and not yet identified could be another's, so it is left."""
     if not re.fullmatch(r"\.ucm-[0-9a-f]{12}", name):
         return LEFT
     folder = object.__new__(NewFolder)
@@ -566,14 +566,12 @@ def remove_private(policy: Policy, name: str, which: Optional[Tuple[int, int]],
         return MISSING
     try:
         folder._open_again()
-        if (which is not None and folder._itself() != which
+        if (which is None or folder._itself() != which
                 or _identity(policy.output) != policy.output_id):
             folder.close()
             return LEFT
         for file, there in folder._found().items():
-            if file in files and (files[file] == there or (
-                    files[file] is None
-                    and os.stat(folder.path / file).st_size == 0)):
+            if files.get(file) == there:
                 folder.ours[file] = there
     except OSError:
         folder.close()

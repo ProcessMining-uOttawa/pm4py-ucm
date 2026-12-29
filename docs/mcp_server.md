@@ -944,19 +944,25 @@ language model, which has not been done.
 
 **One moment decides.** Before a job records a result, changes a setting or
 gives files their final name, its process asks the server. If the job was
-stopped by then, the answer is no and nothing is kept. If not, it can no longer
-be cancelled. A job reads the settings when its turn comes, and no other runs
+stopped by then, or its time is over, the answer is no and nothing is kept. If
+not, it can no longer be cancelled. What a tool says of its change is computed
+before it asks, so that only the change itself is left to do. A job reads the settings when its turn comes, and no other runs
 beside it, so a late one never changes a newer revision. So:
 
 - *A cancel is repeated*: the same answer, and nothing more happens.
-- *A project is closed* to open others: not while a job that names it waits.
+- *A project is closed* to open others: not while a job waits that names it, or
+  one of its results, when the other is recorded. What is asked after that moment
+  comes after the change, and is told that the project was closed.
 - *The client drops a call*: the job goes on. Asking the same thing again finds
-  it, unless it writes files.
+  it, unless it writes files, or a job that changes the settings of the project
+  was asked in between.
 - *The client leaves, or the server stops*: waiting jobs are dropped and the
   running one is ended. One that is recording has 5 seconds to finish.
 - *The process ends by itself*: the job fails, saying so, and the next gets a new
   one. If that happens while files get their final name, the answer says that
   they may be there.
+- *The time is over while a job records*: if it answers, the answer is given. If
+  not, it is ended, and the answer says what is known of its files.
 
 **Limits**, set by the command and not by the assistant:
 
@@ -983,7 +989,9 @@ beside it, so a late one never changes a newer revision. So:
   enforced. Between two jobs, above 60 % of the rest, the least recently used
   results are let go, then the logs, which are read again when needed: never
   those that a waiting job names, nor the last one. The answers of finished jobs
-  are kept up to 64 MB.
+  are kept, 20 at most and 64 MB together, pictures included. That counts the
+  characters of their texts: they take somewhat more. A larger one is refused.
+- A process that loads, or waits as the second one, is not measured yet.
 - Measured on Windows: 40 scenario requests in turn on two logs of 12,000 cases,
   with 1024 MB allowed, peaked at 394 MB without growing. With 640 MB, where
   results had to be let go and the logs read again each time, 31 requests peaked
@@ -991,8 +999,16 @@ beside it, so a late one never changes a newer revision. So:
 
 **Files** are written aside and get their name in one step (§11). If the process
 is ended before that, the server removes the private folder, but only the very
-files that the process said it made. Its temporary files are in a folder of its
-own, which goes with it.
+files that the process said it made. If it was ended between making one and saying
+which it is, that one is left, and the answer names the folder. Its temporary
+files are in a folder of its own. It uses no other, does not start without it,
+and removes it only if it is still the same one. If the server is ended by force
+on Windows, that folder can stay.
+
+**What the server prints.** The program that starts it can keep its standard
+error. With `--protected`, only the kind of an unexpected error goes there, with
+the tool and the job. What the libraries and Graphviz print is dropped, once they
+are loaded: no log is read before that. Otherwise all of it is shown.
 
 A program that builds the server itself (`build_server`) gets a thread, unless it
 passes `separate=True`: a job then stops only where it reports progress.

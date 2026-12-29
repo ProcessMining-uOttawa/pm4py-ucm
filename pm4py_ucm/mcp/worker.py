@@ -11,21 +11,29 @@ import functools
 import os
 import queue
 import sys
+import tempfile
 import threading
 import time
 import traceback
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Set, Tuple
 
 from . import jobs as J
+
+
+#: Where this module says what went wrong; None is the standard error.
+_says: Any = None
 
 
 class Work:
     """The call being done, as ``jobs.step`` and ``jobs.commit`` find it."""
 
-    def __init__(self, job: str, send: Callable[[Any], None]) -> None:
-        self.job, self._send = job, send
+    def __init__(self, job: str, send: Callable[[Any], None],
+                 need: Callable[[Set[str]], None] = lambda handles: None
+                 ) -> None:
+        self.job, self._send, self._need = job, send, need
         self.stop = threading.Event()
-        self.granted: "queue.Queue[bool]" = queue.Queue()
+        #: Whether it may record, and the handles that must not be let go.
+        self.granted: "queue.Queue[Tuple[bool, Set[str]]]" = queue.Queue()
         self._committed = False
         self._said = ("", 0.0)
 
@@ -44,8 +52,10 @@ class Work:
         if self.stop.is_set():
             raise J.Cancelled
         self._send(("commit",))
-        if not self.granted.get():
+        granted, needed = self.granted.get()
+        if not granted:
             raise J.Cancelled
+        self._need(needed)
         self._committed = True
 
 
@@ -58,6 +68,24 @@ def _because_of(exc: Optional[BaseException], kind: type) -> bool:
         seen.add(id(exc))
         exc = exc.__cause__ or exc.__context__
     return False
+
+
+def _said(exc: Exception, protected: bool, work: Work, tool: str) -> None:
+    """Tell whoever runs the server about an error that nobody expected. The
+    program that started it may keep that, so a protected server gives its
+    kind only: its text, and the lines around it, can quote the log."""
+    out = _says or sys.stderr
+    if not protected:
+        return traceback.print_exception(exc, file=out)
+    first: BaseException = exc
+    seen = {id(first)}
+    while (before := first.__cause__ or first.__context__) is not None \
+            and id(before) not in seen:
+        first = before
+        seen.add(id(first))
+    print(f"pm4py-ucm-mcp: {type(first).__name__} in {tool}, job {work.job}. "
+          f"The rest is not shown, since it can quote the log.", file=out,
+          flush=True)
 
 
 def serve(receive: Callable[[], Any], send: Callable[[Any], None], app: Any,
@@ -76,22 +104,26 @@ def serve(receive: Callable[[], Any], send: Callable[[Any], None], app: Any,
             if message is None:
                 if work:
                     work.stop.set()
-                    work.granted.put(False)
-                calls.put(None)
-                return left()
+                    work.granted.put((False, set()))
+                # First: a process ends as soon as its calls do.
+                left()
+                return calls.put(None)
             if message[0] == "stop":
                 if work and work.job == message[1]:
                     work.stop.set()
                     stopped()
             elif message[0] == "grant":
                 if work:
-                    work.granted.put(message[1])
+                    work.granted.put(message[1:])
             else:
                 if message[0] == "call":
                     # Known before it begins, so that a stop finds it.
-                    now[0] = Work(message[1], send)
+                    now[0] = Work(message[1], send, need)
                 calls.put((message, now[0]))
     store = srv.store
+
+    def need(handles: Set[str]) -> None:
+        store.needed = set(handles)
     threading.Thread(target=listen, name="pm4py-ucm listen",
                      daemon=True).start()
     send(("hello", os.getpid()))
@@ -126,20 +158,42 @@ def _done(app: Any, srv: Any, work: Work, tool: str, arguments: Any,
             how, said = "failed", type(exc)(str(exc)) if isinstance(
                 exc, ToolError) else UnexpectedToolError(
                 f"Error executing tool {tool}")
-            if not isinstance(exc, ToolError) or isinstance(
+            # A protected server has made it an ordinary one by now.
+            if not isinstance(exc, ToolError) or _because_of(
                     exc, UnexpectedToolError):
-                traceback.print_exception(exc, file=sys.stderr)
+                _said(exc, srv.policy.protected, work, tool)
     finally:
         J._current.reset(token)
     return ("answer", how, said, srv.store.state())
 
 
+def _own_temp() -> Optional[Callable[[], None]]:
+    """Have temporary files made in the folder that the server made for this
+    process, and nowhere else. Gives what removes that folder; None when it is
+    not there, is another, or cannot be used."""
+    from .engine import OWN, remove_own
+    from .policy import _identity
+    try:
+        device, number, folder = os.environ.pop(OWN, "").split(":", 2)
+        which = int(device), int(number)
+        if _identity(folder) != which:
+            return None
+        with tempfile.TemporaryFile(dir=folder):
+            pass
+    except (OSError, ValueError):
+        return None
+    # Python would otherwise look for another when this one is not usable.
+    tempfile.tempdir = folder
+
+    def remove() -> None:
+        remove_own(folder, which)
+    return remove
+
+
 def main() -> None:
     import pickle
-    import shutil
     import signal
     import subprocess
-    import tempfile
 
     # The two pipes are for the server alone. What a library prints goes to
     # standard error, and what is started here reads nothing.
@@ -151,13 +205,21 @@ def main() -> None:
     os.close(null)
     if hasattr(sys.stdout, "reconfigure"):     # shown as it is printed
         sys.stdout.reconfigure(line_buffering=True)
-    if sys.platform == "win32":
-        from mcp.os.win32.utilities import rebind_std_handle_to_fd
-        for fd in (0, 1):
-            try:
-                rebind_std_handle_to_fd(fd)
-            except OSError:
-                pass
+
+    def rebind(*fds: int) -> None:
+        if sys.platform == "win32":     # libraries and children use these
+            from mcp.os.win32.utilities import rebind_std_handle_to_fd
+            for fd in fds:
+                try:
+                    rebind_std_handle_to_fd(fd)
+                except OSError:
+                    pass
+    rebind(0, 1)
+    remove_temp = _own_temp()
+    if remove_temp is None:
+        os.write(2, b"pm4py-ucm-mcp: the folder for temporary files cannot "
+                    b"be used.\n")
+        return
     writing = threading.Lock()
 
     def send(message: Any) -> None:
@@ -198,7 +260,7 @@ def main() -> None:
     def left() -> None:
         """The server is gone: so is this process, whatever it was doing."""
         stopped()
-        shutil.rmtree(tempfile.gettempdir(), ignore_errors=True)
+        remove_temp()
         if sys.platform != "win32":
             os.killpg(0, signal.SIGKILL)
         os._exit(0)
@@ -213,6 +275,17 @@ def main() -> None:
     from .server import tools_of
     from .store import Store
     P.tell = lambda *said: send(("file", *said))
+    if policy.protected:
+        # No log was read so far. From here on, what a library or Graphviz
+        # prints can quote one, and the program that started the server may
+        # keep it: only this module still speaks (``_said``).
+        global _says
+        _says = os.fdopen(os.dup(2), "w", encoding="utf-8")
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, 1)
+        os.dup2(null, 2)
+        os.close(null)
+        rebind(1, 2)
     serve(receive, send, *tools_of(policy, Store(
         limits.projects, limits.results, limits.keep_bytes)),
         stopped=stopped, left=left)

@@ -147,7 +147,13 @@ class Store:
     def _oldest(self, kept: "OrderedDict[str, Any]") -> Optional[str]:
         """The least recently used, but not the last one, nor one that is
         needed."""
-        return next((k for k in list(kept)[:-1] if k not in self.needed), None)
+        needed = self._needed()
+        return next((k for k in list(kept)[:-1] if k not in needed), None)
+
+    def _needed(self) -> Set[str]:
+        """The handles of ``needed``, and the projects of its results."""
+        return self.needed | {r.project_id for k, r in self._results.items()
+                              if k in self.needed}
 
     def _drop(self, result_id: str, why: str) -> None:
         del self._results[result_id]
@@ -186,6 +192,7 @@ class Store:
         from .memory import freed
         with self._lock:
             self.needed = set(needed)
+            needed = self._needed()
             while self._keep_bytes and freed() > self._keep_bytes:
                 old = self._oldest(self._results)
                 if old is not None:
@@ -216,26 +223,45 @@ class Store:
                     origin: Optional[Tuple[Any, bool]] = None
                     ) -> "tuple[Project, List[str]]":
         """The new project, and the handles closed to make room for it."""
+        project = self.new_project(
+            name, kind, sha256, log, profile, source_key, config=config,
+            doc=doc, csv_columns=csv_columns, file=file,
+            file_sha256=file_sha256, table=table, shown=shown,
+            columns=columns, origin=origin)
+        return project, self.keep(project)
+
+    @staticmethod
+    def new_project(name: str, kind: str, sha256: str, log, profile,
+                    source_key: str = "", *, config: Mapping[str, Any],
+                    doc: Optional[ProjectDoc] = None,
+                    csv_columns: Optional[List[Any]] = None, file: Any = None,
+                    file_sha256: str = "", table: Any = None,
+                    shown: Any = None, columns: Tuple[str, ...] = (),
+                    origin: Optional[Tuple[Any, bool]] = None) -> Project:
+        """A project that is not open yet (``keep``), so that what is said of
+        it can be computed first."""
         # The first 16 digits, as the web app writes and compares them.
         ref = LogRef(source="upload", name=name, kind=kind,
                      sha256=sha256[:16], csv_columns=csv_columns)
         if doc is None:
             doc = ProjectDoc(log=ref)
         doc.log, doc.config = ref, dict(config)
+        # Opaque: a closed project is named in later answers.
+        return Project(f"p-{uuid.uuid4().hex[:8]}", doc, log, profile, sha256,
+                       source_key, file, file_sha256, table, shown, columns,
+                       origin)
+
+    def keep(self, project: Project) -> List[str]:
+        """Open it. Gives the handles closed to make room for it."""
         with self._lock:
-            # Opaque: a closed project is named in later answers.
-            pid = f"p-{uuid.uuid4().hex[:8]}"
-            project = Project(pid, doc, log, profile, sha256, source_key,
-                              file, file_sha256, table, shown, columns,
-                              origin)
-            self._projects[pid] = project
-            closed = []
+            self._projects[project.id] = project
+            closed: List[str] = []
             while len(self._projects) > self._max_projects and (
                     old := self._oldest(self._projects)):
                 del self._projects[old]
                 closed.append(old)
                 self._gone(old, "it was closed to open others")
-            return project, closed
+            return closed
 
     def project(self, project_id: str) -> Project:
         with self._lock:

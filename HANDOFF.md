@@ -63,7 +63,10 @@ trial with users is still to do. What to know:
   (queue, time, memory, whether a job may record), `engine.py` starts and ends
   the process. A tool is written as before: `J.step("reading ...")` says what it
   does, and **its first word chooses the time limit** (`limits.kind_of`);
-  `J.commit()` goes just before a change that others see. A project can lose its
+  `J.commit()` goes just before a change that others see, with nothing after it
+  that is long or can fail: a new project is made with `store.new_project` and
+  opened with `store.keep`. A tool that changes settings is added to
+  `jobs._changes`. A project can lose its
   log to free memory: get it with `store.project`, never from `_projects`.
   Tests of the tools run in a thread, so that they can patch;
   `tests/test_mcp_limits.py` runs the real process and plants its faults with a

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -19,7 +20,7 @@ pytest.importorskip("pm4py")
 pytest.importorskip("mcp")
 
 from pm4py_ucm.mcp import cli, engine as E, jobs as J  # noqa: E402
-from pm4py_ucm.mcp import policy as P  # noqa: E402
+from pm4py_ucm.mcp import policy as P, worker as W  # noqa: E402
 from pm4py_ucm.mcp.limits import (  # noqa: E402
     MB, PRESETS, SECONDS, Limits, kind_of, physical_memory)
 from pm4py_ucm.mcp.store import NotFound, Store  # noqa: E402
@@ -58,6 +59,14 @@ if os.environ.get("FAULTS") and "-c" not in sys.argv:
     import pm4py_ucm.visualization.ucm.dot as dot
     before(analysis, "mine", fault("mine"))
     before(analysis, "describe", fault("describe"))
+    def leak(now):
+        if "describe-leaks" in now:
+            import subprocess
+            print("printed by Dr Rowan", flush=True)
+            subprocess.run([sys.executable, "-c",
+                "import sys; print('a child of Dr Rowan', file=sys.stderr)"])
+            raise RuntimeError("raised for Dr Rowan")
+    before(analysis, "describe", leak)
     before(exports, "manifest", fault("manifest"))
     before(policy.NewFolder, "_holds", fault("written"))
     after = policy.NewFolder._rename
@@ -116,7 +125,7 @@ def work(tmp_path) -> Path:
     return folder
 
 
-def session(folder, steps, *, allow="export", **limits):
+def session(folder, steps, *, allow="export", protected=False, **limits):
     import anyio
     from mcp import Client
 
@@ -124,7 +133,8 @@ def session(folder, steps, *, allow="export", **limits):
 
     async def main():
         app = build_server(
-            P.Policy.create(folder, allow=allow), wait_s=1,
+            P.Policy.create(folder, allow=allow, protected=protected),
+            wait_s=1,
             limits=Limits(**{"memory_mb": 2048, "spare": False}).with_(
                 **limits), separate=True)
         async with Client(app) as client:
@@ -362,6 +372,85 @@ def test_a_log_that_changed_is_not_read_again_unseen(work, faults):
     assert "not the same any more" in then
 
 
+@pytest.mark.parametrize("protected", [True, False])
+def test_what_a_protected_server_says_to_its_host(work, faults, capfd,
+                                                  protected):
+    """The program that starts the server may keep its standard error: only the
+    kind of an unexpected error goes there, and nothing that a library or a
+    program prints. Not protected, all of it does, which shows that this test
+    would see it."""
+    async def steps(call, job):
+        p = (await call("open_log", path="log.csv"))["project"]
+        faults.now("describe-leaks")
+        return await call("describe_log", True, project=p)
+    text = session(work, steps, protected=protected)
+    out, err = capfd.readouterr()
+    assert "Rowan" not in text and "Rowan" not in out
+    if protected:
+        assert "Rowan" not in err
+        assert "RuntimeError in describe_log, job j-" in err
+    else:
+        for said in ("printed by", "a child of", "raised for"):
+            assert f"{said} Dr Rowan" in err
+
+
+# -- its temporary files -----------------------------------------------------
+
+def test_a_process_whose_server_is_gone_removes_only_its_own(faults):
+    """The input closes, as when the server is ended by force."""
+    engine = E.ProcessEngine(P.Policy.create(faults.file.parent),
+                             Limits(spare=False))
+    beside = faults.file.parent / "somebody.txt"
+    beside.write_text("keep")
+    try:
+        end = time.monotonic() + 90
+        while (engine.receive(0.1) or ("",))[0] != "hello":
+            assert time.monotonic() < end
+        assert Path(engine._tmp).is_dir()
+        engine._proc.stdin.close()
+        engine._proc.wait(20)
+        end = time.monotonic() + 10
+        while os.path.exists(engine._tmp):
+            assert time.monotonic() < end, "its own folder is left"
+            time.sleep(0.05)
+        assert beside.read_text() == "keep"
+    finally:
+        engine.kill()
+        engine.close()
+
+
+@pytest.mark.parametrize("wrong", ["gone", "another", "unusable", "not said"])
+def test_no_folder_but_its_own_is_used_or_removed(tmp_path, monkeypatch,
+                                                  wrong):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    mine = tmp_path / "mine"
+    mine.mkdir()
+    says = "{}:{}:{}".format(*P._identity(mine), mine)
+    monkeypatch.setenv(E.OWN, says)
+    remove = W._own_temp()
+    assert tempfile.gettempdir() == str(mine) and E.OWN not in os.environ
+    # Replaced since: the other is not touched.
+    mine.rename(tmp_path / "moved")
+    mine.mkdir()
+    (mine / "theirs.txt").write_text("keep")
+    remove()
+    assert (mine / "theirs.txt").exists()
+    if wrong == "gone":
+        (mine / "theirs.txt").unlink()
+        mine.rmdir()
+    elif wrong == "unusable":
+        says = "{}:{}:{}".format(*P._identity(mine), mine)
+
+        def refuse(**_where):
+            raise PermissionError
+        monkeypatch.setattr(tempfile, "TemporaryFile", refuse)
+    tempfile.tempdir = str(tmp_path)
+    if wrong != "not said":
+        monkeypatch.setenv(E.OWN, says)
+    assert W._own_temp() is None
+    assert tempfile.gettempdir() == str(tmp_path)
+
+
 # -- one moment decides ------------------------------------------------------
 
 class _Engine:
@@ -445,7 +534,7 @@ def test_a_cancel_at_the_moment_a_job_ends(when, status):
     assert job.status == status and held == [status == J.CANCELLED]
     assert job.answer == ("the answer" if status == J.DONE else None)
     if when == "before":
-        assert ("grant", False) in engine.sent
+        assert ("grant", False, set()) in engine.sent
 
 
 def test_time_in_the_queue_does_not_count_and_kinds_add_up():
@@ -464,6 +553,154 @@ def test_time_in_the_queue_does_not_count_and_kinds_add_up():
         ("step", "drawing the model", 0, 0), wait, wait,
         ("answer", "ok", "x", STATE)), seconds={"mine": .3})
     assert _ends(job).status == J.DONE
+
+
+@pytest.mark.parametrize("late, status", [
+    (("answer", "ok", "late", STATE), J.TIMED_OUT),
+    (("step", "mining the model", 0, 0), J.TIMED_OUT),
+    (("commit",), J.TIMED_OUT)])
+def test_what_arrives_after_the_time_changes_nothing(monkeypatch, late,
+                                                     status):
+    """Nor does the wait for a message go on past the time."""
+    clock = SimpleNamespace(now=100.0)
+    waited = []
+    engine = _Engine(("step", "reading the log", 0, 0))
+
+    def receive(seconds):
+        if engine.says:
+            return engine.says.pop(0)
+        waited.append(seconds)
+        clock.now += 0.075
+        engine.says = [("answer", "ok", "x", STATE)]
+        return late
+    engine.receive = receive
+    jobs = J.Jobs(_Engine, Limits(spare=False).with_(seconds={"read": .05}))
+    jobs._engine = engine
+    job = J.Job("open_log", "open_log", ("open_log", {}, False))
+    job.begin()
+    with monkeypatch.context() as m:
+        m.setattr(J, "time", SimpleNamespace(monotonic=lambda: clock.now))
+        jobs._do(job)
+    assert job.status == status and job.answer is None and not job.committed
+    assert "read=SECONDS" in str(job.error)
+    assert waited[0] <= 0.05
+    assert not any(m[:2] == ("grant", True) for m in engine.sent)
+
+
+def test_an_answer_recorded_in_time_is_given():
+    """Its files are there: that its answer comes late takes nothing back."""
+    def wait():
+        time.sleep(0.3)
+        return ("answer", "ok", "x", STATE)
+    _jobs, job = _run(_Engine(("commit",), wait), seconds={"analyse": .2})
+    assert _ends(job).status == J.DONE and job.answer == "x"
+
+
+def test_each_job_answers_for_its_own_files():
+    """Files of the job before are not those of one that crashes; a folder
+    that could not be removed is told by the job that made it."""
+    engine = _Engine(("file", "folder", ".ucm-0123456789ab", (1, 2)),
+                     ("answer", "ok", "x", STATE))
+    jobs = J.Jobs(lambda: engine, Limits(spare=False),
+                  clean=lambda files: P.LEFT)
+    first = _ends(jobs.submit("export_files", {}, False))
+    assert ".ucm-0123456789ab" in first.note
+    engine.files.note("published", "previous-export")
+    engine.says = [("commit",), ("lost",)]
+    second = _ends(jobs.submit("update_settings", {}, False))
+    assert "previous-export" not in str(second.error)
+    assert ".ucm-" not in str(second.error)
+    assert "Nothing was recorded" in str(second.error)
+
+
+def test_too_much_memory_while_recording_says_where_the_files_are():
+    engine = _Engine(("commit",), ("file", "published", "p-1-r-1"),
+                     ("answer", "memory", None, STATE))
+    job = _ends(_run(engine)[1])
+    assert "--max-memory-mb" in str(job.error)
+    assert "in the folder p-1-r-1" in str(job.error)
+
+
+def _held(**limits):
+    """A queue whose jobs do not begin."""
+    jobs = J.Jobs(_Engine, Limits(spare=False).with_(**limits))
+    jobs._thread = SimpleNamespace(is_alive=lambda: True)
+    return jobs
+
+
+def test_what_is_asked_while_a_log_opens_is_not_closed():
+    store = Store(max_projects=2)
+
+    def add(name):
+        return store.add_project(name, "csv", name, object(), None,
+                                 config={})[0].id
+    a, b = add("a"), add("b")
+    jobs = _held()
+    job = J.Job("open_log", "open_log", ("open_log", {}, False))
+    job.begin()
+
+    def sent(message):
+        if message[0] == "call":
+            assert message[-1] == set()
+            jobs.submit("describe_log", {"project": a}, False)
+        elif message[0] == "grant":
+            work.granted.put(message[1:])
+            work.commit()
+            add("c")
+    work = W.Work(job.id, lambda message: None,
+                  lambda handles: setattr(store, "needed", set(handles)))
+    jobs._engine = _Engine(("commit",), ("answer", "ok", None, STATE),
+                           on=sent)
+    jobs._do(job)
+    kept = [p.id for p in store.state()[0]]
+    assert a in kept and b not in kept
+
+
+def test_the_same_question_after_a_change_is_asked_again():
+    p, q = "p-12345678", "p-87654321"
+
+    def same(*between, tool="get_settings", **arguments):
+        jobs = _held()
+        ask = {"project": p, **arguments}
+        first = jobs.submit(tool, ask, False)
+        for name, given in between:
+            jobs.submit(name, given, False)
+        return jobs.submit(tool, ask, False) is first
+    louder = {"noise_threshold": .1}
+    assert same()
+    assert not same(("update_settings", {"project": p}))
+    assert not same(("synthesize_scenarios", {"project": p, **louder}))
+    assert same(("synthesize_scenarios", {"project": p,
+                                          "noise_threshold": None}))
+    assert same(("synthesize_scenarios", {"project": q, **louder}))
+    assert not same(("compare_scenarios", {"result": "r-12345678"}),
+                    ("update_settings", {"project": q}),
+                    tool="find_hotspots", project="r-12345678")
+    # A call repeated by a client that gave up waiting is one change.
+    assert same(tool="synthesize_scenarios", **louder)
+    assert same(tool="update_settings", changes={})
+    assert not same(("synthesize_scenarios", {"project": p, **louder}),
+                    tool="update_settings", changes={})
+
+
+def test_answers_are_let_go_as_jobs_end(monkeypatch):
+    monkeypatch.setattr(J, "MAX_ANSWER_BYTES", 100)
+    jobs = _held()
+
+    def answer(size):
+        return SimpleNamespace(content=[SimpleNamespace(text="x" * size)])
+    asked = [jobs.submit("show_picture", {"result": str(i)}, True)
+             for i in range(5)]
+    for job, size in zip(asked, (80, 80, 80, 80, 101)):
+        jobs._queue.remove(job)
+        job.begin()
+        jobs._answered(job, "ok", answer(size), STATE)
+        assert sum(J._size(j.answer) for j in jobs._jobs.values()) <= 100
+    assert jobs.get(asked[3].id).answer and asked[4].status == J.FAILED
+    assert "too large" in str(asked[4].error)
+    whole = SimpleNamespace(content=[], meta={"a": {"svg": "x" * 50}},
+                            structured_content={"rows": ["y" * 20, 1.5]})
+    assert J._size(whole) == 1 + 3 + 50 + 4 + 20 + 8
 
 
 def test_a_time_out_while_recording_does_not_say_that_nothing_happened():
@@ -534,9 +771,9 @@ def test_what_a_job_needs_is_not_let_go(monkeypatch):
     monkeypatch.setattr(memory, "freed", lambda: left["now"])
     store = Store(2, 3, keep_bytes=50)
 
-    def add():
+    def add(project="p"):
         return store.add_result(
-            kind="model", project_id="p", revision=1, log=None, log_sha256="",
+            kind="model", project_id=project, revision=1, log=None, log_sha256="",
             settings={}, versions={}, model=None, shown=None,
             column_numbers=None, names_given=False).id
     a, b, c = add(), add(), add()
@@ -552,6 +789,12 @@ def test_what_a_job_needs_is_not_let_go(monkeypatch):
     left["now"] = 10
     store.make_room(set())
     assert store.state()[1] == (c, d)
+    # A result needs its project.
+    p = [store.add_project(n, "csv", n, object(), None, config={})[0].id
+         for n in "xy"]
+    store.needed = {add(p[0])}
+    assert store.add_project("z", "csv", "z", object(), None,
+                             config={})[1] == [p[1]]
 
 
 def test_a_private_folder_is_removed_only_if_it_is_the_very_one(tmp_path):
@@ -580,12 +823,79 @@ def test_a_private_folder_is_removed_only_if_it_is_the_very_one(tmp_path):
     path = make()                       # made, and lost before it said so
     told.names["a.txt"] = None
     assert clean() == P.LEFT and (path / "a.txt").exists()
-    (path / "a.txt").write_bytes(b"")
-    assert clean() == P.REMOVED
+    (path / "a.txt").write_bytes(b"")       # nor when it is empty
+    assert clean() == P.LEFT and (path / "a.txt").exists()
+    path = make()
+    told.which = None
+    assert clean() == P.LEFT and (path / "a.txt").exists()
     path = make()
     told.which = (0, 0)
     assert clean() == P.LEFT and (path / "a.txt").exists()
     assert P.remove_private(policy, "..", None, {}) == P.LEFT
+
+
+def _in_a_thread(work, store, *calls):
+    """The errors of these calls; "project" stands for the one opened."""
+    import anyio
+    from mcp import Client
+
+    from pm4py_ucm.mcp.server import build_server
+
+    async def main():
+        out = []
+        async with Client(build_server(P.Policy.create(
+                work, allow="export"), store)) as client:
+            for tool, arguments in calls:
+                if "project" in arguments:
+                    arguments = {**arguments,
+                                 "project": store.state()[0][0].id}
+                r = await client.call_tool(tool, arguments)
+                out.append(bool(r.is_error))
+        return out
+    return anyio.run(main)
+
+
+def test_what_fails_before_the_answer_is_complete_changes_nothing(
+        work, monkeypatch):
+    from pm4py_ucm.mcp import server
+    from pm4py_ucm.util import data_quality
+    asked = []
+    monkeypatch.setattr(J, "commit", lambda: asked.append(1))
+
+    def broken(*_args, **_kwargs):
+        assert not asked, "it could no longer be stopped"
+        raise RuntimeError
+    store = Store()
+    with monkeypatch.context() as m:
+        m.setattr(data_quality, "data_quality_report", broken)
+        assert _in_a_thread(work, store, ("open_log", {"path": "log.csv"})
+                            ) == [True]
+    assert store.state()[0] == ()
+    assert _in_a_thread(work, store, ("open_log", {"path": "log.csv"}),
+                        ("save_project", {"project": ""})) == [False, False]
+    saved = next(work.rglob("*.ucmproj.json"))
+    asked.clear()
+    with monkeypatch.context() as m:
+        m.setattr(server._Server, "project_answer", broken)
+        assert _in_a_thread(
+            work, store, ("update_settings", {
+                "project": "", "changes": {"noise_threshold": 0.4}}),
+            ("open_project", {"path": str(saved), "log_path": "log.csv"})
+        ) == [True, True]
+    (project,) = store.state()[0]
+    assert project.revision == 1
+    assert project.doc.config["noise_threshold"] != 0.4
+
+
+def test_every_file_is_written_as_writing(tmp_path, monkeypatch):
+    """Whatever was done before, such as drawing, does not pay for it."""
+    from pm4py_ucm.mcp import server
+    said = []
+    monkeypatch.setattr(J, "step", lambda message, *_: said.append(
+        (kind_of(message), any(tmp_path.iterdir()))))
+    server._write(P.Policy.create(tmp_path, allow="export"), "x",
+                  {"a.txt": b"1"})
+    assert said == [("write", False)]
 
 
 # -- the options -------------------------------------------------------------

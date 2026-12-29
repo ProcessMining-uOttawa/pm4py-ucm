@@ -590,6 +590,8 @@ class _Server:
                 if held is None:
                     raise changed
                 name, data = held
+            if project.file_sha256 == project.sha256 != digest(data):
+                raise changed           # before reading it as a log
             got = self.approved(logs.read(
                 name, data, limit, csv_columns=project.doc.log.csv_columns,
                 shown=self.shown_columns()))
@@ -708,7 +710,6 @@ class _Server:
                 == {**config, **ours} else config)
 
     def project_answer(self, project: Project,
-                       closed: Optional[List[str]] = None,
                        ready: Any = None) -> A.ProjectAnswer:
         from pm4py_ucm.algo.complexity import profile_log, screen_mining
 
@@ -729,7 +730,7 @@ class _Server:
             warnings=[clip(p, 400) for p in S.problems(config, project.log)],
             mining_may_be_slow=bool(len(ready.log)) and screen_mining(
                 profile_log(ready.log)).high,
-            may_write=self.policy.allow, closed_projects=closed or [])
+            may_write=self.policy.allow, closed_projects=[])
 
 
 def _shown_column(name: str, table: Dict[str, str]) -> str:
@@ -914,9 +915,9 @@ def _pictures(srv: _Server) -> Apps:
                         srv.policy, f"{made.project_id}-{made.id}", files)
                     kept[made.id] = (folder / name, digest(svg), None)
                 else:
+                    packed = gzip.compress(svg, mtime=0)
                     J.commit()
-                    kept[made.id] = (None, digest(svg),
-                                     gzip.compress(svg, mtime=0))
+                    kept[made.id] = (None, digest(svg), packed)
             return A.PictureAnswer(
                 result=made.id, caption=_caption(made),
                 file=told(made.id),
@@ -1037,7 +1038,7 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
         source_key = digest(os.fsencode(file) + (
             columns.model_dump_json().encode() if columns else b""))
         project = store.find_log(sha, source_key)
-        closed: List[str] = []
+        new = project is None
         if project is None:
             got = srv.approved(logs.read(
                 file.name, data, policy.max_log_bytes, columns=columns,
@@ -1046,8 +1047,7 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
                       **overlay_at_start(got.log)}
             config["resource_attribute"] = _performer_column(got.log)
             config = srv.new_config(config, got.log)
-            J.commit()
-            project, closed = store.add_project(
+            project = store.new_project(
                 clip(got.name), got.kind, digest(got.data), got.log,
                 profile_log(got.log), source_key, config=config,
                 csv_columns=got.csv_columns, file=got.data,
@@ -1056,7 +1056,7 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
                 columns=got.columns)
         p, risk = project.profile, screen_mining(project.profile)
         notes = data_quality_report(project.log, project.table)
-        return A.LogAnswer(
+        answer = A.LogAnswer(
             project=project.id, log=project.doc.log.name, events=p.events,
             cases=p.cases, activities=p.activities,
             pictures_available=_can_draw(),
@@ -1068,7 +1068,12 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
             distinct_sequences=p.seq_variants,
             mining_may_be_slow=risk.high,
             mining_note=risk.reason, may_write=policy.allow,
-            closed_projects=closed)
+            closed_projects=[])
+        if new:
+            # Last, so that it can be stopped until then, or fail, unseen.
+            J.commit()
+            answer.closed_projects = store.keep(project)
+        return answer
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
@@ -1199,9 +1204,13 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
         if not len(ready.log):
             raise ToolError("Nothing was changed: these filters leave no "
                             "case.")
+        # Said of a copy first: once it may record, nothing else can fail.
+        after = dataclasses.replace(proj, doc=dataclasses.replace(proj.doc))
+        after.use(new)
+        answer = srv.project_answer(after, ready=ready)
         J.commit()
         proj.use(new)
-        return srv.project_answer(proj, ready=ready)
+        return answer
 
     @app.tool(annotations=_WRITES)
     @expected_errors
@@ -1353,22 +1362,24 @@ def _open_project(srv: _Server, file: Path, log_file: Optional[Path],
         config, lost = approved_settings(config, got.shown, translate=True)
         doc = dataclasses.replace(doc, dashboards=None, extra={})
     config = srv.new_config(config, got.log)
-    J.commit()
-    project, closed = srv.store.add_project(
+    project = srv.store.new_project(
         clip(got.name), got.kind, sha, got.log, profile, config=config,
         doc=doc, csv_columns=got.csv_columns, file=got.data, table=got.table,
         shown=got.shown, columns=got.columns,
         origin=(log_file or file, log_file is None))
-    answer = srv.project_answer(project, closed)
+    answer = srv.project_answer(project)
     answer.warnings[:0] = _names_note(got.shown, srv.policy.protected) + ([
         f"Left out, wholly or in part, since they hold a text that nobody "
         f"approved: {', '.join(lost)}. The results can differ from those of "
         f"the project: tell the user."] if lost else [])
+    J.commit()
+    answer.closed_projects = srv.store.keep(project)
     return answer
 
 
 def _write(policy: Policy, name: str, contents: Dict[str, bytes], *,
            holds_log: bool = False) -> Tuple[Path, List[Path]]:
+    J.step("writing the files")
     try:
         return write_folder(policy, name, contents, holds_log=holds_log,
                             commit=J.commit)
@@ -1445,9 +1456,9 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
         if not model.durations:
             raise _no_scenario(model.clustering,
                                config["noise_threshold"])
+        rows = _rows(model)
         result = srv.store_result("scenarios", proj, config, revision,
                                   model, {"show": show})
-        rows = _rows(model)
         return A.ScenariosAnswer(
             result=result.id, project=proj.id, revision=result.revision,
             noise_threshold=config["noise_threshold"],

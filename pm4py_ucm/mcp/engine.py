@@ -19,20 +19,41 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from mcp.server.mcpserver.exceptions import ToolError
 
 from .limits import Limits
+from .policy import _identity
 
 
 class Stopped(ToolError):
     """Work that this server ended."""
 
 
+#: Tells the process that computes which folder is its own for temporary files:
+#: its device, its number and its path.
+OWN = "PM4PY_UCM_MCP_OWN"
+
+
+def remove_own(folder: str, which: Tuple[int, int]) -> bool:
+    """Remove a folder of temporary files if it is still the very one that was
+    made here; False when something of it is left."""
+    try:
+        if _identity(folder) != which:
+            return True                 # another's
+    except OSError:
+        return not os.path.lexists(folder)
+    shutil.rmtree(folder, ignore_errors=True)
+    return not os.path.lexists(folder)
+
+
 class Files:
-    """What an engine says it does to files, as it does it."""
+    """What an engine says it does to files in one job, as it does it."""
 
     def __init__(self) -> None:
+        self.forget()
+
+    def forget(self) -> None:
         self.folder = ""                        # still private
         self.which: Optional[Tuple[int, int]] = None
         self.names: Dict[str, Optional[Tuple[int, int]]] = {}
-        self.published = ""
+        self.published = ""             # the name it got
 
     def note(self, what: str, name: str, which: Any = None) -> None:
         if what == "folder":
@@ -105,9 +126,12 @@ class ProcessEngine:
         self._in: "queue.Queue[Any]" = queue.Queue()
         #: Its temporary files, which it cannot remove once it is ended.
         self._tmp = tempfile.mkdtemp(prefix="pm4py-ucm-mcp-")
+        self._which = _identity(self._tmp)
         here = str(Path(__file__).resolve().parents[2])
         env = {**os.environ, "TMP": self._tmp, "TEMP": self._tmp,
-               "TMPDIR": self._tmp, "PYTHONPATH": os.pathsep.join(
+               "TMPDIR": self._tmp,
+               OWN: "{}:{}:{}".format(*self._which, self._tmp),
+               "PYTHONPATH": os.pathsep.join(
                    p for p in (here, os.environ.get("PYTHONPATH")) if p)}
         more: Dict[str, Any] = (
             {"creationflags": subprocess.CREATE_NO_WINDOW
@@ -192,8 +216,7 @@ class ProcessEngine:
             except OSError:
                 pass
         for _ in range(30):             # a virus scanner reads the files
-            shutil.rmtree(self._tmp, ignore_errors=True)
-            if not os.path.exists(self._tmp):
+            if remove_own(self._tmp, self._which):
                 break
             time.sleep(0.1)
 
@@ -330,7 +353,7 @@ else:
 
     def _ps_memory(group: int) -> int:
         try:
-            out = subprocess.run(["ps", "-axo", "pgid=,rss="], timeout=5,
+            out = subprocess.run(["ps", "-axo", "pgid=,rss="], timeout=1,
                                  capture_output=True, text=True).stdout
         except (OSError, subprocess.SubprocessError):
             return 0
