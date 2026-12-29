@@ -77,7 +77,9 @@ trial with users is still to do. What to know:
   `write_folder` (`mcp/policy.py`), and is added to `WRITERS` in
   `tests/test_mcp_write_levels.py`. Tests start the server with `export-log`.
   Exports are staged in a private folder and renamed. The CI job *MCP file
-  tests (macOS)* runs the half for Linux and macOS there.
+  tests (macOS)* runs the half for Linux and macOS there. It is in
+  `safari.yml` and runs for releases only, as the maintainer wants: macOS runs
+  are few. `mcp/engine.py` has never run on macOS so far.
 - **Performers are named everywhere unless `--protected`** (the maintainer's
   decision, 2026-12-27). The numbering as *Resource 1* is gone.
   What it shows and writes
