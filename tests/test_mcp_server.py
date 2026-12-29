@@ -789,17 +789,15 @@ def test_the_command_refuses_a_missing_folder(capsys, tmp_path):
     assert "does not exist" in out.err and out.out == ""
 
 
-#: The command, with a library function that prints as libraries do.
+#: Loaded by the command and by the process that computes: a library function
+#: that prints as libraries do.
 _NOISY = """
-import sys
 from pm4py_ucm.algo import complexity
-from pm4py_ucm.mcp import cli
 real = complexity.profile_log
 def noisy(*args, **kwargs):
     print("a library printed this")
     return real(*args, **kwargs)
 complexity.profile_log = noisy
-sys.exit(cli.main(sys.argv[1:]))
 """
 
 
@@ -808,12 +806,16 @@ class _Process:
 
     def __init__(self, workdir, seconds=150):
         self.deadline = time.monotonic() + seconds
+        planted = workdir.parent / "planted"
+        planted.mkdir()
+        (planted / "sitecustomize.py").write_text(_NOISY)
         self.proc = subprocess.Popen(
-            [sys.executable, "-c", _NOISY, "--workdir", str(workdir),
-             "--allow", "export"],
+            [sys.executable, "-m", "pm4py_ucm.mcp", "--workdir",
+             str(workdir), "--allow", "export"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, text=True, encoding="utf-8",
-            env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+            env={**os.environ, "PYTHONIOENCODING": "utf-8",
+                 "PYTHONPATH": os.pathsep.join([str(planted), *sys.path])})
         self.lines: "queue.Queue" = queue.Queue()
         self.errors, self.ids = [], 0
         # Both pipes are emptied all along: a full one would block the server.

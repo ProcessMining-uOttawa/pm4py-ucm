@@ -11,8 +11,9 @@ import importlib.metadata
 import importlib.util
 import re
 import sys
-from typing import List, Optional
+from typing import Callable, List, Optional
 
+from .limits import LEAST_MB, PRESETS, SECONDS, Limits
 from .policy import (
     ANALYSE, EXPORT, EXPORT_LOG, LEVELS, MAX_LOG_BYTES, Policy, PolicyError)
 
@@ -51,6 +52,32 @@ def missing_requirement() -> Optional[str]:
     return None
 
 
+def _seconds(text: str) -> "tuple[str, float]":
+    what, _, seconds = text.partition("=")
+    try:
+        if what in SECONDS and 0 <= float(seconds) < float("inf"):
+            return what, float(seconds)
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError(
+        f"write WHAT=SECONDS, with WHAT one of {', '.join(SECONDS)}")
+
+
+def _count(least: int) -> Callable[[str], int]:
+    def number(text: str) -> int:
+        if text.isdecimal() and int(text) >= least:
+            return int(text)
+        raise argparse.ArgumentTypeError(f"a number, {least} or more")
+    return number
+
+
+def limits_of(args: argparse.Namespace) -> Limits:
+    """The limits asked for: each option goes before the preset."""
+    return Limits().with_(**PRESETS.get(args.preset, {})).with_(
+        seconds=dict(args.time_limit) or None, memory_mb=args.max_memory_mb,
+        waiting=args.max_waiting)
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="pm4py-ucm-mcp",
@@ -80,6 +107,25 @@ def parser() -> argparse.ArgumentParser:
         metavar="MB",
         help="the largest log to open, once decompressed (default: "
              "%(default)s). It takes several times that in memory.")
+    p.add_argument(
+        "--max-memory-mb", type=_count(LEAST_MB), metavar="MB",
+        help="the memory for the server and all it starts (default: half of "
+             "this machine's). On Windows the system enforces it; elsewhere "
+             "the server measures, and ends what takes more.")
+    p.add_argument(
+        "--time-limit", action="append", default=[], type=_seconds,
+        metavar="WHAT=SECONDS",
+        help="the longest that a job may spend on one kind of work "
+             "(repeatable; 0 is no limit). The defaults: "
+             + ", ".join(f"{k}={v:g}" for k, v in SECONDS.items()) + ".")
+    p.add_argument(
+        "--max-waiting", type=_count(0), metavar="N",
+        help=f"jobs that may wait for their turn (default: "
+             f"{Limits.waiting}). One more is refused.")
+    p.add_argument(
+        "--preset", choices=sorted(PRESETS),
+        help="limits for a kind of machine. 16gb: a laptop with 16 GB of "
+             "memory, also used by a local language model.")
     p.add_argument(
         "--show-performers", action="store_true",
         help="no longer needed: performers are named, unless --protected is "
@@ -159,7 +205,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     from .server import build_server
 
     print(NOTICE, WRITES[policy.allow], file=sys.stderr)
-    build_server(policy).run("stdio")
+    build_server(policy, limits=limits_of(args), separate=True).run("stdio")
     return 0
 
 

@@ -58,13 +58,28 @@ trial with users is still to do. What to know:
   a clipped legend passed every test.
 - **A split model** is mined, pruned, replayed and measured per value, by
   `compute.split_model` and `assembly.annotate_split`, as in the web app.
-- **What it may write** (#381, branch `feat/mcp-write-levels`): nothing by
+- **Where it computes** (#380): the command answers from a light process and
+  computes in another (`mcp/worker.py`), one job at a time. `jobs.py` decides
+  (queue, time, memory, whether a job may record), `engine.py` starts and ends
+  the process. A tool is written as before: `J.step("reading ...")` says what it
+  does, and **its first word chooses the time limit** (`limits.kind_of`);
+  `J.commit()` goes just before a change that others see, with nothing after it
+  that is long or can fail: a new project is made with `store.new_project` and
+  opened with `store.keep`. A tool that changes settings is added to
+  `jobs._changes`. A project can lose its
+  log to free memory: get it with `store.project`, never from `_projects`.
+  Tests of the tools run in a thread, so that they can patch;
+  `tests/test_mcp_limits.py` runs the real process and plants its faults with a
+  `sitecustomize`.
+- **What it may write** (#381): nothing by
   default; `--allow export` or `export-log` is an option of the command. A tool
   that writes calls `policy.check` first and creates files only through
   `write_folder` (`mcp/policy.py`), and is added to `WRITERS` in
   `tests/test_mcp_write_levels.py`. Tests start the server with `export-log`.
   Exports are staged in a private folder and renamed. The CI job *MCP file
-  tests (macOS)* runs the half for Linux and macOS there.
+  tests (macOS)* runs the half for Linux and macOS there. It is in
+  `safari.yml` and runs for releases only, as the maintainer wants: macOS runs
+  are few. `mcp/engine.py` has never run on macOS so far.
 - **Performers are named everywhere unless `--protected`** (the maintainer's
   decision, 2026-12-27). The numbering as *Resource 1* is gone.
   What it shows and writes
@@ -112,7 +127,7 @@ trial with users is still to do. What to know:
 - **Run the demo notebooks one after another.** Two of them empty
   `demo/output` when they start, which breaks another that is running.
 - **Open issues.** #164 is the umbrella of the MCP server. Before it leaves
-  *experimental*: #380 (stop long work, bound time and memory), #385 (small local
+  *experimental*: #380 (stop long work, bound time and memory; built, to be reviewed), #385 (small local
   models, then the trial). On their own: #383 (Python API), #384 (an Improve page), #386 (command line,
   a trial), #387 (decision record). The conditions are in the issues, and
   `docs/mcp_server.md` says what is built. Older ideas: #158, #159, #163, #166.

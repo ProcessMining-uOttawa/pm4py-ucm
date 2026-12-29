@@ -49,6 +49,7 @@ def mine(project: Project, config: Mapping[str, Any],
 
 def jucm_bytes(ucm: Any) -> bytes:
     import pm4py_ucm
+    step("drawing the model")
     with tempfile.TemporaryDirectory() as td:
         path = os.path.join(td, "model.jucm")
         pm4py_ucm.write_ucm(ucm, path)

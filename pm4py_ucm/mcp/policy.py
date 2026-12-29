@@ -13,7 +13,7 @@ import secrets
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 
 from ..util.approved_names import NamesError, NamesFile, read_names
 
@@ -30,6 +30,16 @@ ANALYSE, EXPORT, EXPORT_LOG = LEVELS = ("analyse", "export", "export-log")
 class PolicyError(ValueError):
     """A path outside the allowed folders, an unusable folder, or a file that
     this server may not write."""
+
+
+def _nobody(*said: Any) -> None:
+    pass
+
+
+#: Told of each private folder and file, before it is made and again with its
+#: identity. The process that computes sets it (``worker.py``), so that the
+#: server can remove them if that process is ended.
+tell: Callable[..., None] = _nobody
 
 
 def _identity(what: Any, within: Optional[int] = None) -> Tuple[int, int]:
@@ -180,7 +190,9 @@ class _Folder:
         try:
             if _identity(policy.output) != policy.output_id:
                 raise PolicyError(MOVED)
+            tell("folder", self.name, None)
             self._make()
+            tell("folder", self.name, self._itself())
             self._check(MOVED)
         except BaseException as exc:
             self.discard()
@@ -199,14 +211,17 @@ class _Folder:
         if Path(name).name != name:
             raise ValueError("a file name, without a folder")
         self._check(MOVED)
+        tell("file", name, None)
         with os.fdopen(self._create(name), "wb") as fh:
             self.ours[name] = _identity(fh.fileno())
+            tell("file", name, self.ours[name])
             self._data[name] = data
             self._before(fh.fileno(), name)
             fh.write(data)
 
-    def publish(self, stem: str) -> None:
-        """Give the folder its name: ``stem``, or the next one free."""
+    def publish(self, stem: str, commit: Callable[[], None] = _nobody) -> None:
+        """Give the folder its name: ``stem``, or the next one free.
+        ``commit`` is called just before, and can still refuse."""
         for n in range(1, 1000):
             name = stem if n == 1 else f"{stem}-{n}"
             # Passed over without reading the files again; that a name is
@@ -217,11 +232,13 @@ class _Folder:
             if self._found() != self.ours or not all(
                     self._holds(f, data) for f, data in self._data.items()):
                 raise PolicyError(TOUCHED)
+            commit()
             if not self._rename(name):
                 continue
             # The files are public from here on: nothing is taken back, and
             # what goes wrong is told with their place.
             self.name, self.published = name, True
+            tell("published", name)
             try:
                 self._share()
                 self._check(MOVED_LATE)
@@ -257,7 +274,10 @@ class _Folder:
         except OSError:
             pass
         try:
-            return self._remove()       # only an empty folder can be removed
+            gone = self._remove()       # only an empty folder can be removed
+            if gone:
+                tell("gone", self.name)
+            return gone
         except OSError:
             return False
         finally:
@@ -265,6 +285,8 @@ class _Folder:
 
     # What the two kinds of systems do in their own way.
     def _make(self) -> None: raise NotImplementedError
+    def _itself(self) -> Tuple[int, int]: raise NotImplementedError
+    def _open_again(self) -> None: raise NotImplementedError
     def _check(self, message: str) -> None: raise NotImplementedError
     def _create(self, name: str) -> int: raise NotImplementedError
     def _open(self, name: str) -> int: raise NotImplementedError
@@ -334,6 +356,13 @@ if sys.platform == "win32":
             os.mkdir(self.path)
             self._made = True
             self._handle = _hold(self.path)
+
+        def _itself(self) -> Tuple[int, int]:
+            return _identity(self.path)     # it is held: nothing replaced it
+
+        def _open_again(self) -> None:
+            self._handle = _hold(self.path)
+            self._made = True
 
         def _check(self, message: str) -> None:
             if (_where(self._handle) != os.path.normcase(self.path)
@@ -406,6 +435,15 @@ else:
             os.mkdir(self.name, 0o700, dir_fd=self._root)
             self._made = True
             self._fd = os.open(self.name, flags, dir_fd=self._root)
+
+        def _itself(self) -> Tuple[int, int]:
+            return _identity(self._fd)
+
+        def _open_again(self) -> None:
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            self._root = os.open(self.policy.output, flags)
+            self._fd = os.open(self.name, flags, dir_fd=self._root)
+            self._made = True
 
         def _check(self, message: str) -> None:
             try:
@@ -484,16 +522,19 @@ else:
 
 
 def write_folder(policy: Policy, name: str, files: Dict[str, bytes],
-                 *, holds_log: bool = False) -> Tuple[Path, List[Path]]:
+                 *, holds_log: bool = False,
+                 commit: Callable[[], None] = _nobody
+                 ) -> Tuple[Path, List[Path]]:
     """Write ``files`` into a new folder: all of them, or nothing.
-    ``holds_log``: one of them contains the log."""
+    ``holds_log``: one of them contains the log. ``commit``: called when they
+    are ready, just before they are shown."""
     policy.check(EXPORT_LOG if holds_log else EXPORT)
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._-") or "result"
     folder = NewFolder(policy)
     try:
         for file, data in files.items():
             folder.write(file, data)
-        folder.publish(stem)
+        folder.publish(stem, commit)
     except BaseException as exc:
         if not folder.discard() and isinstance(exc, (OSError, PolicyError)):
             raise PolicyError(
@@ -504,3 +545,35 @@ def write_folder(policy: Policy, name: str, files: Dict[str, bytes],
         raise
     folder.close()
     return folder.path, [folder.path / f for f in files]
+
+
+#: What :func:`remove_private` found: it is gone; something is left; or it was
+#: not there, so that it was never made, or has its final name.
+REMOVED, LEFT, MISSING = "removed", "left", "missing"
+
+
+def remove_private(policy: Policy, name: str, which: Optional[Tuple[int, int]],
+                   files: Dict[str, Optional[Tuple[int, int]]]) -> str:
+    """Remove the private folder of a process that was ended while it wrote,
+    with ``files``: only if they are still the very ones that it made. What was
+    announced and not yet identified could be another's, so it is left."""
+    if not re.fullmatch(r"\.ucm-[0-9a-f]{12}", name):
+        return LEFT
+    folder = object.__new__(NewFolder)
+    folder.policy, folder.name, folder.published = policy, name, False
+    folder.ours, folder._data = {}, {}
+    if not os.path.lexists(folder.path):
+        return MISSING
+    try:
+        folder._open_again()
+        if (which is None or folder._itself() != which
+                or _identity(policy.output) != policy.output_id):
+            folder.close()
+            return LEFT
+        for file, there in folder._found().items():
+            if files.get(file) == there:
+                folder.ours[file] = there
+    except OSError:
+        folder.close()
+        return LEFT
+    return REMOVED if folder.discard() else LEFT
