@@ -873,9 +873,9 @@ ordinary argument.
 - **Exports name a result.** The files are those of that result, even if the
   settings have changed since; the answer then says so.
 - **Cache.** Results are kept in memory, and the least recently used go first.
-  An evicted result gives an error that says how to compute it again. A
-  project in use never expires.
-- **Restart.** Nothing resumes by itself. The user saves the project and opens
+  An evicted result gives an error that says why, and how to compute it again. A
+  project or a result that a waiting job names is never let go.
+- **Restart of the server.** Nothing resumes by itself. The user saves the project and opens
   it again. A project file stores the log's name and hash, not its path, so
   `open_project` takes the path of the log and refuses one whose hash
   differs, unless told to use it as a new log.
@@ -907,22 +907,95 @@ Tasks extension for this, but the Python SDK does not implement it as of
    time-outs; 40 seconds is a guess to be measured. Opening a log counts
    as slow work too. Asking the same thing again finds the same job.
 
-A job is *running*, *done*, *failed* or *cancelled*. It works on the settings
-as they were when it started, so a late job never changes a newer result.
+**Where it runs.** In a process of its own (`mcp/worker.py`), which has loaded
+PM4Py and stays from one job to the next. The server itself computes nothing: it
+has the queue, the clock and the last word (`mcp/jobs.py`), and keeps answering
+meanwhile. Jobs run **one at a time**, in the order in which they were asked;
+every tool but `get_result` and `cancel_job` is one. Importing PM4Py takes about
+9 seconds with a warm disk and took 24 with a cold one, so the process is
+started at the first call, and the server is ready before that.
 
-**Cancelling.** A thread that is mining inside PM4Py cannot be interrupted.
-`cancel_job` acts at the next progress step and otherwise discards the
-result, and says that the computer may stay busy until then. Files are
-written under a temporary name and renamed at the end, so **a cancelled job
-never leaves a file**. Stopping at once needs a separate process. It is not
-built, and is needed before the server is supported
-([#380](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/380)).
+**States.** *queued*, *running*, *cancelling* (it was asked to stop and still
+runs), *cancelled*, *done*, *failed*, *timed_out*. The answer gives the seconds
+waited and run apart.
 
-**One computation at a time.** Quick calls are still answered meanwhile.
+**Stopping.** `cancel_job` asks first. A job that reports progress stops there,
+and everything else stays. One that does not within a second is ended with its
+process, and so is Graphviz. Then:
 
-**Start-up.** Importing PM4Py takes about 9 seconds with a warm disk and took
-21 with a cold one. The server therefore imports it at the first tool that
-needs it; without it, the test server was ready in under 3 seconds.
+- projects keep their handles, revisions and settings: the server has them, and
+  the log is read again from its file when it is next needed. If that file has
+  changed since, the project is refused;
+- **results that were in memory are lost.** The answer names them, and so does
+  any later call that uses one. Files already written stay;
+- another process takes over. While a job lasts more than 10 seconds, a second
+  one is loaded to be ready for this, unless the preset for small machines is
+  used.
+
+| Measured on Windows 11, 16 GB, in a step that lets no other thread run | median | 95th percentile |
+|---|---|---|
+| Stopped, another process being ready | 1.1 s | 1.2 s |
+| The next job answered, log read again (500 cases) | 1.6 s | 1.6 s |
+| The next job answered, when a process must be loaded | 10.0 s | 11.6 s |
+
+Of 20 stops for the first two lines and 8 for the third, on 2026-12-29; one of
+the seconds is the time given to stop by itself. `tools/mcp_stop_times.py` measures it again, for instance beside a local
+language model, which has not been done.
+
+**One moment decides.** Before a job records a result, changes a setting or
+gives files their final name, its process asks the server. If the job was
+stopped by then, the answer is no and nothing is kept. If not, it can no longer
+be cancelled. A job reads the settings when its turn comes, and no other runs
+beside it, so a late one never changes a newer revision. So:
+
+- *A cancel is repeated*: the same answer, and nothing more happens.
+- *A project is closed* to open others: not while a job that names it waits.
+- *The client drops a call*: the job goes on. Asking the same thing again finds
+  it, unless it writes files.
+- *The client leaves, or the server stops*: waiting jobs are dropped and the
+  running one is ended. One that is recording has 5 seconds to finish.
+- *The process ends by itself*: the job fails, saying so, and the next gets a new
+  one. If that happens while files get their final name, the answer says that
+  they may be there.
+
+**Limits**, set by the command and not by the assistant:
+
+| Option | Default | Kind |
+|---|---|---|
+| `--time-limit read=SECONDS` | 600: opening and decompressing a log | enforced |
+| `--time-limit mine=SECONDS` | 1800 | enforced |
+| `--time-limit replay=SECONDS` | 1800: replaying cases, running scenarios | enforced |
+| `--time-limit draw=SECONDS` | 300, Graphviz included | enforced |
+| `--time-limit write=SECONDS` | 120 | enforced |
+| `--time-limit analyse=SECONDS` | 900: everything else | enforced |
+| `--max-memory-mb` | half of the machine's memory | Windows refuses more to the process and what it starts. Linux and macOS: measured twice a second, and ended when above, so it can be exceeded for a moment |
+| `--max-waiting` | 8 jobs | enforced: one more is refused, with the handles of the others |
+| logs and results kept | 5 and 20 | enforced |
+| `--preset 16gb` | off | 4096 MB, 4 waiting, 2 logs, 8 results, no second process. Any option given goes first |
+
+- A limit adds up the steps of one kind in one job. The queue does not count, nor
+  does loading the process. 0 means no limit.
+- **A time-out is not the replay budget.** The budget gives a valid answer with
+  some cases not judged. A time-out gives an error that says it is not a result,
+  and which option allows more.
+- The memory is that of all the processes together: 100 MB are set aside for the
+  server and 250 for a second process. These two are estimates and are not
+  enforced. Between two jobs, above 60 % of the rest, the least recently used
+  results are let go, then the logs, which are read again when needed: never
+  those that a waiting job names, nor the last one. The answers of finished jobs
+  are kept up to 64 MB.
+- Measured on Windows: 40 scenario requests in turn on two logs of 12,000 cases,
+  with 1024 MB allowed, peaked at 394 MB without growing. With 640 MB, where
+  results had to be let go and the logs read again each time, 31 requests peaked
+  at 375 MB. The peak with a local language model loaded has not been measured.
+
+**Files** are written aside and get their name in one step (§11). If the process
+is ended before that, the server removes the private folder, but only the very
+files that the process said it made. Its temporary files are in a folder of its
+own, which goes with it.
+
+A program that builds the server itself (`build_server`) gets a thread, unless it
+passes `separate=True`: a job then stops only where it reports progress.
 
 ## 9. Documents and prompts
 
@@ -987,9 +1060,8 @@ jUCMNav*. They are shortcuts: everything also works by asking in plain words.
 
 ## 11. Privacy and safety
 
-This is what the server does today. One thing is to change before it is
-supported: time and memory will be bounded
-([#380](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/380)).
+This is what the server does today. The limits on time, memory and waiting work
+are in §8.
 
 **Local does not mean private.** The log stays on the machine, but whatever a
 tool returns goes to the assistant's model provider. Many assistants can also
@@ -1009,6 +1081,7 @@ relax them.
 | `--read` | none | More folders to read logs from |
 | `--protected` | off | The privacy step of [`privacy.md`](privacy.md) applies to every log when it is opened, and cannot be switched off. Names that nobody approved get a number |
 | `--names` | none | The names of activities and columns that may be shown: see below |
+| `--time-limit`, `--max-memory-mb`, `--max-waiting`, `--preset` | see §8 | How much the server may compute and hold |
 
 `--show-performers`, from before 2026-12-27, is accepted and does nothing.
 
@@ -1158,10 +1231,9 @@ relax them.
 - **Text from the log is data.** Labels are length-limited and returned in
   data fields, never mixed into instructions.
 - **Limits.** Size of an answer, size of a log once decompressed (1 GB unless
-  `--max-log-mb` says otherwise), and number of logs and results kept. They
-  bound the number of objects, not the memory they take. A bound on
-  memory and on the queue is part of
-  [#380](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/380); quotas for several
+  `--max-log-mb` says otherwise), and those of §8 on time, memory, waiting work,
+  logs and results. A limit protects the machine from a large log. It is no
+  protection from a program that wants to harm it; quotas for several
   users belong to a hosted version.
 - **No network and no shell** during analysis. Graphviz is the only program
   started. Installing with `uvx` does use the network.
@@ -1289,6 +1361,10 @@ resources, the `.mcpb` bundle, and very large logs.
 - **In process**, for speed: every tool, its errors and its limits, with the
   SDK's client connected directly to the server.
 - **Over stdio**, a few: the claims demonstration, and a library that prints.
+- **With the separate process** (`tests/test_mcp_limits.py`): steps that never
+  end, let no other thread run, take all the memory or end the process, planted
+  in it. Graphviz replaced by a program that hangs. The process lost before,
+  while and just after files get their name.
 - **Known answers** (§6). Among them:
   - B and C in parallel: A-B-C-D and A-C-B-D are one scenario;
   - A cases of 2 and 4 hours, B cases of 5 and 7: medians 3 and 6 hours, B

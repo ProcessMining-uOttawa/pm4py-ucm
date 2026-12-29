@@ -58,7 +58,17 @@ trial with users is still to do. What to know:
   a clipped legend passed every test.
 - **A split model** is mined, pruned, replayed and measured per value, by
   `compute.split_model` and `assembly.annotate_split`, as in the web app.
-- **What it may write** (#381, branch `feat/mcp-write-levels`): nothing by
+- **Where it computes** (#380): the command answers from a light process and
+  computes in another (`mcp/worker.py`), one job at a time. `jobs.py` decides
+  (queue, time, memory, whether a job may record), `engine.py` starts and ends
+  the process. A tool is written as before: `J.step("reading ...")` says what it
+  does, and **its first word chooses the time limit** (`limits.kind_of`);
+  `J.commit()` goes just before a change that others see. A project can lose its
+  log to free memory: get it with `store.project`, never from `_projects`.
+  Tests of the tools run in a thread, so that they can patch;
+  `tests/test_mcp_limits.py` runs the real process and plants its faults with a
+  `sitecustomize`.
+- **What it may write** (#381): nothing by
   default; `--allow export` or `export-log` is an option of the command. A tool
   that writes calls `policy.check` first and creates files only through
   `write_folder` (`mcp/policy.py`), and is added to `WRITERS` in
@@ -112,7 +122,7 @@ trial with users is still to do. What to know:
 - **Run the demo notebooks one after another.** Two of them empty
   `demo/output` when they start, which breaks another that is running.
 - **Open issues.** #164 is the umbrella of the MCP server. Before it leaves
-  *experimental*: #380 (stop long work, bound time and memory), #385 (small local
+  *experimental*: #380 (stop long work, bound time and memory; built, to be reviewed), #385 (small local
   models, then the trial). On their own: #383 (Python API), #384 (an Improve page), #386 (command line,
   a trial), #387 (decision record). The conditions are in the issues, and
   `docs/mcp_server.md` says what is built. Older ideas: #158, #159, #163, #166.

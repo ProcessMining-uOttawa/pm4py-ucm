@@ -9,12 +9,14 @@ whatever happened to the project since.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import threading
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import (
+    Any, Callable, Dict, List, Mapping, Optional, Set, Tuple)
 
 from ..project.schema import LogRef, ProjectDoc
 
@@ -35,7 +37,8 @@ class NotFound(KeyError):
 class Project:
     id: str
     doc: ProjectDoc
-    log: Any                    # the event log, a DataFrame
+    #: The event log, a DataFrame; None while it sleeps (``Store.wake``).
+    log: Any
     profile: Any                # complexity.LogProfile
     sha256: str                 # of the log, whole (LogRef keeps a prefix)
     #: Which file it was opened from (a digest of its path). A copy of the
@@ -54,6 +57,9 @@ class Project:
     shown: Any = None
     #: The columns of the table by their own names, never to be shown.
     columns: Tuple[str, ...] = ()
+    #: The file to read the log from again, and whether that is a project
+    #: which holds it.
+    origin: Optional[Tuple[Any, bool]] = None
     revision: int = 1
 
     def use(self, config: Mapping[str, Any]) -> bool:
@@ -123,13 +129,73 @@ class Store:
     """Thread-safe: the SDK runs each tool in a worker thread."""
 
     def __init__(self, max_projects: int = MAX_PROJECTS,
-                 max_results: int = MAX_RESULTS) -> None:
+                 max_results: int = MAX_RESULTS,
+                 keep_bytes: Optional[int] = None) -> None:
         self._projects: "OrderedDict[str, Project]" = OrderedDict()
         self._results: "OrderedDict[str, Result]" = OrderedDict()
         self._lock = threading.RLock()
         self._max_projects, self._max_results = max_projects, max_results
-        #: Held by a tool while it computes: one computation at a time.
-        self.computing = threading.Lock()
+        #: Above this, ``make_room`` lets go of what is not needed.
+        self._keep_bytes = keep_bytes
+        #: Handles of the present job and of those that wait: never let go.
+        self.needed: Set[str] = set()
+        #: Why a handle no longer names anything, the oldest first.
+        self.gone: Dict[str, str] = {}
+        #: Reads the log of a project again; raises NotFound if it changed.
+        self.wake: Callable[[Project], None] = lambda project: None
+
+    def _oldest(self, kept: "OrderedDict[str, Any]") -> Optional[str]:
+        """The least recently used, but not the last one, nor one that is
+        needed."""
+        return next((k for k in list(kept)[:-1] if k not in self.needed), None)
+
+    def _drop(self, result_id: str, why: str) -> None:
+        del self._results[result_id]
+        self._gone(result_id, why)
+
+    def _gone(self, handle: str, why: str) -> None:
+        self.gone[handle] = why
+        while len(self.gone) > 200:
+            del self.gone[next(iter(self.gone))]
+
+    # -- between two processes --------------------------------------------
+    def state(self) -> Tuple[Any, Any, Any]:
+        """What another process needs to go on: the projects without their
+        logs, the handles of the results, and those that are gone."""
+        with self._lock:
+            return (tuple(self._asleep(p) for p in self._projects.values()),
+                    tuple(self._results), dict(self.gone))
+
+    @staticmethod
+    def _asleep(project: Project) -> Project:
+        out = copy.copy(project)
+        out.log = out.file = None
+        return out
+
+    def restore(self, projects: Any, results: Any, gone: Dict[str, str]
+                ) -> None:
+        """Take over from a process that ended. Its results went with it."""
+        with self._lock:
+            for p in projects:
+                self._projects.setdefault(p.id, p)
+            self.gone.update(gone)
+
+    def make_room(self, needed: Set[str]) -> None:
+        """Let go of the least recently used results, then of the logs, which
+        are read again when needed, until this process takes less."""
+        from .memory import freed
+        with self._lock:
+            self.needed = set(needed)
+            while self._keep_bytes and freed() > self._keep_bytes:
+                old = self._oldest(self._results)
+                if old is not None:
+                    self._drop(old, "it was let go to free memory")
+                    continue
+                awake = [p for p in list(self._projects.values())[:-1]
+                         if p.log is not None and p.id not in needed]
+                if not awake:
+                    return
+                self._projects[awake[0].id] = self._asleep(awake[0])
 
     # -- projects ---------------------------------------------------------
     def find_log(self, sha256: str, source_key: str = "") -> Optional[Project]:
@@ -138,8 +204,7 @@ class Store:
             for p in self._projects.values():
                 if (p.file_sha256 or p.sha256) == sha256 \
                         and p.source_key == source_key:
-                    self._projects.move_to_end(p.id)
-                    return p
+                    return self.project(p.id)
         return None
 
     def add_project(self, name: str, kind: str, sha256: str, log, profile,
@@ -147,7 +212,8 @@ class Store:
                     doc: Optional[ProjectDoc] = None,
                     csv_columns: Optional[List[Any]] = None, file: Any = None,
                     file_sha256: str = "", table: Any = None,
-                    shown: Any = None, columns: Tuple[str, ...] = ()
+                    shown: Any = None, columns: Tuple[str, ...] = (),
+                    origin: Optional[Tuple[Any, bool]] = None
                     ) -> "tuple[Project, List[str]]":
         """The new project, and the handles closed to make room for it."""
         # The first 16 digits, as the web app writes and compares them.
@@ -160,30 +226,48 @@ class Store:
             # Opaque: a closed project is named in later answers.
             pid = f"p-{uuid.uuid4().hex[:8]}"
             project = Project(pid, doc, log, profile, sha256, source_key,
-                              file, file_sha256, table, shown, columns)
+                              file, file_sha256, table, shown, columns,
+                              origin)
             self._projects[pid] = project
             closed = []
-            while len(self._projects) > self._max_projects:
-                closed.append(self._projects.popitem(last=False)[0])
+            while len(self._projects) > self._max_projects and (
+                    old := self._oldest(self._projects)):
+                del self._projects[old]
+                closed.append(old)
+                self._gone(old, "it was closed to open others")
             return project, closed
 
     def project(self, project_id: str) -> Project:
         with self._lock:
             try:
                 self._projects.move_to_end(project_id)
-                return self._projects[project_id]
+                project = self._projects[project_id]
             except KeyError:
                 raise NotFound(
-                    f"No open project {project_id[:80]!r}. Open its log "
+                    f"No open project {project_id[:80]!r}"
+                    f"{self._why(project_id)}. Open its log "
                     f"with open_log and use the handle it returns.") from None
+        if project.log is None:
+            try:
+                self.wake(project)
+            except NotFound:
+                with self._lock:
+                    del self._projects[project_id]
+                    self._gone(project_id, "its log is not the same any more")
+                raise
+        return project
+
+    def _why(self, handle: str) -> str:
+        return f": {self.gone[handle]}" if handle in self.gone else ""
 
     # -- results ----------------------------------------------------------
     def add_result(self, **values) -> Result:
         with self._lock:
             result = Result(id=f"r-{uuid.uuid4().hex[:8]}", **values)
             self._results[result.id] = result
-            while len(self._results) > self._max_results:
-                self._results.popitem(last=False)
+            while len(self._results) > self._max_results and (
+                    old := self._oldest(self._results)):
+                self._drop(old, "newer results replaced it")
             return result
 
     def vocabularies(self) -> List[Any]:
@@ -197,6 +281,11 @@ class Store:
                 self._results.move_to_end(result_id)
                 return self._results[result_id]
             except KeyError:
+                if result_id in self.gone:
+                    raise NotFound(
+                        f"No result {result_id[:80]!r} any more"
+                        f"{self._why(result_id)}. Compute it again on its "
+                        f"project, with the same settings.") from None
                 raise NotFound(
                     f"No result {result_id[:80]!r}: it never existed, the "
                     f"server restarted, or newer results replaced it. "

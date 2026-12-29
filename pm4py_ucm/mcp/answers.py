@@ -919,8 +919,12 @@ class RedesignAnswer(BaseModel):
 class JobAnswer(BaseModel):
     job: str
     tool: str
-    status: Literal["running", "done", "failed", "cancelled"]
+    status: Literal["queued", "running", "cancelling", "cancelled", "done",
+                    "failed", "timed_out"] = Field(description=(
+        "cancelling: it was asked to stop and still runs."))
     progress: str = Field(description="What it is doing.")
+    seconds_waited: float = Field(description="Before its turn came.")
+    seconds_run: float
     answer: Optional[Dict[str, Any]] = Field(
         None, description="When done: what the tool would have answered.")
     note: str = ""

@@ -14,11 +14,15 @@ import json
 import os
 import platform
 import re
+import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import (
-    Annotated, Any, Callable, Dict, List, Literal, Optional, Tuple, TypeVar)
+    Annotated, Any, AsyncIterator, Callable, Dict, List, Literal, Optional,
+    Tuple, TypeVar)
 
-import anyio.from_thread
+import anyio
+import anyio.to_thread
 from mcp.server import MCPServer
 from mcp.server.apps import Apps, client_supports_apps
 from mcp.server.mcpserver import Context
@@ -31,10 +35,12 @@ from . import answers as A
 from . import jobs as J
 from . import settings as S
 from .approved import Vocabulary, approved_settings
+from .engine import Files, ProcessEngine, ThreadEngine
 from .lean import LeanServer, format_of
+from .limits import Limits
 from .logs import Columns, ReadError
 from .policy import (
-    EXPORT, EXPORT_LOG, Policy, PolicyError, write_folder)
+    EXPORT, EXPORT_LOG, Policy, PolicyError, remove_private, write_folder)
 from .store import ModelData, NotFound, Project, Result, Store, digest
 
 _INSTRUCTIONS = """\
@@ -554,54 +560,44 @@ def _document(name: str) -> str:
 
 
 class _Server:
-    """What the tools share."""
+    """What the tools share. They run one at a time (``worker.py``)."""
 
-    def __init__(self, policy: Policy, store: Store, wait_s: float) -> None:
+    def __init__(self, policy: Policy, store: Store) -> None:
         self.policy, self.store = policy, store
-        self.jobs = J.Jobs(store.computing, wait_s)
+        store.wake = self._wake
+        #: Whether the chat that asks can show a picture.
+        self.client_shows = False
 
-    # -- slow work --------------------------------------------------------
-    def run(self, ctx: Optional[Context], tool: str, args: Any,
-            work: Callable[[], Any]) -> Any:
-        """Run ``work`` as a job and wait for it."""
-        key = tool + json.dumps(args, sort_keys=True, default=repr)
-        return self.answer(self.wait(self.jobs.start(tool, key, work), ctx))
-
-    def wait(self, job: J.Job, ctx: Optional[Context]) -> J.Job:
-        """Wait a bounded time, reporting what the job does."""
-        import time
-        end = time.monotonic() + self.jobs.wait_s
-        said = ("", -1)
-        steps = 0
-        while True:
-            left = end - time.monotonic()
-            if job.wait(max(0.0, min(0.5, left))) or left <= 0:
-                return job
-            now = (job.message, job.done)
-            if ctx is not None and now != said:
-                said, steps = now, steps + 1
-                of = f" ({job.done} of {job.total})" if job.total else ""
-                try:
-                    # The library's counts start again at each step, and a
-                    # progress value has to grow: the counts are in the text.
-                    anyio.from_thread.run(functools.partial(
-                        ctx.report_progress, float(steps),
-                        message=job.message + of))
-                except Exception:  # noqa: BLE001 - a client may not listen
-                    ctx = None
-
-    def answer(self, job: J.Job) -> Any:
-        if job.status == J.RUNNING:
-            raise ToolError(
-                f"Still working, as expected for slow work: {job.message}. "
-                f"This is not a failure. Call get_result with job {job.id!r} "
-                f"to go on waiting, or cancel_job to stop.")
-        if job.status == J.CANCELLED:
-            raise ToolError(f"Job {job.id} was cancelled.")
-        if job.status == J.FAILED:
-            assert job.error is not None
-            raise job.error
-        return job.answer
+    def _wake(self, project: Project) -> None:
+        """Read the log of a project again, from the file it came from."""
+        from ..project.io import load
+        from . import logs
+        changed = NotFound(
+            f"The log of {project.id} cannot be read again: its file was "
+            f"changed, moved or removed. Open the log or the project again.")
+        if project.origin is None:
+            raise changed
+        path, inside = project.origin
+        J.step("reading the log again")
+        limit = self.policy.max_log_bytes
+        try:
+            file = self.policy.input_file(str(path))
+            if file.stat().st_size > limit:
+                raise changed
+            name, data = file.name, file.read_bytes()
+            if inside:
+                _doc, held = load(data, limit)
+                if held is None:
+                    raise changed
+                name, data = held
+            got = self.approved(logs.read(
+                name, data, limit, csv_columns=project.doc.log.csv_columns,
+                shown=self.shown_columns()))
+        except (OSError, ValueError) as exc:
+            raise changed from exc
+        if digest(got.data) != project.sha256:
+            raise changed
+        project.log, project.file = got.log, got.data
 
     # -- projects ---------------------------------------------------------
     def new_config(self, config: Dict[str, Any], log: Any) -> Dict[str, Any]:
@@ -776,25 +772,76 @@ def _names_note(shown: Any, protected: bool) -> List[str]:
 
 
 def build_server(policy: Policy, store: "Store | None" = None, *,
-                 wait_s: float = J.WAIT_S) -> MCPServer:
+                 wait_s: float = J.WAIT_S, limits: Optional[Limits] = None,
+                 separate: bool = False) -> LeanServer:
     """The server for these folders, not yet running. ``wait_s`` is how long
-    a call waits before it hands back a job."""
+    a call waits before it hands back a job.
+
+    ``separate``: compute in a process of its own, as the command does. It can
+    be ended, so that a job stops at once and the limits hold. Otherwise the
+    work is done in a thread, on ``store``, and only where a job reports
+    progress can it be stopped."""
+    limits = limits or Limits()
+
+    def start() -> Any:
+        if separate:
+            return ProcessEngine(policy, limits)
+        return ThreadEngine(functools.partial(_serve, *tools_of(
+            policy, kept)))
+
+    def clean(files: Files) -> str:
+        return remove_private(policy, files.folder, files.which, files.names)
+    kept = store or Store(limits.projects, limits.results)
+    jobs = J.Jobs(start, limits, wait_s, clean)
+
+    @asynccontextmanager
+    async def lifespan(_app: Any) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            with anyio.CancelScope(shield=True):
+                await anyio.to_thread.run_sync(jobs.close)
+
+    async def compute(tool: str, arguments: Dict[str, Any],
+                      ctx: Optional[Context]) -> Any:
+        shows = ctx is not None and tool == "show_picture" \
+            and client_supports_apps(ctx)
+        try:
+            job = jobs.submit(tool, arguments, shows)
+        except J.Busy as exc:
+            raise ToolError(str(exc)) from None
+        return _answer(jobs, await _wait(jobs, job, ctx, wait_s))
+    # This one lists the tools; the calls go to the one of the engine.
+    app, _srv = tools_of(policy, Store(), lifespan)
+    app.elsewhere = {t.name for t in app._tool_manager.list_tools()}
+    app.compute = compute
+    app.without_names = None            # already done there
+    _job_tools(app, jobs)
+    _documents(app, policy)
+    return app
+
+
+def _serve(app: LeanServer, srv: _Server, receive: Any, send: Any) -> None:
+    from .worker import serve
+    serve(receive, send, app, srv)
+
+
+def tools_of(policy: Policy, store: Store, lifespan: Any = None
+             ) -> "Tuple[LeanServer, _Server]":
+    """The tools that compute, which work on ``store`` when they are called."""
     import pm4py_ucm
 
     from . import improve
-    store = store or Store()
-    srv = _Server(policy, store, wait_s)
+    srv = _Server(policy, store)
     app = LeanServer(
         "pm4py-ucm", title="PM4Py-UCM", instructions=instructions(policy),
-        version=pm4py_ucm.__version__, log_level="WARNING",
+        version=pm4py_ucm.__version__, log_level="WARNING", lifespan=lifespan,
         extensions=[_pictures(srv)])
     _log_tools(app, srv)
     _project_tools(app, srv)
     _scenario_tools(app, srv)
     _analysis_tools(app, srv)
     improve.add_tools(app, srv)
-    _job_tools(app, srv)
-    _documents(app, policy)
     if policy.protected:
         app.without_names = srv.without_names
     if not policy.allows(EXPORT):
@@ -802,7 +849,7 @@ def build_server(policy: Policy, store: "Store | None" = None, *,
         # is refused, and says how to allow it.
         app.unlisted = {"export_files", "export_change_picture",
                         "save_project"}
-    return app
+    return app, srv
 
 
 #: The page that shows a picture in the chat, and the key it reads.
@@ -821,7 +868,6 @@ def _pictures(srv: _Server) -> Apps:
     writes = srv.policy.allows(EXPORT)
 
     def show_picture(
-        ctx: Context,
         result: Annotated[str, Field(description=(
             "Handle from discover_model for the model, or compare_scenarios "
             "for a comparison. The model of synthesize_scenarios also has "
@@ -832,7 +878,7 @@ def _pictures(srv: _Server) -> Apps:
 
         from . import exports
         made = srv.store.result(result)
-        shows = client_supports_apps(ctx)
+        shows = srv.client_shows
         if not shows and not writes:
             raise ToolError(NO_PICTURE)
         # The picture of each result: where its file is, if there is one, its
@@ -877,7 +923,7 @@ def _pictures(srv: _Server) -> Apps:
                 note="Call show_picture again: it is ready to be shown.")
         svg = ready()
         if svg is None:
-            srv.run(ctx, "show_picture", [made.id], work)
+            work()
             svg = ready()
         if svg is None:
             raise ToolError("The file of the picture was changed or removed "
@@ -962,7 +1008,6 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
     def open_log(
-        ctx: Context,
         path: Annotated[str, Field(description=(
             "An event log: XES, CSV, Excel or Parquet, or one of them in a "
             ".gz or .zip. Absolute, or relative to the server's working "
@@ -978,57 +1023,56 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
         """
         file = policy.input_file(path)
 
-        def work() -> A.LogAnswer:
-            from .exports import overlay_at_start
-            from pm4py_ucm.algo.complexity import profile_log, screen_mining
-            from pm4py_ucm.util.data_quality import data_quality_report
+        from .exports import overlay_at_start
+        from pm4py_ucm.algo.complexity import profile_log, screen_mining
+        from pm4py_ucm.util.data_quality import data_quality_report
 
-            from . import analysis, logs
-            logs.file_kind(file.name)
-            if file.stat().st_size > policy.max_log_bytes:
-                raise ToolError("This log is larger than the server accepts.")
-            J.step("reading the log")
-            data = file.read_bytes()
-            sha = digest(data)
-            source_key = digest(os.fsencode(file) + (
-                columns.model_dump_json().encode() if columns else b""))
-            project = store.find_log(sha, source_key)
-            closed: List[str] = []
-            if project is None:
-                got = srv.approved(logs.read(
-                    file.name, data, policy.max_log_bytes, columns=columns,
-                    shown=srv.shown_columns()))
-                config = {**S.start_config(),
-                          **overlay_at_start(got.log)}
-                config["resource_attribute"] = _performer_column(got.log)
-                config = srv.new_config(config, got.log)
-                J.commit()
-                project, closed = store.add_project(
-                    clip(got.name), got.kind, digest(got.data), got.log,
-                    profile_log(got.log), source_key, config=config,
-                    csv_columns=got.csv_columns, file=got.data,
-                    file_sha256=sha, table=got.table, shown=got.shown,
-                    columns=got.columns)
-            p, risk = project.profile, screen_mining(project.profile)
-            notes = data_quality_report(project.log, project.table)
-            return A.LogAnswer(
-                project=project.id, log=project.doc.log.name, events=p.events,
-                cases=p.cases, activities=p.activities,
-                pictures_available=_can_draw(),
-                columns_used=_columns_used(project),
-                performers_from=analysis.performer_attribute(
-                    project.doc.config, project.log) or "",
-                quality_notes=_names_note(project.shown, policy.protected)
-                + [clip(n.message, 400) for n in notes],
-                distinct_sequences=p.seq_variants,
-                mining_may_be_slow=risk.high,
-                mining_note=risk.reason, may_write=policy.allow,
-                closed_projects=closed)
-        return srv.run(ctx, "open_log", [str(file), columns], work)
+        from . import analysis, logs
+        logs.file_kind(file.name)
+        if file.stat().st_size > policy.max_log_bytes:
+            raise ToolError("This log is larger than the server accepts.")
+        J.step("reading the log")
+        data = file.read_bytes()
+        sha = digest(data)
+        source_key = digest(os.fsencode(file) + (
+            columns.model_dump_json().encode() if columns else b""))
+        project = store.find_log(sha, source_key)
+        closed: List[str] = []
+        if project is None:
+            got = srv.approved(logs.read(
+                file.name, data, policy.max_log_bytes, columns=columns,
+                shown=srv.shown_columns()))
+            config = {**S.start_config(),
+                      **overlay_at_start(got.log)}
+            config["resource_attribute"] = _performer_column(got.log)
+            config = srv.new_config(config, got.log)
+            J.commit()
+            project, closed = store.add_project(
+                clip(got.name), got.kind, digest(got.data), got.log,
+                profile_log(got.log), source_key, config=config,
+                csv_columns=got.csv_columns, file=got.data,
+                origin=(file, False),
+                file_sha256=sha, table=got.table, shown=got.shown,
+                columns=got.columns)
+        p, risk = project.profile, screen_mining(project.profile)
+        notes = data_quality_report(project.log, project.table)
+        return A.LogAnswer(
+            project=project.id, log=project.doc.log.name, events=p.events,
+            cases=p.cases, activities=p.activities,
+            pictures_available=_can_draw(),
+            columns_used=_columns_used(project),
+            performers_from=analysis.performer_attribute(
+                project.doc.config, project.log) or "",
+            quality_notes=_names_note(project.shown, policy.protected)
+            + [clip(n.message, 400) for n in notes],
+            distinct_sequences=p.seq_variants,
+            mining_may_be_slow=risk.high,
+            mining_note=risk.reason, may_write=policy.allow,
+            closed_projects=closed)
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
-    def describe_log(ctx: Context, project: ProjectArg) -> A.LogDescription:
+    def describe_log(project: ProjectArg) -> A.LogDescription:
         """Describe the log as filtered: activities, attributes, durations.
 
         Use it to learn the exact names of activities and attributes before
@@ -1037,9 +1081,7 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
         from . import analysis
         proj = store.project(project)
         config, revision = srv.config(proj)
-        return srv.run(
-            ctx, "describe_log", [proj.id, revision],
-            lambda: analysis.describe(proj, config, clip))
+        return analysis.describe(proj, config, clip)
 
 
 def _columns_used(project: Project) -> Dict[str, str]:
@@ -1068,7 +1110,6 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
     def open_project(
-        ctx: Context,
         path: Annotated[str, Field(description=(
             "A project saved by this server or by the PM4Py-UCM web app: "
             ".ucmproj.zip (with its log) or .ucmproj.json."))],
@@ -1085,15 +1126,11 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
         file = policy.input_file(path)
         log_file = policy.input_file(log_path) if log_path else None
 
-        def work() -> A.ProjectAnswer:
-            return _open_project(srv, file, log_file, accept_other_log)
-        return srv.run(ctx, "open_project",
-                       [str(file), str(log_file), accept_other_log], work)
+        return _open_project(srv, file, log_file, accept_other_log)
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
     def get_settings(
-        ctx: Context,
         project: ProjectArg,
         formats: Annotated[Optional[List[Literal[  # type: ignore[valid-type]
             tuple(S.STRUCTURED)]]], Field(description=(
@@ -1102,15 +1139,13 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
     ) -> A.ProjectAnswer:
         """Return the settings of a project, and what the filters leave."""
         proj = store.project(project)
-        answer = srv.run(ctx, "get_settings", [proj.id, proj.revision],
-                         lambda: srv.project_answer(proj))
+        answer = srv.project_answer(proj)
         return answer.model_copy(update={"formats": {
             name: format_of(name) for name in formats}}) if formats else answer
 
     @app.tool(annotations=_CHANGES)
     @expected_errors
     def update_settings(
-        ctx: Context,
         project: ProjectArg,
         changes: Annotated[Optional[S.Changes], Field(  # type: ignore
             description="The settings to change.")] = None,
@@ -1128,54 +1163,49 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
         proj = store.project(project)
         names = list(reset or ())
 
-        def work() -> A.ProjectAnswer:
-            from . import analysis
-            config, revision = srv.config(proj)
-            if expected_revision not in (None, revision):
-                raise ToolError(
-                    f"The project is at revision {revision}, not "
-                    f"{expected_revision}. Call get_settings and decide "
-                    f"again.")
-            before = set(S.problems(config, proj.log))
-            try:
-                new = srv.new_config(S.changed(config, changes, names),
-                                     proj.log)
-                # What was wrong before is not this change's doing.
-                wrong = [p for p in S.problems(new, proj.log)
-                         if p not in before]
-                if policy.protected:
-                    # First, since a problem repeats what it is about.
-                    seen, lost = approved_settings(new, proj.shown,
-                                                   translate=False)
-                    # Rules are numbered when their name is a text.
-                    new = {**new, "route_rules": seen["route_rules"]}
-                    if lost:
-                        raise ToolError(
-                            f"Nothing was changed. {', '.join(lost)}: this "
-                            f"holds a text that this server does not know. "
-                            f"With --protected, use the names of describe_log "
-                            f"and no others; no column is a measurement.")
-                if wrong:
-                    raise ToolError("Nothing was changed. "
-                                    + " ".join(clip(w, 600) for w in wrong))
-                ready = analysis.analysed(proj, new)
-            except ValueError as exc:
-                raise ToolError(f"Nothing was changed. {clip(exc, 600)}"
-                                ) from exc
-            if not len(ready.log):
-                raise ToolError("Nothing was changed: these filters leave no "
-                                "case.")
-            J.commit()
-            proj.use(new)
-            return srv.project_answer(proj, ready=ready)
-        given = changes.model_dump_json(exclude_unset=True) if changes else ""
-        return srv.run(ctx, "update_settings",
-                       [proj.id, given, names, expected_revision], work)
+        from . import analysis
+        config, revision = srv.config(proj)
+        if expected_revision not in (None, revision):
+            raise ToolError(
+                f"The project is at revision {revision}, not "
+                f"{expected_revision}. Call get_settings and decide "
+                f"again.")
+        before = set(S.problems(config, proj.log))
+        try:
+            new = srv.new_config(S.changed(config, changes, names),
+                                 proj.log)
+            # What was wrong before is not this change's doing.
+            wrong = [p for p in S.problems(new, proj.log)
+                     if p not in before]
+            if policy.protected:
+                # First, since a problem repeats what it is about.
+                seen, lost = approved_settings(new, proj.shown,
+                                               translate=False)
+                # Rules are numbered when their name is a text.
+                new = {**new, "route_rules": seen["route_rules"]}
+                if lost:
+                    raise ToolError(
+                        f"Nothing was changed. {', '.join(lost)}: this "
+                        f"holds a text that this server does not know. "
+                        f"With --protected, use the names of describe_log "
+                        f"and no others; no column is a measurement.")
+            if wrong:
+                raise ToolError("Nothing was changed. "
+                                + " ".join(clip(w, 600) for w in wrong))
+            ready = analysis.analysed(proj, new)
+        except ValueError as exc:
+            raise ToolError(f"Nothing was changed. {clip(exc, 600)}"
+                            ) from exc
+        if not len(ready.log):
+            raise ToolError("Nothing was changed: these filters leave no "
+                            "case.")
+        J.commit()
+        proj.use(new)
+        return srv.project_answer(proj, ready=ready)
 
     @app.tool(annotations=_WRITES)
     @expected_errors
     def save_project(
-        ctx: Context,
         project: Annotated[Optional[str], Field(description=(
             "Handle of the project, saved as it is now."))] = None,
         result: Annotated[Optional[str], Field(description=(
@@ -1197,79 +1227,76 @@ def _project_tools(app: MCPServer, srv: _Server) -> None:
         made = store.result(result) if result else None
         proj = store.project(made.project_id if made else str(project))
 
-        def work() -> A.SavedAnswer:
-            from ..project.privacy import NamesLost, prices_hidden
-            from . import exports
-            config, revision = srv.config(proj)
-            if made is not None:
-                config, revision = exports.config_of(made), made.revision
-            J.step("saving the project")
-            doc = exports.document(proj, config)
-            base = exports.stem(proj.doc.log.name)
-            if include_log:
-                who = exports.named(config, proj.log.columns)
-                step = dict(exports.privacy_of(config["filter_spec"]) or ())
-                if policy.protected and not all(    # never the original
-                        step.get(k) for k in ("cases", "resources", "roles")):
-                    raise ToolError("This server does not write the log as "
-                                    "it is.")
-                try:
-                    data, gone = exports.bundle_and_left_out(
-                        proj, doc, protected=policy.protected)
-                except NamesLost as exc:
-                    raise ToolError(f"Nothing was saved. {exc}") from None
-                hidden = prices_hidden(config)
-                name = f"{base}.ucmproj.zip"
-                note = (f"It holds the whole log, not only the filtered "
-                        f"cases: whoever gets it can read every event. Case "
-                        f"ids: {who['case_ids']}; names of performers: "
-                        f"{who['performers']}; of roles: {who['roles']}. "
-                        + ("The privacy step may change other columns too. "
-                           if step else "Nothing in it is hidden. "
-                           if not proj.shown else "")
-                        + ("Activities have the names that this server "
-                           "shows." if proj.shown else
-                           "Activities have the names of the log."
-                           if step else "")).rstrip()
-                if gone:
-                    note += (f" {gone} rates, shifts or permissions are left "
-                             f"out: they match nobody that this log still "
-                             f"names.")
-                if hidden:
-                    note += (" The cost model is left out: the privacy step "
-                             "hides the prices it gives to events.")
-                elif gone and config["cost_model"]:
-                    note += " Costs stay the same."
-                if exports.settings_may_name_people(
-                        config, policy.protected or bool(step)):
-                    note += (" A filter, or the values chosen for a split, "
-                             "can name someone.")
-                if (step or proj.shown) and doc.dashboards:
-                    note += " The dashboards are left out."
+        from ..project.privacy import NamesLost, prices_hidden
+        from . import exports
+        config, revision = srv.config(proj)
+        if made is not None:
+            config, revision = exports.config_of(made), made.revision
+        J.step("saving the project")
+        doc = exports.document(proj, config)
+        base = exports.stem(proj.doc.log.name)
+        if include_log:
+            who = exports.named(config, proj.log.columns)
+            step = dict(exports.privacy_of(config["filter_spec"]) or ())
+            if policy.protected and not all(    # never the original
+                    step.get(k) for k in ("cases", "resources", "roles")):
+                raise ToolError("This server does not write the log as "
+                                "it is.")
+            try:
+                data, gone = exports.bundle_and_left_out(
+                    proj, doc, protected=policy.protected)
+            except NamesLost as exc:
+                raise ToolError(f"Nothing was saved. {exc}") from None
+            hidden = prices_hidden(config)
+            name = f"{base}.ucmproj.zip"
+            note = (f"It holds the whole log, not only the filtered "
+                    f"cases: whoever gets it can read every event. Case "
+                    f"ids: {who['case_ids']}; names of performers: "
+                    f"{who['performers']}; of roles: {who['roles']}. "
+                    + ("The privacy step may change other columns too. "
+                       if step else "Nothing in it is hidden. "
+                       if not proj.shown else "")
+                    + ("Activities have the names that this server "
+                       "shows." if proj.shown else
+                       "Activities have the names of the log."
+                       if step else "")).rstrip()
+            if gone:
+                note += (f" {gone} rates, shifts or permissions are left "
+                         f"out: they match nobody that this log still "
+                         f"names.")
+            if hidden:
+                note += (" The cost model is left out: the privacy step "
+                         "hides the prices it gives to events.")
+            elif gone and config["cost_model"]:
+                note += " Costs stay the same."
+            if exports.settings_may_name_people(
+                    config, policy.protected or bool(step)):
+                note += (" A filter, or the values chosen for a split, "
+                         "can name someone.")
+            if (step or proj.shown) and doc.dashboards:
+                note += " The dashboards are left out."
+        else:
+            from ..project.io import save_settings
+            note = ("It holds the settings, not the log: whoever opens "
+                    "it needs the log file too. ")
+            if policy.protected:
+                doc, gone = exports.without_people(doc)
+                note += (f"Left out, since they can name someone: the "
+                         f"dashboards, and {gone} rates, shifts and "
+                         f"permissions. It names activities and columns "
+                         f"as this server shows them: open it here, with "
+                         f"the same log and names file.")
             else:
-                from ..project.io import save_settings
-                note = ("It holds the settings, not the log: whoever opens "
-                        "it needs the log file too. ")
-                if policy.protected:
-                    doc, gone = exports.without_people(doc)
-                    note += (f"Left out, since they can name someone: the "
-                             f"dashboards, and {gone} rates, shifts and "
-                             f"permissions. It names activities and columns "
-                             f"as this server shows them: open it here, with "
-                             f"the same log and names file.")
-                else:
-                    note += ("Rates, shifts, filters and dashboards in it "
-                             "can name someone.")
-                data, name = save_settings(doc), f"{base}.ucmproj.json"
-            folder, paths = _write(policy, f"{proj.id}-project", {name: data},
-                                   holds_log=include_log)
-            return A.SavedAnswer(
-                project=proj.id, revision=revision, folder=policy.told(folder),
-                files=[policy.told(p) for p in paths],
-                contains_log=include_log,
-                note=note)
-        return srv.run(ctx, "save_project", [proj.id, result, include_log,
-                                             object()], work)
+                note += ("Rates, shifts, filters and dashboards in it "
+                         "can name someone.")
+            data, name = save_settings(doc), f"{base}.ucmproj.json"
+        folder, paths = _write(policy, f"{proj.id}-project", {name: data},
+                               holds_log=include_log)
+        return A.SavedAnswer(
+            project=proj.id, revision=revision, folder=policy.told(folder),
+            files=[policy.told(p) for p in paths],
+            contains_log=include_log,
+            note=note)
 
 
 def _open_project(srv: _Server, file: Path, log_file: Optional[Path],
@@ -1330,7 +1357,8 @@ def _open_project(srv: _Server, file: Path, log_file: Optional[Path],
     project, closed = srv.store.add_project(
         clip(got.name), got.kind, sha, got.log, profile, config=config,
         doc=doc, csv_columns=got.csv_columns, file=got.data, table=got.table,
-        shown=got.shown, columns=got.columns)
+        shown=got.shown, columns=got.columns,
+        origin=(log_file or file, log_file is None))
     answer = srv.project_answer(project, closed)
     answer.warnings[:0] = _names_note(got.shown, srv.policy.protected) + ([
         f"Left out, wholly or in part, since they hold a text that nobody "
@@ -1341,9 +1369,9 @@ def _open_project(srv: _Server, file: Path, log_file: Optional[Path],
 
 def _write(policy: Policy, name: str, contents: Dict[str, bytes], *,
            holds_log: bool = False) -> Tuple[Path, List[Path]]:
-    J.commit()
     try:
-        return write_folder(policy, name, contents, holds_log=holds_log)
+        return write_folder(policy, name, contents, holds_log=holds_log,
+                            commit=J.commit)
     except OSError as exc:
         raise ToolError(f"The files could not be written "
                         f"({type(exc).__name__}).") from exc
@@ -1354,7 +1382,7 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
-    def discover_model(ctx: Context, project: ProjectArg) -> A.ModelAnswer:
+    def discover_model(project: ProjectArg) -> A.ModelAnswer:
         """Mine the process model alone, without scenarios.
 
         Returns its size and how many cases it can replay. Change the
@@ -1363,30 +1391,27 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
         from . import analysis
         proj = store.project(project)
 
-        def work() -> A.ModelAnswer:
-            config, revision = srv.config(proj)
-            model = analysis.discover(proj, config, _miner())
-            got = analysis.model_figures(model)
-            made = srv.store_result("model", proj, config, revision, model,
-                                    {})
-            got["activities_left_out"] = [
-                clip(a) for a in got["activities_left_out"][:50]]
-            split = config["split_attribute"]
-            which = " ".join(a.value_note for a in (
-                model.split.family.attributes if model.split else ()))
-            return A.ModelAnswer(
-                result=made.id, project=proj.id, revision=made.revision,
-                noise_threshold=config["noise_threshold"], **got,
-                note=f"The model has one part per value of {clip(split)}. "
-                     f"Each case is judged, and measured, on the part of "
-                     f"its value. {clip(which, 400)}".rstrip()
-                if split else "")
-        return srv.run(ctx, "discover_model", [proj.id, proj.revision], work)
+        config, revision = srv.config(proj)
+        model = analysis.discover(proj, config, _miner())
+        got = analysis.model_figures(model)
+        made = srv.store_result("model", proj, config, revision, model,
+                                {})
+        got["activities_left_out"] = [
+            clip(a) for a in got["activities_left_out"][:50]]
+        split = config["split_attribute"]
+        which = " ".join(a.value_note for a in (
+            model.split.family.attributes if model.split else ()))
+        return A.ModelAnswer(
+            result=made.id, project=proj.id, revision=made.revision,
+            noise_threshold=config["noise_threshold"], **got,
+            note=f"The model has one part per value of {clip(split)}. "
+                 f"Each case is judged, and measured, on the part of "
+                 f"its value. {clip(which, 400)}".rstrip()
+            if split else "")
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
     def synthesize_scenarios(
-        ctx: Context,
         project: ProjectArg,
         noise_threshold: Annotated[Optional[float], Field(
             ge=0, le=1, description=(
@@ -1411,34 +1436,30 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
         from . import analysis
         proj = store.project(project)
 
-        def work() -> A.ScenariosAnswer:
-            config, revision = srv.config(proj)
-            if noise_threshold is not None:
-                config["noise_threshold"] = noise_threshold
-            if max_loop_iterations is not None:
-                config["scenario_max_loop_iterations"] = max_loop_iterations
-            model = analysis.synthesize(proj, config, _miner())
-            if not model.durations:
-                raise _no_scenario(model.clustering,
-                                   config["noise_threshold"])
-            result = srv.store_result("scenarios", proj, config, revision,
-                                      model, {"show": show})
-            rows = _rows(model)
-            return A.ScenariosAnswer(
-                result=result.id, project=proj.id, revision=result.revision,
-                noise_threshold=config["noise_threshold"],
-                max_loop_iterations=config["scenario_max_loop_iterations"],
-                clock=analysis.clock_of(config),
-                conditions=config["scenario_strategy"],
-                cases=_case_counts(model.clustering,
-                                   sum(r.cases for r in rows[show:])),
-                scenario_count=len(rows),
-                scenarios=[A.Scenario(**r.model_dump(
-                    include=set(A.Scenario.model_fields)))
-                    for r in rows[:show]])
-        return srv.run(ctx, "synthesize_scenarios", [
-            proj.id, proj.revision, noise_threshold, max_loop_iterations,
-            show], work)
+        config, revision = srv.config(proj)
+        if noise_threshold is not None:
+            config["noise_threshold"] = noise_threshold
+        if max_loop_iterations is not None:
+            config["scenario_max_loop_iterations"] = max_loop_iterations
+        model = analysis.synthesize(proj, config, _miner())
+        if not model.durations:
+            raise _no_scenario(model.clustering,
+                               config["noise_threshold"])
+        result = srv.store_result("scenarios", proj, config, revision,
+                                  model, {"show": show})
+        rows = _rows(model)
+        return A.ScenariosAnswer(
+            result=result.id, project=proj.id, revision=result.revision,
+            noise_threshold=config["noise_threshold"],
+            max_loop_iterations=config["scenario_max_loop_iterations"],
+            clock=analysis.clock_of(config),
+            conditions=config["scenario_strategy"],
+            cases=_case_counts(model.clustering,
+                               sum(r.cases for r in rows[show:])),
+            scenario_count=len(rows),
+            scenarios=[A.Scenario(**r.model_dump(
+                include=set(A.Scenario.model_fields)))
+                for r in rows[:show]])
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
@@ -1504,7 +1525,6 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
     def compare_scenarios(
-        ctx: Context,
         result: Annotated[str, Field(description=(
             "Handle from synthesize_scenarios."))],
         scenario_a: Annotated[str, Field(description=(
@@ -1522,13 +1542,11 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
         a, b = _pick(model, scenario_a), _pick(model, scenario_b)
         if a == b:
             raise ToolError("Choose two different scenarios.")
-        return srv.run(ctx, "compare_scenarios", [base.id, a, b],
-                       lambda: _compare(store, base, a, b))
+        return _compare(store, base, a, b)
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
     def scenario_coverage(
-        ctx: Context,
         result: Annotated[str, Field(description=(
             "Handle from synthesize_scenarios or compare_scenarios."))],
         scenarios: Annotated[Optional[List[str]], Field(
@@ -1544,34 +1562,31 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
                  else list(model.durations))
         names = list(dict.fromkeys(names))
 
-        def work() -> A.CoverageAnswer:
-            from pm4py_ucm.algo.scenario_coverage import (
-                coverage, model_elements)
-            from pm4py_ucm.algo.scenario_evidence import is_loop_control
-            runs = [model.traversals[n] for n in names]
-            cov = coverage(model.ucm, runs)
-            eligible = _case_counts(model.clustering, 0).eligible
-            cases = sum(model.durations[n].cases for n in names)
-            # An activity can have several places: missed only if all are.
-            places = {k: el.resp_def.name if el.resp_def else el.name
-                      for k, el in model_elements(model.ucm).items()
-                      if k[0] == "RespRef" and not is_loop_control(el)}
-            missed = sorted(set(places.values()) - {
-                a for k, a in places.items() if k in cov.covered})
-            return A.CoverageAnswer(
-                result=result, scenarios=[clip(n) for n in names[:50]],
-                share_of_model_elements=round(cov.fraction, 4), cases=cases,
-                share_of_eligible_cases=round(cases / eligible, 4),
-                by_kind=[A.CoverageRow(kind=k, covered=c, total=t)
-                         for k, (c, t) in cov.by_kind().items()],
-                activities_not_reached=[clip(m) for m in missed[:50]],
-                traversal_complete=not any(r.problems for r in runs))
-        return srv.run(ctx, "scenario_coverage", [result, names], work)
+        from pm4py_ucm.algo.scenario_coverage import (
+            coverage, model_elements)
+        from pm4py_ucm.algo.scenario_evidence import is_loop_control
+        runs = [model.traversals[n] for n in names]
+        cov = coverage(model.ucm, runs)
+        eligible = _case_counts(model.clustering, 0).eligible
+        cases = sum(model.durations[n].cases for n in names)
+        # An activity can have several places: missed only if all are.
+        places = {k: el.resp_def.name if el.resp_def else el.name
+                  for k, el in model_elements(model.ucm).items()
+                  if k[0] == "RespRef" and not is_loop_control(el)}
+        missed = sorted(set(places.values()) - {
+            a for k, a in places.items() if k in cov.covered})
+        return A.CoverageAnswer(
+            result=result, scenarios=[clip(n) for n in names[:50]],
+            share_of_model_elements=round(cov.fraction, 4), cases=cases,
+            share_of_eligible_cases=round(cases / eligible, 4),
+            by_kind=[A.CoverageRow(kind=k, covered=c, total=t)
+                     for k, (c, t) in cov.by_kind().items()],
+            activities_not_reached=[clip(m) for m in missed[:50]],
+            traversal_complete=not any(r.problems for r in runs))
 
     @app.tool(annotations=_WRITES)
     @expected_errors
     def export_files(
-        ctx: Context,
         result: Annotated[str, Field(description=(
             "Handle from synthesize_scenarios, compare_scenarios or "
             "discover_model."))],
@@ -1597,8 +1612,7 @@ def _scenario_tools(app: MCPServer, srv: _Server) -> None:
         policy.check(EXPORT)
         made = store.result(result)
         # Never shared between two calls: each writes its own folder.
-        return srv.run(ctx, "export_files", [result, files, object()],
-                       lambda: _export(policy, store, made, list(files)))
+        return _export(policy, store, made, list(files))
 
 
 def _compare(store: Store, base: Result, a: str, b: str
@@ -1748,7 +1762,6 @@ def _analysis_tools(app: MCPServer, srv: _Server) -> None:
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
     def find_hotspots(
-        ctx: Context,
         source: SourceArg,
         scenario: Annotated[Optional[str], Field(description=(
             "Only the cases of this scenario of the result."))] = None,
@@ -1764,37 +1777,33 @@ def _analysis_tools(app: MCPServer, srv: _Server) -> None:
         where the late cases pass the deadline. For why cases wait at a
         place, use explain_waiting.
         """
-        def work() -> A.HotspotsAnswer:
-            from pm4py_ucm.algo.traversal import compute_traversal_stats
+        from pm4py_ucm.algo.traversal import compute_traversal_stats
 
-            from . import analysis
-            J.step("reading the figures")
-            log, ready, config, model = srv.source(source)
-            who = analysis.performer_attribute(config, log)
-            if model is not None and model.clustering is None \
-                    and config["split_attribute"]:
-                model = None        # one part per value: no single element
-            replay = None
-            if scenario is not None:
-                ids, _label = _group(
-                    Group.model_validate({"scenario": scenario}), log, model)
-                log = log[log["case:concept:name"].astype(str).isin(set(ids))]
-                if who and model is not None:
-                    replay = compute_traversal_stats(model.mined.tree, log)
-            elif who and model is not None:
-                replay = analysis.replayed(model)
-            J.step("ranking the places")
-            return analysis.hotspots(source, log, ready,
-                                     srv.stated(source, config), model,
-                                     replay, top,
-                                     clip)
-        return srv.run(ctx, "find_hotspots", [
-            _state(srv, source), _target(srv, source), scenario, top], work)
+        from . import analysis
+        J.step("reading the figures")
+        log, ready, config, model = srv.source(source)
+        who = analysis.performer_attribute(config, log)
+        if model is not None and model.clustering is None \
+                and config["split_attribute"]:
+            model = None        # one part per value: no single element
+        replay = None
+        if scenario is not None:
+            ids, _label = _group(
+                Group.model_validate({"scenario": scenario}), log, model)
+            log = log[log["case:concept:name"].astype(str).isin(set(ids))]
+            if who and model is not None:
+                replay = compute_traversal_stats(model.mined.tree, log)
+        elif who and model is not None:
+            replay = analysis.replayed(model)
+        J.step("ranking the places")
+        return analysis.hotspots(source, log, ready,
+                                 srv.stated(source, config), model,
+                                 replay, top,
+                                 clip)
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
     def explain_waiting(
-        ctx: Context,
         source: SourceArg,
         from_activity: Annotated[str, Field(
             description="The activity that ends, as named in the answers.")],
@@ -1808,28 +1817,24 @@ def _analysis_tools(app: MCPServer, srv: _Server) -> None:
         Give the user the questions of to_ask as well: the log does not know
         about rules, third parties or work that is not recorded.
         """
-        def work() -> A.WaitingAnswer:
-            from . import analysis
-            log, ready, config, _model = srv.source(source)
-            for activity in (from_activity, to_activity):
-                _known_activity(log, activity)
-            J.step("checking the reasons")
-            try:
-                return analysis.waiting(
-                    source, log, ready.calendar, from_activity, to_activity,
-                    clip)
-            except ValueError:
-                raise ToolError(
-                    f"{clip(to_activity)!r} never comes right after "
-                    f"{clip(from_activity)!r}. find_hotspots lists the pairs "
-                    f"where cases wait.") from None
-        return srv.run(ctx, "explain_waiting", [
-            _state(srv, source), from_activity, to_activity], work)
+        from . import analysis
+        log, ready, config, _model = srv.source(source)
+        for activity in (from_activity, to_activity):
+            _known_activity(log, activity)
+        J.step("checking the reasons")
+        try:
+            return analysis.waiting(
+                source, log, ready.calendar, from_activity, to_activity,
+                clip)
+        except ValueError:
+            raise ToolError(
+                f"{clip(to_activity)!r} never comes right after "
+                f"{clip(from_activity)!r}. find_hotspots lists the pairs "
+                f"where cases wait.") from None
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
     def compare_cohorts(
-        ctx: Context,
         source: SourceArg,
         a: Group,
         b: Annotated[Optional[Group], Field(description=(
@@ -1843,36 +1848,31 @@ def _analysis_tools(app: MCPServer, srv: _Server) -> None:
         Such as two scenarios, or the cases with and without a loop. With
         within, says whether the difference persists for each type of case.
         """
-        def work() -> A.CohortsAnswer:
-            from . import analysis
-            log, ready, config, model = srv.source(source)
-            J.step("comparing the groups")
-            first, label_a = _group(a, log, model)
-            if b is not None:
-                second, label_b = _group(b, log, model)
-            else:
-                every = set(log["case:concept:name"].astype(str))
-                second, label_b = sorted(every - set(first)), "all other cases"
-            if not first or not second:
-                raise ToolError("One of the two groups has no case.")
-            shared = len(set(first) & set(second))
-            if shared:
-                raise ToolError(f"The two groups share {shared} cases. Choose "
-                                f"groups that exclude each other.")
-            try:
-                return analysis.cohorts(
-                    source, log, ready, config, (first, second),
-                    (label_a, label_b), within, clip)
-            except (KeyError, ValueError):
-                raise ToolError(_no_attribute(within or "")) from None
-        return srv.run(ctx, "compare_cohorts", [
-            _state(srv, source), a.model_dump(),
-            b.model_dump() if b else None, within], work)
+        from . import analysis
+        log, ready, config, model = srv.source(source)
+        J.step("comparing the groups")
+        first, label_a = _group(a, log, model)
+        if b is not None:
+            second, label_b = _group(b, log, model)
+        else:
+            every = set(log["case:concept:name"].astype(str))
+            second, label_b = sorted(every - set(first)), "all other cases"
+        if not first or not second:
+            raise ToolError("One of the two groups has no case.")
+        shared = len(set(first) & set(second))
+        if shared:
+            raise ToolError(f"The two groups share {shared} cases. Choose "
+                            f"groups that exclude each other.")
+        try:
+            return analysis.cohorts(
+                source, log, ready, config, (first, second),
+                (label_a, label_b), within, clip)
+        except (KeyError, ValueError):
+            raise ToolError(_no_attribute(within or "")) from None
 
     @app.tool(annotations=_READ_ONLY)
     @expected_errors
     def estimate_change(
-        ctx: Context,
         source: SourceArg,
         changes: Annotated[List[StatedChange], Field(
             min_length=1, max_length=10, description=(
@@ -1890,89 +1890,125 @@ def _analysis_tools(app: MCPServer, srv: _Server) -> None:
         answer is a range. For examples and proposals, give the result of
         synthesize_scenarios as source.
         """
-        def work() -> A.EstimateAnswer:
-            from . import analysis
-            log, ready, config, model = srv.source(source)
-            log, label = _of_group(group, log, model)
-            for change in changes:
-                for activity in change.activities():
-                    _known_activity(log, activity)
-            J.step("applying the change to each case")
-            try:
-                got = analysis.estimate(
-                    source, log, ready, srv.stated(source, config), model,
-                    [c.of_library() for c in changes], clip)
-            except ValueError as exc:
-                raise ToolError(clip(exc, 400)) from None
-            got.cases_considered = label or "all"
-            return got
-        return srv.run(ctx, "estimate_change", [
-            _state(srv, source), stated_now(srv, source),
-            [c.model_dump() for c in changes],
-            group.model_dump() if group else None], work)
+        from . import analysis
+        log, ready, config, model = srv.source(source)
+        log, label = _of_group(group, log, model)
+        for change in changes:
+            for activity in change.activities():
+                _known_activity(log, activity)
+        J.step("applying the change to each case")
+        try:
+            got = analysis.estimate(
+                source, log, ready, srv.stated(source, config), model,
+                [c.of_library() for c in changes], clip)
+        except ValueError as exc:
+            raise ToolError(clip(exc, 400)) from None
+        got.cases_considered = label or "all"
+        return got
 
 
-def stated_now(srv: _Server, source: str) -> List[Any]:
-    """What was stated about the process, as an estimate would use it now."""
-    config = (dict(srv.store.result(source).settings)
-              if source.startswith("r-") else {})
-    said = srv.stated(source, config)
-    return [said.get(k) for k in ("target", "dependencies", "route_rules")]
-
-
-def _target(srv: _Server, source: str) -> Any:
-    return stated_now(srv, source)[0]
-
-
-def _state(srv: _Server, handle: str) -> Any:
-    """What a source stands for now: a project's settings can change."""
-    if handle.startswith("r-"):
-        return srv.store.result(handle).id
-    project = srv.store.project(handle)
-    return [project.id, project.revision]
-
-
-def _job_tools(app: MCPServer, srv: _Server) -> None:
+def _job_tools(app: MCPServer, jobs: J.Jobs) -> None:
 
     def said(job: J.Job, note: str = "") -> A.JobAnswer:
-        answer = job.answer if job.status == J.DONE else None
+        answer = (job.answer.structured_content if job.status == J.DONE
+                  else None)
+        if answer and job.tool == "show_picture":
+            answer = {**answer, "shown": False, "note": (
+                "Call show_picture again: it is ready to be shown.")}
         of = f" ({job.done} of {job.total})" if job.total else ""
         return A.JobAnswer(
             job=job.id, tool=job.tool, status=job.status,  # type: ignore
-            progress=job.message + (of if job.status == J.RUNNING else ""),
-            answer=answer.model_dump() if answer is not None else None,
-            note=note)
+            progress=_doing(jobs, job)
+            + (of if job.status == J.RUNNING else ""),
+            seconds_waited=round(job.waited, 1),
+            seconds_run=round(job.ran, 1), answer=answer,
+            note=" ".join(n for n in (note, job.note) if n))
 
     @app.tool(annotations=_READ_ONLY)
-    @expected_errors
-    def get_result(
+    async def get_result(
         ctx: Context,
         job: Annotated[str, Field(description=(
             "The job named by a tool that was still working."))],
     ) -> A.JobAnswer:
         """Wait for slow work, and return its answer when it is ready.
 
-        While the status is running, call it again.
+        While the status is queued or running, call it again.
         """
-        found = srv.wait(srv.jobs.get(job), ctx)
-        if found.status == J.FAILED:
-            srv.answer(found)           # raises what the tool would have
-        return said(found, "Call get_result again to go on waiting."
-                    if found.status == J.RUNNING else "")
+        found = await _wait(jobs, _job(jobs, job), ctx, jobs.wait_s)
+        if found.status in (J.FAILED, J.TIMED_OUT):
+            _answer(jobs, found)        # raises what the tool would have
+        return said(found, "" if found.finished else
+                    "Call get_result again to go on waiting.")
 
     @app.tool(annotations=_CHANGES)
-    @expected_errors
-    def cancel_job(
+    async def cancel_job(
         job: Annotated[str, Field(description="The job to stop.")],
     ) -> A.JobAnswer:
         """Stop slow work. No file is written and no setting is changed."""
-        found = srv.jobs.get(job)
-        if not found.cancel():
-            return said(found, "It was too late to stop it.")
-        found.wait(1.0)
-        return said(found, "" if found.status == J.CANCELLED else (
-            "It stops at its next step and its answer is discarded. Until "
-            "then this computer can stay busy, and other work waits."))
+        found = _job(jobs, job)
+        if not jobs.cancel(found):
+            return said(found, "It was already stopped."
+                        if found.status == J.CANCELLED else
+                        "It was too late to stop it.")
+        await _wait(jobs, found, None, STOP_S)
+        return said(found, "" if found.finished else (
+            "It is not stopped yet, and its answer will be discarded. Until "
+            "then this computer can stay busy, and other work waits. "
+            "get_result says when it has stopped."))
+
+
+#: How long ``cancel_job`` waits for a job to be stopped.
+STOP_S = 5.0
+
+
+def _job(jobs: J.Jobs, job_id: str) -> J.Job:
+    try:
+        return jobs.get(job_id)
+    except NotFound as exc:
+        raise ToolError(str(exc)) from exc
+
+
+def _doing(jobs: J.Jobs, job: J.Job) -> str:
+    ahead = jobs.ahead(job)
+    return job.message + (f", after {ahead} other{'s' * (ahead > 1)}"
+                          if ahead else "")
+
+
+async def _wait(jobs: J.Jobs, job: J.Job, ctx: Optional[Context],
+                seconds: float) -> J.Job:
+    """Wait a bounded time, reporting what the job does."""
+    end = time.monotonic() + seconds
+    said: Tuple[str, int] = ("", -1)
+    steps, pause = 0, 0.005
+    while not job.finished and time.monotonic() < end:
+        await anyio.sleep(pause)
+        pause = min(0.1, pause * 1.5)
+        now = (job.message, job.done)
+        if ctx is not None and now != said:
+            said, steps = now, steps + 1
+            of = f" ({job.done} of {job.total})" if job.total else ""
+            try:
+                # The library's counts start again at each step, and a
+                # progress value has to grow: the counts are in the text.
+                await ctx.report_progress(float(steps),
+                                          message=_doing(jobs, job) + of)
+            except Exception:  # noqa: BLE001 - a client may not listen
+                ctx = None
+    return job
+
+
+def _answer(jobs: J.Jobs, job: J.Job) -> Any:
+    """What the job answered, or the error it ended with."""
+    if not job.finished:
+        raise ToolError(
+            f"Still working, as expected for slow work: {_doing(jobs, job)}. "
+            f"This is not a failure. Call get_result with job {job.id!r} "
+            f"to go on waiting, or cancel_job to stop.")
+    if job.status == J.CANCELLED:
+        raise ToolError(f"Job {job.id} was cancelled. {job.note}".strip())
+    if job.error is not None:
+        raise job.error
+    return job.answer
 
 
 # -- documents and prompts --------------------------------------------------

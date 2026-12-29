@@ -30,6 +30,8 @@
    "job",
    "note",
    "progress",
+   "seconds_run",
+   "seconds_waited",
    "status",
    "tool"
   ],
@@ -369,6 +371,8 @@
    "job",
    "note",
    "progress",
+   "seconds_run",
+   "seconds_waited",
    "status",
    "tool"
   ],

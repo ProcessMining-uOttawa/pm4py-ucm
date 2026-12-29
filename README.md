@@ -1390,6 +1390,12 @@ It opens XES, CSV, Excel and Parquet logs and the projects of the web app, and
 can write `.jucm`, BPMN 2.0, SVG, PNG, Python and notebooks. It says what the log
 supports and what it cannot tell; it recommends nothing by itself.
 
+Slow work can be stopped at once, and has limits: half of the machine's memory
+(`--max-memory-mb`), a time for each kind of work (`--time-limit mine=600`), and 8
+jobs waiting (`--max-waiting`). With 16 GB of memory, or beside a local language
+model, start it with `--preset 16gb`. The defaults and what is lost when work is
+stopped are in [§8](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/mcp_server.md#8-slow-work).
+
 The log stays on your machine, but what the tools answer goes to your
 assistant's model provider. Case IDs are left out. **The names of performers
 are not**, nor are roles, attribute values, activity labels and file names.
@@ -1437,7 +1443,8 @@ pm4py_ucm/
 │   ├── settings.py, logs.py               # the settings and files an assistant may name
 │   ├── analysis.py, exports.py            # from the library's figures to answers and files
 │   ├── improve.py                         # the tools about changes, periods, workload and redesigns
-│   ├── jobs.py                            # slow work: progress, collecting, cancelling
+│   ├── jobs.py, limits.py                 # slow work: the queue, stopping, limits of time and memory
+│   ├── engine.py, worker.py, memory.py    # the separate process that computes, and ending it
 │   ├── answers.py                         # what each tool returns
 │   ├── store.py                           # open projects, and results that never change
 │   └── policy.py                          # the folders it may read and write

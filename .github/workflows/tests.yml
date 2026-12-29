@@ -62,8 +62,9 @@ jobs:
 
   macos-files:
     # The MCP server writes files through the operating system's own calls
-    # (pm4py_ucm/mcp/policy.py), which differ on macOS: only the tests of
-    # that, since macOS runners are few.
+    # (pm4py_ucm/mcp/policy.py), and ends the process that computes
+    # (engine.py): both differ on macOS. Only the tests of that, since macOS
+    # runners are few.
     name: MCP file tests (macOS)
     runs-on: macos-latest
     timeout-minutes: 20
@@ -86,6 +87,7 @@ jobs:
         run: >-
           pytest -v --tb=short tests/test_mcp_write_levels.py
           tests/test_mcp_shared_data.py tests/test_mcp_names_on_reopening.py
+          tests/test_mcp_limits.py
 
   fast-miner:
     # The optional fast inductive miner runs only on the PM4Py releases it
