@@ -14,7 +14,7 @@ import threading
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from ..project.schema import LogRef, ProjectDoc
 
@@ -49,6 +49,11 @@ class Project:
     file_sha256: str = ""
     #: What the raw table looked like (``data_quality.TableProfile``).
     table: Any = None
+    #: How the log got its approved names (``approved_names.ShownNames``);
+    #: None when it has those of the file.
+    shown: Any = None
+    #: The columns of the table by their own names, never to be shown.
+    columns: Tuple[str, ...] = ()
     revision: int = 1
 
     def use(self, config: Mapping[str, Any]) -> bool:
@@ -106,6 +111,12 @@ class Result:
     summary: Optional[Mapping[str, Any]] = None
     #: The same comparison, whole (``ScenarioComparison``).
     comparison: Any = None
+    #: ``Project.shown``, and the columns of the table by their numbers.
+    #: Without a default: a result that forgot them would write the names.
+    shown: Any = field(kw_only=True)
+    column_numbers: Any = field(kw_only=True)
+    #: Whether a file of names was given, which a program needs too.
+    names_given: bool = field(kw_only=True)
 
 
 class Store:
@@ -135,7 +146,9 @@ class Store:
                     source_key: str = "", *, config: Mapping[str, Any],
                     doc: Optional[ProjectDoc] = None,
                     csv_columns: Optional[List[Any]] = None, file: Any = None,
-                    file_sha256: str = "", table: Any = None) -> "tuple[Project, List[str]]":
+                    file_sha256: str = "", table: Any = None,
+                    shown: Any = None, columns: Tuple[str, ...] = ()
+                    ) -> "tuple[Project, List[str]]":
         """The new project, and the handles closed to make room for it."""
         # The first 16 digits, as the web app writes and compares them.
         ref = LogRef(source="upload", name=name, kind=kind,
@@ -147,7 +160,7 @@ class Store:
             # Opaque: a closed project is named in later answers.
             pid = f"p-{uuid.uuid4().hex[:8]}"
             project = Project(pid, doc, log, profile, sha256, source_key,
-                              file, file_sha256, table)
+                              file, file_sha256, table, shown, columns)
             self._projects[pid] = project
             closed = []
             while len(self._projects) > self._max_projects:
@@ -172,6 +185,11 @@ class Store:
             while len(self._results) > self._max_results:
                 self._results.popitem(last=False)
             return result
+
+    def vocabularies(self) -> List[Any]:
+        """What was done to the names of each open log."""
+        with self._lock:
+            return [p.shown for p in self._projects.values() if p.shown]
 
     def result(self, result_id: str) -> Result:
         with self._lock:

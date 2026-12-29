@@ -144,51 +144,60 @@ def performer_attribute(config: Mapping[str, Any], log: Any) -> Optional[str]:
 MIN_MEASURED = 20
 
 
-def _spread(column: str, values: Any, cases: Any) -> List[Optional[float]]:
-    """The 5th, 50th and 95th percentiles, to two significant digits: what a
-    measurement is like. Each case counts once, with the median of its own, so
-    that one measured a thousand times does not decide. ``cases`` is the case
-    of each value.
+def _holds_numbers(values: Any) -> bool:
+    """Whether every value is a number, as written: 0 and 1 are, and so is a
+    badge; True and False are not."""
+    import pandas as pd
+    if not len(values) or pd.api.types.is_datetime64_any_dtype(values):
+        return False
+    return bool(pd.to_numeric(values.astype(str).str.strip(),
+                              errors="coerce").notna().all())
 
-    Nothing for a few cases, for a code of two values, nor for what looks like
-    a number that names (an id, an account, a telephone). That is a guess from
-    the name and the values: it does not make a log anonymous."""
-    import re
 
+def _measured(config: Mapping[str, Any], columns: Any) -> Dict[str, Any]:
+    """What the user says of the columns that are measurements, by the very
+    name of each in the log."""
+    from .settings import measured_column
+    return {str(measured_column(m["column"], columns)): m for m in (
+        config.get("measurements") or {}).get("columns") or ()}
+
+
+def _spread(said: Mapping[str, Any], values: Any, cases: Any
+            ) -> Dict[str, Any]:
+    """What a column named as a measurement is like: its unit, and the 5th,
+    50th and 95th percentiles, to two significant digits. ``cases`` is the case
+    of each value. No percentile for a few cases. Whether a number is a
+    measurement or names someone is never guessed: the user says it."""
     import numpy as np
     import pandas as pd
-    nothing: List[Optional[float]] = [None, None, None]
-    if cases.nunique() < MIN_MEASURED or pd.api.types.is_bool_dtype(values):
-        return nothing
     numbers = pd.to_numeric(values, errors="coerce").astype(float)
-    if not np.isfinite(numbers).all() or numbers.nunique() <= 2:
-        return nothing
-    words = re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])",
-                       column.removeprefix("case:"))
-    if {w.lower() for w in words} & {
-            "id", "ids", "identifier", "number", "no", "nr", "num", "code",
-            "account", "phone", "telephone", "zip", "postal", "postcode",
-            "ssn", "mrn", "nas", "sin", "nss", "index", "key", "ref",
-            "reference", "badge", "dossier", "matricule", "tel"}:
-        return nothing
-    if (numbers == numbers.round()).all() and numbers.median() >= 1000:
-        return nothing
-    each = numbers.groupby(cases).median()
-    return [float(f"{q:.2g}") for q in each.quantile([0.05, 0.5, 0.95])]
+    good = np.isfinite(numbers)
+    out: Dict[str, Any] = {
+        "unit": said["unit"], "each_counts": said["counts_once_per"],
+        "not_numbers": int((~good).sum())}
+    numbers, cases = numbers[good], cases[good]
+    if cases.nunique() < MIN_MEASURED:
+        return out
+    if said["counts_once_per"] == "case":
+        numbers = numbers.groupby(cases).median()
+    p5, median, p95 = (float(f"{q:.2g}")
+                       for q in numbers.quantile([0.05, 0.5, 0.95]))
+    return {**out, "p5": p5, "median": median, "p95": p95}
 
 
 def _other_columns(log: Any, known: Any, performers: Set[str], masked: bool,
-                   clip: Any) -> List[A.OtherColumn]:
+                   measured: Mapping[str, Any], clip: Any
+                   ) -> List[A.OtherColumn]:
     """The columns that say nothing when a case begins: events hold them, once
     or several times. ``known``: the attributes that a first event gives.
     ``masked``: the log is pseudonymised, and no number of it is described;
     neither is the number of a performer."""
     case, act = log["case:concept:name"], log["concept:name"]
     rows = []
+    unsaid: Dict[str, Any] = {}
     for col in log.columns:
         plain = str(col)
-        if (plain in _STANDARD or plain.startswith("@@") or plain in known
-                or plain.removeprefix("case:") in known):
+        if plain in _STANDARD or plain.startswith("@@") or plain in known:
             continue
         held = log[col].notna() & (log[col].astype(str).str.strip() != "")
         values = log.loc[held, col]
@@ -196,13 +205,11 @@ def _other_columns(log: Any, known: Any, performers: Set[str], masked: bool,
             rows.append(A.OtherColumn(
                 column=clip(plain), changes_within_cases=False,
                 events_with_a_value=0, cases_with_a_value=0,
-                distinct_values=0, p5=None))
+                distinct_values=0, **unsaid))
             continue
         text = values.astype(str)
         per_case = text.groupby(case[held]).nunique()
-        p5, median, p95 = (
-            (None, None, None) if masked or plain in performers
-            else _spread(plain, values, case[held]))
+        said = None if masked or plain in performers else measured.get(plain)
         where = act[held].value_counts()
         rows.append(A.OtherColumn(
             column=clip(plain), changes_within_cases=bool(
@@ -210,7 +217,7 @@ def _other_columns(log: Any, known: Any, performers: Set[str], masked: bool,
             events_with_a_value=int(held.sum()),
             cases_with_a_value=len(per_case),
             distinct_values=int(text.nunique()),
-            p5=p5, median=median, p95=p95,
+            **(_spread(said, values, case[held]) if said else unsaid),
             recorded_with=[] if held.all() else [
                 f"{clip(a)} ({n})" for a, n in where[:3].items()]))
     return rows
@@ -304,6 +311,8 @@ def describe(project: Project, config: Mapping[str, Any], clip: Any
         warnings.simplefilter("ignore")
         specs, raw = detect_case_attributes(log, single_values=True)
         at_first, _ = detect_case_attributes(log, late_values=False)
+    masked = bool(privacy_of(config["filter_spec"]))
+    measured = _measured(config, set(map(str, log.columns)))
     attributes = []
     for s in list(specs.values()):
         if s.source_name.startswith("@@") or raw is None:
@@ -311,11 +320,16 @@ def describe(project: Project, config: Mapping[str, Any], clip: Any
         written = raw[s.source_name].dropna().astype(str)
         values = one_spelling(raw[s.source_name], s.type).dropna()
         counts = values.astype(str).value_counts()
+        numbers = _holds_numbers(written)
+        said = None if masked else measured.get(s.source_name)
         attributes.append(A.AttributeRow(
             attribute=clip(s.source_name), kind=str(s.type),
             distinct_values=int(values.nunique()),
-            cases_with_a_value=len(values),
-            frequent_values=[
+            cases_with_a_value=len(values), holds_numbers=numbers,
+            **(_spread(said, raw[s.source_name].dropna(), pd.Series(
+                raw[s.source_name].dropna().index,
+                index=raw[s.source_name].dropna().index)) if said else {}),
+            frequent_values=[] if numbers or said else [
                 A.ValueRow(value=clip(v), cases=int(n), value_ref=(
                     "" if clip(v) == v else value_ref(
                         values.index[values.astype(str) == v])),
@@ -350,10 +364,9 @@ def describe(project: Project, config: Mapping[str, Any], clip: Any
         activities_not_shown=max(0, len(ranked) - MAX_ACTIVITIES),
         attributes=attributes[:MAX_ATTRIBUTES],
         other_columns=_other_columns(
-            log, {s.source_name.removeprefix("case:")
-                  for s in at_first.values()},
+            log, {s.source_name for s in at_first.values()},
             set(attribute_names(config["resource_attribute"] or "")),
-            bool(privacy_of(config["filter_spec"])), clip)[:MAX_ATTRIBUTES],
+            masked, measured, clip)[:MAX_ATTRIBUTES],
         quality_notes=[clip(n.message, 400) for n in notes]
         + _order_notes(log, raw, clip))
 

@@ -146,7 +146,8 @@ def test_manifest_describes_its_own_settings():
         model=SimpleNamespace(mined=SimpleNamespace(log=csv), miner={}, split=None,
                               clustering=None),
         settings=c, kind="model", id="r", project_id="p", revision=1,
-        log=project(c).log, log_sha256="test", arguments={}, versions={})
+        log=project(c).log, log_sha256="test", arguments={}, versions={},
+        shown=None)
     data = E.manifest(result, {"model.jucm": b""}, protected=False)
     info = json.loads(data)
     if b'"Alice"' in data:

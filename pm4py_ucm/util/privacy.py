@@ -53,6 +53,14 @@ _BINS = 5
 CORE_COLUMNS = (_CASE, _ACT, _TS, _START, _RES, _ROLE, "lifecycle:transition")
 
 
+#: The transitions of the XES standard. Any other text in that column was typed
+#: by someone, and can name them (#382).
+_TRANSITION = "lifecycle:transition"
+TRANSITIONS = frozenset({
+    "schedule", "assign", "reassign", "withdraw", "start", "suspend", "resume",
+    "complete", "autoskip", "manualskip", "pi_abort", "ate_abort", "unknown"})
+
+
 def core_columns(log_df) -> Tuple[str, ...]:
     """The columns the privacy settings treat on their own (case id,
     activity, timestamps, resource, role); every other column is an
@@ -128,6 +136,14 @@ def _bin(series):
     return cats.map(labels).astype(object)
 
 
+def no_mapping():
+    """The mapping of a log without a privacy step: nothing is replaced."""
+    import pandas as pd
+    out = pd.DataFrame(columns=["column", "original", "pseudonym"])
+    out.attrs.update(weeks=0, case_jitter=0, protected=[], keys_by_alias={})
+    return out
+
+
 def pseudonymise(log_df, cases: bool = True, resources: bool = True,
                  roles: bool = False,
                  attributes: Optional[Mapping[str, str]] = None,
@@ -155,6 +171,9 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
     numbered by their **shifted** start, so the numbers do not reveal the
     original order. Each case's shift is a ``(case shift)`` row of the
     mapping. Rows keep their order and index.
+
+    A ``lifecycle:transition`` that is not of the XES standard is free text: it
+    always becomes ``lifecycle:transition 1…``. The standard ones stay.
 
     A date shift moves every datetime column. The event timestamps
     (``timestamp_col``, ``start_timestamp_col``) are read as dates first
@@ -223,6 +242,17 @@ def pseudonymise(log_df, cases: bool = True, resources: bool = True,
         _apply(resource_col, _numbered(_performers(resource_col), "Resource"))
     if roles and role_col in df.columns:
         _apply(role_col, _numbered(_performers(role_col), "Role"))
+
+    if _TRANSITION in df.columns:
+        said = log_df[_TRANSITION]
+        typed = said[said.notna() & ~said.astype(str).str.strip().str.lower()
+                     .isin(TRANSITIONS | {""})]
+        if len(typed):
+            table = _numbered(typed, _TRANSITION)
+            df[_TRANSITION] = said.astype(object).where(
+                ~said.index.isin(typed.index) if said.index.is_unique
+                else ~said.isin(list(table)), said.map(table))
+            rows.extend((_TRANSITION, str(o), p) for o, p in table.items())
 
     core = set(core_columns(log_df))
     for col, how in attributes.items():
@@ -452,6 +482,8 @@ def export_check(log_df, privacy=None, min_group: int = MIN_GROUP, *,
             return "pseudonymised" if opts.get("roles") else "original"
         if is_date(col):
             return date_treatment
+        if col == _TRANSITION and opts:
+            return "standard ones kept"
         how = actions.get(col, "keep")
         if how in ("pseudonymise", "bin"):
             return "pseudonymised" if how == "pseudonymise" else "binned"

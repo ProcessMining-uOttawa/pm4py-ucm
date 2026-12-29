@@ -21,6 +21,7 @@ import time
 import uuid
 import zipfile
 
+import pandas as pd
 import streamlit as st
 
 from ucm_app import filterwin as _fw
@@ -804,6 +805,9 @@ def _save_window(doc, dash_snapshot, _save_ctx):
             help="A runnable .py script (a faithful replay of this session) "
                  "and a tutorial notebook that runs each step inline.")
 
+    if priv:
+        _names_review(raw, log_args[3], (doc.config or {}).get(
+            "resource_attribute"))
     st.markdown("**Data**")
     d_log, d_model = st.columns([1.15, 1])
     chk_log = _save_export_check(
@@ -844,6 +848,54 @@ def _save_window(doc, dash_snapshot, _save_ctx):
         ss.pop(_SAVE_OPEN, None)
         st.rerun()
     _guideui.inline("save", here="save")
+
+
+def _names_review(raw, log_hash, also) -> None:
+    """The names that the privacy step leaves as they are, those to look at
+    first (#382): a label can name a person too. ``raw`` is the log before
+    the step, whose performers (and those of the column ``also``) tell which
+    labels hold a name."""
+    from pm4py_ucm.project.filters import apply_rename
+    from pm4py_ucm.util.approved_names import names_to_review
+    ss = st.session_state
+    renames = dict(ss.get("rename_map_applied") or {})
+    key = (log_hash, tuple(sorted(renames.items())), also)
+    memo = ss.get("_names_review_memo")
+    if not memo or memo[0] != key:
+        memo = (key, names_to_review(apply_rename(raw, renames),
+                                     [also] if also else ()))
+        ss["_names_review_memo"] = memo
+    rows = memo[1]
+    first = sum(bool(r["look_at"]) for r in rows)
+    st.caption(
+        ":material/label: The privacy step changes no name of an activity "
+        "or a column, and the files can hold these. Read them before you "
+        "share one"
+        + (f": {first} to look at first." if first else ".")
+        + (" The bundle and the filtered log hold the new names only. "
+           "*Settings only* and the Python pipeline also hold the names "
+           "that activities had before: do not share those two."
+           if renames else ""))
+    with st.expander(f"Names of activities and columns ({len(rows)})",
+                     icon=":material/label:"):
+        st.dataframe(
+            pd.DataFrame([{
+                "Name": r["name"], "Kind": r["what"].capitalize(),
+                "Cases": r["cases"] if r["what"] == "activity" else None,
+                "Why look at it": r["look_at"].capitalize()}
+                for r in rows]),
+            hide_index=True, height=min(36 * (len(rows) + 1) + 3, 300),
+            placeholder="",
+            alt="Names that the shared files can hold, those to look at first")
+        st.caption("These are the names of the whole log: a file without "
+                   "some columns or activities holds fewer. A name without "
+                   "a reason can still name someone: only you can tell. Rename an activity here. For a column, "
+                   "rename it in the file you started from.")
+        if st.button("Rename activities…", key="save_rename",
+                     icon=":material/edit:"):
+            ss.pop(_SAVE_OPEN, None)
+            ss["_rename_requested"] = True
+            st.rerun()
 
 
 #: Whether the Save window runs the export check (#264): a choice of the

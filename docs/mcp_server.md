@@ -112,6 +112,8 @@ count them.
 | `--allow LEVEL` | What may be written. `analyse` (the default): nothing. `export`: the files you ask for. `export-log`: also a file that contains the log |
 | `--write-to FOLDER` | Write there, and not in the working folder. It adds no folder to read from: for that, name it in `--read` too |
 | `--protected` | Case IDs, performers, roles and text attributes become pseudonyms as soon as a log is opened, in answers and in files; numbers become ranges, other dates are left out, costs and event times stay (§11). No tool can switch it off |
+| `--names FILE` | A table of the names of activities and columns that may be shown, and under which name (§11). With `--protected`, any other gets a number. No tool opens this file |
+| `--list-names LOG FILE` | Starts no server: writes the names of a log to a new file, to fill in for `--names` |
 | `--max-log-mb N` | The largest log accepted, once decompressed |
 
 **Local does not mean private.** The log is read and computed on this
@@ -121,7 +123,9 @@ leaves out case IDs, and nothing else: **the names of performers**, roles, the
 values of case attributes, activity labels, the log's file name and the path of
 an exported folder are kept as they are, and any of them can name someone
 (§11). If that matters, start it with `--protected`, which hides performers,
-roles and the text of attributes, and rename the file.
+roles and the text of attributes, and gives a number to the names of activities,
+columns and logs. A file of approved names (`--names`) keeps the answers
+readable.
 
 ### What it costs, and what it shows
 
@@ -163,23 +167,26 @@ mined, replayed and measured from the cases of its own value
 
 `describe_log` also covers the columns no filter uses, such as the measurements
 of events, and says when events of a case share a time, when times look
-rounded, and when a column has one value for each sequence. Of numbers it gives
-three percentiles to two digits, and only for 20 cases or more. Each case
-counts once, with the median of its own values, so that one patient measured a
-thousand times does not decide. It gives none for a code of two values, for a
-column whose name says it identifies, for whole numbers with a median of 1,000
-or more, nor for a pseudonymised log. These are rules of thumb, and no promise
-of anonymity: a column with an unusual name can still pass, a real measurement
-can be left out, and the names of columns are always given. For a sensitive
-log, start the server with `--protected`.
+rounded, and when a column has one value for each sequence. **Of numbers it
+only gives counts** (values, missing ones, distinct ones), because neither the
+name nor the values of a column tell a measurement from a badge number. That
+holds for the attributes of the cases too, codes of 0 and 1 included. The user
+says which columns are measurements, with the setting `measurements`: the
+column, its unit, and whether each case or each event counts once. It is that
+very column: `reading` is not `case:reading` when the log has both. The answer
+then gives three percentiles to two digits, for 20 cases or more, and how many
+values were not numbers. When cases count, each gives the median of its own
+values, so that one patient measured a thousand times does not decide. A cost is
+no measurement: it has settings of its own. On a protected server the setting is
+refused.
 
 **What a picture can hold.** Names from the log are written as text, whatever
 they contain. Before an SVG is written or sent, `exports.checked_svg` refuses
 one with a program, a link to elsewhere, an instruction before the drawing, a
 style of its own, or an element the renderers do not use, and the page in the
 chat checks again. Pictures name the performers, as the answers and the files
-do; with `--protected`, all of them have pseudonyms. A person named in an
-activity shows even then: rename the activity first. The picture in `_meta` still goes to the assistant's
+do; with `--protected`, all of them have pseudonyms, and an activity whose name
+was not approved has a number. The picture in `_meta` still goes to the assistant's
 application, which may keep it.
 
 The full schemas of the tools, with the forms of their answers, are in the
@@ -980,10 +987,9 @@ jUCMNav*. They are shortcuts: everything also works by asking in plain words.
 
 ## 11. Privacy and safety
 
-This is what the server does today. Two things are to change before it is
-supported: activity labels and numbers will be covered
-([#382](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/382)), and time and memory
-will be bounded ([#380](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/380)).
+This is what the server does today. One thing is to change before it is
+supported: time and memory will be bounded
+([#380](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/380)).
 
 **Local does not mean private.** The log stays on the machine, but whatever a
 tool returns goes to the assistant's model provider. Many assistants can also
@@ -1001,7 +1007,8 @@ relax them.
 | `--allow` | `analyse` | What may be written: see below |
 | `--write-to` | the working folder | The only folder written to. It is not one more folder to read from; if it is inside one of those, it can be read. The server reads back only the pictures it wrote, to see that they are unchanged |
 | `--read` | none | More folders to read logs from |
-| `--protected` | off | The privacy step of [`privacy.md`](privacy.md) applies to every log when it is opened, and cannot be switched off |
+| `--protected` | off | The privacy step of [`privacy.md`](privacy.md) applies to every log when it is opened, and cannot be switched off. Names that nobody approved get a number |
+| `--names` | none | The names of activities and columns that may be shown: see below |
 
 `--show-performers`, from before 2026-12-27, is accepted and does nothing.
 
@@ -1023,6 +1030,45 @@ relax them.
 - **What the server does not control.** The assistant, its provider, and other
   programs. An assistant with other tools can read and write files by itself.
   One that says *the user agreed* proves nothing: only the command counts.
+- **Names of activities, columns and logs** (#382). They are settled as the log
+  is read, before anything is computed (`util/approved_names.py`), so that
+  models, pictures and files can only hold approved ones.
+  - With `--protected`, a name that `--names` does not approve becomes a
+    number: *Activity 1* is the most frequent of them, *Column 1* the first
+    column (*Cost column 1* if its name says cost). The same log and file always
+    give the same numbers, and another log can give others: they are no
+    identifiers. Without `--protected`, the file gives new names, and
+    those it does not list stay.
+  - The names of the standard (`org:role`) and the usual ones of the columns
+    that make a log (`case`, `timestamp`) need no approval.
+  - A row approved twice, two names that look alike (capitals, accents written
+    in two ways, spaces), a merge without `yes` on each row, or a new name that
+    is the old name of another row that changes, stop the server or the opening.
+    An activity without a row never joins a merge. The error gives the rows of the file and quotes nothing.
+  - The assistant is told how many names were replaced, merged or not found, and
+    never which.
+  - The log is called `log-` and six characters of its fingerprint, and folders
+    are given relative to the one written to.
+  - A project made elsewhere is translated to the approved names when it is
+    opened. What still holds an unknown text is left out, and the answer says in
+    which settings. A change that holds one is refused. What is allowed is
+    listed, setting by setting, in `mcp/approved.py`: a new setting is left out
+    until it has its rule.
+  - An error can quote what it could not find. On its way out, any quoted text
+    that is not approved becomes *(a name)*.
+  - An exported program reads the original log. It holds no old name: columns
+    are given by number, and it asks for the names file beside it, as
+    `names.csv`.
+  - In a redrawn model, the activities that the log does not have are
+    *New activity 1* and so on. Its conditions and scenario names are not shown.
+- **States of events.** A `lifecycle:transition` that is not of the XES standard
+  is a text that someone typed: the privacy step always replaces it, here and in
+  the web app.
+- **What this does not cover.** The dates and times of events, the paths of the
+  cases, and small groups: see [`privacy.md`](privacy.md). Nor what the user
+  types in the chat, which the assistant already has. A project saved without
+  its log by a protected server opens again there, with the same log and names
+  file, and not in the web app, where the log has its old names.
 - **Case IDs in models.** Scenario synthesis writes up to ten case IDs into
   each scenario's description, and the `.jucm` keeps them: all 24 scenarios of
   the claims sample had some (§13). The library gets an option to leave them

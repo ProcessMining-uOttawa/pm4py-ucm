@@ -641,11 +641,16 @@ def test_performers_have_their_names_and_cases_no_id(claims):
 
 
 def test_a_protected_server_answers_and_writes_pseudonyms_only(claims):
-    answers, texts, out, bundle = session(
-        claims, _everything, policy={"protected": True})
+    names = claims.parent / f"{claims.name}-names.csv"
+    log = pd.read_csv(claims / "claims.csv")
+    names.write_text("name,new_name\n" + "".join(
+        f"{a},{a}\n" for a in log["Activity"].unique()), "utf-8")
+    answers, texts, out, bundle = session(claims, _everything, policy={
+        "protected": True, "names": names})
     said = json.dumps(answers) + "".join(texts)
-    written = "".join(Path(f).read_text("utf-8") for f in out["files"])
-    for text in (said, written, _unzipped(bundle["files"][0])):
+    written = "".join(
+        (claims / f).read_text("utf-8") for f in out["files"])
+    for text in (said, written, _unzipped(claims / bundle["files"][0])):
         assert "SECRET" not in text and "Clerk" not in text
         assert "Car" not in text.replace("Carry", ""), "an attribute's value"
     assert "pseudonyms" in bundle["note"]
@@ -655,7 +660,8 @@ def test_a_protected_server_answers_and_writes_pseudonyms_only(claims):
         off = ok(await call("update_settings", project=p, changes={
             "filter_spec": {"pseudonymise": {
                 "cases": False, "resources": False,
-                "attributes": {"case:Kind": "drop"}, "time_shift": True}}}))
+                "attributes": {"case:Column 1": "drop"},
+                "time_shift": True}}}))
         reset = ok(await call("update_settings", project=p,
                               reset=["filter_spec"]))
         return off, reset, ok(await call("find_hotspots", source=p))

@@ -384,13 +384,15 @@ def bundle_and_left_out(project: Project, doc: ProjectDoc, *,
     after that step (:func:`named` says what the step hides)."""
     from ..project.io import save_bundle
     privacy = privacy_of(doc.config["filter_spec"])
-    if not privacy:
+    if not privacy and not project.shown:
         return save_bundle(doc, project.doc.log.name, project.file), 0
     from ..project.privacy import left_out, pseudonymised_bundle
-    from ..util.privacy import pseudonymise
-    opts = dict(privacy)
+    from ..util.privacy import no_mapping, pseudonymise
+    # The file has the names that are not to be shown: the log is written.
+    opts = dict(privacy or {})
     opts["attributes"] = dict(opts.get("attributes") or ())
-    log, mapping = pseudonymise(project.log, **opts)
+    log, mapping = (pseudonymise(project.log, **opts) if privacy
+                    else (project.log, no_mapping()))
     return pseudonymised_bundle(doc, log, mapping, project.doc.log.name,
                                 original_log=project.log, strict=protected
                                 ), left_out(doc, mapping,
@@ -404,8 +406,10 @@ def without_people(doc: ProjectDoc) -> Tuple[ProjectDoc, int]:
 
     from ..project.privacy import without_people as limited
     config, gone = limited(doc.config)
-    return dataclasses.replace(doc, config=config, dashboards=None,
-                               extra={}), gone
+    return dataclasses.replace(
+        doc, config=config, dashboards=None, extra={},
+        # The columns by their own names.
+        log=dataclasses.replace(doc.log, csv_columns=None)), gone
 
 
 def people_in(config: Mapping[str, Any]) -> int:
@@ -430,6 +434,7 @@ def program(result: Result, notebook: bool, *,
             protected: bool = False) -> bytes:
     """The Python that computes this result again from the log."""
     from ..project import codegen
+    from ..project.codegen import ApprovedNames
     from ..project.privacy import without_people as limited
     config = config_of(result)
     if protected:                   # no row is lost: see people_in
@@ -439,7 +444,10 @@ def program(result: Result, notebook: bool, *,
     return make(
         doc, include_scenarios=result.kind != "model", include_family=False,
         include_dashboards=False, comparison=result.kind == "comparison",
-        describe_case_ids=False).encode("utf-8")
+        describe_case_ids=False,
+        approved_names=None if result.shown is None else ApprovedNames(
+            result.names_given, protected, result.column_numbers)
+    ).encode("utf-8")
 
 
 # -- the manifest -----------------------------------------------------------
@@ -513,6 +521,13 @@ def manifest(result: Result, files: Mapping[str, bytes], *,
         "versions": dict(result.versions), "miner": dict(model.miner),
         "clock": analysis.clock_of(result.settings),
     }
+    if result.shown is not None:
+        doc["names"] = {
+            "what": "Activities and columns have the names that the user "
+                    "approved, or else a number.",
+            "activities_with_a_number": result.shown.activities_replaced,
+            "columns_with_a_number": result.shown.columns_replaced,
+            "activities_merged": result.shown.merged}
     if gone:
         doc["settings_left_out_since_they_name_people"] = gone
     if result.kind != "comparison" and {"model.svg", "model.png"} & set(files):

@@ -54,6 +54,22 @@ def strip_privacy(spec) -> List:
     return out
 
 
+def _without_renames(spec) -> List:
+    """A saved ``filter_spec`` without the list of renamed activities, which
+    gives each old name beside the new one. The shared log has the new names
+    already (:func:`bundle_log`), and the filters name those (#382)."""
+    out = []
+    for key, value in (spec or ()):
+        if key == "rename_map":
+            continue
+        if key == "variant_cap" and value:
+            lo, hi, base = value
+            value = [lo, hi, [list(p) for p in (base or ())
+                              if p[0] != "rename_map"]]
+        out.append([key, value])
+    return out
+
+
 def _translate_family_values(values, mapping) -> Any:
     """``family_include_values`` (``[[attribute, value], …]``) in
     pseudonyms."""
@@ -270,6 +286,18 @@ def bundle_log(doc: ProjectDoc, log_df, mapping, original_log=None, *,
                strict: bool = False):
     """``(log, frozen_model)``: the log a pseudonymised bundle writes, and
     the cost model with its prices frozen (``None`` when they are not).
+
+    Its activities have the names that the project gives them, so that the
+    names they had before are in no shared file (#382)."""
+    from .filters import apply_rename
+    log, frozen = _priced_log(doc, log_df, mapping, original_log, strict)
+    renames = dict(doc.config or {}).get("filter_spec") or ()
+    return apply_rename(
+        log, dict(dict(renames).get("rename_map") or ())), frozen
+
+
+def _priced_log(doc: ProjectDoc, log_df, mapping, original_log, strict):
+    """:func:`bundle_log`, before the activities are renamed.
 
     It is ``log_df`` (the log after the privacy step only), with the cost
     model's prices in a column of their own when the step shifted the
@@ -578,7 +606,8 @@ def pseudonymised_bundle(doc: ProjectDoc, log_df, mapping,
         new.extra = {}
     cfg.pop("_permissions_left_out", None)
     if "filter_spec" in cfg:
-        cfg["filter_spec"] = strip_privacy(cfg["filter_spec"])
+        cfg["filter_spec"] = _without_renames(
+            strip_privacy(cfg["filter_spec"]))
     if "csv_columns" in cfg:
         cfg["csv_columns"] = csv_columns
     if cfg.get("family_include_values"):

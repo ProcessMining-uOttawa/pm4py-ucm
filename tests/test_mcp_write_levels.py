@@ -265,10 +265,18 @@ def test_the_chat_shows_a_picture_and_no_file_is_left(
 # ---- Names --------------------------------------------------------------
 
 @needs_sdk
+def _approve(workdir, *activities):
+    file = workdir.parent / f"{workdir.name}-names.csv"
+    file.write_text("name,new_name\n" + "".join(
+        f"{a},{a}\n" for a in activities), "utf-8")
+    return file
+
+
 def test_a_protected_server_writes_no_name_that_a_project_brings(workdir):
     """Rates, shifts, approvals and dashboards of a project made without
     protection name people whom the log no longer does."""
     who = "SECRETNAME Zoe"
+    names = _approve(workdir, "Register", "Check", "Close")
 
     async def make(call, _client):
         _e, log, _t = await call("open_log", path="routes.xes")
@@ -310,16 +318,17 @@ def test_a_protected_server_writes_no_name_that_a_project_brings(workdir):
                await call("export_files", result=r, files=["jucm", "bpmn"])]
         return got, out, await call("export_files", result=r,
                                     files=["python"])
-    got, out, program = session(workdir, steps, policy={"protected": True})
+    got, out, program = session(workdir, steps, policy={
+        "protected": True, "names": names})
     assert who not in json.dumps(got)
     for wrong, said, text in out:
         assert not wrong, text
         for f in said["files"]:
             if f.endswith(".zip"):
-                with zipfile.ZipFile(f) as z:
+                with zipfile.ZipFile(workdir / f) as z:
                     data = b"".join(z.read(n) for n in z.namelist())
             else:
-                data = Path(f).read_bytes()
+                data = (workdir / f).read_bytes()
             assert b"SECRET" not in data, f
     assert "and 2 rates, shifts" in out[0][1]["note"]
     assert program[0] and "named people" in program[2]
@@ -363,7 +372,8 @@ def _zip_of(log, config, protected):
     doc = ProjectDoc(config=config, log=LogRef(
         source="upload", name="l.csv", kind="csv", sha256=""))
     data = exports.bundle(SimpleNamespace(
-        log=log, doc=doc, file=log.to_csv(index=False).encode()), doc,
+        log=log, doc=doc, shown=None,
+        file=log.to_csv(index=False).encode()), doc,
         protected=protected)
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         return {n: z.read(n).decode("utf-8") for n in z.namelist()}
@@ -438,6 +448,7 @@ def test_rates_still_count_on_a_protected_server():
 
 @needs_sdk
 def test_the_three_answers_with_settings_name_nobody(workdir):
+    policy = {"protected": True, "names": _approve(workdir, "Check")}
     rates = {"cost_model": {"rows": [
         {"kind": "role", "name": HOW, "rate_per_hour": 9}]},
         "route_rules": {"rules": [{
@@ -461,8 +472,8 @@ def test_the_three_answers_with_settings_name_nobody(workdir):
     async def reopened(call, _client):
         return await call("open_project", log_path="routes.xes",
                           path=str(file.relative_to(workdir.resolve())))
-    answers = [*session(workdir, steps, policy={"protected": True}),
-               session(workdir, reopened, policy={"protected": True})]
+    answers = [*session(workdir, steps, policy=policy),
+               session(workdir, reopened, policy=policy)]
     for wrong, _said, text in answers:
         assert not wrong and HOW not in text, text
     for _w, said, _t in (answers[0], answers[1], answers[3]):

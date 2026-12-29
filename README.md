@@ -1395,7 +1395,9 @@ assistant's model provider. Case IDs are left out. **The names of performers
 are not**, nor are roles, attribute values, activity labels and file names.
 With `--protected`, case IDs, performers, roles and text attributes become
 pseudonyms, in the chat and in files; numbers become ranges and other dates are
-left out, while costs and event times stay. These limits hold for this server only: an assistant
+left out, while costs and event times stay. Names of activities and columns
+become numbers, except those you approve in a file (`--names`). It does not make
+a log anonymous: a rare path can still point to someone. These limits hold for this server only: an assistant
 that has other tools, or another program, can still read and change your files.
 The configuration, the tools and
 the limits are in [`docs/mcp_server.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/mcp_server.md).

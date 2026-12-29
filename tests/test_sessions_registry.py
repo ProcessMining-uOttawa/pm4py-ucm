@@ -44,6 +44,7 @@ FULL_VALUES = {
     "clock": "working",
     "permissions": {"rows": [["Pay", "role", "Clerk"], ["Pay", "resource", "ann"]]},
     "target": {"hours": 120.0, "final_activities": ["Pay"]},
+    "measurements": {"columns": [{"column": "CRP", "unit": "mg/L", "counts_once_per": "case"}]},
     "dependencies": {"confirmed_by": "process owner", "rows": [["Pay", ["Check"], None]]},
     "route_rules": {"rules": [{"name": "r", "status": "required", "activities": ["Pay"], "others": True, "without_before": [], "reason": "", "decided_by": "", "date": ""}]},
     "resource_attribute": "org:resource",

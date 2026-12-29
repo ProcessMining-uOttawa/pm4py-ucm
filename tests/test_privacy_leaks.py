@@ -195,3 +195,75 @@ def test_the_exported_script_pseudonymises_as_the_app_does(session):
     assert list(a["org:resource"]) == list(b["org:resource"])
     assert (a["time:timestamp"].to_numpy()
             == b["time:timestamp"].to_numpy()).all()
+
+
+def test_a_shared_bundle_does_not_link_old_and_new_names():
+    """The renamed activities (#382): the log has the new names, and the list
+    that gives the old ones beside them stays here."""
+    import io
+    import zipfile
+
+    import pandas as pd
+
+    from pm4py_ucm.project.filters import apply_log_filters, as_hashable
+    from pm4py_ucm.project.io import loads
+    from pm4py_ucm.project.privacy import pseudonymised_bundle
+    from pm4py_ucm.project.schema import LogRef, ProjectDoc
+    from pm4py_ucm.util.privacy import pseudonymise
+    rows = [{"case:concept:name": f"c{c}", "concept:name": a,
+             "time:timestamp": pd.Timestamp("2024-01-01", tz="UTC")
+             + pd.Timedelta(days=c, hours=i), "org:resource": "Zoe"}
+            for c in range(6) for i, a in enumerate(
+                ("In", "Seen by Dr SECRET", "Out" if c % 3 else "Phone"))]
+    log = pd.DataFrame(rows)
+    step = [["cases", True], ["resources", True]]
+    # A chain: each name is replaced once.
+    renames = [["In", "Out"], ["Out", "End"],
+               ["Seen by Dr SECRET", "Review"]]
+    spec = [["exclude_activities", ["Out"]], ["pseudonymise", step],
+            ["rename_map", renames],
+            ["variant_cap", [1, 1, [["pseudonymise", step],
+                                    ["rename_map", renames]]]]]
+    doc = ProjectDoc(config={
+        "filter_spec": spec, "cost_model": {
+            "source": "model", "rows": [["activity", "Review", None, 7,
+                                         None, None]]}},
+        log=LogRef("upload", "l.csv", "csv", ""))
+    shared, mapping = pseudonymise(log, cases=True, resources=True)
+    data = pseudonymised_bundle(doc, shared, mapping, "l.csv",
+                                original_log=log)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        files = {n: z.read(n) for n in z.namelist()}
+    assert not any(b"SECRET" in d or b"rename_map" in d
+                   for d in files.values())
+    new = loads(next(d for n, d in files.items() if n.endswith(".json")))
+    table = next(d for n, d in files.items() if n.endswith(".csv"))
+    read = pd.read_csv(io.BytesIO(table), parse_dates=["time:timestamp"])
+    assert set(read["concept:name"]) == {"Out", "Review", "End", "Phone"}
+    before = apply_log_filters(log, as_hashable(spec))
+    after = apply_log_filters(read, as_hashable(new.config["filter_spec"]))
+    assert list(before["concept:name"]) == list(after["concept:name"])
+    assert len(after) and "Out" not in set(after["concept:name"])
+
+
+def test_a_typed_transition_is_not_kept():
+    """Only the transitions of the XES standard are: any other is a text that
+    someone typed (#382)."""
+    import pandas as pd
+
+    from pm4py_ucm.util.privacy import export_check, pseudonymise
+    said = ["complete", "START", "Checked by Dr SECRET", None, "",
+            "Checked by Dr SECRET", "SECRET 2"]
+    log = pd.DataFrame({
+        "case:concept:name": [str(i) for i in range(7)], "concept:name": "A",
+        "time:timestamp": pd.date_range("2024-01-01", periods=7, tz="UTC"),
+        "lifecycle:transition": said})
+    for index in (range(7), [0] * 7):      # also when rows share a label
+        out, mapping = pseudonymise(log.set_axis(index), resources=False)
+        assert list(out["lifecycle:transition"].fillna("-")) == [
+            "complete", "START", "lifecycle:transition 1", "-", "",
+            "lifecycle:transition 1", "lifecycle:transition 2"]
+    assert set(mapping[mapping.column == "lifecycle:transition"].original
+               ) == {"Checked by Dr SECRET", "SECRET 2"}
+    table = export_check(out, {"cases": True}).columns
+    assert "standard ones kept" in set(table["treatment"])

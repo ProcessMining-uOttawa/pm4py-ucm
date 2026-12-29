@@ -12,8 +12,8 @@ and not a filter that silently keeps everything.
 from __future__ import annotations
 
 from typing import (
-    Annotated, Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple,
-    Union)
+    Annotated, Any, Dict, List, Literal, Mapping, Optional, Sequence, Set,
+    Tuple, Union)
 
 from pydantic import (
     BaseModel, ConfigDict, Field, create_model, field_validator, model_validator)
@@ -242,6 +242,25 @@ class Rules(_Strict):
         return self
 
 
+class Measurement(_Strict):
+    column: str
+    unit: str = Field(min_length=1, max_length=30, description=(
+        "As the user gives it. Not for money: that is cost_columns."))
+    counts_once_per: Literal["case", "event"] = Field(description=(
+        "case: the median of each case counts, so that one measured a "
+        "thousand times does not decide. event: every value counts."))
+
+
+class Measurements(_Strict):
+    columns: List[Measurement] = Field(min_length=1, max_length=50)
+
+    @model_validator(mode="after")
+    def _once(self) -> "Measurements":
+        if len({m.column for m in self.columns}) < len(self.columns):
+            raise ValueError("a column is there twice")
+        return self
+
+
 class Decomposition(_Strict):
     max_leaves_per_map: Union[int, Literal["auto"]] = "auto"
     min_leaves_to_decompose: Union[int, Literal["auto"]] = "auto"
@@ -257,6 +276,7 @@ STRUCTURED: Dict[str, Any] = {
     "filter_spec": Filters, "cost_model": Costs, "business_calendar": Calendar,
     "decomposition": Union[Literal["auto", "off"], Decomposition],
     "target": Target, "dependencies": Needs, "route_rules": Rules,
+    "measurements": Measurements,
 }
 
 #: Entries of ``filter_spec`` the web app makes with one click, which name the
@@ -409,7 +429,7 @@ def _store(setting_id: str, value: Any, before: Any) -> Any:
         return _store_costs(value)
     if isinstance(value, Needs):
         return _store_needs(value)
-    if isinstance(value, (Target, Rules)):
+    if isinstance(value, (Target, Rules, Measurements)):
         return value.model_dump()
     if setting_id == "decomposition":
         if value == "auto":
@@ -553,6 +573,13 @@ def protect(config: Mapping[str, Any], log: Any) -> Dict[str, Any]:
     return out
 
 
+def measured_column(name: str, columns: Any) -> Optional[str]:
+    """The one column that ``name`` stands for: that very column, or the
+    attribute of the case when no column has the name as it is. ``reading`` and
+    ``case:reading`` can both be there, and are two things."""
+    return next((c for c in (name, f"case:{name}") if c in columns), None)
+
+
 def problems(config: Mapping[str, Any], log: Any) -> List[str]:
     """What in ``config`` this log cannot take."""
     from ..project.filters import apply_rename
@@ -606,6 +633,25 @@ def problems(config: Mapping[str, Any], log: Any) -> List[str]:
         elif not pd.to_numeric(log[name], errors="coerce").notna().any():
             out.append(f"cost_columns: {name!r} holds no amount.")
     names = attribute_names(config["resource_attribute"] or "")
+    from ..algo.cost import detect_cost_columns
+    from ..util.approved_names import STANDARD
+    seen: Set[str] = set()
+    for m in (config.get("measurements") or {}).get("columns") or ():
+        name = measured_column(m["column"], columns)
+        if name in seen:
+            out.append(f"measurements: {m['column']!r} is there twice.")
+        seen.add(name or "")
+        if name is None:
+            out.append(f"measurements: the log has no column "
+                       f"{m['column']!r}.")
+        elif name in STANDARD or name in names:
+            out.append(f"measurements: {m['column']!r} is not a measurement: "
+                       f"it says who, what or when.")
+        elif name in (config["cost_columns"] or detect_cost_columns(log)):
+            out.append(f"measurements: {m['column']!r} is a cost, and a cost "
+                       f"is not a measurement. See cost_columns.")
+        elif not pd.to_numeric(log[name], errors="coerce").notna().any():
+            out.append(f"measurements: {m['column']!r} holds no number.")
     if names and not columns & set(names) and (
             config["resource_attribute"] != "org:role"):
         out.append(f"resource_attribute: the log has no column {names[0]!r}.")
@@ -632,7 +678,7 @@ def _known_words() -> "set[str]":
     """The names of the fields of the structured settings."""
     words: "set[str]" = set()
     todo: "List[type[BaseModel]]" = [Filters, Calendar, Costs, CostRow, Needs, Target,
-                          Rules, Decomposition, Privacy, Repeats]
+                          Rules, Decomposition, Privacy, Repeats, Measurements]
     while todo:
         for name, f in todo.pop().model_fields.items():
             words.add(name)
@@ -652,7 +698,8 @@ def _row_at_fault(read: Any, value: Any) -> str:
         for n in range(len(rows) + 1):
             try:
                 read({**value, key: rows[:n]})
-            except (TypeError, ValueError, KeyError, AttributeError):
+            except (TypeError, ValueError, KeyError, AttributeError,
+                    IndexError):
                 return f"{key}.{n}" if n else ""
     return ""
 
@@ -664,13 +711,16 @@ def checked_stored(config: Mapping[str, Any], *,
     someone."""
     from pydantic import TypeAdapter, ValidationError
 
+    from ..algo.authorisation import Permissions
     from ..algo.cost_model import CostModel
     from ..algo.estimate import Dependencies
-    tables = {"cost_model": CostModel.from_dict,
+    tables = {"permissions": Permissions.from_dict,
+              "cost_model": CostModel.from_dict,
               "business_calendar": BusinessCalendar.from_dict,
               "dependencies": Dependencies.from_dict}
     out = []
-    for s in exposed():
+    # Permissions are carried and not shown, and are read all the same.
+    for s in [*exposed(), *(s for s in REGISTRY if s.id == "permissions")]:
         value = config.get(s.id, s.default)
         if value is None and s.default is None:
             continue
@@ -683,13 +733,15 @@ def checked_stored(config: Mapping[str, Any], *,
                 BusinessCalendar.from_dict(value)
             elif s.id == "target":
                 Target.model_validate(value)
+            elif s.id == "measurements":
+                Measurements.model_validate(value)
             elif s.id == "route_rules":
                 Rules.model_validate(value)
             elif s.id == "dependencies":
                 Dependencies.from_dict(value)
                 Needs.model_validate(_show_needs(value))
-            elif s.id == "cost_model":
-                CostModel.from_dict(value)
+            elif s.id in ("cost_model", "permissions"):
+                tables[s.id](value)
             elif s.id == "decomposition":
                 if value not in ("", "off", [], {}):
                     Decomposition.model_validate(as_dict(value))
@@ -702,7 +754,8 @@ def checked_stored(config: Mapping[str, Any], *,
             where = ".".join(map(str, loc))
             out.append(f"{s.id}{': ' + where if where else ''}: "
                        + (first["msg"] if quote else "not valid"))
-        except (TypeError, ValueError, KeyError, AttributeError) as exc:
+        except (TypeError, ValueError, KeyError, AttributeError,
+                IndexError) as exc:
             if quote:
                 out.append(f"{s.id}: {exc}")
                 continue

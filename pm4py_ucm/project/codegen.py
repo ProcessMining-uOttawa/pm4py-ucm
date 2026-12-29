@@ -24,7 +24,8 @@ script so it is self-contained and portable — it needs only ``pandas``,
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, List, Optional, Tuple
+from dataclasses import dataclass, replace
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .. import __version__
 from .dashboards import unwrap_registry
@@ -763,6 +764,51 @@ def _section_lines(cfg: Dict[str, Any], section: str) -> List[str]:
 # ---------------------------------------------------------------------------
 # Section builders — each returns a self-contained code block string.
 # ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class ApprovedNames:
+    """For a log that is read under approved names
+    (:mod:`pm4py_ucm.util.approved_names`): the program reads the names file
+    itself, and holds none of the names it replaces."""
+
+    #: Whether there is a names file. Without one, all have a number.
+    file: bool
+    #: Whether a name that is not approved gets a number.
+    strict: bool
+    #: ``csv_columns`` with the numbers of the columns, from 1 (0: none), and
+    #: last whether the worksheet is not the first; None for XES.
+    columns: Optional[Sequence[Any]] = None
+
+
+def _approved_fn(names: ApprovedNames) -> str:
+    return f'''# The names of the log are not in this program. NAMES_FILE is the table of
+# the names that may be shown (name, new_name): copy it beside the program.
+NAMES_FILE = {"names.csv" if names.file else None!r}
+ONLY_APPROVED = {names.strict!r}
+read_original_log = read_log
+
+
+def read_log(log_path, kind=LOG_KIND, csv_columns=CSV_COLUMNS, report=None):
+    """The event log under its approved names. A column of a table is given by
+    its number, from 1 (0: none)."""
+    from pm4py_ucm.util import approved_names
+    among = None
+    if csv_columns:
+        *mapped, sheet = csv_columns
+        if sheet is True:
+            raise ValueError("The log is in a worksheet that is not the first "
+                             "one: write its name as the last of CSV_COLUMNS.")
+        from pm4py_ucm.project.tables import table_columns
+        among = table_columns(log_path, kind, sheet or "")
+        csv_columns = [
+            (among[c - 1] if c else "") if i != 5 else c
+            for i, c in enumerate(mapped)] + [sheet or ""]
+    log = read_original_log(log_path, kind, csv_columns, report)
+    names = (approved_names.read_names(Path(NAMES_FILE).read_bytes())
+             if NAMES_FILE else None)
+    return approved_names.approved_log(
+        log, names, strict=ONLY_APPROVED, among=among)[0]'''
+
 
 def _doc_safe(s: str) -> str:
     """Make a value safe to embed inside the generated module docstring:
@@ -1568,6 +1614,19 @@ def _main(include_dashboards: bool = False) -> str:
 # Assembly.
 # ---------------------------------------------------------------------------
 
+def _helpers(names: Optional[ApprovedNames]) -> str:
+    code = _HELPERS.rstrip("\n")
+    return code if names is None else code + "\n\n\n" + _approved_fn(names)
+
+
+def _numbered(doc: ProjectDoc, names: Optional[ApprovedNames]) -> ProjectDoc:
+    """``doc`` with the columns of its table by their numbers."""
+    if names is None:
+        return doc
+    return replace(doc, log=replace(
+        doc.log, csv_columns=list(names.columns) if names.columns else None))
+
+
 def _blocks(
     doc: ProjectDoc,
     out_dir: str,
@@ -1576,6 +1635,7 @@ def _blocks(
     include_dashboards: bool = False,
     comparison: bool = False,
     describe_case_ids: bool = True,
+    approved_names: Optional[ApprovedNames] = None,
 ) -> List[Tuple[str, str]]:
     """Ordered ``(label, code)`` blocks for the pipeline. ``label`` drives the
     notebook's per-cell markdown; the script just concatenates the code."""
@@ -1586,7 +1646,7 @@ def _blocks(
         ("imports", _imports()),
         ("config", _config(doc, cfg, out_dir, include_scenarios,
                            include_family, include_dashboards, dashboards)),
-        ("helpers", _HELPERS.rstrip("\n")),
+        ("helpers", _helpers(approved_names)),
         ("model", _model_fn()),
         ("handover", _handover_fn()),
         ("authorisation", _AUTHORISATION_FN),
@@ -1659,6 +1719,7 @@ def generate_script(
     include_dashboards: Optional[bool] = None,
     comparison: bool = False,
     describe_case_ids: bool = True,
+    approved_names: Optional[ApprovedNames] = None,
 ) -> str:
     """Emit a runnable ``.py`` pipeline for ``doc``.
 
@@ -1671,13 +1732,15 @@ def generate_script(
     ``comparison`` makes the script stand for one comparison: the durations of
     ``simulation_a`` and ``simulation_b`` beside their steps, and an error if
     either is not found (it includes the scenarios). ``describe_case_ids=False``
-    keeps case ids out of the scenarios' descriptions.
+    keeps case ids out of the scenarios' descriptions. ``approved_names`` makes
+    the program read the log under its approved names.
     """
     include_scenarios = _with_comparison(doc, comparison, include_scenarios)
     inc_family = _wants_family(doc, include_family)
     inc_dash = _wants_dashboards(doc, include_dashboards)
-    blocks = _blocks(doc, out_dir, include_scenarios, inc_family, inc_dash,
-                     comparison, describe_case_ids)
+    blocks = _blocks(_numbered(doc, approved_names), out_dir,
+                     include_scenarios, inc_family, inc_dash,
+                     comparison, describe_case_ids, approved_names)
     return "\n\n\n".join(code for _, code in blocks) + "\n"
 
 
@@ -1713,6 +1776,7 @@ def generate_notebook(
     include_dashboards: Optional[bool] = None,
     comparison: bool = False,
     describe_case_ids: bool = True,
+    approved_names: Optional[ApprovedNames] = None,
 ) -> str:
     """Emit the pipeline as a Jupyter ``.ipynb`` (JSON string), laid out as a
     **tutorial**: each stage's function is defined and then immediately invoked,
@@ -1727,6 +1791,7 @@ def generate_notebook(
     inc_family = _wants_family(doc, include_family)
     inc_dash = _wants_dashboards(doc, include_dashboards)
     dashboards = _project_dashboards(doc) if inc_dash else []
+    doc = _numbered(doc, approved_names)
     log = doc.log
 
     cells: List[Dict[str, Any]] = [
@@ -1759,7 +1824,7 @@ def generate_notebook(
         _nb_md("## Helpers\n\nLog loading, the pre-mining transform (rename + "
                "filters), the resource parameters and the heat-map render "
                "settings — defined once, used by the steps below."),
-        _nb_code(_HELPERS.rstrip("\n")),
+        _nb_code(_helpers(approved_names)),
         _nb_md("## 1 · Load the event log"),
         _nb_code(
             "OUT_DIR.mkdir(parents=True, exist_ok=True)\n"

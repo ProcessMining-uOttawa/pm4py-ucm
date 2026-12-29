@@ -12,6 +12,68 @@ that may be personal.
 A rare path, a small group or an exact duration can still point to a
 person, so the people you share with must still be trusted with the data.
 
+## What is hidden, and what is not
+
+In short, for whoever has to decide whether a file can be given to someone:
+
+| In the log | With the privacy step of the web app | With a protected assistant (`--protected`) |
+|---|---|---|
+| Case numbers (patient, claim, citizen) | Replaced by *Case 1, Case 2…* | Replaced |
+| Names of the staff | Replaced by *Resource 1…* | Replaced |
+| Roles, services, sites and other text | Kept, unless you choose otherwise | Replaced, or left out |
+| **Names of activities** (*Review by Dr. X*) | **Kept.** The Save window lists them for you to read | Replaced by a number, unless you approved them |
+| **Names of columns** | **Kept.** Listed too | Replaced by a number, unless you approved them |
+| Numbers (age, dose, result) | Kept, unless you choose otherwise | Put in ranges. A number that stands for a member of the staff is replaced like a name |
+| Costs | Kept, unless you choose otherwise | **Kept exactly** |
+| Yes or no (*urgent: True*) | Kept, unless you choose otherwise | **Kept** |
+| The state of an event (`lifecycle:transition`) | The words of the standard are kept (*start*, *complete*). Any other text is replaced | The same |
+| Dates and times of the events | Kept, unless you ask to shift them | **Kept** |
+| The path of each case, and how long it took | **Kept** | **Kept** |
+
+**What can still point to someone.** The last two rows above all. If one patient had
+surgery twice in a week, whoever knows that finds the case, and then sees all
+the rest of it: when it began, where it went, how long it waited. The same goes
+for the only case of a small service, for a very long stay, and for two answers
+that differ by one case. Removing names does not change this, and neither does
+a minimum number of cases. *Protected* means that names are replaced. It does
+not mean that nobody can be recognised.
+
+### The names of activities and columns (#382)
+
+**In the web app.** While the privacy step is on, *Save…* lists the names of
+the activities and columns that the shared files can hold (those of the whole
+log: a filtered file can hold fewer). Those that share a word
+with the name of a performer come first, then the activities of fewer than five
+cases. These are reasons to look, not proofs, and a name without either can
+still name someone. *Rename activities…* changes them. The bundle and the
+filtered log then hold the new names only: the bundle's log is already renamed,
+and the list that gives the old names beside the new ones is not in it. The
+*Settings only* file and the Python pipeline do hold that list, since they are
+applied to your own copy of the log. Do not share these two.
+
+**For an assistant.** The names have to be settled before the assistant sees
+anything, so they are in a file that is given when the server starts:
+
+1. `pm4py-ucm-mcp --workdir FOLDER --list-names LOG names.csv` writes the names
+   of a log to a new file, those to look at first at the top. It starts no
+   server and sends nothing anywhere.
+2. In the column `new_name`, write the name to show. Write the same name again
+   to approve it as it is. Leave it empty if you do not approve it.
+3. Start the server with `--protected --names names.csv`.
+
+Keep that file to yourself: it is the only place that links old and new names.
+No tool of the server opens it, and no exported file repeats it. Two activities
+can only get the same new name if both rows have `yes` in the column `merge`,
+because merging them changes the model. An activity that already has that name
+is not merged with them unless it has such a row too: a protected server gives
+it a number, and any other refuses to open the log. A new name cannot be the old
+name of another row that changes.
+
+A number never takes a name that is in the names file: a log saved under its
+new names opens again with the same ones. The numbers belong to one log and one
+names file. In next month's log,
+*Activity 3* can be another activity: do not compare two logs by these numbers.
+
 ## In the app
 
 *Filter the log… › Privacy*, the first tab:
@@ -272,10 +334,10 @@ filtered cases, send the filtered log.
 
 | File | Event data | Names of people | Else |
 |---|---|---|---|
-| Settings only (`.ucmproj.json`) | none | those a cost model or a calendar names, and values a filter names | every setting; the privacy step, to reapply to your own copy of the log |
+| Settings only (`.ucmproj.json`) | none | those a cost model or a calendar names, and values a filter names | every setting, with the old names of renamed activities; the privacy step, to reapply to your own copy of the log |
 | Any project file, with *Include my tutorial progress* ticked | as above | as above, plus the learner's optional name | plus the tutorial's progress: a random learner id, the missions done and their timestamped history |
 | Bundle, privacy off | the log as you opened it | as in the log | the settings |
-| Bundle, privacy on | the whole pseudonymised log, before the other filters | pseudonyms, in the log and in the cost model and calendars | the settings without the privacy step; never the mapping |
+| Bundle, privacy on | the whole pseudonymised log, before the other filters, with its activities already renamed | pseudonyms, in the log and in the cost model and calendars | the settings without the privacy step and without the list of renamed activities; never the mapping |
 | Filtered event log (XES, CSV) | the log after every filter and the pruning; pseudonymised when the step is on | as the step leaves them | nothing |
 | Mapping (`.csv`, Privacy tab) | none | **original → pseudonym**, for every pseudonymised value | each case's date shift. Keep it to yourself |
 | Python pipeline (`.py`, `.ipynb`) | none: it reads the original log | **real** names and rates of a cost model or a calendar | every setting |

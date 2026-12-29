@@ -25,6 +25,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another folder for the files. A failure leaves no partial export, and no file
   is replaced. The answer and the manifest say whether performers and roles
   are named in it.
+- **Names of activities and columns can be protected** (#382). An activity such
+  as *Review by Dr. X* names someone, and the privacy step did not cover it.
+  - MCP server: with `--protected`, a name that nobody approved becomes a number
+    before the assistant sees anything, and so does the name of the log. The new
+    option `--names FILE` gives the approved names, and `--list-names LOG FILE`
+    writes a list to fill in. No exported file links old and new names.
+  - MCP server: numeric columns are only counted, until the user says which are
+    measurements, in which unit, and whether cases or events count (new setting
+    `measurements`). Before, a badge number under an unusual name could pass.
+  - Web app: with the privacy step on, *Save…* lists the names of activities and
+    columns that the files hold, those to look at first at the top. The
+    pseudonymised bundle has the new names of renamed activities only: until
+    now, its settings gave the old ones beside them.
+- **The privacy step replaces a typed `lifecycle:transition`.** Only the
+  transitions of the XES standard are kept. Another text there, such as *Checked
+  by Dr. X*, was left in the shared log.
 - **Sharing a pseudonymised project respects a hidden price.** A log that came
   with the prices of a cost model (`cost:model`) can be shared again without
   them: neither the prices nor the cost model are then in the bundle, and the
