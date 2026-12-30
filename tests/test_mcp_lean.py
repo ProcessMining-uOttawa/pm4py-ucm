@@ -58,7 +58,7 @@ def test_the_schemas_listed_refer_to_nothing(workdir):  # noqa: F811
         said = json.dumps(schema)
         assert "$ref" not in said and "$defs" not in said, name
     columns = tools["open_log"]["properties"]["columns"]
-    assert columns["type"] == ["object", "null"]
+    assert "type" not in columns, "a list has to reach the server"
     assert columns["required"] == ["case", "activity", "timestamp"]
     assert "sheet" in columns["properties"]
     assert columns["description"].startswith("For a table")

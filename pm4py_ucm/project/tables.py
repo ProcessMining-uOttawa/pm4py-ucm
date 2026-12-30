@@ -34,8 +34,9 @@ TABLE_SUFFIXES = {
 # elements of ``csv_columns``; the start timestamp is the optional seventh
 # (see ``mapping_tuple``).
 COLUMN_CANDIDATES = [
-    ("csv_case",      ("case:concept:name", "case_id", "case", "caseid"),            False),
-    ("csv_activity",  ("concept:name", "activity", "activityname", "event", "task"), False),
+    ("csv_case",      ("case:concept:name", "case_id", "case id", "case", "caseid"), False),
+    ("csv_activity",  ("concept:name", "activity", "activityname", "activity name",
+                       "activity_name", "event", "task"),                            False),
     ("csv_timestamp", ("time:timestamp", "timestamp", "time", "datetime", "date",
                        "complete timestamp", "complete_timestamp",
                        "end_timestamp", "end timestamp", "end_time", "end"),         False),

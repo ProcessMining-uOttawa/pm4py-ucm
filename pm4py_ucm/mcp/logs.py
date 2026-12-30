@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import gzip
 import io
+import json
 import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
@@ -35,6 +36,23 @@ class Columns(BaseModel):
         False, description="Read 03/06/2024 as 3 June. Ask the user when the "
                            "dates can be read both ways.")
     sheet: str = Field("", description="Worksheet; the first by default.")
+
+
+#: What was given as columns, when it is not an object.
+UNREAD = Columns.model_construct(case="", activity="", timestamp="")
+
+
+def object_of_columns(given: Any) -> Any:
+    """What was given as ``columns``, or :data:`UNREAD`. Small models send a
+    list of names they made up, or the text of an object, and repeat it when
+    it is refused: the names in the table are then a better guide."""
+    if isinstance(given, str):
+        try:
+            given = json.loads(given)
+        except ValueError:
+            return UNREAD
+    return given if given is None or isinstance(given, (dict, Columns)) \
+        else UNREAD
 
 
 class FileRead(NamedTuple):
@@ -114,6 +132,9 @@ def _is_table(name: str) -> bool:
     return table_kind(name) is not None
 
 
+_FORM = '{"case": "…", "activity": "…", "timestamp": "…"}'
+
+
 def _guess(data: bytes, kind: str, sheet: str = "",
            shown: Callable[[List[str]], List[str]] = list) -> List[Any]:
     """The columns by their usual names, or ReadError with what there is."""
@@ -133,8 +154,8 @@ def _guess(data: bytes, kind: str, sheet: str = "",
         raise ReadError(
             f"This table does not say by its column names which one is the "
             f"{' nor the '.join(missing)}. Call open_log again with "
-            f"`columns`; ask the user if it is not clear. The columns are: "
-            f"{listed}.")
+            f"`columns`, an object such as {_FORM}; ask the user if it is not "
+            f"clear. The columns are: {listed}.")
     if T.dayfirst_ambiguous(data, kind, sheet, found["csv_timestamp"]):
         raise ReadError(
             f"The dates of {shown_one(found['csv_timestamp'])!r} can be read day first "

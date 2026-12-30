@@ -156,6 +156,10 @@ class LeanServer(MCPServer):
             if tool.name == "update_settings":
                 schema = _settings_in_brief(deepcopy(schema))
             schema = shorter(inlined(schema))
+            if tool.name == "open_log":
+                # A client that checks the type refuses a list of names before
+                # the server can answer it (``logs.object_of_columns``).
+                schema["properties"]["columns"].pop("type", None)
             # The answers name their fields; their schemas were half of the
             # list. The structured content is sent all the same.
             # Before Python 3.13, a docstring keeps the indentation of the code.
