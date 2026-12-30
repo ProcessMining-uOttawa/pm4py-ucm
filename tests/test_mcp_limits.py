@@ -287,6 +287,23 @@ def test_a_cancel_while_files_are_written(work, faults):
     assert said["status"] == "cancelled" and left == []
 
 
+def test_the_process_does_not_reserve_memory_for_each_processor(
+        tmp_path, monkeypatch):
+    """OpenBLAS took 3 GB of the limit on 16 processors before any work. The
+    test must not run with the variable that hides it."""
+    monkeypatch.delenv("OPENBLAS_NUM_THREADS", raising=False)
+    engine = E.ProcessEngine(P.Policy.create(tmp_path), Limits(spare=False))
+    try:
+        end, said = time.monotonic() + 90, None
+        while (said or ("",))[0] != "hello":
+            assert time.monotonic() < end
+            said = engine.receive(0.1)
+        engine.loaded(said[1])
+        assert 0 < engine.memory() < 700 * MB
+    finally:
+        engine.close()
+
+
 def test_too_much_memory_ends_the_work_only(work, faults):
     async def steps(call, job):
         p = (await call("open_log", path="log.csv"))["project"]

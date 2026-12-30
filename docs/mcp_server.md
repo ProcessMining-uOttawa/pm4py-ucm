@@ -997,7 +997,13 @@ beside it, so a late one never changes a newer revision. So:
 - Measured on Windows: 40 scenario requests in turn on two logs of 12,000 cases,
   with 1024 MB allowed, peaked at 394 MB without growing. With 640 MB, where
   results had to be let go and the logs read again each time, 31 requests peaked
-  at 375 MB. The peak with a local language model loaded has not been measured.
+  at 375 MB. With `--preset 16gb`, a log of 85,000 events peaked at 532 MB.
+- OpenBLAS, which numpy loads, reserves memory for each processor: 3 GB for 16
+  of them on Windows, which counts what is reserved. The process is therefore
+  started with `OPENBLAS_NUM_THREADS=1`, unless that variable is already set.
+- The peak with a local language model at work is still unknown. On a computer
+  with 15 GB, a model of 3.4 GB used up the memory by itself, without this
+  server, and gave no answer to compare with.
 
 **Files** are written aside and get their name in one step (§11). If the process
 is ended before that, the server removes the private folder, but only the very
