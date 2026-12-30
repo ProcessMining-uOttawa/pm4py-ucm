@@ -951,15 +951,18 @@ process, and so is Graphviz. Then:
   one is loaded to be ready for this, unless the preset for small machines is
   used.
 
-| Measured on Windows 11, 16 GB, in a step that lets no other thread run | median | 95th percentile |
+| Measured in a step that lets no other thread run: median (95th percentile) | Windows 11 | Linux |
 |---|---|---|
-| Stopped, another process being ready | 1.1 s | 1.2 s |
-| The next job answered, log read again (500 cases) | 1.6 s | 1.6 s |
-| The next job answered, when a process must be loaded | 10.0 s | 11.6 s |
+| Stopped, another process being ready | 1.1 s (1.2 s) | 1.1 s (1.1 s) |
+| The next job answered, log read again (500 cases) | 1.6 s (1.6 s) | 1.3 s (1.3 s) |
+| The next job answered, when a process must be loaded | 10.0 s (11.6 s) | 4.2 s (4.2 s) |
 
-Of 20 stops for the first two lines and 8 for the third, on 2026-12-29; one of
-the seconds is the time given to stop by itself. `tools/mcp_stop_times.py` measures it again, for instance beside a local
-language model, which has not been done.
+Of 20 stops for the first two lines and 8 for the third. One of the seconds is
+the time given to stop by itself. Windows: a laptop with 16 GB, on 2026-12-29.
+Linux: the slower of two GitHub runners with 4 processors, 16 GB and Ubuntu
+26.04, on 2026-12-30. The two systems ran on different machines, so the columns
+do not compare them. `tools/mcp_stop_times.py` measures it again, for instance
+beside a local language model, which has not been done.
 
 **One moment decides.** Before a job records a result, changes a setting or
 gives files their final name, its process asks the server. If the job was
