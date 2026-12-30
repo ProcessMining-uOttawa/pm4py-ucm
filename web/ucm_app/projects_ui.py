@@ -96,45 +96,10 @@ def _remember_project(settings: bytes, title: str, log_name: str,
         bundle)
 
 
-@st.fragment
-def _run_recent_bridge() -> None:
-    """Render the invisible Recent bridge: write a queued entry or clear the
-    list once, and keep ``recent_items`` (newest first) for the window."""
-    ss = st.session_state
-    add, clear = ss.get("recent_add"), ss.get("recent_clear", "")
-    value = _recent.sync_recent(add=add, clear_token=clear,
-                                have=bool(ss.get("recent_items")))
-    if not ss.get(_BRIDGES_INLINE) and ss.get("_opening"):
-        st.rerun()      # a click came in with the bridge's answer: see above
-    if isinstance(value, dict):
-        ss["recent_items"] = _recent.items(value)
-        if add and value.get("applied") == add["id"]:
-            ss.pop("recent_add", None)
-        if clear and value.get("cleared") == clear:
-            ss.pop("recent_clear", None)
-
-
-@st.fragment
-def _run_dashboards_bridge(fh):
-    """Render the invisible dashboards bridge, keep the save snapshot fresh, and
-    apply a pending restore exactly once. Keeps the dashboards payload to store
-    in a saved project (the versioned envelope) in ``dashboards_snapshot``,
-    ``None`` when the browser holds no dashboards for this log. A fragment,
-    like the Recent bridge above; the one rerun it asks for itself, after a
-    restore, is of the whole app."""
-    pending = st.session_state.get("pending_dashboards")
-    write = token = None
-    if pending and pending.get("storage_key") == fh:
-        write, token = pending["registry"], pending["token"]
-    nonce = int(st.session_state.get("dash_bridge_nonce", 0))
-    # The snapshot is this log's or nothing: a silent bridge (no dashboards
-    # for this log) must not leave the previous log's in place.
-    if st.session_state.get("_dash_snapshot_fh") != fh:
-        st.session_state["_dash_snapshot_fh"] = fh
-        st.session_state["dashboards_snapshot"] = None
-    result = _sync_dashboards(
-        fh, write=write, write_token=token or "", nonce=nonce,
-        have=bool(st.session_state.get("dashboards_snapshot")))
+def _take_dashboards_answer(fh, result, token) -> None:
+    """What the dashboards bridge answered for the log ``fh``: keep it for
+    Save and, once it says the restore ``token`` is written, have the whole
+    app run again so that the board is drawn from it."""
     if isinstance(result, dict) and result.get("storage_key", fh) == fh:
         # Reflect the browser's current dashboards for saving (None if none).
         _snap = _sessions.wrap_registry(result.get("registry"))
@@ -164,6 +129,70 @@ def _run_dashboards_bridge(fh):
                 st.session_state["_dash_gen"] = int(
                     st.session_state.get("_dash_gen", 0)) + 1
                 st.rerun()
+
+
+def _take_waiting_dashboards_answer() -> None:
+    """Take the dashboards bridge's answer in ANOTHER bridge's fragment.
+
+    Streamlit's page sends the answers of one tick as one request, for the
+    fragment of the first; the others' values reach the session and their
+    fragments do not run. The bridges mount together, so this is common
+    when a project opens (3 of 4 opens traced in WebKit): a restore written
+    after the board was drawn then stayed unacknowledged, and the project
+    showed the default Overview for good. So each of the other bridges
+    calls this when its own fragment runs."""
+    ss = st.session_state
+    fh, result = ss.get("_dash_snapshot_fh"), ss.get("dashboards_bridge")
+    if fh is None or result is None:
+        return
+    pending = ss.get("pending_dashboards") or {}
+    _take_dashboards_answer(
+        fh, result,
+        pending.get("token") if pending.get("storage_key") == fh else None)
+
+
+@st.fragment
+def _run_recent_bridge() -> None:
+    """Render the invisible Recent bridge: write a queued entry or clear the
+    list once, and keep ``recent_items`` (newest first) for the window."""
+    ss = st.session_state
+    add, clear = ss.get("recent_add"), ss.get("recent_clear", "")
+    value = _recent.sync_recent(add=add, clear_token=clear,
+                                have=bool(ss.get("recent_items")))
+    if not ss.get(_BRIDGES_INLINE) and ss.get("_opening"):
+        st.rerun()      # a click came in with the bridge's answer: see above
+    if isinstance(value, dict):
+        ss["recent_items"] = _recent.items(value)
+        if add and value.get("applied") == add["id"]:
+            ss.pop("recent_add", None)
+        if clear and value.get("cleared") == clear:
+            ss.pop("recent_clear", None)
+    if not ss.get(_BRIDGES_INLINE):
+        _take_waiting_dashboards_answer()
+
+
+@st.fragment
+def _run_dashboards_bridge(fh):
+    """Render the invisible dashboards bridge, keep the save snapshot fresh, and
+    apply a pending restore exactly once. Keeps the dashboards payload to store
+    in a saved project (the versioned envelope) in ``dashboards_snapshot``,
+    ``None`` when the browser holds no dashboards for this log. A fragment,
+    like the Recent bridge above; the one rerun it asks for itself, after a
+    restore, is of the whole app."""
+    pending = st.session_state.get("pending_dashboards")
+    write = token = None
+    if pending and pending.get("storage_key") == fh:
+        write, token = pending["registry"], pending["token"]
+    nonce = int(st.session_state.get("dash_bridge_nonce", 0))
+    # The snapshot is this log's or nothing: a silent bridge (no dashboards
+    # for this log) must not leave the previous log's in place.
+    if st.session_state.get("_dash_snapshot_fh") != fh:
+        st.session_state["_dash_snapshot_fh"] = fh
+        st.session_state["dashboards_snapshot"] = None
+    result = _sync_dashboards(
+        fh, write=write, write_token=token or "", nonce=nonce,
+        have=bool(st.session_state.get("dashboards_snapshot")))
+    _take_dashboards_answer(fh, result, token)
     return st.session_state.get("dashboards_snapshot")
 
 

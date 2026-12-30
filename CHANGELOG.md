@@ -143,6 +143,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Web app: a project opens on its own dashboards.** It could open on the
+  default Overview, and stay there, when the browser drew the board before the
+  project's dashboards were written to it and two invisible parts of the page
+  answered at the same instant.
 - **A pseudonymised project could cost something else once reopened**, when the
   column of performers that the rates name was dropped or put in ranges. The
   project now keeps the prices, as it did when dates move. The web app has the

@@ -16,6 +16,31 @@ names from the log as text: one written as Graphviz markup could become a
 link in the SVG. #376 removed two defects of the conversion from process
 trees (an unreachable map, arcs beside silent steps).
 
+**Unreleased: a project could open on the default Overview instead of its
+own dashboards** (seen as a WebKit journey failing in CI, 2026-12-29; all
+engines can). Streamlit's page sends every component answer of one tick as
+ONE request, with the fragment id of the **first** (`scheduleFlush`; it only
+warns in the console). The values of the others reach the session, but their
+fragments do not run. On opening a project the recent-projects and the
+dashboards bridges mount together and often answer together (3 of 4 opens
+traced in WebKit on Windows): the dashboards bridge's "written" was then
+never acknowledged. That did no harm when the board was drawn after the
+write; when it was drawn before, nothing drew it again, and Save held no
+dashboards until the next run. Now the fragments of the other two bridges
+take that answer too (`projects_ui._take_waiting_dashboards_answer`).
+**A fragment must not count on running when its component answers**: a new
+bridge calls that function, and one whose answer needs a run of the app must
+be taken by the others the same way. Left open: a click on a widget of
+another fragment in that same tick still wins; the app's next run catches
+up. The journey
+`test_a_project_s_board_shows_when_two_bridges_answer_at_once` forces the
+order in every engine. To trace such a case, log `AppSession.request_rerun`
+(fragment id, widget values) and the bridge's calls on the server; patch
+`CustomComponent.__call__`, and never import a bridge before Streamlit runs
+(its page is then a 404, which looks like this very bug). Playwright's
+WebKit on Windows crashed on a second page in one browser and with several
+browsers at once: one browser per attempt.
+
 **0.10.3 is released** (tag `v0.10.3`, on PyPI since 2026-12-24). A patch
 release at the maintainer's choice, although it drops Python 3.10: the
 changelog opens with that. It is the version the ICPM 2027 demo paper will
