@@ -7,7 +7,8 @@ design. Issue
 written 2026-12-23 and revised four times: the same day, after a review by
 Codex; on 2026-12-24, after a second one, of stage 1 and of this plan (§16);
 and twice on 2026-12-25, to help people find improvements (§5), then after a
-third review and a research note by Codex (§17). To try it, see
+third review and a research note by Codex (§17). Three papers were read on
+2026-12-30 (§12, §19). To try it, see
 [Using what is built](#using-what-is-built).
 
 This document describes what is built, and why. **What is planned, and when it
@@ -1285,6 +1286,17 @@ with 38 tools for Power Automate. Two of its ideas are used here: a tool that
 collects the result of slow work, and reference documents for structured
 inputs.
 
+**Three papers** were read for this plan on 2026-12-30 (§19). That they
+exist, with these authors and titles, was checked on Crossref. What they are
+said to show comes from a reading by Codex, and is to be confirmed in the
+papers before it is cited.
+
+| Paper | What it is | Taken as an idea | Done differently |
+|---|---|---|---|
+| Ostapowicz, Romanowski, Żbikowski, Gawrysiak (2026), [*MCP4PM*](https://doi.org/10.1007/978-981-92-1769-4_4) | An MCP server over a database: it finds the schema, writes SQL from a question and calls PM4Py. Demonstrated in a chat, a notebook and a workflow that opens tickets. Not evaluated with users, small models or real monitoring | One of its questions as a task of the trial (§15). Its interactive sessions used 15 % of the cases of BPI 2017, since the whole log took longer than an answer may: a task of the trial checks what ours does then | No SQL and no database (§11); a chosen list of questions instead of free queries; slow work is collected later (§8), on all the cases, or the answer says how many it covers |
+| Claude, A. (2026), [*Supporting Hypothesis Testing in Object-Centric Process Mining*](https://doi.org/10.1007/978-3-032-27997-2_25) | A proposal: watch the tool calls, notice a check that may have been left out, and ask the analyst a question about it. Its author says that no experiment had begun | One question that could change the conclusion, asked at the right moment (§19) | The question comes from the result and the settings, not from the calls: a sequence of calls shows what was asked, not what the analyst already knows. No transcript is kept, nobody's expertise is guessed, and there is no object-centric log |
+| Pieters, Martin, Jans (2026), [*A New Perspective on Process Mining Visualizations*](https://doi.org/10.1007/s12599-026-01031-y) | 427 visualizations and 107 tasks coded in published case studies. Charts are 47 % of them and networks 45 %; maps serve control flow, and charts a wider range of tasks | A view is chosen for a task. A map beside a chart, to find a delay and then follow it | It reports what case studies print, not which view helps a reader decide. The trial and the study of #387 ask that |
+
 ## 13. What was checked
 
 Before stage 1, with throwaway scripts. What stage 1 itself guarantees is in
@@ -1485,6 +1497,23 @@ briefing** with text around it? The target is built, for `estimate_change`,
 the record of one decision, is now planned before the trial
 ([#387](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/387)).
 
+Four additions come from the papers of §12, and are tracked in #385 and #387
+(decisions in §19):
+
+- **Counts by named bands**, for the local model: the number of cases by loan
+  purpose and by amount bands that the question names, with a simple figure.
+  The log is small and synthetic, with several events for a case, an amount
+  exactly on a boundary, missing amounts and amounts outside every band. The
+  expected table is counted by hand. Saying clearly that the tools cannot
+  group this way is a correct answer.
+- **One slow task**, large enough to leave the call (§8). A fluent answer
+  about fewer cases than asked, which does not say so, fails.
+- **Two matched tasks on groups of cases**, for people: in one, comparing cases
+  of the same kind changes the conclusion, and in the other it does not.
+- **The record alone**, for someone who did not do the analysis: which of the
+  two changes of §5 is better supported, why the same 200 case-days saved at a
+  step bring 65 cases on time or none, and when the order is not known.
+
 **The issue.** [#164](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/164) is the
 umbrella. It gives three steps: a trial from the repository, an experimental
 release and a supported one, with the conditions of each. Families and
@@ -1595,3 +1624,26 @@ and one that does not (`export_change_picture`).
 It also suggests to report every contradiction between the statements and the
 log, even one that changes nothing in the estimate. Not done: today the answer
 only names those that matter to the change asked about.
+
+## 19. Three papers
+
+Codex read the three papers of §12 on 2026-12-30 and compared them with the
+plan, the server and the dashboards. It ran nothing, and reproduced none of the
+papers' demonstrations. Most of what it proposes sharpens work already
+planned in #383 to #387. Nothing is built yet.
+
+| Proposal | Decision |
+|---|---|
+| On the Improve page, the picture of the routes beside the comparison of the two changes: the picture and its figures from one result, and a short table where no picture can be shown | Adopted in #384. The page already compared the changes with a case that gains and one that does not (`export_change_picture`); what is new is that both come from one result, and the table |
+| The record holds totals and approved examples, never the payload of a dashboard, which has a fact for each case and may hold a sample | Adopted in #387. A figure taken from a dashboard is checked against all the chosen cases first |
+| Give the record alone to a second reader, with three questions on the example of the hundred claims | Adopted in #387, as the wording of its condition for the trial |
+| A comparison before and after a change with the hand-over marked on the map; arrivals, completions and open work over time | Not built as views. `compare_periods` and `analyse_workload` answer both in figures. They are candidate tasks for the trial, which tells whether a picture is missed |
+| One question that could overturn the conclusion, from a template and without a call to a model; not asked again once answered, and it can be set aside | Adopted where it is nearly there: `compare_changes` already names the unconfirmed dependency that could change the choice, and the page of #384 asks it first. For groups of cases (*does the gap persist for cases of the same kind?*), tried in the trial with two matched tasks before anything is built. One way to choose that question for every tool waits for the trial |
+| If the gap persists within each kind of case, say that it survives this check, not that the loop causes it | Already the rule (§5): a difference is not a cause |
+| No transcript kept, no guess at the user's expertise, no object-centric import | Agreed. None was planned |
+| A task after MCP4PM's question on loan amounts, with a table counted by hand | Adopted in #385 |
+| A count of cases by approved attributes and bands that the user states, if that task keeps coming back | Not now. If the trial shows the need: on the shared projection of case attributes (#383), keeping the coarsening of a protected log even where it makes the grouping impossible. No SQL |
+| A slow task on the 16 GB machine: is the result collected, is a timeout or a cancellation reported as one, and how many cases does the answer cover | Adopted in #385. Faults of the client, limits of the separate process and the coverage of the replay are counted apart |
+| In the later study, a prompt for the evidence against a conclusion as a factor of its own, with the same data and views on both sides | Added to the research backlog of #387. Its conditions C and D already hold the evidence constant |
+| The exported script recomputes a decision from its inputs, settings and assumptions, at full precision | Noted in #383, for when someone asks for repeatable analyses |
+| Monitoring: show `--check-targets` of the exported pipeline ([`code_export.md`](code_export.md)) and its JSON first; a read-only database source only for a named partner and schema | No change. Tickets, approvals and a database source are not planned |
