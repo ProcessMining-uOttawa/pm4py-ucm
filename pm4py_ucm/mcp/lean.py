@@ -7,7 +7,7 @@ the full models whatever is listed here.
 from __future__ import annotations
 
 from inspect import cleandoc
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -110,9 +110,15 @@ class LeanServer(MCPServer):
     unlisted: Set[str] = set()
     #: On a protected server: an error without the names it quotes.
     without_names: Optional[Callable[[str], str]] = None
+    #: The tools whose calls are done elsewhere, and what has them done.
+    elsewhere: Set[str] = set()
+    compute: Optional[Callable[[str, Dict[str, Any], Any],
+                               Awaitable[Any]]] = None
 
     async def call_tool(self, name: str, arguments: Dict[str, Any],
                         context: Any = None) -> Any:
+        if self.compute is not None and name in self.elsewhere:
+            return await self.compute(name, arguments, context)
         try:
             return await super().call_tool(name, arguments, context)
         except ToolError as exc:

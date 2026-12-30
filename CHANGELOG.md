@@ -25,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another folder for the files. A failure leaves no partial export, and no file
   is replaced. The answer and the manifest say whether performers and roles
   are named in it.
+- **The MCP server stops slow work at once, and has limits** (#380). It computes
+  in a separate process, which can be ended with the Graphviz it started.
+  `cancel_job` no longer waits for the end of a step. Projects keep their
+  handles and settings; the results that were in memory are lost if the process
+  had to be ended, and the answer names them. New options: `--time-limit`,
+  `--max-memory-mb` (half of the machine's by default), `--max-waiting`, and
+  `--preset 16gb`. A job can also be *queued*, *cancelling* or *timed_out*, and
+  says how long it waited and ran.
 - **Names of activities and columns can be protected** (#382). An activity such
   as *Review by Dr. X* names someone, and the privacy step did not cover it.
   - MCP server: with `--protected`, a name that nobody approved becomes a number

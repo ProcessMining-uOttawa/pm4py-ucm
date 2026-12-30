@@ -561,7 +561,7 @@ def test_a_cancelled_job_changes_nothing(claims, monkeypatch):
     stopping, stopped, kept, gone, late = session(claims, steps, wait_s=3)
     assert begun.is_set() and "busy" in stopping["note"]
     assert stopped["status"] == gone["status"] == "cancelled"
-    assert stopped["answer"] is None and "too late" in late["note"]
+    assert stopped["answer"] is None and "already" in late["note"]
     assert kept["revision"] == 1
     assert kept["settings"]["noise_threshold"] == 0.2
     assert [f.name for f in claims.iterdir()] == ["claims.csv"]
@@ -682,7 +682,8 @@ def test_the_options_reach_the_policy(monkeypatch, tmp_path):
         def run(self, _transport):
             pass
     monkeypatch.setattr(server, "build_server",
-                        lambda policy: got.append(policy) or App())
+                        lambda policy, limits, separate: got.append(
+                            policy) or App())
     assert cli.main(["--workdir", str(tmp_path)]) == 0
     # An option of before, which a configuration may still have.
     assert cli.main(["--workdir", str(tmp_path), "--protected",
