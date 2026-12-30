@@ -1098,11 +1098,36 @@ jUCMNav*. They are shortcuts: everything also works by asking in plain words.
   pictures. The first `.mcpb` bundle does without it.
 - **Updates.** `uvx` keeps using the version it has cached. The README will
   show how to refresh it, and how to fix a version for reproducible work.
-- **Which assistants.** The README will have a small table, by assistant, of
-  what was tried: tools, prompts, resources, pictures and time-outs. ChatGPT on
-  the web reportedly connects to remote servers only, so a local server may
-  not reach it (to be checked). The documented example uses tools alone, so that it works
+- **Which assistants.** The maintainer used the server in Claude Desktop, in LM
+  Studio Bionic 1.2.9 with a 4B model, and in ChatGPT 6.2 through a tunnel
+  (below), all on Windows, on 2026-12-30. What each of them does with prompts,
+  resources, pictures and time-outs was not noted: the README will have a small
+  table of it. The documented example uses tools alone, so that it works
   everywhere.
+- **ChatGPT** does not start a local server itself. OpenAI's [Secure MCP
+  Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
+  brings its calls to one: a program on the same computer, `tunnel-client`,
+  starts `pm4py-ucm-mcp` and fetches the calls from OpenAI. It only makes
+  outgoing connections, and the server gets no public address.
+
+  ```bash
+  tunnel-client init --profile pm4py-ucm --tunnel-id tunnel_... --mcp-command "pm4py-ucm-mcp --workdir C:/Users/me/process-mining"
+  tunnel-client doctor --profile pm4py-ucm --explain
+  tunnel-client run --profile pm4py-ucm
+  ```
+
+  The key goes in the environment variable `CONTROL_PLANE_API_KEY`: a key of
+  OpenAI's platform (`sk-...`, not the ID of the tunnel) with *Tunnels: Read +
+  Use*. In ChatGPT, the server is then added with *Tunnel* as its connection.
+  Give the full path of `pm4py-ucm-mcp` if it is not on the `PATH`.
+  - ChatGPT reaches the server only while `tunnel-client run` is running.
+  - **The server has no sign-in of its own.** Those who may use the tunnel, in
+    the OpenAI organizations and ChatGPT workspaces that it is linked to, can
+    ask it about every log in its folders. Give it a folder with those logs
+    only, and stop the tunnel after use.
+  - What the tools answer goes to OpenAI, as with any assistant (§11).
+  - Another kind of tunnel, with a public address, would let anyone who has the
+    address use the server. Do not use one without a sign-in in front of it.
 - **Hosting later.** It would need sign-in, separation between users, quotas
   and a way to upload logs. The web app has none of these either (see
   [`deployment.md`](deployment.md)). The licences (GPL and AGPL) would have to

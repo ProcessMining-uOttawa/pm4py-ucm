@@ -8,9 +8,10 @@ the release:
 
 - the changelog does not yet say that *Case ID*, *Activity name* and
   *activity_name* are recognised, in the web app too (#393);
-- the merged MCP server is still to be tried in Claude Desktop and in LM
-  Studio Bionic, the last basic condition of #164 for an experimental release.
-  The version before the last commit of #393 worked in Bionic;
+- the basic conditions of #164 for an experimental release are met: the
+  maintainer used the merged MCP server in Claude Desktop, in LM Studio Bionic
+  and in ChatGPT, through OpenAI's tunnel (`docs/mcp_server.md` §10). The date
+  of the release is the maintainer's choice;
 - publishing starts the macOS jobs, among them the first run of
   `mcp/engine.py` there.
 
