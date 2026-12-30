@@ -1,6 +1,18 @@
-# Handoff — after 0.10.3: the lean MCP server, the split-scenario fix
+# Handoff — after 0.10.3: the MCP server with its limits, 0.10.4 to prepare
 
-## State on arrival (2026-12-27)
+## State on arrival (2026-12-30)
+
+**No code change is in progress.** All that was built for #379 to #382 is on
+`main`, unreleased. Proposed next: 0.10.4, then #383. Before
+the release:
+
+- the changelog does not yet say that *Case ID*, *Activity name* and
+  *activity_name* are recognised, in the web app too (#393);
+- the merged MCP server is still to be tried in Claude Desktop and in LM
+  Studio Bionic, the last basic condition of #164 for an experimental release.
+  The version before the last commit of #393 worked in Bionic;
+- publishing starts the macOS jobs, among them the first run of
+  `mcp/engine.py` there.
 
 **Unreleased, on `main`: a fix that users of split models need.** In 0.10.3
 and before, every scenario of a split model (*Split by attribute*) took the
@@ -69,12 +81,27 @@ cite, with a new Zenodo package to follow. It gathers:
 (#370, #371), with clicks and hover in the comparison picture (#372), stage 2,
 the first release's tools (#373), and stage 3, `estimate_change` (#374) and the
 other tools for improvements (#375). The **lean server** (#377) came from the
-maintainer's first real use. `docs/mcp_server.md` §15 says what comes next; its
-trial with users is still to do. What to know:
+maintainer's first real use, and #393 from the first trial with a small local
+model. `docs/mcp_server.md` §15 says what comes next, and §19 what three papers
+change in the plan (#394, nothing built); the trial with users is still to do.
+What to know:
 
 - **The tool list is read again at each step of an assistant.**
   `mcp/lean.py` cuts it from 98,000 to 39,000 characters, and
   `tests/test_mcp_lean.py` caps it. `pm4py-ucm://tools` has the full schemas.
+  The list has **no `$ref`** (`inlined`): Bionic 1.2.9 refuses the call itself
+  with "Invalid URL" when an argument is described by one.
+- **What a small model sends as `columns`** is often a list of names that it
+  made up, again and again. The listed schema therefore gives `columns` no
+  type, and `logs.object_of_columns` and `logs.may_ignore` decide: ignored only
+  if it cannot mean other columns, refused otherwise, before an open project is
+  looked for. On a protected server they compare with the shown names only,
+  or a refusal would confirm a hidden one. **Put nothing in quotes in an error
+  meant as advice**: `--protected` replaces quoted text that is not approved.
+- **A new name for a column goes last** in `COLUMN_CANDIDATES`
+  (`project/tables.py`) and in `_LATER_NAMES`. Put first, it changes what is
+  read from files that worked. When it competes with another name, the server
+  asks and the web app keeps its choice and warns.
 - **`show_picture`** draws in the chat where the client has MCP Apps
   (`mcp/documents/picture.html`), and always writes the SVG and gives its
   path, since a client may show nothing. `checked_svg` accepts only what our
@@ -95,7 +122,13 @@ trial with users is still to do. What to know:
   log to free memory: get it with `store.project`, never from `_projects`.
   Tests of the tools run in a thread, so that they can patch;
   `tests/test_mcp_limits.py` runs the real process and plants its faults with a
-  `sitecustomize`.
+  `sitecustomize`. Stop times are in `docs/mcp_server.md` §8, for Windows and
+  Linux: 1.1 s, and the next answer within 3 s only if a second process is
+  ready. **The process starts with `OPENBLAS_NUM_THREADS=1`**: OpenBLAS
+  otherwise reserves some 3 GB on 16 processors, which Windows counts against
+  the limit. Leave that variable unset when measuring memory, or the
+  measurement hides it. Time that the computer sleeps counts in the limits
+  (seen when a test run was suspended overnight; not fixed).
 - **What it may write** (#381): nothing by
   default; `--allow export` or `export-log` is an option of the command. A tool
   that writes calls `policy.check` first and creates files only through
@@ -152,9 +185,12 @@ trial with users is still to do. What to know:
 - **Run the demo notebooks one after another.** Two of them empty
   `demo/output` when they start, which breaks another that is running.
 - **Open issues.** #164 is the umbrella of the MCP server. Before it leaves
-  *experimental*: #380 (stop long work, bound time and memory; built, to be reviewed), #385 (small local
-  models, then the trial). On their own: #383 (Python API), #384 (an Improve page), #386 (command line,
-  a trial), #387 (decision record). The conditions are in the issues, and
+  *experimental*: #385 (small local models, then the trial), and an
+  installation from the released package on a clean machine. #379 to #382 are
+  closed. On their own: #383 (Python API), #384 (an Improve page), #386
+  (command line, a trial), #387 (decision record), #396 (memory and stop times
+  beside a local model, split from #380: it needs a computer with more than
+  16 GB, or a smaller model). The conditions are in the issues, and
   `docs/mcp_server.md` says what is built. Older ideas: #158, #159, #163, #166.
 - **Which value a case has** (the maintainer's decision, 2026-12-27).
   Grouping uses the first value that is set (`detect_case_attributes`).
