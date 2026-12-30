@@ -1286,16 +1286,16 @@ with 38 tools for Power Automate. Two of its ideas are used here: a tool that
 collects the result of slow work, and reference documents for structured
 inputs.
 
-**Three papers** were read for this plan on 2026-12-30 (§19). That they
-exist, with these authors and titles, was checked on Crossref. What they are
-said to show comes from a reading by Codex, and is to be confirmed in the
-papers before it is cited.
+**Three papers** were read for this plan on 2026-12-30 (§19): by Codex,
+then in full for this section, from the publisher's pages. They are on
+Crossref with these authors and titles. The copies read had the text
+without the tables and figures.
 
 | Paper | What it is | Taken as an idea | Done differently |
 |---|---|---|---|
-| Ostapowicz, Romanowski, Żbikowski, Gawrysiak (2026), [*MCP4PM*](https://doi.org/10.1007/978-981-92-1769-4_4) | An MCP server over a database: it finds the schema, writes SQL from a question and calls PM4Py. Demonstrated in a chat, a notebook and a workflow that opens tickets. Not evaluated with users, small models or real monitoring | One of its questions as a task of the trial (§15). Its interactive sessions used 15 % of the cases of BPI 2017, since the whole log took longer than an answer may: a task of the trial checks what ours does then | No SQL and no database (§11); a chosen list of questions instead of free queries; slow work is collected later (§8), on all the cases, or the answer says how many it covers |
-| Claude, A. (2026), [*Supporting Hypothesis Testing in Object-Centric Process Mining*](https://doi.org/10.1007/978-3-032-27997-2_25) | A proposal: watch the tool calls, notice a check that may have been left out, and ask the analyst a question about it. Its author says that no experiment had begun | One question that could change the conclusion, asked at the right moment (§19) | The question comes from the result and the settings, not from the calls: a sequence of calls shows what was asked, not what the analyst already knows. No transcript is kept, nobody's expertise is guessed, and there is no object-centric log |
-| Pieters, Martin, Jans (2026), [*A New Perspective on Process Mining Visualizations*](https://doi.org/10.1007/s12599-026-01031-y) | 427 visualizations and 107 tasks coded in published case studies. Charts are 47 % of them and networks 45 %; maps serve control flow, and charts a wider range of tasks | A view is chosen for a task. A map beside a chart, to find a delay and then follow it | It reports what case studies print, not which view helps a reader decide. The trial and the study of #387 ask that |
+| Ostapowicz, Romanowski, Żbikowski, Gawrysiak (2026), [*MCP4PM*](https://doi.org/10.1007/978-981-92-1769-4_4) | An MCP server over a database (ICSOC 2025 Workshops): it finds the schema, writes SQL from a question and calls PM4Py. Its evaluation is four scenarios in Claude Desktop and Cursor, one of which writes a notebook, and an n8n workflow that opens a Jira ticket, run once on the historical log. No users, no small model, no monitoring of new data | One of its questions as a task of the trial (§15): the number of applications by *loan goal* and requested amount, in three bands (zero, 1k to 10k, 10k to 100k), the rest left out. Its interactive sessions used 15 % of the cases of BPI 2017, since the whole log exceeded a response timeout that could not be set: a task of the trial checks what ours does then | No SQL and no database (§11); a chosen list of questions instead of free queries; slow work is collected later (§8), on all the cases, or the answer says how many it covers |
+| Claude, A. (2026), [*Supporting Hypothesis Testing in Object-Centric Process Mining*](https://doi.org/10.1007/978-3-032-27997-2_25) | A doctoral proposal (CAiSE 2026). Rules watch the log of tool calls for a check that may have been left out, such as a finding confirmed without testing another explanation; a language model then words a question about it, never the answer. Planned: analysts with and without experience, with and without the questions, and a task four weeks later without help. *Empirical work has not yet begun*, and that some failures cannot be seen in the calls alone is among its risks | One question that could change the conclusion, asked at the right moment (§19) | The question comes from the result and the settings, not from the calls: a sequence of calls shows what was asked, not what the analyst already knows. It is worded from a template, with no call to a model. No transcript is kept, nobody's expertise is guessed, and there is no object-centric log |
+| Pieters, Martin, Jans (2026), [*A New Perspective on Process Mining Visualizations*](https://doi.org/10.1007/s12599-026-01031-y) | 427 visualizations and 107 tasks coded in 74 published case studies. Charts are 47 % of them and networks 45 %; maps serve control flow, and charts a wider range of tasks. Comparisons appear for control flow only, and tasks that prescribe are the rarest | A view is chosen for a task. A map beside a chart, to find a delay and then follow it | It reports what case studies print, and its authors say that this is no recommendation: they measured neither how well a task was done nor the decisions. The trial and the study of #387 ask that. Comparing two changes against a deadline is a kind of task that those reports seldom show |
 
 ## 13. What was checked
 
@@ -1501,7 +1501,10 @@ Four additions come from the papers of §12, and are tracked in #385 and #387
 (decisions in §19):
 
 - **Counts by named bands**, for the local model: the number of cases by loan
-  purpose and by amount bands that the question names, with a simple figure.
+  goal and by amount bands that the question names, with a simple figure.
+  The paper's bands are zero, 1k to 10k and 10k to 100k, the rest left
+  out: the last two meet at 10,000, so the task says where it goes, or the
+  model is expected to ask.
   The log is small and synthetic, with several events for a case, an amount
   exactly on a boundary, missing amounts and amounts outside every band. The
   expected table is counted by hand. Saying clearly that the tools cannot
@@ -1629,7 +1632,8 @@ only names those that matter to the change asked about.
 
 Codex read the three papers of §12 on 2026-12-30 and compared them with the
 plan, the server and the dashboards. It ran nothing, and reproduced none of the
-papers' demonstrations. Most of what it proposes sharpens work already
+papers' demonstrations. Its account of the papers was then checked against
+their text, and holds. Most of what it proposes sharpens work already
 planned in #383 to #387. Nothing is built yet.
 
 | Proposal | Decision |
