@@ -22,6 +22,7 @@ import pandas as pd
 import pm4py_ucm
 import streamlit as st
 
+from pm4py_ucm.project import tables as _tables
 from ucm_app import costwin as _costwin
 from ucm_app import guide_ui as _guideui
 from ucm_app import wide as _wide
@@ -97,6 +98,17 @@ def _guess_roles(columns) -> Dict[str, str]:
             roles[pick] = _AUTOPICK_ROLE[key]
             taken.add(pick)
     return roles
+
+
+def _say_competing(columns, picks) -> None:
+    """Warn when another column could be the case or the activity too."""
+    competing = _tables.competing_columns(columns)
+    for key, role in (("csv_case", _ROLE_CASE), ("csv_activity", _ROLE_ACT)):
+        named = competing.get(key, [])
+        if picks.get(role) in named:
+            others = ", ".join(f"`{c}`" for c in named if c != picks[role])
+            st.markdown(f":orange[:material/warning:] **{role}** is read from "
+                        f"`{picks[role]}`; {others} could be it too.")
 
 
 def _column_mapper(payload: bytes, kind: str, fh: str, prefix: str,
@@ -251,6 +263,8 @@ def _column_mapper(payload: bytes, kind: str, fh: str, prefix: str,
                             st.markdown(f":orange[:material/warning:] "
                                         f"{miss:.0%} of events have no "
                                         f"{label}.")
+                if not seed_map:
+                    _say_competing(columns, picks)
                 late, checked = _csv_late_starts(payload, kind, mapping, fh)
                 if late:
                     st.markdown(f":orange[:material/schedule:] In {late:,} "

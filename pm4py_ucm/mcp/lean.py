@@ -13,6 +13,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import Tool
+from pydantic import ValidationError
 
 from . import settings as S
 
@@ -67,6 +68,28 @@ def inlined(schema: Any, defs: Optional[Dict[str, Any]] = None) -> Any:
             else {name: inlined(s, defs) for name, s in value.items()}
             if key == "properties" else inlined(value, defs)
             for key, value in schema.items()}
+
+
+def _fields(node: Any, found: Set[str]) -> Set[str]:
+    """The names of all fields in a schema."""
+    if isinstance(node, dict):
+        found.update(node.get("properties") or {})
+        for value in node.values():
+            _fields(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _fields(value, found)
+    return found
+
+
+def _invalid(exc: ValidationError, schema: Any) -> str:
+    """What is wrong with the arguments, without what the caller wrote."""
+    known = _fields(schema, set())
+    said = [f"{'.'.join(str(p) if p in known or isinstance(p, int) else '(a field)' for p in e['loc'])}"
+            f": {e['msg']}"
+            for e in exc.errors(include_input=False, include_url=False,
+                                include_context=False)]
+    return "The arguments are not valid. " + "; ".join(said)
 
 
 def _used(node: Any, found: Set[str]) -> Set[str]:
@@ -145,7 +168,11 @@ class LeanServer(MCPServer):
         except ToolError as exc:
             if self.without_names is None:
                 raise
-            raise ToolError(self.without_names(str(exc))) from None
+            said = str(exc)
+            tool = self._tool_manager.get_tool(name)
+            if isinstance(exc.__cause__, ValidationError) and tool:
+                said = _invalid(exc.__cause__, tool.parameters)
+            raise ToolError(self.without_names(said)) from None
 
     async def list_tools(self) -> List[Tool]:
         listed = []

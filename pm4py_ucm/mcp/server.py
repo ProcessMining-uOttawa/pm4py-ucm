@@ -39,7 +39,7 @@ from .approved import Vocabulary, approved_settings
 from .engine import Files, ProcessEngine, ThreadEngine
 from .lean import LeanServer, format_of
 from .limits import Limits
-from .logs import UNREAD, Columns, ReadError, object_of_columns
+from .logs import Columns, ReadError, object_of_columns
 from .policy import (
     EXPORT, EXPORT_LOG, Policy, PolicyError, remove_private, write_folder)
 from .store import ModelData, NotFound, Project, Result, Store, digest
@@ -1026,10 +1026,6 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
         already open.
         """
         file = policy.input_file(path)
-        ignored = columns is UNREAD
-        if ignored:
-            columns = None
-
         from .exports import overlay_at_start
         from pm4py_ucm.algo.complexity import profile_log, screen_mining
         from pm4py_ucm.util.data_quality import data_quality_report
@@ -1041,6 +1037,12 @@ def _log_tools(app: MCPServer, srv: _Server) -> None:
         J.step("reading the log")
         data = file.read_bytes()
         sha = digest(data)
+        ignored = isinstance(columns, logs.NotAnObject)
+        if isinstance(columns, logs.NotAnObject):
+            # Before a project already open is looked for.
+            logs.may_ignore(columns, file.name, data, policy.max_log_bytes,
+                            srv.shown_columns())
+            columns = None
         source_key = digest(os.fsencode(file) + (
             columns.model_dump_json().encode() if columns else b""))
         project = store.find_log(sha, source_key)
@@ -2056,7 +2058,9 @@ def _documents(app: LeanServer, policy: Policy) -> None:
                   title="Full schemas of the tools")
     async def tool_schemas() -> str:
         """What each tool takes and answers: the list of the tools gives
-        shorter forms, without the answers."""
+        shorter forms, without the answers. The columns of open_log are
+        described here as they are read; the call also takes that object as
+        a text, which the list allows."""
         return json.dumps({t.name: {
             "input": t.input_schema, "output": t.output_schema}
             for t in await MCPServer.list_tools(app)

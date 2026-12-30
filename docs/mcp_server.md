@@ -196,6 +196,20 @@ application, which may keep it.
 The full schemas of the tools, with the forms of their answers, are in the
 resource `pm4py-ucm://tools`.
 
+**The columns of `open_log`.** Small models send a list of names that they made
+up, and send it again when it is refused. The list of the tools therefore gives
+no type for `columns`, so that the call reaches the server, although the full
+schema says object or null. An object is checked as strictly as before, also
+when it is sent as a text. Something else is ignored, with a note in the answer,
+only if it cannot have meant other columns. It is refused, with what to send, if
+it looks like a damaged object, names a column that would not be used, or if the
+workbook has several worksheets.
+
+*Case ID*, *Activity name* and *activity_name* are recognised since 0.10.4. When
+one of them stands beside another name for the same thing, such as *Case*, the
+server asks which one is meant. The web app keeps the one it chose before and
+warns.
+
 These are instructions, not barriers: a server cannot stop an assistant from
 using its other tools. Turn off web search in the conversation to be sure.
 

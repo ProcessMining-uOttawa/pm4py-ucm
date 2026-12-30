@@ -8,6 +8,7 @@ from __future__ import annotations
 import gzip
 import io
 import json
+import re
 import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
@@ -38,21 +39,33 @@ class Columns(BaseModel):
     sheet: str = Field("", description="Worksheet; the first by default.")
 
 
-#: What was given as columns, when it is not an object.
-UNREAD = Columns.model_construct(case="", activity="", timestamp="")
+class NotAnObject(Columns):
+    """What was given as ``columns`` when it is not an object."""
+
+    words: List[str] = Field(default_factory=list)
+    #: It looks like an object that cannot be read: it means something.
+    damaged: bool = False
 
 
 def object_of_columns(given: Any) -> Any:
-    """What was given as ``columns``, or :data:`UNREAD`. Small models send a
-    list of names they made up, or the text of an object, and repeat it when
-    it is refused: the names in the table are then a better guide."""
+    """What was given as ``columns``, or :class:`NotAnObject`. Small models
+    send a list of names they made up, or the text of an object, and repeat
+    it when it is refused: see :func:`may_ignore`."""
+    damaged = False
     if isinstance(given, str):
         try:
             given = json.loads(given)
-        except ValueError:
-            return UNREAD
-    return given if given is None or isinstance(given, (dict, Columns)) \
-        else UNREAD
+        except (ValueError, RecursionError):
+            damaged = any(c in given for c in "{}:=")
+            given = [w.strip(" \t\"'[]") for w in re.split(r"[,;\n]", given)]
+    if given is None or isinstance(given, (dict, Columns)):
+        return given
+    items = given if isinstance(given, list) else [given]
+    return NotAnObject.model_validate({
+        "case": "", "activity": "", "timestamp": "",
+        "words": [i for i in items if isinstance(i, str)],
+        "damaged": damaged or any(
+            isinstance(i, (dict, list)) for i in items)})
 
 
 class FileRead(NamedTuple):
@@ -132,7 +145,62 @@ def _is_table(name: str) -> bool:
     return table_kind(name) is not None
 
 
-_FORM = '{"case": "…", "activity": "…", "timestamp": "…"}'
+# Nothing in quotes: a protected server takes that for a name of the log.
+_HOW = ("Call open_log again with `columns`, an object with the fields case, "
+        "activity and timestamp, each holding the name of a column as it is "
+        "written here; ask the user if it is not clear.")
+
+
+def _workbook_fits(data: bytes, limit: int) -> None:
+    if zipfile.is_zipfile(io.BytesIO(data)):
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            if sum(i.file_size for i in zf.infolist()) > limit:
+                raise _too_large(limit)
+
+
+def may_ignore(given: NotAnObject, name: str, data: bytes, limit: int,
+               shown: Optional[Callable[[List[str]], List[str]]]) -> None:
+    """ReadError if ``given`` could mean something else than what the names
+    in the table say, so that ignoring it would hide a mistake."""
+    from ..project import tables as T
+    name, data, kind = _unwrap(name, data, limit)
+    if given.damaged:
+        raise ReadError(
+            "`columns` could not be read as an object, and no log was opened. "
+            + ("Leave it out: a XES log names its own."
+               if kind in ("xes", "zip") else _HOW + " Without it, open_log "
+               "lists the columns if it cannot tell."))
+    if kind in ("xes", "zip"):
+        return
+    try:
+        if kind == "xlsx":
+            import pandas as pd
+            _workbook_fits(data, limit)
+            with pd.ExcelFile(io.BytesIO(data)) as book:
+                sheets = [str(s) for s in book.sheet_names]
+            if len(sheets) > 1:
+                raise ReadError(
+                    "This workbook has several worksheets, and `columns` was "
+                    "not an object that says which. " + _HOW + " Its field "
+                    "sheet names the worksheet" + (
+                        "." if shown else ": " + ", ".join(
+                            s[:80] for s in sheets[:20]) + "."))
+        names = [str(c) for c in T.read_table_bytes(data, kind, nrows=5)]
+    except ReadError:
+        raise
+    except Exception:  # noqa: BLE001 - reading the log says what is wrong
+        return
+    chosen = set(_guess(data, kind, shown=shown or list))
+    # Not the names that are hidden: the answer would tell that they exist.
+    listed = shown(names) if shown else names
+    said = {w.casefold() for w in given.words}
+    if any(s.casefold() in said and c not in chosen
+           for c, s in zip(names, listed)):
+        raise ReadError(
+            "`columns` was a list, which does not say which column is what, "
+            "and it names others than those that would be used without it. "
+            f"{_HOW} The columns are: "
+            f"{', '.join(s[:80] for s in listed[:60])}.")
 
 
 def _guess(data: bytes, kind: str, sheet: str = "",
@@ -153,9 +221,16 @@ def _guess(data: bytes, kind: str, sheet: str = "",
     if missing:
         raise ReadError(
             f"This table does not say by its column names which one is the "
-            f"{' nor the '.join(missing)}. Call open_log again with "
-            f"`columns`, an object such as {_FORM}; ask the user if it is not "
-            f"clear. The columns are: {listed}.")
+            f"{' nor the '.join(missing)}. {_HOW} The columns are: {listed}.")
+    competing = T.competing_columns(names)
+    if competing:
+        raise ReadError(
+            "By their names, several columns could be " + ", and several ".join(
+                f"the {what}: {' or '.join(shown_one(c)[:80] for c in competing[key])}"
+                for what, key in (("case", "csv_case"),
+                                  ("activity", "csv_activity"))
+                if key in competing)
+            + f". {_HOW} The columns are: {listed}.")
     if T.dayfirst_ambiguous(data, kind, sheet, found["csv_timestamp"]):
         raise ReadError(
             f"The dates of {shown_one(found['csv_timestamp'])!r} can be read day first "
@@ -202,10 +277,8 @@ def read(name: str, data: bytes, limit: int, *,
             raise ReadError(
                 f"This file could not be read as an XES log with case ids, "
                 f"activities and timestamps ({type(exc).__name__}).") from exc
-    if kind == "xlsx" and zipfile.is_zipfile(io.BytesIO(data)):
-        with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            if sum(i.file_size for i in zf.infolist()) > limit:
-                raise _too_large(limit)
+    if kind == "xlsx":
+        _workbook_fits(data, limit)
     real: List[str] = []
     listed: List[str] = []
     try:

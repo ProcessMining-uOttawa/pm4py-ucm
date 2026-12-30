@@ -498,5 +498,6 @@ def test_columns_that_are_not_an_object(tmp_path, given):
         assert got["columns_used"] == names
         assert got["project"] == plain["project"]
         assert "was ignored" in got["quality_notes"][0]
-        assert '{"case": ' in text and "who, what, when" in text
+        assert "fields case, activity and timestamp" in text
+        assert "who, what, when" in text
     assert wrong

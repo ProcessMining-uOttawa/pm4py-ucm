@@ -34,9 +34,9 @@ TABLE_SUFFIXES = {
 # elements of ``csv_columns``; the start timestamp is the optional seventh
 # (see ``mapping_tuple``).
 COLUMN_CANDIDATES = [
-    ("csv_case",      ("case:concept:name", "case_id", "case id", "case", "caseid"), False),
-    ("csv_activity",  ("concept:name", "activity", "activityname", "activity name",
-                       "activity_name", "event", "task"),                            False),
+    ("csv_case",      ("case:concept:name", "case_id", "case", "caseid", "case id"), False),
+    ("csv_activity",  ("concept:name", "activity", "activityname", "event", "task",
+                       "activity name", "activity_name"),                            False),
     ("csv_timestamp", ("time:timestamp", "timestamp", "time", "datetime", "date",
                        "complete timestamp", "complete_timestamp",
                        "end_timestamp", "end timestamp", "end_time", "end"),         False),
@@ -45,6 +45,26 @@ COLUMN_CANDIDATES = [
     ("csv_start",     ("start_timestamp", "start timestamp", "start_time",
                        "start time", "starttime", "start"),                          True),
 ]
+
+
+#: Names recognised since 0.10.4. They come last above, so that a table that
+#: was read without them is read as before.
+_LATER_NAMES = {"csv_case": {"case id"},
+                "csv_activity": {"activity name", "activity_name"}}
+
+
+def competing_columns(columns) -> "Dict[str, List[str]]":
+    """By key of :data:`COLUMN_CANDIDATES`, the columns that could each be
+    it, one of them by a later name: the names cannot tell which is meant.
+    A standard XES name settles it."""
+    found = {}
+    for key, wanted, _optional in COLUMN_CANDIDATES:
+        named = [c for c in columns if c.lower() in wanted]
+        later = _LATER_NAMES.get(key, set())
+        if len(named) > 1 and any(c.lower() in later for c in named) \
+                and not any(":" in c for c in named):
+            found[key] = named
+    return found
 
 
 def table_kind(name: str) -> "Optional[str]":
