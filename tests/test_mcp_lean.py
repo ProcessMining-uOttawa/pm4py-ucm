@@ -50,11 +50,34 @@ def test_descriptions_are_sent_without_the_indentation_of_the_code():
     assert asyncio.run(server.list_tools())[0].description == "One.\n\nTwo."
 
 
-def test_the_schemas_listed_are_whole(workdir):  # noqa: F811
-    from pm4py_ucm.mcp.lean import _used
-    for tool in _listed(workdir)[1]:
-        schema = tool.input_schema
-        assert _used(schema, set()) == set(schema.get("$defs", {})), tool.name
+def test_the_schemas_listed_refer_to_nothing(workdir):  # noqa: F811
+    """LM Studio 1.2.9 refused every open_log that gave its columns, with
+    "Invalid URL", because of a $ref."""
+    tools = {t.name: t.input_schema for t in _listed(workdir)[1]}
+    for name, schema in tools.items():
+        said = json.dumps(schema)
+        assert "$ref" not in said and "$defs" not in said, name
+    columns = tools["open_log"]["properties"]["columns"]
+    assert columns["type"] == ["object", "null"]
+    assert columns["required"] == ["case", "activity", "timestamp"]
+    assert "sheet" in columns["properties"]
+    assert columns["description"].startswith("For a table")
+
+
+def test_a_definition_is_written_where_it_is_used():
+    from pm4py_ucm.mcp.lean import inlined
+    one = {"type": "object", "properties": {"$ref": {"$ref": "#/$defs/B"}}}
+    assert inlined({
+        "$defs": {"A": one, "B": {"enum": ["x"], "description": "b"}},
+        "properties": {
+            "a": {"type": "array", "items": {"$ref": "#/$defs/A"}},
+            "b": {"$ref": "#/$defs/B", "description": "nearer"},
+            "c": {"default": {"$ref": "data"}}}}) == {
+        "properties": {
+            "a": {"type": "array", "items": {"type": "object", "properties": {
+                "$ref": {"enum": ["x"], "description": "b"}}}},
+            "b": {"enum": ["x"], "description": "nearer"},
+            "c": {"default": {"$ref": "data"}}}}
 
 
 def test_shorter_keeps_names_values_and_real_choices():

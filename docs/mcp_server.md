@@ -141,7 +141,11 @@ now 39,000:
 - `update_settings` names the fields of the structured settings. Their whole
   forms come from `get_settings` with `formats`. What is given is checked as
   strictly as before;
-- the titles and nulls that Pydantic writes are left out.
+- the titles and nulls that Pydantic writes are left out;
+- each definition is written where it is used, without `$ref`. This costs 1 %
+  more, and is for LM Studio: version 1.2.9 refuses each call that gives an
+  argument described by a reference, with "Invalid URL" and before the server
+  sees it. `open_log` with its columns was one of them.
 
 `tests/test_mcp_lean.py` holds the total under 42,000 characters. The same
 request on the same log then took 0.64 million tokens in 5 requests, 8 % of

@@ -6,6 +6,7 @@ the full models whatever is listed here.
 """
 from __future__ import annotations
 
+from copy import deepcopy
 from inspect import cleandoc
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
 
@@ -46,6 +47,26 @@ def shorter(schema: Any) -> Any:
             if "enum" in out:
                 out["enum"] = [*out["enum"], None]
     return out
+
+
+def inlined(schema: Any, defs: Optional[Dict[str, Any]] = None) -> Any:
+    """``schema`` with each definition written where it is used. LM Studio
+    refuses every call that gives an argument described by a ``$ref``, with
+    "Invalid URL" and before the server sees it. None of ours is recursive."""
+    if isinstance(schema, list):
+        return [inlined(s, defs) for s in schema]
+    if not isinstance(schema, dict):
+        return schema
+    if defs is None:
+        defs = schema.get("$defs") or {}
+        schema = {k: v for k, v in schema.items() if k != "$defs"}
+    if isinstance(schema.get("$ref"), str):
+        found = defs[schema["$ref"].rsplit("/", 1)[-1]]
+        schema = {**found, **{k: v for k, v in schema.items() if k != "$ref"}}
+    return {key: value if key in _DATA
+            else {name: inlined(s, defs) for name, s in value.items()}
+            if key == "properties" else inlined(value, defs)
+            for key, value in schema.items()}
 
 
 def _used(node: Any, found: Set[str]) -> Set[str]:
@@ -131,9 +152,10 @@ class LeanServer(MCPServer):
         for tool in await super().list_tools():
             if tool.name in self.unlisted:
                 continue
-            schema = shorter(tool.input_schema)
+            schema = tool.input_schema
             if tool.name == "update_settings":
-                schema = _settings_in_brief(schema)
+                schema = _settings_in_brief(deepcopy(schema))
+            schema = shorter(inlined(schema))
             # The answers name their fields; their schemas were half of the
             # list. The structured content is sent all the same.
             # Before Python 3.13, a docstring keeps the indentation of the code.

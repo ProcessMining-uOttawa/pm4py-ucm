@@ -344,7 +344,7 @@ def test_what_the_list_accepts_the_server_accepts(tmp_path):
                         **s["properties"][arg], "$defs": s.get("$defs", {})})
     assert nulls > 10
     changes = listed["update_settings"]
-    body = {**changes["$defs"]["Changes"], "$defs": changes["$defs"]}
+    body = changes["properties"]["changes"]
     jsonschema.validate({"target": None, "decomposition": "off"}, body)
     for wrong in ({"target": 3}, {"decomposition": "sometimes"}):
         with pytest.raises(jsonschema.ValidationError):
