@@ -6,12 +6,14 @@ the full models whatever is listed here.
 """
 from __future__ import annotations
 
+from copy import deepcopy
 from inspect import cleandoc
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import Tool
+from pydantic import ValidationError
 
 from . import settings as S
 
@@ -46,6 +48,48 @@ def shorter(schema: Any) -> Any:
             if "enum" in out:
                 out["enum"] = [*out["enum"], None]
     return out
+
+
+def inlined(schema: Any, defs: Optional[Dict[str, Any]] = None) -> Any:
+    """``schema`` with each definition written where it is used. LM Studio
+    refuses every call that gives an argument described by a ``$ref``, with
+    "Invalid URL" and before the server sees it. None of ours is recursive."""
+    if isinstance(schema, list):
+        return [inlined(s, defs) for s in schema]
+    if not isinstance(schema, dict):
+        return schema
+    if defs is None:
+        defs = schema.get("$defs") or {}
+        schema = {k: v for k, v in schema.items() if k != "$defs"}
+    if isinstance(schema.get("$ref"), str):
+        found = defs[schema["$ref"].rsplit("/", 1)[-1]]
+        schema = {**found, **{k: v for k, v in schema.items() if k != "$ref"}}
+    return {key: value if key in _DATA
+            else {name: inlined(s, defs) for name, s in value.items()}
+            if key == "properties" else inlined(value, defs)
+            for key, value in schema.items()}
+
+
+def _fields(node: Any, found: Set[str]) -> Set[str]:
+    """The names of all fields in a schema."""
+    if isinstance(node, dict):
+        found.update(node.get("properties") or {})
+        for value in node.values():
+            _fields(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _fields(value, found)
+    return found
+
+
+def _invalid(exc: ValidationError, schema: Any) -> str:
+    """What is wrong with the arguments, without what the caller wrote."""
+    known = _fields(schema, set())
+    said = [f"{'.'.join(str(p) if p in known or isinstance(p, int) else '(a field)' for p in e['loc'])}"
+            f": {e['msg']}"
+            for e in exc.errors(include_input=False, include_url=False,
+                                include_context=False)]
+    return "The arguments are not valid. " + "; ".join(said)
 
 
 def _used(node: Any, found: Set[str]) -> Set[str]:
@@ -124,16 +168,25 @@ class LeanServer(MCPServer):
         except ToolError as exc:
             if self.without_names is None:
                 raise
-            raise ToolError(self.without_names(str(exc))) from None
+            said = str(exc)
+            tool = self._tool_manager.get_tool(name)
+            if isinstance(exc.__cause__, ValidationError) and tool:
+                said = _invalid(exc.__cause__, tool.parameters)
+            raise ToolError(self.without_names(said)) from None
 
     async def list_tools(self) -> List[Tool]:
         listed = []
         for tool in await super().list_tools():
             if tool.name in self.unlisted:
                 continue
-            schema = shorter(tool.input_schema)
+            schema = tool.input_schema
             if tool.name == "update_settings":
-                schema = _settings_in_brief(schema)
+                schema = _settings_in_brief(deepcopy(schema))
+            schema = shorter(inlined(schema))
+            if tool.name == "open_log":
+                # A client that checks the type refuses a list of names before
+                # the server can answer it (``logs.object_of_columns``).
+                schema["properties"]["columns"].pop("type", None)
             # The answers name their fields; their schemas were half of the
             # list. The structured content is sent all the same.
             # Before Python 3.13, a docstring keeps the indentation of the code.

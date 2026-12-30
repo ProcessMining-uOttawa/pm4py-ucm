@@ -142,7 +142,11 @@ now 39,000:
 - `update_settings` names the fields of the structured settings. Their whole
   forms come from `get_settings` with `formats`. What is given is checked as
   strictly as before;
-- the titles and nulls that Pydantic writes are left out.
+- the titles and nulls that Pydantic writes are left out;
+- each definition is written where it is used, without `$ref`. This costs 1 %
+  more, and is for LM Studio: version 1.2.9 refuses each call that gives an
+  argument described by a reference, with "Invalid URL" and before the server
+  sees it. `open_log` with its columns was one of them.
 
 `tests/test_mcp_lean.py` holds the total under 42,000 characters. The same
 request on the same log then took 0.64 million tokens in 5 requests, 8 % of
@@ -192,6 +196,20 @@ application, which may keep it.
 
 The full schemas of the tools, with the forms of their answers, are in the
 resource `pm4py-ucm://tools`.
+
+**The columns of `open_log`.** Small models send a list of names that they made
+up, and send it again when it is refused. The list of the tools therefore gives
+no type for `columns`, so that the call reaches the server, although the full
+schema says object or null. An object is checked as strictly as before, also
+when it is sent as a text. Something else is ignored, with a note in the answer,
+only if it cannot have meant other columns. It is refused, with what to send, if
+it looks like a damaged object, names a column that would not be used, or if the
+workbook has several worksheets.
+
+*Case ID*, *Activity name* and *activity_name* are recognised since 0.10.4. When
+one of them stands beside another name for the same thing, such as *Case*, the
+server asks which one is meant. The web app keeps the one it chose before and
+warns.
 
 These are instructions, not barriers: a server cannot stop an assistant from
 using its other tools. Turn off web search in the conversation to be sure.
@@ -998,7 +1016,13 @@ beside it, so a late one never changes a newer revision. So:
 - Measured on Windows: 40 scenario requests in turn on two logs of 12,000 cases,
   with 1024 MB allowed, peaked at 394 MB without growing. With 640 MB, where
   results had to be let go and the logs read again each time, 31 requests peaked
-  at 375 MB. The peak with a local language model loaded has not been measured.
+  at 375 MB. With `--preset 16gb`, a log of 85,000 events peaked at 532 MB.
+- OpenBLAS, which numpy loads, reserves memory for each processor: 3 GB for 16
+  of them on Windows, which counts what is reserved. The process is therefore
+  started with `OPENBLAS_NUM_THREADS=1`, unless that variable is already set.
+- The peak with a local language model at work is still unknown. On a computer
+  with 15 GB, a model of 3.4 GB used up the memory by itself, without this
+  server, and gave no answer to compare with.
 
 **Files** are written aside and get their name in one step (§11). If the process
 is ended before that, the server removes the private folder, but only the very

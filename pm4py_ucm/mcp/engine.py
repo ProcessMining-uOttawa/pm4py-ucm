@@ -128,7 +128,11 @@ class ProcessEngine:
         self._tmp = tempfile.mkdtemp(prefix="pm4py-ucm-mcp-")
         self._which = _identity(self._tmp)
         here = str(Path(__file__).resolve().parents[2])
-        env = {**os.environ, "TMP": self._tmp, "TEMP": self._tmp,
+        # OpenBLAS (numpy) reserves memory for each processor as it loads:
+        # 3 GB for 16 of them on Windows, which counts what is reserved. The
+        # work here hardly uses it. Who sets the variable keeps their value.
+        env = {"OPENBLAS_NUM_THREADS": "1",
+               **os.environ, "TMP": self._tmp, "TEMP": self._tmp,
                "TMPDIR": self._tmp,
                OWN: "{}:{}:{}".format(*self._which, self._tmp),
                "PYTHONPATH": os.pathsep.join(

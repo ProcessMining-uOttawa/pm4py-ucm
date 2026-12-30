@@ -344,7 +344,7 @@ def test_what_the_list_accepts_the_server_accepts(tmp_path):
                         **s["properties"][arg], "$defs": s.get("$defs", {})})
     assert nulls > 10
     changes = listed["update_settings"]
-    body = {**changes["$defs"]["Changes"], "$defs": changes["$defs"]}
+    body = changes["properties"]["changes"]
     jsonschema.validate({"target": None, "decomposition": "off"}, body)
     for wrong in ({"target": 3}, {"decomposition": "sometimes"}):
         with pytest.raises(jsonschema.ValidationError):
@@ -464,3 +464,40 @@ def test_two_performer_columns_are_two_people_in_the_picture(tmp_path, ids):
                     ).read_text("utf-8")
     svg = _session(tmp_path, steps)
     assert all(str(i) in svg.replace("\xa0", " ") for i in ids)
+
+
+@pytest.mark.parametrize("given", [
+    ["activity", "patient_id"], '["activity"]', "activity", [], 3,
+    '{"case": "Case ID", "activity": "Activity", "timestamp": "When"}'])
+def test_columns_that_are_not_an_object(tmp_path, given):
+    """As a small model sent them, again and again: the names in the table
+    decide, and the answer says so."""
+    pd.DataFrame({"Case ID": ["a", "a", "b"], "Activity": ["X", "Y", "X"],
+                  "Complete Timestamp": ["2024-01-20", "2024-01-21",
+                                         "2024-01-22"],
+                  "When": ["2024-02-20", "2024-02-21", "2024-02-22"]}).to_csv(
+        tmp_path / "log.csv", index=False)
+    pd.DataFrame({"who": ["a"], "what": ["X"], "when": ["2024-01-20"]}).to_csv(
+        tmp_path / "other.csv", index=False)
+
+    async def steps(call, client):
+        plain = await call("open_log", path="log.csv")
+        got = await call("open_log", path="log.csv", columns=given)
+        r = await client.call_tool("open_log", {
+            "path": "other.csv", "columns": given})
+        return plain, got, r.is_error, r.content[0].text
+    plain, got, wrong, text = _session(tmp_path, steps)
+    names = {"case": "Case ID", "activity": "Activity",
+             "timestamp": "Complete Timestamp"}
+    assert plain["columns_used"] == names
+    assert not any("was ignored" in n for n in plain["quality_notes"])
+    if str(given).startswith("{"):      # the text of an object is read
+        assert got["columns_used"] == {**names, "timestamp": "When"}
+        assert "'Case ID'" in text
+    else:
+        assert got["columns_used"] == names
+        assert got["project"] == plain["project"]
+        assert "was ignored" in got["quality_notes"][0]
+        assert "fields case, activity and timestamp" in text
+        assert "who, what, when" in text
+    assert wrong
