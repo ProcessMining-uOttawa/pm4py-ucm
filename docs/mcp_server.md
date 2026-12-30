@@ -1100,10 +1100,12 @@ jUCMNav*. They are shortcuts: everything also works by asking in plain words.
   show how to refresh it, and how to fix a version for reproducible work.
 - **Which assistants.** The maintainer used the server in Claude Desktop, in LM
   Studio Bionic 1.2.9 with a 4B model, and in ChatGPT 6.2 through a tunnel
-  (below), all on Windows, on 2026-12-30. What each of them does with prompts,
-  resources, pictures and time-outs was not noted: the README will have a small
-  table of it. The documented example uses tools alone, so that it works
-  everywhere.
+  (below), all on Windows, on 2026-12-30, each time with many of the tools:
+  mining, analysis, pictures and recommendations. Claude and ChatGPT showed the
+  interactive picture in the chat, with its information and controls. Bionic
+  opened the plain SVG file separately, without them. The README has a table.
+  What each does with prompts, resources and time-outs was not noted. The
+  documented example uses tools alone, so that it works everywhere.
 - **ChatGPT** does not start a local server itself. OpenAI's [Secure MCP
   Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
   brings its calls to one: a program on the same computer, `tunnel-client`,
