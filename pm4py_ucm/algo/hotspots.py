@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from ..objects.ucm.obj import UCM
+from ..util.frames import CalendarLike, LogLike
 from . import performance as _performance
 
 #: The measures, in the order they are returned.
@@ -41,7 +42,7 @@ UNITS = {"waiting_time": "seconds", "service_time": "seconds",
 
 
 @dataclass(frozen=True)
-class Place:
+class HotspotPlace:
     """One place of the process, for one measure."""
 
     #: The activity or performer; for a wait or a hand-over, both ends.
@@ -69,11 +70,11 @@ class Place:
 
 
 @dataclass(frozen=True)
-class Ranking:
+class HotspotRanking:
     """The places of one measure, largest total first."""
 
     measure: str
-    places: List[Place] = field(default_factory=list)
+    places: List[HotspotPlace] = field(default_factory=list)
     #: The sum over every place, which the shares are of.
     total: float = 0.0
     #: What the log lacks for this measure; empty when it was computed.
@@ -97,18 +98,18 @@ class Hotspots:
     #: wait to measure.
     interval: bool
     #: One per measure of :data:`MEASURES`, in its order.
-    rankings: Mapping[str, Ranking] = field(default_factory=dict)
+    rankings: Mapping[str, HotspotRanking] = field(default_factory=dict)
 
 
 def _ranking(measure: str, rows: Sequence[Dict[str, Any]],
-             missing: str) -> Ranking:
+             missing: str) -> HotspotRanking:
     rows = [r for r in rows if r["value"] and r["value"] > 0]
     total = float(sum(r["value"] for r in rows))
     if missing and not rows:
-        return Ranking(measure, missing=missing)
-    places = [Place(share=r["value"] / total, **r) for r in rows]
+        return HotspotRanking(measure, missing=missing)
+    places = [HotspotPlace(share=r["value"] / total, **r) for r in rows]
     places.sort(key=lambda p: (-p.value, p.name))
-    return Ranking(measure, places, total)
+    return HotspotRanking(measure, places, total)
 
 
 def _element_ids(ucm: Optional[UCM]) -> Dict[str, Tuple[int, ...]]:
@@ -142,10 +143,11 @@ def _performer_time(log_df: Any, attribute: str, calendar: Any,
             for who, g in frame.groupby(frame["who"].astype(str))]
 
 
-def find_hotspots(log_df: Any, *, ucm: Optional[UCM] = None, tree: Any = None,
+def find_hotspots(log_df: LogLike, *, ucm: Optional[UCM] = None,
+                  tree: Any = None,
                   cost_columns: Any = None,
                   resource_attribute: Optional[str] = "org:role",
-                  calendar: Any = None, traversal: Any = None,
+                  calendar: CalendarLike = None, traversal: Any = None,
                   case_id_col: str = "case:concept:name") -> Hotspots:
     """Rank the places of the process that ``log_df`` records.
 
@@ -155,9 +157,21 @@ def find_hotspots(log_df: Any, *, ucm: Optional[UCM] = None, tree: Any = None,
     events without it. ``cost_columns`` are read as
     :func:`~pm4py_ucm.algo.cost.resolve_cost_columns` does; ``calendar``
     counts every duration in its working time.
+
+    Durations are in seconds, on the clock that ``Hotspots.clock`` names, and
+    a cost in the unit of the log's cost columns. Each place's ``share`` is of
+    its measure's ``total``, the sum over every place of that measure; the
+    measures are never added to one another. A measure that the log cannot
+    give has no places and says why in ``missing``: it is unknown, not zero.
+    Nothing is rounded.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
     """
+    from ..util.frames import as_dataframe
     from ..util.timing import calendar_from
 
+    log_df = as_dataframe(log_df)
     calendar = calendar_from(calendar)
     stats = _performance.compute_performance_stats(
         log_df, case_id_col=case_id_col, cost_columns=cost_columns,
@@ -195,6 +209,7 @@ def find_hotspots(log_df: Any, *, ucm: Optional[UCM] = None, tree: Any = None,
               + (f" (no values in {resource_attribute})."
                  if resource_attribute else "."))
     handovers: List[Dict[str, Any]] = []
+    no_handover = ""
     people: List[Dict[str, Any]] = []
     if who:
         from .handover import discover_handover
@@ -206,6 +221,11 @@ def find_hotspots(log_df: Any, *, ucm: Optional[UCM] = None, tree: Any = None,
                       "median": e.median_delay, "p90": e.p90_delay,
                       "overlaps": e.overlaps}
                      for pair, e in net.edges.items()]
+        if net.edges and all(e.median_delay is None
+                             for e in net.edges.values()):
+            no_handover = ("No hand-over has a delay that can be read: the "
+                           "step that follows has no start time, or one "
+                           "after its end.")
         if worked:
             people = _performer_time(log_df, who, calendar, case_id_col)
 
@@ -229,7 +249,7 @@ def find_hotspots(log_df: Any, *, ucm: Optional[UCM] = None, tree: Any = None,
                       "model with the project."),
         "repetitions": (repeats, ""),
         "volume": (activities("frequency"), ""),
-        "handover_delay": (handovers, "" if who else no_who),
+        "handover_delay": (handovers, no_handover if who else no_who),
         "performer_time": (people, no_who if not who
                            else "" if worked else no_start),
     }
@@ -250,26 +270,56 @@ class LatePlaces:
     unfinished: int
     unfinished_late: int
     #: ``(place, cases)``, the most cases first. A place is an activity (the
-    #: deadline passed while it was worked on) or two (while waiting between
-    #: them).
+    #: deadline passed while it was worked on; of several, the one begun
+    #: first) or two (while nothing was: the last step ended and the next to
+    #: begin).
     places: List[Tuple[Tuple[str, ...], int]] = field(default_factory=list)
 
 
-def find_late_places(log_df: Any, target_s: float, *,
+def _place_at(c: Any, due: float, interval: bool) -> Tuple[str, ...]:
+    """Where a case is at ``due``: the step under way, the one begun first if
+    there are several; otherwise the last step ended and the next to begin.
+    A step without a start time is not known to be under way."""
+    n = range(len(c.acts))
+    under_way = [i for i in n if interval and c.timed[i]
+                 and c.start[i] <= due < c.end[i]]
+    if under_way:
+        return (c.acts[min(under_way,
+                           key=lambda i: (c.start[i], c.acts[i]))],)
+    nxt = min((i for i in n if c.end[i] > due),
+              key=lambda i: (c.start[i], c.end[i], i))
+    ended = [i for i in n if c.end[i] <= due]
+    if not ended:
+        return (c.acts[nxt],)
+    return (c.acts[max(ended, key=lambda i: (c.end[i], i))], c.acts[nxt])
+
+
+def find_late_places(log_df: LogLike, target_s: float, *,
                      final_activities: Sequence[str] = (),
-                     calendar: Any = None,
+                     calendar: CalendarLike = None,
                      case_id_col: str = "case:concept:name") -> LatePlaces:
     """Where each case that lasts longer than ``target_s`` passes that time.
 
     It is the place where a case is when it becomes late, not what made it
-    late: the time may have been lost before. A case is finished as in
-    :func:`~pm4py_ucm.algo.estimate.estimate_change`. Without start times, the
+    late: the time may have been lost before. A case is in the step that is
+    under way at that moment; if several are, in the one begun first; if none
+    is, between the last step ended and the next to begin. A case is finished
+    as in :func:`~pm4py_ucm.algo.estimate.estimate_change`. Without start times, the
     work of a step is part of the wait before it.
+
+    ``target_s`` is in seconds, of working time with ``calendar``. A case
+    with an unreadable time is in none of the counts.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
     """
     from collections import Counter
 
+    from ..util.frames import as_dataframe
     from ..util.timing import calendar_from
-    from .estimate import _cases, _ends_with
+    log_df = as_dataframe(log_df)
+    from .estimate import _cases, _ends_with, _number
+    _number(target_s, "The deadline")
     cases, interval = _cases(log_df, calendar_from(calendar), case_id_col, ())
     final = set(map(str, final_activities))
     counts = {"finished": 0, "late": 0, "unfinished": 0, "unfinished_late": 0}
@@ -285,8 +335,6 @@ def find_late_places(log_df: Any, target_s: float, *,
         counts["late" if done else "unfinished_late"] += 1
         if not done:
             continue
-        i = next(i for i, e in enumerate(c.end) if e > due)
-        waited = i and (c.start[i] > due or not interval or not c.timed[i])
-        places[(c.acts[i - 1], c.acts[i]) if waited else (c.acts[i],)] += 1
+        places[_place_at(c, due, interval)] += 1
     return LatePlaces(places=sorted(places.items(),
                                     key=lambda x: (-x[1], x[0])), **counts)

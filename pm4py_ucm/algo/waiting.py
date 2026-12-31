@@ -29,6 +29,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from ..util.frames import CalendarLike, LogLike
+
 SUPPORTED = "supported"
 NOT_SUPPORTED = "not_supported"
 UNKNOWN = "cannot_be_judged"
@@ -53,7 +55,7 @@ CLOSING_S = 4 * 86400.0
 
 
 @dataclass(frozen=True)
-class Reason:
+class WaitingReason:
     """One usual reason, and what the log says about it."""
 
     #: ``calendar``, ``batches``, ``capacity``, ``performer`` or
@@ -83,7 +85,7 @@ class WaitingExplanation:
     #: Whether a wait ends at the *start* of the next step. If not, it
     #: includes that step's work.
     interval: bool
-    reasons: List[Reason] = field(default_factory=list)
+    reasons: List[WaitingReason] = field(default_factory=list)
     #: What the log cannot tell, for the people who do the work.
     to_ask: List[str] = field(default_factory=list)
     overlaps: int = 0
@@ -159,11 +161,11 @@ def _pct(x: float) -> str:
     return f"{100 * x:.0f} %"
 
 
-def _calendar(rows: Any, calendar: Any, every: Any) -> Reason:
+def _calendar(rows: Any, calendar: Any, every: Any) -> WaitingReason:
     """``rows`` are judged, one per case; ``every`` wait gives the share of
     the total, told beside it when it is another."""
     if calendar is None:
-        return Reason("calendar", UNKNOWN,
+        return WaitingReason("calendar", UNKNOWN,
                       "The project has no business calendar, so the part of "
                       "the wait outside working hours is not known.")
     from ..util.timing import seconds_between
@@ -180,7 +182,7 @@ def _calendar(rows: Any, calendar: Any, every: Any) -> Reason:
     more = (closed - usual) / (1 - usual) if usual < 1 else 0.0
     verdict = (SUPPORTED if closed >= 0.5 and more >= 0.4
                else NOT_SUPPORTED if more <= 0.2 else UNKNOWN)
-    return Reason(
+    return WaitingReason(
         "calendar", verdict,
         f"{_pct(closed)} of this waiting is outside working hours; "
         f"{_pct(usual)} of any period is."
@@ -219,7 +221,7 @@ def _active(instants: Any, quiet: float) -> Tuple[float, Any]:
     return (1 - float(gaps[cut].sum()) / span if span else 1.0), sizes
 
 
-def _batches(rows: Any, calendar: Any) -> Reason:
+def _batches(rows: Any, calendar: Any) -> WaitingReason:
     import numpy as np
 
     from ..util.timing import clock_seconds
@@ -231,7 +233,7 @@ def _batches(rows: Any, calendar: Any) -> Reason:
         - np.asarray(clock_seconds(rows["arrived"], calendar), dtype=float)
     half = float(np.median(clock)) / 2
     if half <= 0:
-        return Reason("batches", NOT_SUPPORTED,
+        return WaitingReason("batches", NOT_SUPPORTED,
                       "Most of these waits are zero on this clock.")
     in_active, _ = _active(arrived, half)
     out_active, sizes = _active(started, half)
@@ -244,23 +246,23 @@ def _batches(rows: Any, calendar: Any) -> Reason:
                "median_group": float(np.median(sizes)),
                "time_with_starts": out_active, "time_with_arrivals": in_active}
     if grouped < 0.6 or out_active > BATCH_ACTIVE * in_active:
-        return Reason("batches", NOT_SUPPORTED,
+        return WaitingReason("batches", NOT_SUPPORTED,
                       "The starts are spread much as the arrivals are.",
                       figures)
     if calendar is None and quiet < CLOSING_S:
-        return Reason(
+        return WaitingReason(
             "batches", UNKNOWN,
             "The starts come in groups, but the quiet times between them are "
             "short enough to be nights or week-ends. A business calendar "
             "would tell.", figures)
-    return Reason(
+    return WaitingReason(
         "batches", SUPPORTED,
         f"The starts come in groups (of {np.median(sizes):.0f} at the "
         f"median) after quiet times of {quiet / 86400:.1f} days, while the "
         "arrivals are more even: the step may be done in batches.", figures)
 
 
-def _capacity(rows: Any, once: Any = slice(None)) -> Reason:
+def _capacity(rows: Any, once: Any = slice(None)) -> WaitingReason:
     """``rows`` make the queue; ``once`` (a mask) are those judged."""
     import numpy as np
     from scipy.stats import spearmanr
@@ -276,10 +278,10 @@ def _capacity(rows: Any, once: Any = slice(None)) -> Reason:
     waits = rows["wait"].to_numpy(float)[once]
     figures: Dict[str, Any] = {"median_ahead": float(np.median(ahead))}
     if not ahead.any():
-        return Reason("capacity", NOT_SUPPORTED,
+        return WaitingReason("capacity", NOT_SUPPORTED,
                       "No case found another one waiting there.", figures)
     if len(np.unique(ahead)) < 3 or len(np.unique(waits)) < 3:
-        return Reason("capacity", UNKNOWN,
+        return WaitingReason("capacity", UNKNOWN,
                       "The number of cases waiting there hardly changes, or "
                       "the wait does not: there is nothing to compare.",
                       figures)
@@ -296,10 +298,10 @@ def _capacity(rows: Any, once: Any = slice(None)) -> Reason:
         UNKNOWN: "Cases wait somewhat longer when more of them are already "
                  "waiting there: too faint to conclude.",
     }[verdict]
-    return Reason("capacity", verdict, text, figures)
+    return WaitingReason("capacity", verdict, text, figures)
 
 
-def _performer(rows: Any, attributes: Sequence[str]) -> Reason:
+def _performer(rows: Any, attributes: Sequence[str]) -> WaitingReason:
     found: List[Tuple[str, Dict[str, Any]]] = []
     present, single = [], []
     for a in attributes:
@@ -312,10 +314,10 @@ def _performer(rows: Any, attributes: Sequence[str]) -> Reason:
         if got:
             found.append((a, got))
     if not present:
-        return Reason("performer", UNKNOWN,
+        return WaitingReason("performer", UNKNOWN,
                       "The log does not say who performed the step.")
     if not found:
-        return Reason(
+        return WaitingReason(
             "performer", UNKNOWN,
             "A single performer does this step, so there is nobody to "
             "compare with." if len(single) == len(present) else
@@ -324,17 +326,18 @@ def _performer(rows: Any, attributes: Sequence[str]) -> Reason:
     verdict = _judge(best["effect"], best["p"], GROUP_EFFECT)
     text = {
         SUPPORTED: "The wait differs with who performs the next step. It may "
-                   "be the person or role, or the kind of case they are given.",
+                   "be the person or role, or the kind of case they are "
+                   "given.",
         NOT_SUPPORTED: f"The {best['groups']} performers compared show "
                        "similar waits.",
         UNKNOWN: "The wait differs somewhat with who performs the next step: "
                  "too faint to conclude.",
     }[verdict]
-    return Reason("performer", verdict, text, {"attribute": a, **best})
+    return WaitingReason("performer", verdict, text, {"attribute": a, **best})
 
 
 def _case_attributes(rows: Any, log_df: Any, case_id_col: str,
-                     skip: Sequence[str]) -> Reason:
+                     skip: Sequence[str]) -> WaitingReason:
     import warnings
 
     from .discovery.families.advisor import _bucket
@@ -356,7 +359,7 @@ def _case_attributes(rows: Any, log_df: Any, case_id_col: str,
         if got:
             found.append((col, got))
     if not found:
-        return Reason("case_attributes", UNKNOWN,
+        return WaitingReason("case_attributes", UNKNOWN,
                       "No attribute of the cases can be compared here.")
     found.sort(key=lambda x: (-x[1]["effect"], x[0]))
     # Several attributes are tried: chance gets as many attempts.
@@ -370,7 +373,7 @@ def _case_attributes(rows: Any, log_df: Any, case_id_col: str,
                        "separates long waits from short ones.",
         UNKNOWN: f"The wait differs somewhat with {a}: too faint to conclude.",
     }[verdict]
-    return Reason("case_attributes", verdict, text, {
+    return WaitingReason("case_attributes", verdict, text, {
         "attribute": a, "attributes_compared": len(found), **best})
 
 
@@ -379,7 +382,7 @@ NO_START = ("The log has no start times: the time between two completions "
             "includes the work, and slow work leaves the same pattern.")
 
 
-def _unclear(reason: Reason) -> Reason:
+def _unclear(reason: WaitingReason) -> WaitingReason:
     """A comparison of groups on a log without starts: its figures are true
     of the time between completions, and say nothing of a wait."""
     if "effect" not in reason.figures:
@@ -391,13 +394,13 @@ def _unclear(reason: Reason) -> Reason:
                        "the groups compared",
         UNKNOWN: "The time between the two completions differs somewhat with "
                  f"{reason.figures['attribute']}"}[reason.verdict]
-    return Reason(reason.name, UNKNOWN,
+    return WaitingReason(reason.name, UNKNOWN,
                   f"{found}. It includes the work of the second step, so this "
                   "does not tell why cases wait.", reason.figures)
 
 
-def explain_waiting(log_df: Any, source: str, target: str, *,
-                    calendar: Any = None,
+def explain_waiting(log_df: LogLike, source: str, target: str, *,
+                    calendar: CalendarLike = None,
                     performer_attributes: Sequence[str] = (
                         "org:resource", "org:role"),
                     case_id_col: str = "case:concept:name",
@@ -408,8 +411,18 @@ def explain_waiting(log_df: Any, source: str, target: str, *,
     ``target`` comes right after ``source``; ``ValueError`` when none does.
     Durations are given on the wall clock. ``calendar`` serves the calendar
     reason, and tells batches from closing hours.
+
+    ``median_s``, ``p90_s`` and ``total_s`` are in seconds and ``None`` when
+    no wait can be read; the thresholds behind each verdict are the constants
+    of :mod:`pm4py_ucm.algo.waiting`. A share in a reason's ``figures`` is of
+    the waits judged, the first of each case.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
     """
+    from ..util.frames import as_dataframe
     from ..util.timing import calendar_from
+    log_df = as_dataframe(log_df)
     calendar = calendar_from(calendar)
     rows, occurrences, interval = _successions(
         log_df, source, target, case_id_col)
@@ -421,18 +434,18 @@ def explain_waiting(log_df: Any, source: str, target: str, *,
     once = ~waited[case_id_col].duplicated().to_numpy()
     first = waited[once]
 
-    def by_group() -> List[Reason]:
+    def by_group() -> List[WaitingReason]:
         return [_performer(first, performer_attributes),
                 _case_attributes(first, log_df, case_id_col,
                                  performer_attributes)]
     if len(first) < MIN_WAITS:
         few = (f"Only {len(first)} cases waited here: at least {MIN_WAITS} "
                "are needed to judge.")
-        reasons = [Reason(name, UNKNOWN, few) for name in (
+        reasons = [WaitingReason(name, UNKNOWN, few) for name in (
             "calendar", "batches", "capacity", "performer",
             "case_attributes")]
     elif not interval:
-        reasons = [Reason(name, UNKNOWN, NO_START) for name in (
+        reasons = [WaitingReason(name, UNKNOWN, NO_START) for name in (
             "calendar", "batches", "capacity")]
         reasons += [_unclear(r) for r in by_group()]
     elif math.isclose(float(waited["wait"].max()), 0.0, abs_tol=1e-9):
@@ -440,7 +453,7 @@ def explain_waiting(log_df: Any, source: str, target: str, *,
     elif math.isclose(float(first["wait"].max()), 0.0, abs_tol=1e-9):
         again = ("No case waited here the first time, only when it came "
                  "back: that is too few cases, or too few times, to judge.")
-        reasons = [Reason(name, UNKNOWN, again) for name in (
+        reasons = [WaitingReason(name, UNKNOWN, again) for name in (
             "calendar", "batches", "capacity", "performer",
             "case_attributes")]
     else:

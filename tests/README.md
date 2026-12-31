@@ -1,6 +1,6 @@
 # Test suite
 
-**3872 tests** in **157 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
+**4068 tests** in **166 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
 
 ## Running it
 
@@ -136,9 +136,10 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_cohorts.py`](test_cohorts.py) | Two groups of cases within each kind of case, and what they really repeated (``algo.cohorts``), on logs whose answer is built in. | 5 |
 |  | [`test_comparison_picture.py`](test_comparison_picture.py) | The comparison of two scenarios as one page (``algo. | 39 |
 |  | [`test_decision_evidence.py`](test_decision_evidence.py) | What the figures of hot spots, waits and groups rest on: overlaps, missing starts, repeated cases, coverage, prices (from an external review of the MCP server, 2026-12-25, #373). | 17 |
-|  | [`test_estimate.py`](test_estimate.py) | What a change would do (``pm4py_ucm.algo.estimate``), on cases worked out by hand and against an independent schedule. | 36 |
+|  | [`test_estimate.py`](test_estimate.py) | What a change would do (``pm4py_ucm.algo.estimate``), on cases worked out by hand and against an independent schedule. | 37 |
 |  | [`test_hotspots.py`](test_hotspots.py) | Where the time goes and why cases wait (``algo.hotspots``, ``algo.waiting``), on small logs whose answer is built in. | 14 |
 |  | [`test_improve_screens.py`](test_improve_screens.py) | ``screen_automation``, ``analyse_workload`` and the places where cases become late, on logs made with a known answer. | 8 |
+|  | [`test_improvement_api.py`](test_improvement_api.py) | The improvement analyses as public names of ``pm4py_ucm`` (#383): hot spots, waits, and what a change would do. | 15 |
 |  | [`test_mcp_estimate.py`](test_mcp_estimate.py) | ``estimate_change`` through the SDK's client: the worked case of ``docs/mcp_server.md`` §5, and what a project keeps of it. | 5 |
 |  | [`test_mcp_improve.py`](test_mcp_improve.py) | The tools about improving a process through the SDK's client: choosing a change, before and after a date, automation, workload and a redesign. | 7 |
 |  | [`test_periods.py`](test_periods.py) | Before and after a date (``pm4py_ucm.algo.periods``), on logs made with a known change, and on logs without one. | 13 |
@@ -149,7 +150,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_scenario_evidence.py`](test_scenario_evidence.py) | What a comparison of two scenarios rests on (``algo.scenario_evidence``), on logs small enough to know the answers, and scenario descriptions that name no case. | 13 |
 |  | [`test_scenario_synthesis.py`](test_scenario_synthesis.py) | End-to-end smoke tests for variant clustering + scenario synthesis. | 64 |
 |  | [`test_scenario_traversal.py`](test_scenario_traversal.py) | Offline simulation of jUCMNav's scenario traversal. | 56 |
-| | _Scenarios (synthesis, simulation, coverage) subtotal_ | | **353** |
+| | _Scenarios (synthesis, simulation, coverage) subtotal_ | | **369** |
 | **Model families & comparison** | [`test_compare_notes.py`](test_compare_notes.py) | What the Compare view says beside its figures (#263): a side with few cases is named with its number, and durations with their clock. | 7 |
 |  | [`test_family.py`](test_family.py) | Tests for attribute-based model families. | 53 |
 |  | [`test_family_id.py`](test_family_id.py) | One identity for a mined family (#337). | 23 |
@@ -168,9 +169,9 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_visualization.py`](test_visualization.py) | Tests for the graphviz-based UCM visualiser. | 35 |
 | | _Layout & visualization subtotal_ | | **119** |
 | **Dashboards** | [`test_dashboard_suggestions.py`](test_dashboard_suggestions.py) | Tests for dashboard suggestions (``docs/dashboard_suggestions.md`` §2). | 100 |
-|  | [`test_dashboards.py`](test_dashboards.py) | Tests for user-defined dashboards: the client contract, the metric engine, and the parity of the Python engine with its JS counterpart. | 609 |
+|  | [`test_dashboards.py`](test_dashboards.py) | Tests for user-defined dashboards: the client contract, the metric engine, and the parity of the Python engine with its JS counterpart. | 624 |
 |  | [`test_dashboards_working_clock.py`](test_dashboards_working_clock.py) | The dashboards on the working clock (issue #175, stage 2, part 2). | 8 |
-| | _Dashboards subtotal_ | | **717** |
+| | _Dashboards subtotal_ | | **732** |
 | **Projects: save, share, resume, export** | [`test_registry_binding.py`](test_registry_binding.py) | The registry's widget bindings and its generic gather / restore (#174). | 9 |
 |  | [`test_session_param_drift.py`](test_session_param_drift.py) | Two drift guards for the app's project settings (``docs/sessions.md`` §17). | 6 |
 |  | [`test_sessions.py`](test_sessions.py) | Tests for the project save/share/resume core (``web/sessions``). | 29 |
@@ -179,14 +180,14 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 | | _Projects: save, share, resume, export subtotal_ | | **140** |
 | **MCP server** | [`test_mcp_capabilities.py`](test_mcp_capabilities.py) | Every public name of the library has a decision about the MCP server (``docs/mcp_server.md`` §6): a tool gives it, or a reason says why not. | 2 |
 |  | [`test_mcp_first_release.py`](test_mcp_first_release.py) | The first release of the MCP server (#164, ``docs/mcp_server.md`` §15, stage 2): projects, settings, tables, hot spots, groups of cases, exported programs, slow work and the privacy options, through the SDK's client. | 29 |
-|  | [`test_mcp_server.py`](test_mcp_server.py) | The MCP server (#164, ``docs/mcp_server.md``): its tools through the SDK's client, in process and over standard input and output, its folders, and what its answers and files must never contain. | 39 |
-| | _MCP server subtotal_ | | **70** |
+|  | [`test_mcp_server.py`](test_mcp_server.py) | The MCP server (#164, ``docs/mcp_server.md``): its tools through the SDK's client, in process and over standard input and output, its folders, and what its answers and files must never contain. | 38 |
+| | _MCP server subtotal_ | | **69** |
 | **Privacy & hosting** | [`test_accessibility.py`](test_accessibility.py) | Accessibility changes that followed the audit (docs/accessibility.md). | 34 |
 |  | [`test_export_check.py`](test_export_check.py) | The export check (#264): what a log about to be shared would show its recipient, and what in it could still point to a person. | 22 |
 |  | [`test_hosted_privacy.py`](test_hosted_privacy.py) | What a shared deployment does with an uploaded log. | 23 |
 |  | [`test_privacy.py`](test_privacy.py) | Pseudonymisation (#186): the library function and the helpers that carry filters across the switch. | 19 |
-|  | [`test_privacy_leaks.py`](test_privacy_leaks.py) | No original case ID or resource name leaves a pseudonymised session (#186): every export made from it — the .jucm, BPMN, the family HTML report, the hand-over network, the variants report, the dashboards' payload (what the browser and an LLM brief see), the bundle and the Python script — is searched for them. | 6 |
-| | _Privacy & hosting subtotal_ | | **104** |
+|  | [`test_privacy_leaks.py`](test_privacy_leaks.py) | No original case ID or resource name leaves a pseudonymised session (#186): every export made from it — the .jucm, BPMN, the family HTML report, the hand-over network, the variants report, the dashboards' payload (what the browser and an LLM brief see), the bundle and the Python script — is searched for them. | 8 |
+| | _Privacy & hosting subtotal_ | | **106** |
 | **Web app modules (no Streamlit)** | [`test_decomp_window.py`](test_decomp_window.py) | The rail's Decomposition setting and its *Custom decomposition* window (``web/ucm_app/decomp.py``, #193): the spec each choice yields, the project restore (operator rules honoured though they left the app), and the preview. | 9 |
 |  | [`test_filter_window.py`](test_filter_window.py) | The *Filter the log…* window (#190): its pure helpers, the five time-window modes, and the order the filters apply in. | 35 |
 |  | [`test_guide.py`](test_guide.py) | 🧭 Next steps (#194): the rule table, the ordering, and the rules on the bundled samples (ClaimsPaymentLog, CitizenJourneys, Procure-to-Pay). | 24 |
@@ -209,8 +210,8 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_v7_sharing.py`](test_v7_sharing.py) | What a saved project carries, and what one project leaves to the next (Streamlit's test harness; the release review of 15 December 2026). | 19 |
 |  | [`test_v7_smoke.py`](test_v7_smoke.py) | The V7 web app starts (web/streamlit_app_v7.py). | 12 |
 |  | [`test_v7_tutorial.py`](test_v7_tutorial.py) | The tutorial's facts in the real V7 app (Streamlit's test harness, #306). | 27 |
-|  | [`test_v7_windows.py`](test_v7_windows.py) | The app's windows and views drawn by themselves (Streamlit's test harness, #312 and #313). | 51 |
-| | _Web app in Streamlit's test harness subtotal_ | | **216** |
+|  | [`test_v7_windows.py`](test_v7_windows.py) | The app's windows and views drawn by themselves (Streamlit's test harness, #312 and #313). | 55 |
+| | _Web app in Streamlit's test harness subtotal_ | | **220** |
 | **Tutorial, curriculum & notebooks** | [`test_curriculum.py`](test_curriculum.py) | The curriculum catalogue (#307): ``curriculum/topics.toml`` links the in-app missions and the notebook exercises that teach one topic. | 68 |
 |  | [`test_notebook_coverage.py`](test_notebook_coverage.py) | The demo notebooks keep up with the public API. | 8 |
 |  | [`test_tutorial.py`](test_tutorial.py) | The in-app tutorial (#293): the catalogue of missions (#294, #298), the learner's state and events (#301), the progress file (#300) and the journey pictures (#299), on the bundled claims sample. | 67 |
@@ -226,10 +227,10 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_parity.py`](test_parity.py) | The parity corpus (#265): each tiny project computed in several ways — the V7 app, the bundle it saves reopened in a fresh app, the Python pipeline it exports and the MCP server (#164) — must give the same filtered log, the same model and the same dashboard figures. | 170 |
 | | _Parity corpus & benchmark (opt-in / tooling) subtotal_ | | **177** |
 | **Browser journeys (opt-in)** | [`browser/test_comparison_picture_playwright.py`](browser/test_comparison_picture_playwright.py) | The comparison picture is a file that people open by itself. | 1 |
-|  | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 25 |
+|  | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 26 |
 |  | [`browser/test_journeys_safari.py`](browser/test_journeys_safari.py) | The browser journeys in the real Safari (macOS), through Selenium and ``safaridriver``. | 2 |
 |  | [`browser/test_tutorial_missions_playwright.py`](browser/test_tutorial_missions_playwright.py) | Every mission and case file of the tutorial, played in a browser (#302). | 26 |
-| | _Browser journeys (opt-in) subtotal_ | | **54** |
+| | _Browser journeys (opt-in) subtotal_ | | **55** |
 | **Guards: code shape, docs, release** | [`test_app_size.py`](test_app_size.py) | Guards on the size and shape of the web app's code (#311, part of #305). | 14 |
 |  | [`test_architecture_layers.py`](test_architecture_layers.py) | The package's layering stays what ``docs/architecture/index.html`` says it is. | 2 |
 |  | [`test_docs_pages.py`](test_docs_pages.py) | The two generated overviews in ``docs/`` are well formed and up to date. | 3 |
@@ -238,18 +239,26 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_workflows.py`](test_workflows.py) | The CI workflows name every action by commit (#270). | 1 |
 | | _Guards: code shape, docs, release subtotal_ | | **32** |
 | **Other** | [`test_alignment_snapshot_pm4py_ports.py`](test_alignment_snapshot_pm4py_ports.py) | PM4Py's process-tree alignment cases, run on the alignment snapshot. | 9 |
+|  | [`test_competing_columns.py`](test_competing_columns.py) | The web app says when another column could be the case or the activity. | 1 |
+|  | [`test_conversion_leftovers.py`](test_conversion_leftovers.py) | Nothing is left behind by the process tree conversion. | 8 |
+|  | [`test_dashboards_answer.py`](test_dashboards_answer.py) | The dashboards bridge's answer, when it reaches the app in the run of another bridge's fragment (Streamlit's page sends the answers of one tick as one request, for the first one's fragment). | 6 |
 |  | [`test_end_run.py`](test_end_run.py) | Ending a run early keeps a request that is waiting for it to end. | 2 |
 |  | [`test_fast_inductive.py`](test_fast_inductive.py) | The fast inductive miner returns PM4Py's process trees, and is optional. | 42 |
 |  | [`test_fast_inductive_pm4py_ports.py`](test_fast_inductive_pm4py_ports.py) | PM4Py's own inductive-miner tests, run on the fast miner. | 2 |
+|  | [`test_late_case_values.py`](test_late_case_values.py) | Which value a case has when its first event has none. | 25 |
+|  | [`test_mcp_write_levels.py`](test_mcp_write_levels.py) | What the MCP server may write (#381): nothing by default, the files asked for with ``--allow export``, and the log with ``--allow export-log``. | 61 |
 |  | [`test_miner_selection.py`](test_miner_selection.py) | The choice of inductive miner: stock by default, and how to choose. | 5 |
 |  | [`test_replay_acceleration.py`](test_replay_acceleration.py) | Compatibility checks for replay input preparation and tree repair. | 11 |
+|  | [`test_same_groups.py`](test_same_groups.py) | A value of a case attribute stands for the same cases in every tool: the split, the advisors, the comparison of groups, the dashboards and the server (#379, second review). | 24 |
 |  | [`test_source_offer.py`](test_source_offer.py) | The web app's offer of its corresponding source, in every state. | 14 |
+|  | [`test_split_routes.py`](test_split_routes.py) | A split model run as scenarios: each value takes its own branch, and the groups the split makes are not mixed up with values of the log. | 6 |
+|  | [`test_svg_safety.py`](test_svg_safety.py) | Names from a log are text in every picture: never markup, nor a link. | 28 |
 |  | [`test_tree_alignment_fast.py`](test_tree_alignment_fast.py) | pm4py-ucm's port of PM4Py's tree aligner returns PM4Py's alignments. | 11 |
 |  | [`test_v7_session_scope.py`](test_v7_session_scope.py) | Codex's review of #357 (2026-12-16): what a session keeps must follow the log and the mapping it was made on. | 5 |
 |  | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 3 |
 |  | [`test_web_miner_choice.py`](test_web_miner_choice.py) | How the web app chooses its inductive miner (``ucm_app/miner_choice.py``). | 17 |
-| | _Other subtotal_ | | **121** |
-| | **Total** | | **3872** |
+| | _Other subtotal_ | | **280** |
+| | **Total** | | **4068** |
 
 [`docs/metrics.md`](../docs/metrics.md) holds the metric definitions the validation tests enforce.
 

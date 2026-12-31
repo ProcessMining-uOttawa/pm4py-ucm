@@ -9,6 +9,8 @@ pytest.importorskip("pm4py")
 EXPORT, MODEL, SCENARIOS = "export_files", "discover_model", \
     "synthesize_scenarios"
 SETTINGS, HOT = "update_settings", "find_hotspots"
+WAIT, ESTIMATE, CHANGES = "explain_waiting", "estimate_change", \
+    "compare_changes"
 
 #: name -> the tools through which an assistant reaches it
 BY_TOOL = {
@@ -32,6 +34,19 @@ BY_TOOL = {
     "pseudonymise": SETTINGS,
     "data_quality_report": "describe_log",
     "discover_handover": HOT, "HandoverNetwork": HOT, "HandoverEdge": HOT,
+    # The improvement analyses (#383): each tool gives the function of its
+    # name, rounded and paged.
+    "find_hotspots": HOT, "Hotspots": HOT, "HotspotRanking": HOT,
+    "HotspotPlace": HOT, "WaitingReason": WAIT,
+    "ProposalChoice": CHANGES, "ProposalOutcome": CHANGES,
+    "find_late_places": HOT, "LatePlaces": HOT,
+    "explain_waiting": WAIT, "WaitingExplanation": WAIT,
+    "estimate_change": ESTIMATE, "Estimate": ESTIMATE,
+    "CapWait": ESTIMATE, "Faster": ESTIMATE, "AtMostTimes": ESTIMATE,
+    "propose_dependencies": ESTIMATE,
+    "Needs": SETTINGS, "Dependencies": SETTINGS,
+    "compare_changes": CHANGES, "Proposal": CHANGES,
+    "ChangeComparison": CHANGES,
 }
 
 _FAMILY = "families: a later stage"

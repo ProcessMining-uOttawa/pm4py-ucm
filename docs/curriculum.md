@@ -145,8 +145,9 @@ the link can be pointed at the exercise that replaced it.
 
 ## The exercises
 
-The exercises are in the six notebooks of `demo/` (the main tutorial,
-dashboards, model families, scenario synthesis, sessions and costs), at
+The exercises are in the seven notebooks of `demo/` (the main tutorial,
+dashboards, model families, scenario synthesis, sessions, costs and
+improvement), at
 least two per notebook and seven in the main one. Each is three cells
 whose ids share a stem: the question `ex-…-q` with its answer folded in
 `<details>`, the inputs `ex-…-setup`, and a hidden cell `ex-…-answer` that

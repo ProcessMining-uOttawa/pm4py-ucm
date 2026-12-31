@@ -417,7 +417,7 @@ def test_every_mission_and_every_exercise_is_in_a_topic(data):
 
 def test_the_exercises_are_read_from_the_notebooks_themselves():
     found = curriculum.exercises()
-    assert len(found) == len(set(found)) == 19
+    assert len(found) == len(set(found)) == 21
     assert ("demo/pm4py_ucm_tutorial.ipynb", "ex-main-6-q") in found
     assert {path for path, _ in found} == {
         p.relative_to(ROOT).as_posix() for p in (ROOT / "demo").glob(

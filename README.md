@@ -42,6 +42,7 @@ pm4py_ucm.write_bpmn(ucm, "running-example.bpmn")  # opens in bpmn.io, Camunda
   - [`model_families_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/model_families_tutorial.ipynb) — one model per attribute value, the dynamic-stub umbrella, performance overlays and heat-map, pairwise comparison, the family statistics report.
   - [`dashboards_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/dashboards_tutorial.ipynb) — the fact table, metric catalog, widgets, targets and scorecard, the ƒ formula language, suggested dashboards, the HTML export.
   - [`costs_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/costs_tutorial.ipynb) — costs, cost models, business calendars and shifts, branch and scenario costs.
+  - [`improvement_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/improvement_tutorial.ipynb) — hot spots, the reasons for a wait, what a stated change would do, and several changes side by side (experimental).
   - [`sessions_tutorial.ipynb`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/sessions_tutorial.ipynb) — saving, sharing and resuming a web-app project.
 - **[API reference](https://processmining-uottawa.github.io/pm4py-ucm/)** — every public helper and module, generated from the docstrings.
 - **[`docs/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/README.md)** — the narrative documents: metric definitions, guides, design notes, measurements (see [Documentation](#documentation)).
@@ -1524,7 +1525,8 @@ pm4py_ucm/
 │   ├── repeats.py                         # collapse repeated events
 │   ├── wide.py                            # wide logs: one row per case, a timestamp column per milestone
 │   ├── privacy.py                         # pseudonymise a log before sharing it; the export check
-│   └── names.py                           # one spelling of a performer name, for rates and calendars
+│   ├── names.py                           # one spelling of a performer name, for rates and calendars
+│   └── frames.py                          # an event log as the table the analyses read
 └── visualization/
     ├── handover.py                        # graphviz rendering of a hand-over network
     └── ucm/
@@ -1556,7 +1558,7 @@ web/                       # the Streamlit app; its full layout is in web/README
 ├── tutorial_bridge/       #   the tutorial's progress kept in the browser
 ├── samples/               #   bundled sample logs
 └── PM4Py-UCM-*.png        #   the screenshots in this README
-demo/                      # six tutorial notebooks, two sample logs, mine_and_export.py
+demo/                      # seven tutorial notebooks, two sample logs, mine_and_export.py
 examples/                  # three short scripts: a hand-built map, inductive mining, scenario synthesis
 docs/                      # narrative documents, the architecture and goal-model pages, the class diagram
 curriculum/                # topics.toml (missions and exercises per topic), capabilities.toml (the register)
@@ -1845,6 +1847,7 @@ of jUCMNav 5.5 and later):
   what kind it is (contract, guide, design note, measurements, proposal,
   overview):
   - Metrics and dashboards — [`metrics.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/metrics.md) (every metric's definition, the contract the validation suite enforces), [`dashboards.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/dashboards.md), [`dashboard_suggestions.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/dashboard_suggestions.md), [`handover_dashboard.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/handover_dashboard.md).
+  - Improvement — [`improvement.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/improvement.md): hot spots, the reasons for waiting, and what a stated change would do, in Python (experimental).
   - Models — [`model_families.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/model_families.md), [`infrequent_paths.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/infrequent_paths.md), [`bpmn_export.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/bpmn_export.md), [`scenario_simulation.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/scenario_simulation.md), [`miner_performance.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/miner_performance.md) (a dated measurement study, and the benchmark).
   - The web app — [`sessions.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/sessions.md), [`code_export.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/code_export.md), [`privacy.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/privacy.md), [`data_quality.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/data_quality.md), [`next_steps.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/next_steps.md), [`tutorial.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/tutorial.md), [`curriculum.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/curriculum.md) and [`curriculum_topics.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/curriculum_topics.md), [`session_keys.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/session_keys.md), [`deployment.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/deployment.md), [`accessibility.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/accessibility.md), [`browser_testing.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/browser_testing.md), [`maintaining.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/maintaining.md) (adding a mission, an exercise, a Next steps card or a tip; regenerating the screenshots).
   - Proposals — [`ai_insights.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/ai_insights.md), [`goal_insights.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/goal_insights.md), [`mcp_server.md`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/mcp_server.md) (partly built).
@@ -1862,7 +1865,7 @@ of jUCMNav 5.5 and later):
   the docstrings by [pdoc](https://pdoc.dev):
   **<https://processmining-uottawa.github.io/pm4py-ucm/>**. It is redeployed
   on every push to `main`; the docs index explains how to build it locally.
-- **Tutorials** — the six notebooks in
+- **Tutorials** — the seven notebooks in
   [`demo/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/demo/README.md),
   with exercises whose answers are checked, and three short scripts in
   [`examples/`](https://github.com/ProcessMining-uOttawa/pm4py-ucm/tree/main/examples)

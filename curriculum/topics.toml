@@ -355,3 +355,25 @@ path = "demo/sessions_tutorial.ipynb"
 cell = "ex-ses-2-q"
 relationship = "complementary"
 note = "The exercise compares a plain and a pseudonymised bundle; the mission saves without the privacy step."
+
+[[topic]]
+id = "improvement"
+title = "Where to improve, and what a change would do"
+objectives = [
+    "Say what a share of waiting, of work or of cost is a share of, and what a missing measure means.",
+    "Tell the time saved at a step from the time gained at the end of a case, given what each step waits for.",
+    "Tell what the log shows from what is computed from a stated assumption and from what has to be asked.",
+]
+prerequisites = ["performance"]
+
+[[topic.notebook]]
+path = "demo/improvement_tutorial.ipynb"
+cell = "ex-imp-1-q"
+relationship = "environment-specific"
+note = "The web app has no page for these analyses yet (#384): the exercise estimates a change on three claims in Python."
+
+[[topic.notebook]]
+path = "demo/improvement_tutorial.ipynb"
+cell = "ex-imp-2-q"
+relationship = "environment-specific"
+note = "The web app has no page for these analyses yet (#384): the exercise ranks the hot spots of two cases in Python."

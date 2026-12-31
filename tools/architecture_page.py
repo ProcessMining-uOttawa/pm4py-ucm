@@ -435,7 +435,7 @@ F.box("ev4", 890, 220, 250, 80, ["release skill (.claude/skills/release)", "read
 
 F.group(20, 340, 560, 190, "Local gates (tools/)", "g")
 F.box("t1", 40, 370, 250, 60, ["release_check.py", "versions agree, changelog, tag free,", "clean main, bandit (SAST) clean"], "n-app")
-F.box("t2", 310, 370, 250, 60, ["run_notebooks.py · benchmark.py", "the 6 notebooks re-execute before a release;", "a whole task timed by log shape, vs a baseline"], "n-app")
+F.box("t2", 310, 370, 250, 60, ["run_notebooks.py · benchmark.py", "the 7 notebooks re-execute before a release;", "a whole task timed by log shape, vs a baseline"], "n-app")
 F.box("t3", 40, 450, 250, 60, ["cache_audit.py · layout_check.py", "cache-key drift; every view captured", "at 1440 / 1024 / 390 px (Playwright)"], "n-app")
 F.box("t4", 310, 450, 250, 60, ["guide_journey_ucm.py · curriculum.py", "Next-steps journey as a .jucm; missions,", "exercises, capabilities; page generators"], "n-app")
 

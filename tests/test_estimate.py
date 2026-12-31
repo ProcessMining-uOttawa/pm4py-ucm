@@ -251,6 +251,31 @@ def test_a_step_that_did_not_wait_for_what_it_needs(events, known, most):
     assert got.becomes_on_time == (int(known and most > 0), int(most > 0))
 
 
+def test_a_step_may_wait_for_its_own_previous_execution():
+    """A (day 0 to 1), then B three times: day 3 to 4, 6 to 7, 9 to 10. A
+    takes half a day less. The first B has no earlier B, and follows A; each
+    later one keeps its two days after the one before."""
+    events = [("A", 0, 1), ("B", 3, 4), ("B", 6, 7), ("B", 9, 10)]
+    for needs in ({"B": "AB"}, {"B": "BA"}):
+        got, gain = one(events, {"A": "", **needs},
+                        [E.Faster("A", 0.5 * DAY)], 9.6)
+        assert gain == (0.5, 0.5) and not got.contradicted
+        assert not got.unconfirmed and got.becomes_on_time == (1, 1)
+    # With two executions as with three.
+    got, gain = one(events[:3], {"A": "", "B": "AB"},
+                    [E.Faster("A", 0.5 * DAY)], 9)
+    assert gain == (0.5, 0.5) and not got.contradicted
+    # Waiting for its own kind only, the first B waits for nothing and stays:
+    # the others follow it, and nothing is gained. That is known, not a range.
+    got, gain = one(events, {"A": "", "B": "B"}, [E.Faster("A", 0.5 * DAY)], 9)
+    assert gain == (0, 0) and not got.unconfirmed and not got.contradicted
+    assert got.outcomes == {E.NO_GAIN: 1}
+    # A B that begins while the one before it runs still contradicts it.
+    got, gain = one([("A", 0, 1), ("B", 3, 6), ("B", 5, 7)],
+                    {"A": "", "B": "AB"}, [E.Faster("A", 0.5 * DAY)], 9)
+    assert got.contradicted == [("B", "B", 1)]
+
+
 def test_an_overlap_at_night_is_still_an_overlap():
     from pm4py_ucm import BusinessCalendar
     from pm4py_ucm.util.timing import parse_week

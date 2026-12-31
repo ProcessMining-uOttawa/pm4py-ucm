@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The improvement analyses are functions of `pm4py_ucm`, experimental**
+  (#383, first part): `find_hotspots`, `find_late_places`,
+  `explain_waiting`, `estimate_change`, `compare_changes` and
+  `propose_dependencies`, with `CapWait`, `Faster`, `AtMostTimes`, `Needs`,
+  `Dependencies` and `Proposal` to state a change, and their results
+  (`Hotspots`, `HotspotRanking`, `HotspotPlace`, `LatePlaces`,
+  `WaitingExplanation`, `WaitingReason`, `Estimate`, `ChangeComparison`,
+  `ProposalChoice`, `ProposalOutcome`). They
+  are the analyses behind the MCP server's tools of the same names, at full
+  precision, and need neither the MCP SDK nor Streamlit. They take a table
+  or a PM4Py `EventLog`. `pm4py_ucm.EXPERIMENTAL` lists the names that may
+  still change. See `docs/improvement.md` and the new notebook
+  `demo/improvement_tutorial.ipynb`, with two exercises. Five result types
+  have new names in `pm4py_ucm.algo`, where they were not public: `Place`,
+  `Ranking`, `Reason`, `Outcome`, `Choice` and `Comparison` are now
+  `HotspotPlace`, `HotspotRanking`, `WaitingReason`, `ProposalOutcome`,
+  `ProposalChoice` and `ChangeComparison`.
+- **What a review of these functions found** (#383), which the MCP server's
+  answers had too. `find_late_places` puts a late case in the step under way
+  when the deadline passes (the one begun first, of several), where it could
+  name a wait between two other steps. In `estimate_change`, a need that a
+  case did not perform no longer turns a known gain into a range, and a role
+  made of spaces confirms nothing, however the statement was built. A number
+  that is missing or infinite (a time, a share, a cap, a target) is refused.
+  Hand-overs of which none can be timed are *missing* in `find_hotspots`,
+  not a total of 0. `compare_changes` reports no tie when no case is
+  evaluated in every proposal. Reading a PM4Py `EventLog` no longer writes
+  the attributes of its traces into its events.
+- **A step can be said to wait for its own previous execution** (#383), in
+  `estimate_change` and in the MCP server's dependencies: an activity among
+  its own needs. The first execution then waits for the others only. Before,
+  it was reported as contradicting the statement, and the case got a range.
 - **An MCP server for AI assistants, experimental** (#164, stages 1 and 2):
   the command `pm4py-ucm-mcp --workdir FOLDER`, with the extra `[mcp]`. An
   assistant can open a log (XES, CSV, Excel, Parquet) or a project of the web

@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 from typing import (
     Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union)
 
+from ..util.frames import CalendarLike, LogLike
+
 #: Seconds below which two instants are the same.
 _EPS = 1e-6
 
@@ -99,7 +101,9 @@ class Needs:
 
     #: Activities whose last execution before it must have ended. Those a case
     #: did not perform are ignored. Empty: it waits for nothing in the
-    #: process, and stays where it is.
+    #: process, and stays where it is. The activity itself may be among
+    #: them: an execution then waits for the one before it, and the first
+    #: for the others only.
     activities: Tuple[str, ...] = ()
     #: Nor before this long after the case began.
     not_before_s: Optional[float] = None
@@ -111,8 +115,13 @@ class Dependencies:
 
     needs: Mapping[str, Needs] = field(default_factory=dict)
     #: The role of who confirmed them. Without it they are proposals, and
-    #: nothing is estimated from them.
+    #: nothing is estimated from them. Spaces around it are dropped, so that
+    #: a role made of spaces is none.
     confirmed_by: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "confirmed_by",
+                           str(self.confirmed_by or "").strip())
 
     @classmethod
     def from_dict(cls, d: Optional[Mapping[str, Any]]) -> "Dependencies":
@@ -203,7 +212,11 @@ class Estimate:
 def propose_dependencies(tree: Any) -> Dict[str, Tuple[str, ...]]:
     """``{activity: what comes just before it}`` in a process tree. In
     parallel branches, neither waits for the other. Candidates only: the tree
-    was mined from the order of events, which is not a reason."""
+    was mined from the order of events, which is not a reason.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
+    """
     out: Dict[str, List[str]] = {}
 
     def walk(node: Any, before: Tuple[str, ...]) -> Tuple[str, ...]:
@@ -356,16 +369,21 @@ def _waited_for(c: _Case, needs: Mapping[str, Needs], order: Sequence[int],
             after = [j for j in others if c.ended_at[j] > c.began_at[i]]
             if any(c.began_at[j] <= c.began_at[i] for j in after):
                 clash[i].append(x)                      # it was running
-            elif after and not done:
+            elif after and not done and x != a:
                 # Only later. In a loop, it serves the next round; else this
-                # step did not wait for it.
+                # step did not wait for it. Its own next execution is no such
+                # case: the first one has no earlier one to wait for.
                 served = place[after[0]] < place[of[a][-1]]
                 if not served or interval and not c.timed[after[0]]:
                     clash[i].append(x)
         if need.not_before_s is not None and start_known and \
                 c.start[i] < min(c.start) + need.not_before_s - _EPS:
             clash[i].append(RELEASE)
-        if not clash[i] and (needed or not need.activities):
+        # What the case did not perform is ignored, and a first execution has
+        # no earlier one of its own kind: if nothing else is stated, the step
+        # waits for nothing, as one with no statement of activities does.
+        if not clash[i] and (needed or all(
+                x == a or x not in of for x in need.activities)):
             known[i] = needed
     return known, clash
 
@@ -598,10 +616,27 @@ def _cases(log_df: Any, calendar: Any, case_id_col: str,
     return out, interval
 
 
+def _number(value: Any, what: str) -> None:
+    """A missing or infinite number would pass every comparison below."""
+    try:
+        fine = math.isfinite(value)
+    except TypeError:
+        fine = False
+    if not fine:
+        raise ValueError(f"{what} needs a number, not {value!r}.")
+
+
 def _check(changes: Sequence[Change], here: Set[str], timed: bool) -> None:
     if not changes:
         raise ValueError("No change is given.")
     for ch in changes:
+        if isinstance(ch, Faster):
+            _number(ch.seconds, "The time that an activity takes less")
+            _number(ch.share, "The share that an activity takes less")
+        elif isinstance(ch, CapWait):
+            _number(ch.seconds, "The cap of a wait")
+        else:
+            _number(ch.times, "The number of times")
         names = ((ch.source, ch.target) if isinstance(ch, CapWait) else
                  (ch.activity,) if isinstance(ch, Faster) else ch.activities)
         for name in names:
@@ -634,7 +669,9 @@ class _Ready:
 
 def _ready(log_df: Any, cost_columns: Any, calendar: Any,
            case_id_col: str) -> _Ready:
+    from ..util.frames import as_dataframe
     from ..util.timing import calendar_from
+    log_df = as_dataframe(log_df)
     from .cost import resolve_cost_columns
     columns = (resolve_cost_columns(log_df, cost_columns) if cost_columns
                else [])
@@ -645,12 +682,12 @@ def _ready(log_df: Any, cost_columns: Any, calendar: Any,
                   any(any(c.timed) for c in known))
 
 
-def estimate_change(log_df: Any, changes: Sequence[Change], *,
+def estimate_change(log_df: LogLike, changes: Sequence[Change], *,
                     dependencies: Optional[Dependencies] = None,
                     target_s: Optional[float] = None,
                     final_activities: Sequence[str] = (),
                     starts_when_recorded: bool = False,
-                    cost_columns: Any = None, calendar: Any = None,
+                    cost_columns: Any = None, calendar: CalendarLike = None,
                     case_id_col: str = "case:concept:name") -> Estimate:
     """Apply ``changes``, together, to every case of the log.
 
@@ -662,6 +699,14 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
     even if that event has no start time (see the module). With ``calendar``,
     every duration, given or returned, is in its working time.
     ``ValueError`` says what cannot be computed.
+
+    Durations are in seconds. The totals are over the cases evaluated
+    (``Estimate.evaluated``); the others are counted by outcome and are in no
+    total. A cost that is not known for every execution removed is ``None``,
+    never a sum of the part that is recorded.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
     """
     return _estimate(
         _ready(log_df, cost_columns, calendar, case_id_col), changes,
@@ -676,6 +721,12 @@ def _estimate(log: _Ready, changes: Sequence[Change],
     import pandas as pd
 
     _check(changes, log.here, log.timed)
+    if target_s is not None:
+        _number(target_s, "The target")
+    for need in confirmed.values():
+        if need.not_before_s is not None:
+            _number(need.not_before_s, "The time before which a step does "
+                                       "not begin")
     final = set(map(str, final_activities))
     rows: List[Dict[str, Any]] = []
     held: Counter = Counter()
