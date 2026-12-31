@@ -31,6 +31,16 @@ RESULT_TYPES = {
     "Comparison": "returned by compare (scenarios)",
     "NoScenariosError": "raised by traverse_all on a model without scenarios",
     "AuthorisationResult": "returned by check_authorisation (main)",
+    "Hotspots": "returned by find_hotspots (improvement)",
+    "LatePlaces": "returned by find_late_places (improvement)",
+    "WaitingExplanation": "returned by explain_waiting (improvement)",
+    "Estimate": "returned by estimate_change (improvement)",
+    "ChangeComparison": "returned by compare_changes (improvement)",
+    "HotspotRanking": "a measure of a Hotspots",
+    "HotspotPlace": "a place of a HotspotRanking",
+    "WaitingReason": "a reason of a WaitingExplanation",
+    "ProposalChoice": "the choice of a ChangeComparison",
+    "ProposalOutcome": "a proposal of a ProposalChoice",
 }
 
 #: Public functions no notebook shows yet. Shrink this list; do not grow it

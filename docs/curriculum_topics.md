@@ -242,6 +242,19 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 | Notebook | `ex-ses-1-q` in [sessions_tutorial.ipynb](../demo/sessions_tutorial.ipynb) | complementary |
 | Notebook | `ex-ses-2-q` in [sessions_tutorial.ipynb](../demo/sessions_tutorial.ipynb) | complementary |
 
+### Where to improve, and what a change would do
+
+`improvement` · after `performance`
+
+- Say what a share of waiting, of work or of cost is a share of, and what a missing measure means.
+- Tell the time saved at a step from the time gained at the end of a case, given what each step waits for.
+- Tell what the log shows from what is computed from a stated assumption and from what has to be asked.
+
+| Where | What | Relationship |
+| --- | --- | --- |
+| Notebook | `ex-imp-1-q` in [improvement_tutorial.ipynb](../demo/improvement_tutorial.ipynb) | environment-specific |
+| Notebook | `ex-imp-2-q` in [improvement_tutorial.ipynb](../demo/improvement_tutorial.ipynb) | environment-specific |
+
 ## Capabilities, by how each is taught
 
 ### In the app and in a notebook (12)
@@ -282,7 +295,7 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 - **Ask the split advisor** `split_advisor` (`families`)
 - **Split the model by an attribute** `split_by` (`families`)
 
-### In a notebook only (10)
+### In a notebook only (11)
 
 - **Keep the complete cases** `complete_cases` (`filtering`)
 - **Read what reading a log left out or changed** `data_quality` (`opening`)
@@ -294,6 +307,7 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 - **Set a target on a widget** `targets` (`dashboards`)
 - **Read the export check** `export-check` (`privacy`)
 - **Send a project with its log** `bundle` (`projects`)
+- **Find hot spots, look for the reasons of a wait, and estimate a stated change** `improvement-analyses` (`improvement`)
 
 ### Explained in a document, not exercised (7)
 

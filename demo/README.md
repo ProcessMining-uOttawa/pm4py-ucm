@@ -1,6 +1,6 @@
 # pm4py-ucm demos
 
-Six tutorial notebooks, two sample logs and a command-line script. The
+Seven tutorial notebooks, two sample logs and a command-line script. The
 notebooks are committed with their outputs, so they can be read on GitHub
 without running anything; to run one, start Jupyter from this directory
 (the main tutorial reads the logs by relative path) with `pm4py` installed
@@ -13,6 +13,7 @@ and the Graphviz `dot` binary on `PATH`.
 | `model_families_tutorial.ipynb`         | **Model-families + performance-overlays tutorial** — partitions `ClaimsPaymentLog` by case attributes, mines one model per combination, renders the stack/matrix grid, exports per-cell / combined / dynamic-stub-umbrella `.jucm` files, overlays frequencies and times on activities and edges (with the heat-map), and compares members via the family statistics + interactive HTML report. |
 | `dashboards_tutorial.ipynb`             | **Dashboards tutorial** — builds the per-case fact table, computes widgets (KPIs, segmented breakdowns, tables) from the metric catalog, adds filters / targets / a scorecard, writes custom metrics in the **ƒ formula language**, charts every activity at once (the **Activity axis**), segments by **behavioural variants**, puts the **hand-over of work** on the dashboard (its metrics, the `slowest hand-over` axis, the proposed dashboard), lets the log **suggest** whole dashboards, and exports a self-contained interactive HTML dashboard (plus an embedded mined model). |
 | `costs_tutorial.ipynb`                  | **Costs and business calendars tutorial** — the log's own cost columns, a **cost model** (rates read back from the log, checked, saved as CSV), a **business calendar** with public holidays and the **working clock**, **calendars per role and resource** (shifts), and what each **branch** of the model and each **scenario** costs. |
+| `improvement_tutorial.ipynb`            | **Improvement tutorial** (experimental) — **hot spots** by measure and where late cases are when a deadline passes, which usual **reasons for a wait** the log supports, what a **stated change** would do to the cases observed given what each step waits for, and several proposals side by side; what these figures do not show. |
 | `sessions_tutorial.ipynb`               | **Sessions tutorial** — the web app's save / share / resume project files, driven from Python through the `web/sessions` API: the parameter registry, the settings file, the bundle, and loading either back. |
 | `IssueTracker.zip`                      | Synthetic issue-tracking log with a simple, readable process (100,008 events / 11,284 cases, 9 activities, 5 roles, 10 resources). Drives sections 1-5 of the main notebook. |
 | `ClaimsPaymentLog.zip`                  | Synthetic insurance claims-payment log with a denser process (78,126 events / 5,600 cases, 25 activities, 10 roles, 58 resources). Drives the main notebook from section 6, the scenario capstone, and the families / dashboards / sessions tutorials. |
@@ -20,9 +21,10 @@ and the Graphviz `dot` binary on `PATH`.
 
 ## Exercises
 
-Every notebook has **exercises** (✎), seventeen in all: seven in the main
-tutorial (filtering, privacy, a first model, pruning, performers,
-hand-overs, decomposition) and two in each of the others. Each asks you to
+Every notebook has **exercises** (✎), twenty-one in all: nine in the main
+tutorial (filtering, data quality, privacy, a first model, pruning,
+performers, hand-overs, authorisation, decomposition) and two in each of
+the others. Each asks you to
 predict a result on a log of a few cases built in the cell, small enough to
 work out by hand, then to run it. The explanation is folded under *Answer*;
 the cell after it, collapsed in JupyterLab and VS Code, computes the answer
@@ -191,6 +193,26 @@ reference.
 8. the dashboards on the working clock.
 
 Outputs land in `output/costs/`.
+
+## Improvement notebook
+
+**`improvement_tutorial.ipynb`** covers the improvement analyses
+(experimental; every argument and field in
+[`docs/improvement.md`](../docs/improvement.md)):
+
+1. **three claims worked out by hand** — a change stated with `Faster`,
+   what each step waits for stated with `Needs` and `Dependencies`, and
+   why days saved at a step are not days gained at the end;
+2. **hot spots** on `ClaimsPaymentLog` — `find_hotspots` by measure, each
+   share of its own total, and `find_late_places` for a deadline;
+3. **why cases wait** at the largest wait — `explain_waiting`, its five
+   reasons with a verdict each, and what remains to be asked;
+4. **what a change would do** — candidates from `propose_dependencies`,
+   `estimate_change` with `CapWait`, a step that waits for its own
+   previous execution, and `compare_changes` on three `Proposal`s;
+5. what these figures **do not show**.
+
+It writes no file.
 
 ## Dashboards notebook
 

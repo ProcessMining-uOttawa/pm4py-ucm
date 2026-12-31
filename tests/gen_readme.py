@@ -116,6 +116,7 @@ AREAS: dict[str, list[str]] = {
         "test_estimate.py",
         "test_mcp_estimate.py",
         "test_proposals.py",
+        "test_improvement_api.py",
         "test_periods.py",
         "test_improve_screens.py",
         "test_redesign.py",

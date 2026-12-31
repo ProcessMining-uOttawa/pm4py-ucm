@@ -54,6 +54,7 @@ reading. Each says which it is under its title.
 | how the packages, the web app and the external systems fit together, and where the design drifts | [`architecture/`](architecture/index.html) |
 | what the project is for, who wants what, and how each feature helps or hurts those goals | [`goals/`](goals/index.html) |
 | where the project is heading on AI and goal models | [`ai_insights.md`](ai_insights.md), [`goal_insights.md`](goal_insights.md) |
+| where a process loses time, why cases wait, and what a change would do, from Python | [`improvement.md`](improvement.md) |
 | how an AI assistant can use the library through an MCP server | [`mcp_server.md`](mcp_server.md) |
 
 ## The documents
@@ -68,6 +69,14 @@ reading. Each says which it is under its title.
 | [`handover_dashboard.md`](handover_dashboard.md) | Design note (built in 0.9.5) | The hand-over of work on a dashboard: the six per-case metrics and their columns, when the network is mined for the dashboards, the proposed Hand-over of work dashboard, and the `dashboard` target of a pin. | [`test_dashboards.py`](../tests/test_dashboards.py) (`TestHandoverColumns`) |
 
 Notebook: [`dashboards_tutorial.ipynb`](../demo/dashboards_tutorial.ipynb).
+
+### Improvement
+
+| Document | Kind | What it covers | Held to by |
+|---|---|---|---|
+| [`improvement.md`](improvement.md) | Guide (experimental, #383) | The improvement analyses as functions of `pm4py_ucm`: hot spots and where late cases pass a deadline, which usual reasons for a wait the log supports, what a stated change would do to the cases observed given what each step waits for, and several changes side by side; units, what each share is of, what is unknown, and what the figures do not show. | [`test_improvement_api.py`](../tests/test_improvement_api.py), with answers worked out by hand |
+
+Notebook: [`improvement_tutorial.ipynb`](../demo/improvement_tutorial.ipynb).
 
 ### Models
 

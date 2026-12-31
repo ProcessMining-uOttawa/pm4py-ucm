@@ -99,7 +99,9 @@ class Needs:
 
     #: Activities whose last execution before it must have ended. Those a case
     #: did not perform are ignored. Empty: it waits for nothing in the
-    #: process, and stays where it is.
+    #: process, and stays where it is. The activity itself may be among
+    #: them: an execution then waits for the one before it, and the first
+    #: for the others only.
     activities: Tuple[str, ...] = ()
     #: Nor before this long after the case began.
     not_before_s: Optional[float] = None
@@ -203,7 +205,11 @@ class Estimate:
 def propose_dependencies(tree: Any) -> Dict[str, Tuple[str, ...]]:
     """``{activity: what comes just before it}`` in a process tree. In
     parallel branches, neither waits for the other. Candidates only: the tree
-    was mined from the order of events, which is not a reason."""
+    was mined from the order of events, which is not a reason.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
+    """
     out: Dict[str, List[str]] = {}
 
     def walk(node: Any, before: Tuple[str, ...]) -> Tuple[str, ...]:
@@ -356,16 +362,19 @@ def _waited_for(c: _Case, needs: Mapping[str, Needs], order: Sequence[int],
             after = [j for j in others if c.ended_at[j] > c.began_at[i]]
             if any(c.began_at[j] <= c.began_at[i] for j in after):
                 clash[i].append(x)                      # it was running
-            elif after and not done:
+            elif after and not done and x != a:
                 # Only later. In a loop, it serves the next round; else this
-                # step did not wait for it.
+                # step did not wait for it. Its own next execution is no such
+                # case: the first one has no earlier one to wait for.
                 served = place[after[0]] < place[of[a][-1]]
                 if not served or interval and not c.timed[after[0]]:
                     clash[i].append(x)
         if need.not_before_s is not None and start_known and \
                 c.start[i] < min(c.start) + need.not_before_s - _EPS:
             clash[i].append(RELEASE)
-        if not clash[i] and (needed or not need.activities):
+        # A first execution said to wait for its own kind only waits for
+        # nothing, as one with no statement of activities does.
+        if not clash[i] and (needed or all(x == a for x in need.activities)):
             known[i] = needed
     return known, clash
 
@@ -634,7 +643,9 @@ class _Ready:
 
 def _ready(log_df: Any, cost_columns: Any, calendar: Any,
            case_id_col: str) -> _Ready:
+    from ..util.frames import as_dataframe
     from ..util.timing import calendar_from
+    log_df = as_dataframe(log_df)
     from .cost import resolve_cost_columns
     columns = (resolve_cost_columns(log_df, cost_columns) if cost_columns
                else [])
@@ -662,6 +673,14 @@ def estimate_change(log_df: Any, changes: Sequence[Change], *,
     even if that event has no start time (see the module). With ``calendar``,
     every duration, given or returned, is in its working time.
     ``ValueError`` says what cannot be computed.
+
+    Durations are in seconds. The totals are over the cases evaluated
+    (``Estimate.evaluated``); the others are counted by outcome and are in no
+    total. A cost that is not known for every execution removed is ``None``,
+    never a sum of the part that is recorded.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
     """
     return _estimate(
         _ready(log_df, cost_columns, calendar, case_id_col), changes,

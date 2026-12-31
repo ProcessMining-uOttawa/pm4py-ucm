@@ -473,3 +473,9 @@ id = "mcp-server"
 title = "Ask an AI assistant, through the MCP server"
 disposition = "documentation"
 doc = "docs/mcp_server.md"
+
+[[capability]]
+id = "improvement-analyses"
+title = "Find hot spots, look for the reasons of a wait, and estimate a stated change"
+disposition = "notebook"
+topics = ["improvement"]

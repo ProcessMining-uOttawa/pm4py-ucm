@@ -41,7 +41,7 @@ UNITS = {"waiting_time": "seconds", "service_time": "seconds",
 
 
 @dataclass(frozen=True)
-class Place:
+class HotspotPlace:
     """One place of the process, for one measure."""
 
     #: The activity or performer; for a wait or a hand-over, both ends.
@@ -69,11 +69,11 @@ class Place:
 
 
 @dataclass(frozen=True)
-class Ranking:
+class HotspotRanking:
     """The places of one measure, largest total first."""
 
     measure: str
-    places: List[Place] = field(default_factory=list)
+    places: List[HotspotPlace] = field(default_factory=list)
     #: The sum over every place, which the shares are of.
     total: float = 0.0
     #: What the log lacks for this measure; empty when it was computed.
@@ -97,18 +97,18 @@ class Hotspots:
     #: wait to measure.
     interval: bool
     #: One per measure of :data:`MEASURES`, in its order.
-    rankings: Mapping[str, Ranking] = field(default_factory=dict)
+    rankings: Mapping[str, HotspotRanking] = field(default_factory=dict)
 
 
 def _ranking(measure: str, rows: Sequence[Dict[str, Any]],
-             missing: str) -> Ranking:
+             missing: str) -> HotspotRanking:
     rows = [r for r in rows if r["value"] and r["value"] > 0]
     total = float(sum(r["value"] for r in rows))
     if missing and not rows:
-        return Ranking(measure, missing=missing)
-    places = [Place(share=r["value"] / total, **r) for r in rows]
+        return HotspotRanking(measure, missing=missing)
+    places = [HotspotPlace(share=r["value"] / total, **r) for r in rows]
     places.sort(key=lambda p: (-p.value, p.name))
-    return Ranking(measure, places, total)
+    return HotspotRanking(measure, places, total)
 
 
 def _element_ids(ucm: Optional[UCM]) -> Dict[str, Tuple[int, ...]]:
@@ -155,9 +155,21 @@ def find_hotspots(log_df: Any, *, ucm: Optional[UCM] = None, tree: Any = None,
     events without it. ``cost_columns`` are read as
     :func:`~pm4py_ucm.algo.cost.resolve_cost_columns` does; ``calendar``
     counts every duration in its working time.
+
+    Durations are in seconds, on the clock that ``Hotspots.clock`` names, and
+    a cost in the unit of the log's cost columns. Each place's ``share`` is of
+    its measure's ``total``, the sum over every place of that measure; the
+    measures are never added to one another. A measure that the log cannot
+    give has no places and says why in ``missing``: it is unknown, not zero.
+    Nothing is rounded.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
     """
+    from ..util.frames import as_dataframe
     from ..util.timing import calendar_from
 
+    log_df = as_dataframe(log_df)
     calendar = calendar_from(calendar)
     stats = _performance.compute_performance_stats(
         log_df, case_id_col=case_id_col, cost_columns=cost_columns,
@@ -265,10 +277,18 @@ def find_late_places(log_df: Any, target_s: float, *,
     late: the time may have been lost before. A case is finished as in
     :func:`~pm4py_ucm.algo.estimate.estimate_change`. Without start times, the
     work of a step is part of the wait before it.
+
+    ``target_s`` is in seconds, of working time with ``calendar``. A case
+    with an unreadable time is in none of the counts.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
     """
     from collections import Counter
 
+    from ..util.frames import as_dataframe
     from ..util.timing import calendar_from
+    log_df = as_dataframe(log_df)
     from .estimate import _cases, _ends_with
     cases, interval = _cases(log_df, calendar_from(calendar), case_id_col, ())
     final = set(map(str, final_activities))

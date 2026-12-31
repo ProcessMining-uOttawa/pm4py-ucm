@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The improvement analyses are functions of `pm4py_ucm`, experimental**
+  (#383, first part): `find_hotspots`, `find_late_places`,
+  `explain_waiting`, `estimate_change`, `compare_changes` and
+  `propose_dependencies`, with `CapWait`, `Faster`, `AtMostTimes`, `Needs`,
+  `Dependencies` and `Proposal` to state a change, and their results
+  (`Hotspots`, `HotspotRanking`, `HotspotPlace`, `LatePlaces`,
+  `WaitingExplanation`, `WaitingReason`, `Estimate`, `ChangeComparison`,
+  `ProposalChoice`, `ProposalOutcome`). They
+  are the analyses behind the MCP server's tools of the same names, at full
+  precision, and need neither the MCP SDK nor Streamlit. They take a table
+  or a PM4Py `EventLog`. `pm4py_ucm.EXPERIMENTAL` lists the names that may
+  still change. See `docs/improvement.md` and the new notebook
+  `demo/improvement_tutorial.ipynb`, with two exercises. Five result types
+  have new names in `pm4py_ucm.algo`, where they were not public: `Place`,
+  `Ranking`, `Reason`, `Outcome`, `Choice` and `Comparison` are now
+  `HotspotPlace`, `HotspotRanking`, `WaitingReason`, `ProposalOutcome`,
+  `ProposalChoice` and `ChangeComparison`.
+- **A step can be said to wait for its own previous execution** (#383), in
+  `estimate_change` and in the MCP server's dependencies: an activity among
+  its own needs. The first execution then waits for the others only. Before,
+  it was reported as contradicting the statement, and the case got a range.
 - **An MCP server for AI assistants, experimental** (#164, stages 1 and 2):
   the command `pm4py-ucm-mcp --workdir FOLDER`, with the extra `[mcp]`. An
   assistant can open a log (XES, CSV, Excel, Parquet) or a project of the web

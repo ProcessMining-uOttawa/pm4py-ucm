@@ -113,7 +113,35 @@ from .algo.scenario_coverage import (  # noqa: E402
     coverage,
     compare,
 )
+# Where to improve (issue #383). Experimental: see ``EXPERIMENTAL`` below.
+from .algo.hotspots import (  # noqa: E402
+    HotspotPlace, HotspotRanking, Hotspots, LatePlaces, find_hotspots,
+    find_late_places,
+)
+from .algo.waiting import (  # noqa: E402
+    WaitingExplanation, WaitingReason, explain_waiting,
+)
+from .algo.estimate import (  # noqa: E402
+    AtMostTimes, CapWait, Dependencies, Estimate, Faster, Needs,
+    estimate_change, propose_dependencies,
+)
+from .algo.proposals import (  # noqa: E402
+    ChangeComparison, Proposal, ProposalChoice, ProposalOutcome,
+    compare_changes,
+)
 from .objects.ucm.obj import UCM
+
+#: Public names that may still change, in name, arguments or answer, without
+#: the notice that the others get. ``docs/improvement.md`` describes them.
+EXPERIMENTAL = frozenset({
+    "find_hotspots", "find_late_places", "Hotspots", "HotspotRanking",
+    "HotspotPlace", "LatePlaces",
+    "explain_waiting", "WaitingExplanation", "WaitingReason",
+    "estimate_change", "propose_dependencies", "Estimate",
+    "CapWait", "Faster", "AtMostTimes", "Needs", "Dependencies",
+    "compare_changes", "Proposal", "ChangeComparison", "ProposalChoice",
+    "ProposalOutcome",
+})
 
 __all__ = [
     "UCM",
@@ -197,6 +225,29 @@ __all__ = [
     "rank_partition_attributes",
     "suggest_split",
     "suggest_splits",
+    # Where to improve: experimental (see EXPERIMENTAL).
+    "find_hotspots",
+    "find_late_places",
+    "Hotspots",
+    "LatePlaces",
+    "explain_waiting",
+    "WaitingExplanation",
+    "estimate_change",
+    "propose_dependencies",
+    "Estimate",
+    "CapWait",
+    "Faster",
+    "AtMostTimes",
+    "Needs",
+    "Dependencies",
+    "compare_changes",
+    "Proposal",
+    "ChangeComparison",
+    "HotspotRanking",
+    "HotspotPlace",
+    "WaitingReason",
+    "ProposalChoice",
+    "ProposalOutcome",
 ]
 
 __version__ = "0.10.3"

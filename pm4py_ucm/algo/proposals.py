@@ -22,12 +22,14 @@ MAX_TRIED = 8
 
 @dataclass(frozen=True)
 class Proposal:
+    """Changes made together, under a name of their own."""
+
     name: str
     changes: Tuple[E.Change, ...]
 
 
 @dataclass(frozen=True)
-class Outcome:
+class ProposalOutcome:
     """One proposal on the shared cases. Pairs are (least, most)."""
 
     name: str
@@ -51,11 +53,11 @@ class Outcome:
 
 
 @dataclass(frozen=True)
-class Choice:
+class ProposalChoice:
     """Which proposal is ahead, on cases brought on time or, without a
     target, on time gained at the end."""
 
-    outcomes: List[Outcome]
+    outcomes: List[ProposalOutcome]
     #: Empty when none is ahead for sure.
     ahead: str
     #: The figures are exact, and equal at the top.
@@ -63,7 +65,9 @@ class Choice:
 
 
 @dataclass(frozen=True)
-class Comparison:
+class ChangeComparison:
+    """What :func:`compare_changes` returns."""
+
     cases: int
     #: Evaluated in every proposal: what every figure here is of.
     shared: int
@@ -72,9 +76,9 @@ class Comparison:
     median_before_s: Optional[float]
     #: What the choice rests on: ``on_time`` or ``gain``.
     measure: str
-    observed: Choice
+    observed: ProposalChoice
     #: The same if the statements proposed were all true. Not a finding.
-    supposed: Optional[Choice]
+    supposed: Optional[ProposalChoice]
     #: Of the statements to confirm, those that alone keep the choice open
     #: when the others are as proposed.
     decides: List[str]
@@ -89,7 +93,7 @@ class Comparison:
 
 
 def _on(shared: Any, name: str, got: E.Estimate,
-        target_s: Optional[float]) -> Outcome:
+        target_s: Optional[float]) -> ProposalOutcome:
     t = got.cases.loc[shared]
     was = t["before_s"].astype(float)
     after = {k: was - t[f"gain_{k}_s"] for k in ("least", "most")}
@@ -97,7 +101,7 @@ def _on(shared: Any, name: str, got: E.Estimate,
     nothing = t["outcome"] == E.NO_GAIN
     removed, unpriced = int(t["removed"].sum()), int(t["unpriced"].sum())
     n = len(t)
-    return Outcome(
+    return ProposalOutcome(
         name=name,
         gain_s=(float(t["gain_least_s"].sum()), float(t["gain_most_s"].sum())),
         becomes_on_time=None if target_s is None else (
@@ -114,7 +118,7 @@ def _on(shared: Any, name: str, got: E.Estimate,
                     else None))
 
 
-def _choose(outcomes: List[Outcome], measure: str) -> Choice:
+def _choose(outcomes: List[ProposalOutcome], measure: str) -> ProposalChoice:
     of: Dict[str, Tuple[float, float]] = {
         o.name: (o.becomes_on_time or (0, 0)) if measure == "on_time"
         else o.gain_s for o in outcomes if o.name != TOGETHER}
@@ -122,7 +126,7 @@ def _choose(outcomes: List[Outcome], measure: str) -> Choice:
         least > most + 1e-6 for b, (_l, most) in of.items() if b != a)]
     top = max(least for least, _m in of.values())
     first = [v for v in of.values() if v[1] >= top - 1e-6]
-    return Choice(outcomes, ahead[0] if ahead and len(of) > 1 else "",
+    return ProposalChoice(outcomes, ahead[0] if ahead and len(of) > 1 else "",
                   tied=len(first) > 1 and all(
                       m - l <= 1e-6 and abs(l - top) <= 1e-6
                       for l, m in first))
@@ -136,7 +140,8 @@ def compare_changes(log_df: Any, proposals: Sequence[Proposal], *,
                     starts_when_recorded: bool = False,
                     together: bool = True, cost_columns: Any = None,
                     calendar: Any = None,
-                    case_id_col: str = "case:concept:name") -> Comparison:
+                    case_id_col: str = "case:concept:name",
+                    ) -> ChangeComparison:
     """Estimate each of ``proposals``, and all ``together``, on the same
     cases.
 
@@ -144,6 +149,14 @@ def compare_changes(log_df: Any, proposals: Sequence[Proposal], *,
     (:func:`~pm4py_ucm.algo.estimate.propose_dependencies`): nobody confirmed
     it, and it only serves to find which statements matter. The rest is as in
     :func:`~pm4py_ucm.algo.estimate.estimate_change`.
+
+    Every figure of a :class:`ProposalOutcome` is of the ``shared`` cases,
+    those evaluated in every proposal; ``estimates`` holds each proposal on
+    its own cases. ``ahead`` is empty when no proposal is ahead whatever remains to be
+    confirmed.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
     """
     names = [p.name for p in proposals]
     if len(names) < 2:
@@ -173,7 +186,7 @@ def compare_changes(log_df: Any, proposals: Sequence[Proposal], *,
             keep = here if keep is None else keep.intersection(here)
         return keep
 
-    def choice(got: Mapping[str, E.Estimate]) -> Choice:
+    def choice(got: Mapping[str, E.Estimate]) -> ProposalChoice:
         return _choose([_on(shared, n, e, target_s) for n, e in got.items()],
                        measure)
     estimates = run(confirmed, every)
@@ -198,7 +211,7 @@ def compare_changes(log_df: Any, proposals: Sequence[Proposal], *,
                     decides.append(a)
     any_of = next(iter(estimates.values())).cases.loc[shared]
     was = any_of["before_s"].astype(float)
-    return Comparison(
+    return ChangeComparison(
         cases=len(log.cases), shared=len(shared),
         late_before=None if target_s is None else int(
             (was > target_s + 1e-6).sum()),
