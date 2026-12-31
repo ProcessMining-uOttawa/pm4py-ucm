@@ -148,7 +148,7 @@ def _proposal_tools(app: MCPServer, srv: "_Server") -> None:
         srv.policy.check(EXPORT)
 
         from .exports import checked_svg
-        from ..algo.change_picture import change_picture
+        from ..algo.change_picture import draw_change_picture
         from .analysis import said_change
         log, ready, config, model = srv.source(source)
         log, label = _s._of_group(group, log, model)
@@ -160,7 +160,7 @@ def _proposal_tools(app: MCPServer, srv: "_Server") -> None:
         says = [clip(said_change(c), 400) for c in stated]
         J.step("drawing the picture")
         try:
-            got = change_picture(
+            got = draw_change_picture(
                 log, stated, says=says + (
                     [f"Among the cases of this group: {label}."]
                     if label else []),
@@ -491,7 +491,7 @@ def _automation(source: str, got: Any, top: int, ask: List[str],
 
 def _workload(source: str, got: Any, top: int, zone: str,
               config: Dict[str, Any]) -> A.WorkloadAnswer:
-    from ..algo.workload import GROWS, busiest
+    from ..algo.workload import GROWS, busiest_periods
     from .analysis import clock_of
     shown = got.loads[:top]
     n = len(shown[0].slices) if shown else 0
@@ -506,7 +506,7 @@ def _workload(source: str, got: Any, top: int, zone: str,
         p90_wait_seconds=seconds(x.p90_wait_s),
         most_waiting=[A.Peak(begins=day(s.begins), waiting=s.waiting,
                              arrived=s.arrived, ended=s.ended)
-                      for s in busiest(x)],
+                      for s in busiest_periods(x)],
         arrived=[s.arrived for s in x.slices[cut:]],
         ended=[s.ended for s in x.slices[cut:]],
         waiting_at_the_end=[s.waiting for s in x.slices[cut:]],

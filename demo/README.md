@@ -13,7 +13,7 @@ and the Graphviz `dot` binary on `PATH`.
 | `model_families_tutorial.ipynb`         | **Model-families + performance-overlays tutorial** — partitions `ClaimsPaymentLog` by case attributes, mines one model per combination, renders the stack/matrix grid, exports per-cell / combined / dynamic-stub-umbrella `.jucm` files, overlays frequencies and times on activities and edges (with the heat-map), and compares members via the family statistics + interactive HTML report. |
 | `dashboards_tutorial.ipynb`             | **Dashboards tutorial** — builds the per-case fact table, computes widgets (KPIs, segmented breakdowns, tables) from the metric catalog, adds filters / targets / a scorecard, writes custom metrics in the **ƒ formula language**, charts every activity at once (the **Activity axis**), segments by **behavioural variants**, puts the **hand-over of work** on the dashboard (its metrics, the `slowest hand-over` axis, the proposed dashboard), lets the log **suggest** whole dashboards, and exports a self-contained interactive HTML dashboard (plus an embedded mined model). |
 | `costs_tutorial.ipynb`                  | **Costs and business calendars tutorial** — the log's own cost columns, a **cost model** (rates read back from the log, checked, saved as CSV), a **business calendar** with public holidays and the **working clock**, **calendars per role and resource** (shifts), and what each **branch** of the model and each **scenario** costs. |
-| `improvement_tutorial.ipynb`            | **Improvement tutorial** (experimental) — **hot spots** by measure and where late cases are when a deadline passes, which usual **reasons for a wait** the log supports, what a **stated change** would do to the cases observed given what each step waits for, and several proposals side by side; what these figures do not show. |
+| `improvement_tutorial.ipynb`            | **Improvement tutorial** (experimental) — **hot spots** by measure and where late cases are when a deadline passes, which usual **reasons for a wait** the log supports, what a **stated change** would do to the cases observed given what each step waits for, and several proposals side by side; two **groups of cases** within each kind, **before and after** a date, **work over time**, activities to study for **automation**, a **changed model** against the routes required and forbidden, and the picture of a change; what these figures do not show. |
 | `sessions_tutorial.ipynb`               | **Sessions tutorial** — the web app's save / share / resume project files, driven from Python through the `web/sessions` API: the parameter registry, the settings file, the bundle, and loading either back. |
 | `IssueTracker.zip`                      | Synthetic issue-tracking log with a simple, readable process (100,008 events / 11,284 cases, 9 activities, 5 roles, 10 resources). Drives sections 1-5 of the main notebook. |
 | `ClaimsPaymentLog.zip`                  | Synthetic insurance claims-payment log with a denser process (78,126 events / 5,600 cases, 25 activities, 10 roles, 58 resources). Drives the main notebook from section 6, the scenario capstone, and the families / dashboards / sessions tutorials. |
@@ -210,7 +210,15 @@ Outputs land in `output/costs/`.
 4. **what a change would do** — candidates from `propose_dependencies`,
    `estimate_change` with `CapWait`, a step that waits for its own
    previous execution, and `compare_changes` on three `Proposal`s;
-5. what these figures **do not show**.
+5. **two groups of cases** — `cases_with`, `compare_cohorts` within each
+   value of an attribute;
+6. **before and after a date** — `compare_periods`, with the cases still
+   open;
+7. **work over time** — `analyse_workload` by role, `busiest_periods`;
+8. **automation** — `screen_automation`, traits and never a score;
+9. **a changed model** — `RouteRule`, `check_redesign`, `find_route`;
+10. **the picture of a change** — `draw_change_picture`;
+11. what these figures **do not show**.
 
 It writes no file.
 

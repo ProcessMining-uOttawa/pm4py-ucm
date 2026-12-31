@@ -1,6 +1,6 @@
 """One case that a change helps and one that it does not, before and after.
 
-:func:`change_picture` draws both on a time scale, for people who will not
+:func:`draw_change_picture` draws both on a time scale, for people who will not
 read a table: each step of the case, where it was and where it would be, and
 what holds the end where it is. The times are those of two real cases, counted
 from their start; no case id and no date is written.
@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, List, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape
 
+from ..util.frames import CalendarLike, LogLike
 from . import estimate as E
 from .scenario_coverage import COLOR_A
 from .scenario_picture import (
@@ -25,7 +26,7 @@ _ROW, _NAME, _WIDTH = 34.0, 250.0, 1080.0
 
 
 @dataclass(frozen=True)
-class Shown:
+class ChangePictureCase:
     """What was drawn of one case."""
 
     before_s: float
@@ -41,8 +42,8 @@ class Shown:
 @dataclass(frozen=True)
 class ChangePicture:
     svg: str
-    gains: Optional[Shown]
-    unchanged: Optional[Shown]
+    gains: Optional[ChangePictureCase]
+    unchanged: Optional[ChangePictureCase]
     texts: List[str] = field(default_factory=list)
 
 
@@ -61,18 +62,26 @@ def _one(ready: Any, table: Any) -> Optional[str]:
     return order[0]
 
 
-def change_picture(log_df: Any, changes: Sequence[E.Change], *,
+def draw_change_picture(log_df: LogLike, changes: Sequence[E.Change], *,
                    says: Sequence[str],
                    dependencies: Optional[E.Dependencies] = None,
                    target_s: Optional[float] = None,
                    final_activities: Sequence[str] = (),
                    starts_when_recorded: bool = False,
-                   calendar: Any = None,
+                   calendar: CalendarLike = None,
                    case_id_col: str = "case:concept:name") -> ChangePicture:
     """Draw them as SVG. ``says`` is the change in words; the rest is as in
     :func:`~pm4py_ucm.algo.estimate.estimate_change`. Only cases whose
     estimate is exact, and whose start is known, are drawn: ``ValueError``
-    when there is none."""
+    when there is none.
+
+    ``svg`` is the picture, as text. ``gains`` and ``unchanged`` say what was
+    drawn of each case, in seconds, and are ``None`` when no such case can be
+    drawn. No case id and no date is written.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
+    """
     ready = E._ready(log_df, None, calendar, case_id_col)
     needs = dict(dependencies.needs) if dependencies \
         and dependencies.confirmed_by else {}
@@ -106,7 +115,7 @@ def change_picture(log_df: Any, changes: Sequence[E.Change], *,
            if needs and dependencies else "."), 14, SOFT)
     page.y += 12
     _legend(page, target_s is not None)
-    drawn: List[Optional[Shown]] = []
+    drawn: List[Optional[ChangePictureCase]] = []
     for table, heading in (
             (gains, "A case that finishes earlier"),
             (same, "A case that saves time at a step and does not finish "
@@ -159,7 +168,7 @@ def _legend(page: _Page, deadline: bool) -> None:
 
 def _case(page: _Page, heading: str, c: Any, out: Any,
           target_s: Optional[float], of: int, interval: bool,
-          working: bool) -> Shown:
+          working: bool) -> ChangePictureCase:
     zero = min(c.start)
     before = max(c.end) - zero
     after = before - out.least
@@ -226,7 +235,8 @@ def _case(page: _Page, heading: str, c: Any, out: Any,
     left_out = len(order) - len(rows)
     if left_out:
         page.paragraph(f"{left_out} later steps are not drawn.", 14, FAINT)
-    return Shown(before, after, out.saved, (step, by), of, left_out)
+    return ChangePictureCase(before, after, out.saved, (step, by), of,
+                             left_out)
 
 
 def _said(when: str, start: float, end: float, interval: bool) -> str:

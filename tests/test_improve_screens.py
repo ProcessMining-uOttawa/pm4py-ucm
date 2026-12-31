@@ -82,7 +82,7 @@ def test_work_is_counted_at_the_end_of_each_day():
     assert [s.waiting for s in y.slices] == [3, 2, 0]
     assert [s.work_s for s in y.slices] == [0, 7200, 14400]
     assert y.peak.waiting == 3 and got.loads[0].name == "y"
-    assert W.busiest(y, 2) == y.slices[:2]
+    assert W.busiest_periods(y, 2) == y.slices[:2]
 
 
 def test_a_day_is_that_of_the_time_zone():

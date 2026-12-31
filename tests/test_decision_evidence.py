@@ -73,10 +73,10 @@ class DecisionEvidence(unittest.TestCase):
         self.assertEqual(reason(why, "performer").verdict, waiting.UNKNOWN)
 
     def test_coverage_boundary(self):
-        full = cohorts.Side(20, 10, 60.0)
-        sparse = cohorts.Side(21, 10, 120.0)
-        self.assertTrue(cohorts.Gap("", full, full).comparable)
-        self.assertFalse(cohorts.Gap("", full, sparse).comparable)
+        full = cohorts.CohortSide(20, 10, 60.0)
+        sparse = cohorts.CohortSide(21, 10, 120.0)
+        self.assertTrue(cohorts.CohortGap("", full, full).comparable)
+        self.assertFalse(cohorts.CohortGap("", full, sparse).comparable)
 
     def test_price_coverage_reaches_the_answer(self):
         pytest.importorskip("mcp")

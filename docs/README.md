@@ -74,7 +74,7 @@ Notebook: [`dashboards_tutorial.ipynb`](../demo/dashboards_tutorial.ipynb).
 
 | Document | Kind | What it covers | Held to by |
 |---|---|---|---|
-| [`improvement.md`](improvement.md) | Guide (experimental, #383) | The improvement analyses as functions of `pm4py_ucm`: hot spots and where late cases pass a deadline, which usual reasons for a wait the log supports, what a stated change would do to the cases observed given what each step waits for, and several changes side by side; units, what each share is of, what is unknown, and what the figures do not show. | [`test_improvement_api.py`](../tests/test_improvement_api.py), with answers worked out by hand |
+| [`improvement.md`](improvement.md) | Guide (experimental, #383) | The improvement analyses as functions of `pm4py_ucm`: hot spots and where late cases pass a deadline, which usual reasons for a wait the log supports, what a stated change would do to the cases observed given what each step waits for, several changes side by side, two groups of cases, two periods, work over time, the traits for automation, the routes of a changed model, and the picture of a change; units, what each share is of, what is unknown, and what the figures do not show. | [`test_improvement_api.py`](../tests/test_improvement_api.py) and [`test_improvement_api_more.py`](../tests/test_improvement_api_more.py), with answers worked out by hand |
 
 Notebook: [`improvement_tutorial.ipynb`](../demo/improvement_tutorial.ipynb).
 

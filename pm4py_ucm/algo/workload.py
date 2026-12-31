@@ -7,14 +7,16 @@ in progress. :func:`analyse_workload` counts these by day, week or month.
 
 A log only has the work that was done. What was still waiting when it stops is
 not in it, so the last periods show less waiting than there was; they are
-marked (:attr:`Load.unsure_from`). The work of a role is what its members did,
-which is not all that they are employed for: this says when work piles up, not
-how busy people are.
+marked (:attr:`WorkloadSeries.unsure_from`). The work of a role is what its
+members did, which is not all that they are employed for: this says when work
+piles up, not how busy people are.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any, List, Optional, Sequence, Tuple
+
+from ..util.frames import CalendarLike, LogLike
 
 GROWS, FALLS, STEADY, UNKNOWN = ("grows", "falls", "steady",
                                  "cannot_be_judged")
@@ -29,7 +31,7 @@ LEAST_GROWTH = 1.5
 
 
 @dataclass(frozen=True)
-class Slice:
+class WorkloadPeriod:
     """One period. ``waiting`` and ``in_progress`` are at its end."""
 
     begins: Any
@@ -45,20 +47,20 @@ class Slice:
 
 
 @dataclass(frozen=True)
-class Load:
+class WorkloadSeries:
     name: str
     events: int
     trend: str
     #: Median and 90th percentile wait of its work, in seconds.
     median_wait_s: Optional[float]
     p90_wait_s: Optional[float]
-    slices: List[Slice] = field(default_factory=list)
+    slices: List[WorkloadPeriod] = field(default_factory=list)
     #: The first period in which work still waiting may be missing, from the
     #: 90th percentile of the waits; ``None`` if none is.
     unsure_from: Any = None
 
     @property
-    def peak(self) -> Optional[Slice]:
+    def peak(self) -> Optional[WorkloadPeriod]:
         return max(self.slices, key=lambda s: s.waiting, default=None)
 
 
@@ -68,7 +70,7 @@ class Workload:
     #: The column of the groups; empty for activities.
     attribute: str
     #: The most work waiting at its peak first.
-    loads: List[Load]
+    loads: List[WorkloadSeries]
     #: Events with a readable end and no value of the attribute.
     without_value: int
     #: Without start times, waiting includes the work, and nothing is in
@@ -98,8 +100,9 @@ def _trend(waiting: Sequence[int]) -> str:
     return GROWS if tau > 0 else FALLS
 
 
-def analyse_workload(log_df: Any, *, by: Optional[str] = "org:role",
-                     every: Optional[str] = None, calendar: Any = None,
+def analyse_workload(log_df: LogLike, *, by: Optional[str] = "org:role",
+                     every: Optional[str] = None,
+                     calendar: CalendarLike = None,
                      timezone: str = "UTC",
                      performer: str = "org:resource",
                      case_id_col: str = "case:concept:name") -> Workload:
@@ -107,9 +110,21 @@ def analyse_workload(log_df: Any, *, by: Optional[str] = "org:role",
     time. ``every`` is one of :data:`PERIODS`, chosen from the length of the
     log by default. ``calendar`` counts waits and work in its working time;
     the periods stay those of the wall clock, in ``timezone``.
+
+    Counts are of events, each a piece of work. ``waiting`` and
+    ``in_progress`` are at the end of a period; ``work_s`` and the waits are
+    in seconds, and ``None`` where the log has no start times. From
+    ``unsure_from`` on, work that was still waiting when the log stops may be
+    missing. ``ValueError`` when ``by`` has no values.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
     """
     import numpy as np
     import pandas as pd
+
+    from ..util.frames import as_dataframe
+    log_df = as_dataframe(log_df)
 
     from ..util.timing import calendar_from, event_seconds, seconds_between
     if every is not None and every not in PERIODS:
@@ -167,7 +182,7 @@ def analyse_workload(log_df: Any, *, by: Optional[str] = "org:role",
         work = np.bincount(at, weights=g["work"].fillna(0).to_numpy(),
                            minlength=n)
         people = g["who"].groupby(at).nunique()
-        slices = [Slice(
+        slices = [WorkloadPeriod(
             edges[i], int(a[i]), int(s[i]), int(e[i]), int(waiting[i]),
             int(doing[i]), float(work[i]) if interval else None,
             int(people.get(i, 0)) if g["who"].notna().any() else None)
@@ -179,7 +194,7 @@ def analyse_workload(log_df: Any, *, by: Optional[str] = "org:role",
                                 "ns"), side="right")) - 1
         # Whole periods, and complete ones, for the trend.
         inside = [x.waiting for x in slices[1:max(1, min(k, n - 1))]]
-        loads.append(Load(
+        loads.append(WorkloadSeries(
             name=str(name), events=len(g), trend=_trend(inside),
             median_wait_s=float(g["wait"].median()),
             p90_wait_s=float(g["wait"].quantile(.9)), slices=slices,
@@ -188,8 +203,13 @@ def analyse_workload(log_df: Any, *, by: Optional[str] = "org:role",
     return Workload(every, by or "", loads, without, interval)
 
 
-def busiest(load: Load, top: int = 3) -> List[Slice]:
-    """The periods with the most work waiting, in time order."""
-    ranked: Sequence[Tuple[int, Slice]] = sorted(
+def busiest_periods(load: WorkloadSeries, top: int = 3,
+                    ) -> List[WorkloadPeriod]:
+    """The ``top`` periods with the most work waiting, in time order.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
+    """
+    ranked: Sequence[Tuple[int, WorkloadPeriod]] = sorted(
         enumerate(load.slices), key=lambda x: (-x[1].waiting, x[0]))[:top]
     return [s for _i, s in sorted(ranked, key=lambda x: x[0])]

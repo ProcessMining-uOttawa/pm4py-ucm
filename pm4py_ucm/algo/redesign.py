@@ -88,7 +88,7 @@ class RouteRule:
 
 
 @dataclass(frozen=True)
-class Found:
+class RouteFound:
     """What one model says of a route."""
 
     answer: str
@@ -101,17 +101,17 @@ class Found:
 
 
 @dataclass(frozen=True)
-class RuleResult:
+class RouteRuleResult:
     rule: RouteRule
     verdict: str
     #: ``None`` when no present model was given.
-    present: Optional[Found]
-    changed: Found
+    present: Optional[RouteFound]
+    changed: RouteFound
 
 
 @dataclass(frozen=True)
 class RedesignCheck:
-    results: List[RuleResult]
+    results: List[RouteRuleResult]
     #: Activities of one model only.
     removed: List[str]
     added: List[str]
@@ -285,12 +285,21 @@ def _step(rule: RouteRule, at: int, label: str) -> Optional[int]:
 
 def find_route(ucm: UCM, rule: RouteRule, *, max_states: int = MAX_STATES,
                stop: Optional[Callable[[], None]] = None,
-               _net: Optional[_Net] = None) -> Found:
+               _net: Optional[_Net] = None) -> RouteFound:
     """Look for a run of ``ucm`` that takes the route of ``rule``, from start
-    to end; for a forbidden part of a route, up to that part. ``stop`` is called now and then, and may raise to give up."""
+    to end; for a forbidden part of a route, up to that part. ``stop`` is
+    called now and then, and may raise to give up.
+
+    The answer is ``possible``, with a shortest run that shows it and the
+    conditions of the choices it takes (which are not evaluated);
+    ``impossible``; or ``unknown``, with why.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
+    """
     net = _net or _Net(ucm)
     if not net.starts:
-        return Found(UNKNOWN, why="the model has no start point")
+        return RouteFound(UNKNOWN, why="the model has no start point")
     starts = tuple(sorted(_Net.key(s) for s in net.starts))
     waiting = frozenset(starts) if len(starts) > 1 else frozenset()
     first = (starts, 0)
@@ -327,10 +336,10 @@ def find_route(ucm: UCM, rule: RouteRule, *, max_states: int = MAX_STATES,
             break
     if goal is None:
         if todo:
-            return Found(UNKNOWN, why=f"the search stopped after "
+            return RouteFound(UNKNOWN, why=f"the search stopped after "
                                       f"{max_states:,} situations")
         doubts = "; ".join(net.doubts)
-        return Found(UNKNOWN if doubts else IMPOSSIBLE, why=doubts)
+        return RouteFound(UNKNOWN if doubts else IMPOSSIBLE, why=doubts)
     run: List[str] = []
     conditions: List[str] = []
     here: Any = goal
@@ -340,7 +349,8 @@ def find_route(ucm: UCM, rule: RouteRule, *, max_states: int = MAX_STATES,
             run.append(by.label)
         if by is not None and by.condition:
             conditions.append(by.condition)
-    return Found(POSSIBLE, run[::-1], list(dict.fromkeys(conditions[::-1])))
+    return RouteFound(POSSIBLE, run[::-1],
+                      list(dict.fromkeys(conditions[::-1])))
 
 
 def _enabled(net: _Net, marking: Tuple[Any, ...]) -> List[_Move]:
@@ -353,7 +363,7 @@ def _enabled(net: _Net, marking: Tuple[Any, ...]) -> List[_Move]:
     return list(out.values())
 
 
-def _verdict(rule: RouteRule, found: Found) -> str:
+def _verdict(rule: RouteRule, found: RouteFound) -> str:
     if rule.status == PERMITTED:
         return NOT_JUDGED
     if found.answer == UNKNOWN:
@@ -376,6 +386,14 @@ def check_redesign(changed: UCM, rules: Sequence[RouteRule], *,
     the changed model does not have is *inconclusive*, since a new name and a
     step removed look the same, except where it is one of
     ``without_before``: a removed control is what such a rule is for.
+
+    A required route that is possible *passes*, a forbidden one that is
+    possible *fails*, and conversely; *inconclusive* when the search could
+    not tell; a permitted route is *not judged*. ``broken_scenarios`` are the
+    scenarios stored in ``changed`` that no longer run to their end.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
     """
     from . import scenario_traversal as _runs
     renamed = dict(renamed or {})
@@ -386,17 +404,17 @@ def check_redesign(changed: UCM, rules: Sequence[RouteRule], *,
     if missing:
         raise ValueError(f"The changed model has no activity {missing[0]!r}.")
 
-    def look(model: UCM, rule: RouteRule) -> Found:
+    def look(model: UCM, rule: RouteRule) -> RouteFound:
         lacks = [a for a in dict.fromkeys(rule.activities)
                  if a not in have[id(model)]]
         if lacks:
-            return Found(UNKNOWN, why="not in this model, by that name: "
+            return RouteFound(UNKNOWN, why="not in this model, by that name: "
                                       + ", ".join(lacks))
         found = find_route(model, rule, max_states=max_states, stop=stop,
                            _net=nets[id(model)])
         gone = [a for a in rule.without_before if a not in have[id(model)]]
         if gone and found.answer == POSSIBLE:
-            return Found(found.answer, found.run, found.conditions,
+            return RouteFound(found.answer, found.run, found.conditions,
                          "this model does not have " + ", ".join(gone))
         return found
     results = []
@@ -407,7 +425,7 @@ def check_redesign(changed: UCM, rules: Sequence[RouteRule], *,
                           rule.others, new(rule.without_before), rule.reason,
                           rule.decided_by, rule.date)
         found = look(changed, there)
-        results.append(RuleResult(
+        results.append(RouteRuleResult(
             rule, _verdict(rule, found),
             look(present, rule) if present is not None else None, found))
     broken, ran = [], 0

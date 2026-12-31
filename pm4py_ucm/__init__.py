@@ -129,7 +129,44 @@ from .algo.proposals import (  # noqa: E402
     ChangeComparison, Proposal, ProposalChoice, ProposalOutcome,
     compare_changes,
 )
+from .algo.cohorts import (  # noqa: E402
+    CohortComparison, CohortGap, CohortSide, case_values, cases_by_value,
+    cases_with, cases_without_value, compare_cohorts,
+)
+from .algo.periods import (  # noqa: E402
+    PeriodComparison, PeriodMixChange, PeriodStepChange, PeriodSummary,
+    compare_periods,
+)
+from .algo.workload import (  # noqa: E402
+    Workload, WorkloadPeriod, WorkloadSeries, analyse_workload,
+    busiest_periods,
+)
+from .algo.automation import (  # noqa: E402
+    AutomationCandidate, AutomationScreening, AutomationTrait,
+    screen_automation,
+)
+from .algo.redesign import (  # noqa: E402
+    RedesignCheck, RouteFound, RouteRule, RouteRuleResult, check_redesign,
+    find_route,
+)
+from .algo.change_picture import (  # noqa: E402
+    ChangePicture, ChangePictureCase, draw_change_picture,
+)
 from .objects.ucm.obj import UCM
+
+_IMPROVEMENT_2 = (
+    "compare_cohorts", "cases_with", "case_values", "cases_by_value",
+    "cases_without_value", "CohortComparison", "CohortGap", "CohortSide",
+    "compare_periods", "PeriodComparison", "PeriodSummary",
+    "PeriodStepChange", "PeriodMixChange",
+    "analyse_workload", "busiest_periods", "Workload", "WorkloadSeries",
+    "WorkloadPeriod",
+    "screen_automation", "AutomationScreening", "AutomationCandidate",
+    "AutomationTrait",
+    "check_redesign", "find_route", "RouteRule", "RedesignCheck",
+    "RouteRuleResult", "RouteFound",
+    "draw_change_picture", "ChangePicture", "ChangePictureCase",
+)
 
 #: Public names that may still change, in name, arguments or answer, without
 #: the notice that the others get. ``docs/improvement.md`` describes them.
@@ -141,6 +178,7 @@ EXPERIMENTAL = frozenset({
     "CapWait", "Faster", "AtMostTimes", "Needs", "Dependencies",
     "compare_changes", "Proposal", "ChangeComparison", "ProposalChoice",
     "ProposalOutcome",
+    *_IMPROVEMENT_2,
 })
 
 __all__ = [
@@ -248,6 +286,37 @@ __all__ = [
     "WaitingReason",
     "ProposalChoice",
     "ProposalOutcome",
+    "compare_cohorts",
+    "cases_with",
+    "case_values",
+    "cases_by_value",
+    "cases_without_value",
+    "CohortComparison",
+    "CohortGap",
+    "CohortSide",
+    "compare_periods",
+    "PeriodComparison",
+    "PeriodSummary",
+    "PeriodStepChange",
+    "PeriodMixChange",
+    "analyse_workload",
+    "busiest_periods",
+    "Workload",
+    "WorkloadSeries",
+    "WorkloadPeriod",
+    "screen_automation",
+    "AutomationScreening",
+    "AutomationCandidate",
+    "AutomationTrait",
+    "check_redesign",
+    "find_route",
+    "RouteRule",
+    "RedesignCheck",
+    "RouteRuleResult",
+    "RouteFound",
+    "draw_change_picture",
+    "ChangePicture",
+    "ChangePictureCase",
 ]
 
 __version__ = "0.10.3"

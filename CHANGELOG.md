@@ -26,6 +26,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Ranking`, `Reason`, `Outcome`, `Choice` and `Comparison` are now
   `HotspotPlace`, `HotspotRanking`, `WaitingReason`, `ProposalOutcome`,
   `ProposalChoice` and `ChangeComparison`.
+- **The other improvement analyses are public too, experimental** (#383):
+  `compare_cohorts` (with `cases_with`, `case_values`, `cases_by_value` and
+  `cases_without_value` to choose the cases), `compare_periods`,
+  `analyse_workload` and `busiest_periods`, `screen_automation`,
+  `check_redesign` and `find_route` with `RouteRule`, and
+  `draw_change_picture`, with their results. As the first ones, they take a
+  table or a PM4Py `EventLog`, give full precision and need neither the MCP
+  SDK nor Streamlit. In `pm4py_ucm.algo`, where they were not public,
+  `change_picture` is now `draw_change_picture`, `busiest` is
+  `busiest_periods`, and the result types have the names exported: `Side`,
+  `Gap`, `Period`, `StepChange`, `MixChange`, `Slice`, `Load`, `Screening`,
+  `Candidate`, `Trait`, `Found`, `RuleResult` and `Shown` are `CohortSide`,
+  `CohortGap`, `PeriodSummary`, `PeriodStepChange`, `PeriodMixChange`,
+  `WorkloadPeriod`, `WorkloadSeries`, `AutomationScreening`,
+  `AutomationCandidate`, `AutomationTrait`, `RouteFound`, `RouteRuleResult`
+  and `ChangePictureCase`. `compare_periods` refuses a target that is not a
+  number.
 - **What a review of these functions found** (#383), which the MCP server's
   answers had too. `find_late_places` puts a late case in the step under way
   when the deadline passes (the one begun first, of several), where it could

@@ -536,7 +536,8 @@ FIELDS = {
 
 
 def test_the_names_and_their_arguments_are_those_accepted():
-    assert pm4py_ucm.EXPERIMENTAL == set(SIGNATURES) | set(FIELDS)
+    # With those of test_improvement_api_more.py, they are all of them.
+    assert set(SIGNATURES) | set(FIELDS) <= pm4py_ucm.EXPERIMENTAL
     assert pm4py_ucm.EXPERIMENTAL <= set(pm4py_ucm.__all__)
     for name, wanted in SIGNATURES.items():
         got = inspect.signature(getattr(pm4py_ucm, name))

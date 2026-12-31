@@ -476,6 +476,6 @@ doc = "docs/mcp_server.md"
 
 [[capability]]
 id = "improvement-analyses"
-title = "Find hot spots, look for the reasons of a wait, and estimate a stated change"
+title = "Find hot spots, look for the reasons of a wait, estimate a stated change, and compare groups, periods and workloads"
 disposition = "notebook"
 topics = ["improvement"]
