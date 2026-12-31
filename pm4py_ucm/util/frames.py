@@ -37,11 +37,18 @@ else:
     pd = _Later("pandas")
     _pm4py_log = _Later("pm4py.objects.log.obj")
     _timing = _Later(__name__.rpartition(".")[0] + ".timing")
-    LogLike = Union[ForwardRef("pd.DataFrame", module=__name__),
-                    ForwardRef("_pm4py_log.EventLog", module=__name__)]
-    CalendarLike = Union[
-        ForwardRef("_timing.BusinessCalendar", module=__name__),
-        Mapping[str, Any], str, None]
+
+    def _here(name: str) -> ForwardRef:
+        """A reference to ``name`` of this module that can be read from
+        any other: Python 3.14 reads a reference inside a type in the
+        module of the function that uses the type, not in the one that
+        declares it."""
+        return ForwardRef(
+            f"__import__('importlib').import_module({__name__!r}).{name}")
+
+    LogLike = Union[_here("pd.DataFrame"), _here("_pm4py_log.EventLog")]
+    CalendarLike = Union[_here("_timing.BusinessCalendar"),
+                         Mapping[str, Any], str, None]
 
 
 def as_dataframe(log: LogLike) -> "pd.DataFrame":

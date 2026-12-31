@@ -75,8 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ids that are the same once written as text. `find_late_places` orders
   steps begun outside working hours by their recorded times. The picture of
   a change says "hours", not "working hours", with an empty calendar.
-  `typing.get_type_hints` works on every public function, and the package
-  has a `py.typed` marker.
+  `typing.get_type_hints` works on every public function, on Python 3.14
+  too, and the package has a `py.typed` marker.
 - **A step can be said to wait for its own previous execution** (#383), in
   `estimate_change` and in the MCP server's dependencies: an activity among
   its own needs. The first execution then waits for the others only. Before,

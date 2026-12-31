@@ -557,6 +557,19 @@ def test_the_types_of_every_public_name_can_be_read():
             typing.get_type_hints(f)
 
 
+def test_the_types_can_be_read_from_any_module():
+    """Python 3.14 reads the references of ``LogLike`` in the module of the
+    function that uses it, where pandas has no name: each one is read here
+    with no names at all."""
+    from pm4py_ucm.util import frames
+    refs = [a for alias in (frames.LogLike, frames.CalendarLike)
+            for a in typing.get_args(alias)
+            if isinstance(a, typing.ForwardRef)]
+    assert [eval(r.__forward_arg__, {}) for r in refs] == [
+        pd.DataFrame, pm4py.objects.log.obj.EventLog,
+        pm4py_ucm.BusinessCalendar]
+
+
 def test_the_package_says_that_it_is_typed():
     assert (ROOT / "pm4py_ucm" / "py.typed").is_file()
     assert "py.typed" in (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
