@@ -54,15 +54,20 @@ class AutomationCandidate:
     activity: str
     executions: int
     cases: int
-    #: ``None`` without start times.
+    #: The recorded work of the executions with a readable start
+    #: (``timed`` of them), in seconds; ``None`` when none has one.
     total_s: Optional[float]
+    #: ``None`` with fewer than :data:`MIN_EXECUTIONS` timed executions.
     median_s: Optional[float]
+    #: ``total_s`` over the recorded work of all the activities.
     share_of_work: Optional[float]
     performers: Optional[int]
     cost: Optional[float]
     #: Work so short that it may be automatic already.
     instant: bool
     traits: List[AutomationTrait] = field(default_factory=list)
+    #: Executions with a readable start: what ``total_s`` is the sum of.
+    timed: int = 0
 
     def count(self, verdict: str) -> int:
         return sum(t.verdict == verdict for t in self.traits)
@@ -88,6 +93,13 @@ def _judge(value: Optional[float], limits: Any) -> str:
     return FOR if value <= good else AGAINST if value >= bad else NEITHER
 
 
+def _effort(share: Optional[float], partly: bool) -> str:
+    """With executions that are not timed, the share is the least that the
+    activity takes: enough to say *for*, not to say less."""
+    verdict = _judge(share, EFFORT)
+    return UNKNOWN if partly and verdict != FOR else verdict
+
+
 def screen_automation(log_df: LogLike, *, cost_columns: Any = None,
                       performer_attributes: Sequence[str] = (
                           "org:resource",),
@@ -95,7 +107,10 @@ def screen_automation(log_df: LogLike, *, cost_columns: Any = None,
                       case_id_col: str = "case:concept:name",
                       ) -> AutomationScreening:
     """The traits of each activity performed :data:`MIN_EXECUTIONS` times or
-    more. The work of an activity counts the events with a readable start.
+    more. The work of an activity counts the events with a readable start:
+    ``total_s`` and ``share_of_work`` are of these (``timed`` of them), so
+    the least that the activity takes when some have none. The median and
+    the regularity need :data:`MIN_EXECUTIONS` timed executions.
 
     Each trait says ``for``, ``against``, ``neither`` or ``cannot_be_judged``;
     the limits are the constants of :mod:`pm4py_ucm.algo.automation`. There is
@@ -103,13 +118,15 @@ def screen_automation(log_df: LogLike, *, cost_columns: Any = None,
     work of all the activities (``work_s``). What needs start times is
     ``None`` without them, and ``cost`` without a cost column.
     :data:`~pm4py_ucm.algo.automation.TO_ASK` is what the log cannot show.
+    ``ValueError`` when two different case ids are the same once written as
+    text.
 
     Experimental: the name, the arguments and the answer may still change
     (``pm4py_ucm.EXPERIMENTAL``).
     """
     import pandas as pd
 
-    from ..util.frames import as_dataframe
+    from ..util.frames import as_dataframe, case_ids_as_text
     log_df = as_dataframe(log_df)
 
     from ..util.timing import calendar_from, event_seconds
@@ -117,7 +134,7 @@ def screen_automation(log_df: LogLike, *, cost_columns: Any = None,
     calendar = calendar_from(calendar)
     log = log_df.reset_index(drop=True)
     end = pd.to_datetime(log["time:timestamp"], errors="coerce", utc=True)
-    d = pd.DataFrame({"case": log[case_id_col].astype(str),
+    d = pd.DataFrame({"case": case_ids_as_text(log[case_id_col]),
                       "act": log["concept:name"].astype(str), "t": end})
     d["work"] = float("nan")
     if "start_timestamp" in log.columns:
@@ -143,16 +160,18 @@ def screen_automation(log_df: LogLike, *, cost_columns: Any = None,
             rare.append(str(act))
             continue
         times = g["work"].dropna()
+        # The regularity needs a sample; what was measured is a fact
+        # whatever its size, and a missing start does not hide the rest.
         timed = len(times) >= MIN_EXECUTIONS
         median = float(times.median()) if timed else None
-        total = float(times.sum()) if timed else None
+        total = float(times.sum()) if len(times) else None
         spread = None
         if median:
             spread = float(times.quantile(.75) - times.quantile(.25)) / median
         elif timed:
             spread = 0.0 if times.quantile(.75) == 0 else None
         share = total / work if total is not None and work else (
-            None if work is None else 0.0 if timed else None)
+            None if work is None or total is None else 0.0)
         again = float((g.groupby("case").size() > 1).mean())
         follows = float(g["next"].value_counts(normalize=True).iloc[0])
         values = (("volume", n / n_cases, VOLUME), ("effort", share, EFFORT),
@@ -164,7 +183,9 @@ def screen_automation(log_df: LogLike, *, cost_columns: Any = None,
             performers=int(g["who"].nunique()) if who else None,
             cost=float(g["cost"].sum()) if g["cost"].notna().any() else None,
             instant=median is not None and median <= INSTANT_S,
-            traits=[AutomationTrait(name, _judge(v, limits), v)
-                    for name, v, limits in values]))
+            traits=[AutomationTrait(
+                name, _effort(v, len(times) < n) if name == "effort"
+                else _judge(v, limits), v) for name, v, limits in values],
+            timed=len(times)))
     out.sort(key=lambda c: (-(c.total_s or 0.0), -c.executions, c.activity))
     return AutomationScreening(n_cases, work, out, sorted(rare))

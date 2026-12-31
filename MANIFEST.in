@@ -4,6 +4,8 @@ include THIRD_PARTY_NOTICES.md
 recursive-include LICENSES *.txt
 include pyproject.toml
 recursive-include pm4py_ucm *.py
+# PEP 561: the package has types that a checker may read.
+include pm4py_ucm/py.typed
 # The dashboard engine/renderer ship with the package: the HTML export is
 # built by pm4py_ucm and must be self-contained wherever it is installed.
 recursive-include pm4py_ucm/algo/dashboards/assets *.js *.css

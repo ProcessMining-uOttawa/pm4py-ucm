@@ -55,7 +55,9 @@ class PeriodSummary:
     #: With a target: the share of cases that end within it. ``None`` when no
     #: case was followed that long.
     within_target: Optional[float]
-    #: Cases started per week.
+    #: Cases started per week of the period: from ``since``, or else the
+    #: first case started, to the change; and from the change to the last
+    #: event of the log.
     per_week: Optional[float]
 
 
@@ -327,7 +329,12 @@ def compare_periods(log_df: LogLike, change: Any, *, since: Any = None,
     without a time zone, UTC). Durations are in seconds. A median is ``None``
     when less than half of the cases are known to have ended, and
     ``within_target`` (a share of the period's cases, from 0 to 1) when no
-    case was followed as long as ``target_s``. A verdict is about a
+    case was followed as long as ``target_s``. ``per_week`` counts the
+    cases started over the weeks observed: from ``since`` (the first case
+    started, without it) to ``change``, and from ``change`` to the last
+    event of the log. The work of a step is on the calendar of who did it,
+    as in :func:`~pm4py_ucm.algo.hotspots.find_hotspots`; waits and case
+    durations on that of the process. A verdict is about a
     difference in time, not about what the date did.
 
     Experimental: the name, the arguments and the answer may still change
@@ -342,7 +349,8 @@ def compare_periods(log_df: LogLike, change: Any, *, since: Any = None,
         _number(target_s, "The target")
 
     from ..util.timing import (
-        _endpoint_mask, calendar_from, case_bounds, clock_seconds)
+        _endpoint_mask, calendar_from, case_bounds, clock_seconds,
+        event_seconds)
     calendar = calendar_from(calendar)
     at = pd.to_datetime(change, utc=True)
     log = log_df.reset_index(drop=True)
@@ -382,22 +390,26 @@ def compare_periods(log_df: LogLike, change: Any, *, since: Any = None,
     if interval:
         go = pd.to_datetime(log["start_timestamp"], errors="coerce", utc=True)
         go = go.where(go <= stop)
+    # The work of a step is counted on the calendar of who did it, as for
+    # the hot spots; waits and case durations on that of the process.
+    work = pd.Series(event_seconds(go, stop, calendar, frame=log),
+                     index=log.index).where(go.notna())
     events = pd.DataFrame({
         "case": ids, "act": log["concept:name"].astype(str), "t": stop,
+        "work": work,
         "go": clock_seconds(go, calendar), "stop": clock_seconds(
             stop, calendar)}).sort_values(["case", "t"], kind="stable")
     by = events.groupby("case", sort=False)
     events["before"] = by["act"].shift()
     events["wait"] = (events["go"] - by["stop"].shift()).clip(lower=0)
-    events["work"] = events["stop"] - events["go"]
     sides = [set(a.index), set(b.index)]
     mix, tried = _mix(log_df, sides, case_id_col)
     return PeriodComparison(
         change=at,
-        before=_period(a, target_s,
-                       (at - a["start"].min()).total_seconds() / week),
-        after=_period(b, target_s,
-                      (b["start"].max() - at).total_seconds() / week),
+        before=_period(a, target_s, (at - (
+            a["start"].min() if since is None else pd.to_datetime(
+                since, utc=True))).total_seconds() / week),
+        after=_period(b, target_s, (end.max() - at).total_seconds() / week),
         verdict=verdict, p=p, already=already, across=across,
         steps=_steps(events, sides, interval), mix=mix, attributes=tried,
         interval=interval)

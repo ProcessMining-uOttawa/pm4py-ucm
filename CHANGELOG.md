@@ -54,6 +54,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not a total of 0. `compare_changes` reports no tie when no case is
   evaluated in every proposal. Reading a PM4Py `EventLog` no longer writes
   the attributes of its traces into its events.
+- **What a second review found** (#383), in the analyses made public and in
+  the MCP server's answers. `check_redesign` and `find_route` no longer take
+  a case that stops in a plug-in map whose end leads nowhere as a complete
+  route: the answer is unknown. A `RouteRule` with an activity both in its
+  route, before the last, and in `without_before` is refused.
+  `compare_periods` counts the cases started per week over the time
+  observed (from `since`, or the first case, to the change; from the change
+  to the last event), and the work of a step on the calendar of who did it,
+  as the hot spots do. In a log with start times, an event without one no
+  longer counts as a wait of all the time before its end and as work of 0 s
+  in `analyse_workload`: it has neither, `untimed` counts such events, and
+  `work_s` is unknown for a period in which one ended. `screen_automation`
+  keeps the total and the share of the executions that are timed (`timed`
+  of them) when some are not, where it gave nothing and ranked the activity
+  last. `cases_with`, `case_values` and `screen_automation` refuse two case
+  ids that are the same once written as text. `find_late_places` orders
+  steps begun outside working hours by their recorded times. The picture of
+  a change says "hours", not "working hours", with an empty calendar.
+  `typing.get_type_hints` works on every public function, and the package
+  has a `py.typed` marker.
 - **A step can be said to wait for its own previous execution** (#383), in
   `estimate_change` and in the MCP server's dependencies: an activity among
   its own needs. The first execution then waits for the others only. Before,

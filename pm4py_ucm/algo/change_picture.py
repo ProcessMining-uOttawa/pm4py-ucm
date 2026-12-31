@@ -82,6 +82,7 @@ def draw_change_picture(log_df: LogLike, changes: Sequence[E.Change], *,
     Experimental: the name, the arguments and the answer may still change
     (``pm4py_ucm.EXPERIMENTAL``).
     """
+    from ..util.timing import calendar_from
     ready = E._ready(log_df, None, calendar, case_id_col)
     needs = dict(dependencies.needs) if dependencies \
         and dependencies.confirmed_by else {}
@@ -132,7 +133,8 @@ def draw_change_picture(log_df: LogLike, changes: Sequence[E.Change], *,
         out = E._reschedule(c, changes, needs, ready.interval,
                             set(map(str, final_activities)))
         drawn.append(_case(page, heading, c, out, target_s, len(table),
-                           ready.interval, calendar is not None))
+                           ready.interval,
+                           calendar_from(calendar) is not None))
     page.y += 24
     height = page.y + 8
     label = escape("Before and after the change: " + "; ".join(says),

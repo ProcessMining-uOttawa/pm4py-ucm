@@ -1,7 +1,7 @@
 """An event log as the table the analyses read."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Mapping, Union
+from typing import TYPE_CHECKING, Any, ForwardRef, Mapping, Union
 
 if TYPE_CHECKING:                                   # pragma: no cover
     import pandas as pd
@@ -9,10 +9,39 @@ if TYPE_CHECKING:                                   # pragma: no cover
 
     from .timing import BusinessCalendar
 
-#: A log: a pandas table with PM4Py's column names, or a PM4Py ``EventLog``.
-LogLike = Union["pd.DataFrame", "EventLog"]
-#: A business calendar, the dictionary a project stores for one, or its JSON.
-CalendarLike = Union["BusinessCalendar", Mapping[str, Any], str, None]
+    #: A log: a pandas table with PM4Py's column names, or a PM4Py
+    #: ``EventLog``.
+    LogLike = Union[pd.DataFrame, EventLog]
+    #: A business calendar, the dictionary a project stores for one, or its
+    #: JSON.
+    CalendarLike = Union[BusinessCalendar, Mapping[str, Any], str, None]
+else:
+    class _Later:
+        """A module that is imported when one of its names is asked for.
+
+        Importing this package loads neither pandas nor PM4Py. The types
+        below name them all the same, and ``typing.get_type_hints`` has to
+        find them: it reads the names here, which loads the module then. A
+        package that is not installed gives ``Any``."""
+
+        def __init__(self, module: str) -> None:
+            self._module = module
+
+        def __getattr__(self, name: str) -> Any:
+            import importlib
+            try:
+                return getattr(importlib.import_module(self._module), name)
+            except ImportError:
+                return Any
+
+    pd = _Later("pandas")
+    _pm4py_log = _Later("pm4py.objects.log.obj")
+    _timing = _Later(__name__.rpartition(".")[0] + ".timing")
+    LogLike = Union[ForwardRef("pd.DataFrame", module=__name__),
+                    ForwardRef("_pm4py_log.EventLog", module=__name__)]
+    CalendarLike = Union[
+        ForwardRef("_timing.BusinessCalendar", module=__name__),
+        Mapping[str, Any], str, None]
 
 
 def as_dataframe(log: LogLike) -> "pd.DataFrame":
@@ -36,3 +65,15 @@ def as_dataframe(log: LogLike) -> "pd.DataFrame":
             classifiers=dict(log.classifiers),
             properties=dict(log.properties))
     return pm4py.convert_to_dataframe(log)
+
+
+def case_ids_as_text(ids: Any) -> Any:
+    """The case ids of a column as texts, which is how they are returned and
+    compared. ``ValueError`` when two different ids are the same once written
+    as text, such as the number 1 and the text "1": they would count as one
+    case."""
+    text = ids.astype(str)
+    if ids.nunique() != text[ids.notna()].nunique():
+        raise ValueError("Two different case ids are the same once written "
+                         "as text.")
+    return text

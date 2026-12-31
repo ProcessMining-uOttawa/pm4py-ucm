@@ -129,7 +129,8 @@ late = pm4py_ucm.find_late_places(log, 20 * 86400,
 
 For each finished case that lasts longer than `target_s`, the place where it
 is at that moment: the activity under way, and the one begun first when
-several are; when none is, two activities, the last one ended and the next
+several are (by the recorded times: working time puts a weekend at one
+instant); when none is, two activities, the last one ended and the next
 to begin. A step without a start time is not known to be under way. **It is
 not where the time was lost**, which may be earlier. `LatePlaces.places` is a list of
 `(place, cases)`, the most cases first.
@@ -338,6 +339,12 @@ Each case is in the period in which it **started**: before `change` (from
   shares, on the first time in each case, and `n` the cases measured.
 - `mix` lists the attributes whose mix of cases changed (`PeriodMixChange`),
   of the `attributes` looked at: the cases themselves may be of other kinds.
+- `per_week` is the cases started per week observed: from `since` (without
+  it, from the first case started) to `change`, and from `change` to the
+  last event of the log, whether or not a case started near either end.
+- With `calendar`, the work of a step is counted on the calendar of who did
+  it (a shift of a role or a resource), as in `find_hotspots`; waits and
+  case durations on that of the process.
 - **A difference in time is not the effect of what happened on that date.**
 
 ## 9. `analyse_workload`
@@ -367,6 +374,11 @@ activity with `by=None`), the most work waiting at its peak first.
   waiting than there was.
 - Without start times, waiting includes the work, nothing is in progress,
   and `work_s` is `None` (`Workload.interval` is `False`).
+- In a log that has start times, an event without a readable one has no
+  measured wait and no measured work: it counts as waiting until its end,
+  `untimed` says how many there are (in a period, and in the series), the
+  waits are those of the other events, and `work_s` is `None` for a period
+  in which one ended. Unknown, not zero.
 - The work of a role is what its members did here, not all that they are
   employed for: this says when work piles up, not how busy people are.
 
@@ -392,8 +404,15 @@ that takes a second has nothing to give, and a sum would hide that.
 
 - A verdict is `for`, `against`, `neither` or `cannot_be_judged`; the limits
   are the constants of `pm4py_ucm/algo/automation.py`.
-- `total_s`, `median_s` and `share_of_work` (of `AutomationScreening.work_s`)
-  are `None` without start times, and `cost` without a cost column.
+- `total_s` and `share_of_work` (of `AutomationScreening.work_s`) are over
+  the executions with a readable start, `timed` of them: the least that the
+  activity takes when some have none, and the `effort` verdict is then
+  `for` or `cannot_be_judged`. `median_s` and the regularity need 30 timed
+  executions. All are `None` without start times, and `cost` without a cost
+  column.
+- Two different case ids that are the same once written as text, such as
+  the number 1 and the text "1", are refused here and by `cases_with` and
+  `case_values`, as by `compare_cohorts`.
   `instant` marks work so short that it may be automatic already.
 - `rare` lists the activities performed too few times to be judged.
 - What decides more often is not in a log: judgement, paper, exceptions
@@ -413,7 +432,8 @@ got = pm4py_ucm.check_redesign(changed, rules, present=present)
 A `RouteRule` is what the owner of a process decided about one route:
 `required`, `forbidden` or `permitted`, the `activities` in their order,
 whether `others` may come between them, and with `without_before` the
-activities that have not been performed when the last one is. `decided_by`
+activities that have not been performed when the last one is (an activity
+of the route before its last cannot be among them). `decided_by`
 is the role of who decided; `to_dict` and `from_dict` are what a project
 stores.
 
@@ -421,6 +441,8 @@ stores.
 choices, parallel branches, loops and stubs. The answer is a `RouteFound`:
 `possible`, with a shortest `run` that shows it; `impossible`; or `unknown`,
 with `why` (a limit reached, or an element that the search does not know).
+A run has to reach an end of the model: a case that stops in a plug-in map
+whose end leads nowhere shows no route, and the answer is then `unknown`.
 
 - **Conditions are not evaluated.** A route that is possible may still be
   closed by the conditions of the choices it takes; they are returned in

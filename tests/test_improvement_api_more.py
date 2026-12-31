@@ -14,11 +14,14 @@ import dataclasses
 import inspect
 import subprocess
 import sys
+import typing
 
 import pytest
 
 pytest.importorskip("pm4py")
 import pandas as pd  # noqa: E402
+import pm4py.objects.log.obj  # noqa: E402
+from pm4py.objects.process_tree.utils.generic import parse  # noqa: E402
 
 import pm4py_ucm  # noqa: E402
 from tests.test_improvement_api import (  # noqa: E402
@@ -397,13 +400,15 @@ FIELDS = {
     "PeriodMixChange": "attribute strength values",
     "Workload": "every attribute loads without_value interval",
     "WorkloadSeries":
-        "name events trend median_wait_s p90_wait_s slices unsure_from",
+        "name events trend median_wait_s p90_wait_s slices unsure_from "
+        "untimed",
     "WorkloadPeriod":
-        "begins arrived started ended waiting in_progress work_s performers",
+        "begins arrived started ended waiting in_progress work_s performers "
+        "untimed",
     "AutomationScreening": "cases work_s candidates rare",
     "AutomationCandidate":
         "activity executions cases total_s median_s share_of_work "
-        "performers cost instant traits",
+        "performers cost instant traits timed",
     "AutomationTrait": "name verdict value",
     "RouteRule":
         "name status activities others without_before reason decided_by "
@@ -415,6 +420,178 @@ FIELDS = {
     "ChangePictureCase":
         "before_s after_s saved_at_steps_s held of steps_not_drawn",
 }
+
+# -- the second review of #383 ------------------------------------------------
+# The cases of the review, as it gave them; each failed before its fix.
+
+REVIEW_MONDAY = pd.Timestamp("2026-01-05", tz="UTC")
+
+
+def log_of(rows):
+    """Each row has a case, activity, and two UTC instants or second offsets."""
+    def instant(x):
+        if x is None:
+            return pd.NaT
+        if isinstance(x, str):
+            return pd.Timestamp(x, tz="UTC")
+        return REVIEW_MONDAY + pd.Timedelta(seconds=x)
+
+    return pd.DataFrame([
+        {"case:concept:name": case, "concept:name": a,
+         "start_timestamp": instant(start), "time:timestamp": instant(end)}
+        for case, a, start, end in rows
+    ])
+
+
+def test_parallel_deadline_tie_uses_actual_start_order_on_a_working_clock():
+    log = log_of([
+        ("case", "Z", "2026-01-03 10:00", "2026-01-05 14:00"),
+        ("case", "A", "2026-01-04 10:00", "2026-01-05 13:00"),
+    ])
+    got = pm4py_ucm.find_late_places(log, 2 * 3600, calendar=pm4py_ucm.WorkingHours())
+    assert got.late == 1 and got.places == [(("Z",), 1)]
+
+
+def test_unbound_plugin_exit_cannot_complete_a_required_route():
+    model = pm4py_ucm.convert_to_ucm(
+        parse("->('File', +('Check','Assess'), 'Close')"),
+        decomposition={"max_leaves_per_map": 2, "min_leaves_to_decompose": 2})
+    stub, = [node for node in model.maps[0].nodes if isinstance(node, pm4py_ucm.UCM.Stub)]
+    rule = pm4py_ucm.RouteRule("whole route", "required", ("File", "Check", "Assess"))
+    assert pm4py_ucm.check_redesign(model, [rule]).results[0].verdict == "fails"
+    stub.bindings[0].out_bindings.clear()
+    result = pm4py_ucm.check_redesign(model, [rule]).results[0]
+    assert result.verdict != "passes", result.changed
+
+
+def test_route_witness_respects_without_before_on_matched_activities():
+    model = pm4py_ucm.convert_to_ucm(parse("->('Check','Pay')"))
+    # Such a rule cannot have a witness. Rejecting the contradictory rule
+    # when it is constructed is also an acceptable fix.
+    try:
+        rule = pm4py_ucm.RouteRule("r", "forbidden", ("Check", "Pay"), True, ("Check",))
+    except ValueError:
+        return
+    assert pm4py_ucm.find_route(model, rule).answer == "impossible"
+
+
+def test_period_arrival_rates_use_the_observation_window():
+    log = log_of([("one", "A", 7 * DAY, 8 * DAY),
+                  ("two", "A", 15 * DAY, 28 * DAY)])
+    got = pm4py_ucm.compare_periods(log, REVIEW_MONDAY + pd.Timedelta(days=14), since=REVIEW_MONDAY)
+    assert (got.before.per_week, got.after.per_week) == (0.5, 0.5)
+
+
+def test_period_service_time_uses_the_performers_shift():
+    log = log_of([("one", "Review", "2026-01-05 08:00", "2026-01-05 18:00"),
+                  ("two", "Review", "2026-01-12 08:00", "2026-01-12 18:00")])
+    log["org:role"] = "Clerk"
+    cal = pm4py_ucm.BusinessCalendar.preset(
+        "Every day 24 h",
+        shifts={"Day": {"week": "Mon–Fri 09:00-17:00", "holidays": False}},
+        assign=[("role", "Clerk", "Day")])
+    ranked = pm4py_ucm.find_hotspots(log, calendar=cal).rankings["service_time"]
+    assert ranked.total == 2 * 8 * 3600
+    got = pm4py_ucm.compare_periods(log, "2026-01-10", calendar=cal)
+    work, = [place for place in got.steps if place.kind == "work"]
+    assert (work.before, work.after) == (8 * 3600, 8 * 3600)
+
+
+def test_unmeasured_service_does_not_become_zero_in_an_interval_workload():
+    log = log_of([("one", "A", 0, 3600), ("one", "B", None, 49 * 3600)])
+    series = {s.name: s for s in pm4py_ucm.analyse_workload(log, by=None, every="day").loads}
+    last = series["B"].slices[-1]
+    assert last.ended == 1 and last.work_s is None
+
+
+def test_automation_orders_known_recorded_effort_even_with_a_missing_start():
+    rows = []
+    for i in range(30):
+        rows.extend([(str(i), "Review", 0 if i else None, 3600),
+                     (str(i), "Stamp", 3600, 3601)])
+    got = pm4py_ucm.screen_automation(log_of(rows))
+    assert got.work_s == 29 * 3600 + 30
+    first = got.candidates[0]
+    assert (first.activity, first.total_s) == ("Review", 29 * 3600)
+    assert first.share_of_work == pytest.approx(29 * 3600 / got.work_s)
+
+
+@pytest.mark.parametrize("operation", ["choose", "screen"])
+def test_textually_identical_ids_do_not_become_one_case(operation):
+    rows = [(case, "A", 0, 1) for case in (1, "1") for _ in range(15)]
+    log = log_of(rows)
+    # Text-returning selectors can reject an ambiguous ID. Analyses that
+    # preserve the two IDs internally can instead return the correct figures.
+    try:
+        if operation == "choose":
+            assert pm4py_ucm.cases_with(log, "A", times=20) == []
+        else:
+            got = pm4py_ucm.screen_automation(log)
+            assert got.cases == 2 and got.candidates[0].cases == 2
+    except ValueError:
+        pass
+
+
+def test_empty_project_calendar_does_not_relabel_wall_time():
+    log = log_of([("one", "A", 0, 3600), ("one", "B", 10800, 14400)])
+    kw = dict(changes=[pm4py_ucm.Faster("B", 1800)], says=["faster"],
+              dependencies=pm4py_ucm.Dependencies({"B": pm4py_ucm.Needs(("A",))}, "owner"))
+    wall = pm4py_ucm.draw_change_picture(log, **kw)
+    stored = pm4py_ucm.draw_change_picture(log, calendar={}, **kw)
+    assert stored.gains == wall.gains
+    assert stored.svg == wall.svg
+
+
+def test_the_types_of_every_public_name_can_be_read():
+    """``typing.get_type_hints`` finds pandas and PM4Py, which the package
+    does not import by itself."""
+    hints = typing.get_type_hints(pm4py_ucm.compare_cohorts)
+    assert hints["log_df"] == typing.Union[
+        pd.DataFrame, pm4py.objects.log.obj.EventLog]
+    assert pm4py_ucm.BusinessCalendar in typing.get_args(hints["calendar"])
+    for name in sorted(pm4py_ucm.__all__):
+        got = getattr(pm4py_ucm, name)
+        for f in [got] if inspect.isfunction(got) else [
+                m for _n, m in inspect.getmembers(got, inspect.isfunction)
+        ] if inspect.isclass(got) else []:
+            typing.get_type_hints(f)
+
+
+def test_the_package_says_that_it_is_typed():
+    assert (ROOT / "pm4py_ucm" / "py.typed").is_file()
+    assert "py.typed" in (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
+
+
+def test_what_is_not_timed_is_counted_and_what_is_keeps_its_figures():
+    """One piece of work without a start among those that have one."""
+    log = log_of([("one", "A", 0, 3600), ("one", "B", None, 49 * 3600),
+                  ("two", "B", 3600, 2 * 3600)])
+    b = {s.name: s for s in pm4py_ucm.analyse_workload(
+        log, by=None, every="day").loads}["B"]
+    # Of the two B, one is timed: it began when its case did, so it waited
+    # 0 s and took 3,600 s; the other has no wait and no work.
+    assert (b.events, b.untimed, b.median_wait_s) == (2, 1, 0.0)
+    assert [(s.ended, s.untimed, s.work_s) for s in b.slices] == [
+        (1, 0, 3600.0), (0, 0, 0.0), (1, 1, None)]
+    rows = []
+    for i in range(30):
+        rows.extend([(str(i), "Review", 0 if i else None, 3600),
+                     (str(i), "Stamp", 3600, 3601)])
+    review = pm4py_ucm.screen_automation(log_of(rows)).candidates[0]
+    # 29 timed executions: enough for the total, not for a median or a
+    # regularity, which need 30. Its share is the least that it takes.
+    assert (review.timed, review.median_s) == (29, None)
+    traits = {t.name: t.verdict for t in review.traits}
+    assert (traits["effort"], traits["regularity"]) == (
+        "for", "cannot_be_judged")
+
+
+def test_a_route_cannot_ask_for_a_step_and_exclude_it():
+    with pytest.raises(ValueError, match="no case can do both"):
+        pm4py_ucm.RouteRule("r", "forbidden", ("Check", "Pay"), True,
+                            ("Check",))
+    # The last one may be excluded before itself: the first time it is done.
+    pm4py_ucm.RouteRule("r", "forbidden", ("Check", "Pay"), True, ("Pay",))
 
 
 def shown(function):

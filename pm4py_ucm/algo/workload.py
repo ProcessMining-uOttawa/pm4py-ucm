@@ -40,10 +40,15 @@ class WorkloadPeriod:
     ended: int
     waiting: int
     in_progress: int
-    #: Recorded work that ended in the period, in seconds.
+    #: Recorded work that ended in the period, in seconds. ``None`` when the
+    #: log has no start times, or when one of these events has none
+    #: (``untimed``): its work is not known, which is not zero.
     work_s: Optional[float]
     #: Distinct performers with work that ended in it.
     performers: Optional[int]
+    #: Events that ended in the period without a readable start, in a log
+    #: that has start times. They count as waiting until their end.
+    untimed: int = 0
 
 
 @dataclass(frozen=True)
@@ -51,13 +56,17 @@ class WorkloadSeries:
     name: str
     events: int
     trend: str
-    #: Median and 90th percentile wait of its work, in seconds.
+    #: Median and 90th percentile wait of its work, in seconds. In a log
+    #: with start times, of the events that have one; ``None`` if none has.
     median_wait_s: Optional[float]
     p90_wait_s: Optional[float]
     slices: List[WorkloadPeriod] = field(default_factory=list)
     #: The first period in which work still waiting may be missing, from the
     #: 90th percentile of the waits; ``None`` if none is.
     unsure_from: Any = None
+    #: Events without a readable start, in a log that has start times: no
+    #: wait and no work is measured for them.
+    untimed: int = 0
 
     @property
     def peak(self) -> Optional[WorkloadPeriod]:
@@ -113,7 +122,10 @@ def analyse_workload(log_df: LogLike, *, by: Optional[str] = "org:role",
 
     Counts are of events, each a piece of work. ``waiting`` and
     ``in_progress`` are at the end of a period; ``work_s`` and the waits are
-    in seconds, and ``None`` where the log has no start times. From
+    in seconds, and ``None`` where the log has no start times. In a log that
+    has them, an event without a readable start has no measured wait or work:
+    it is counted as waiting until its end, ``untimed`` says how many there
+    are, and ``work_s`` is ``None`` for a period in which one ended. From
     ``unsure_from`` on, work that was still waiting when the log stops may be
     missing. ``ValueError`` when ``by`` has no values.
 
@@ -140,19 +152,26 @@ def analyse_workload(log_df: LogLike, *, by: Optional[str] = "org:role",
     if interval:
         given = pd.to_datetime(log["start_timestamp"], errors="coerce",
                                utc=True)
-        interval = bool((given <= end).any())
-        start = given.where(given <= end, end)
+        timed = given <= end
+        interval = bool(timed.any())
+        start = given.where(timed, end)
     d = pd.DataFrame({
         "case": log[case_id_col], "start": start, "end": end,
         "g": log[by] if by else log["concept:name"],
         "who": log[performer] if performer in log.columns else None,
         "work": event_seconds(start, end, calendar, frame=log)
-        if interval else np.nan}).dropna(subset=["end"])
+        if interval else np.nan})
+    # Where the start is not known, neither is how the time before the end
+    # divides into waiting and work.
+    d["timed"] = timed if interval else True
+    d.loc[~d["timed"], "work"] = np.nan
+    d = d.dropna(subset=["end"])
     d = d.sort_values(["case", "end"], kind="stable")
     before = d.groupby("case", sort=False)["end"].shift()
     # Begun before the step before it ended: it waited for nothing.
     d["arrived"] = before.where(before <= d["start"], d["start"])
     d["wait"] = seconds_between(d["arrived"], d["start"], calendar)
+    d.loc[~d["timed"], "wait"] = np.nan
     without = int(d["g"].isna().sum())
     d = d.dropna(subset=["g"])
     lo, hi = d["arrived"].min(), d["end"].max()
@@ -181,11 +200,15 @@ def analyse_workload(log_df: LogLike, *, by: Optional[str] = "org:role",
         at = bins(g["end"])
         work = np.bincount(at, weights=g["work"].fillna(0).to_numpy(),
                            minlength=n)
+        blind = np.bincount(at, weights=(~g["timed"]).to_numpy(dtype=float),
+                            minlength=n)
         people = g["who"].groupby(at).nunique()
         slices = [WorkloadPeriod(
             edges[i], int(a[i]), int(s[i]), int(e[i]), int(waiting[i]),
-            int(doing[i]), float(work[i]) if interval else None,
-            int(people.get(i, 0)) if g["who"].notna().any() else None)
+            int(doing[i]),
+            float(work[i]) if interval and not blind[i] else None,
+            int(people.get(i, 0)) if g["who"].notna().any() else None,
+            int(blind[i]))
             for i in range(n)]
         wall = (g["start"] - g["arrived"]).dt.total_seconds()
         unsure = hi - pd.Timedelta(seconds=float(wall.quantile(.9)))
@@ -194,11 +217,13 @@ def analyse_workload(log_df: LogLike, *, by: Optional[str] = "org:role",
                                 "ns"), side="right")) - 1
         # Whole periods, and complete ones, for the trend.
         inside = [x.waiting for x in slices[1:max(1, min(k, n - 1))]]
+        waits = g["wait"].dropna()
         loads.append(WorkloadSeries(
             name=str(name), events=len(g), trend=_trend(inside),
-            median_wait_s=float(g["wait"].median()),
-            p90_wait_s=float(g["wait"].quantile(.9)), slices=slices,
-            unsure_from=edges[k] if k < n else None))
+            median_wait_s=float(waits.median()) if len(waits) else None,
+            p90_wait_s=float(waits.quantile(.9)) if len(waits) else None,
+            slices=slices, unsure_from=edges[k] if k < n else None,
+            untimed=int((~g["timed"]).sum())))
     loads.sort(key=lambda x: (-(x.peak.waiting if x.peak else 0), x.name))
     return Workload(every, by or "", loads, without, interval)
 

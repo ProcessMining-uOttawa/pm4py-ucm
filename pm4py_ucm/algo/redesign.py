@@ -69,6 +69,11 @@ class RouteRule:
         if self.without_before and not self.others:
             raise ValueError("without_before needs others: a whole route "
                              "says already what is not in it.")
+        both = [a for a in self.activities[:-1] if a in self.without_before]
+        if both:
+            raise ValueError(
+                f"{both[0]!r} is in the route before its last activity and "
+                f"in without_before: no case can do both.")
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "RouteRule":
@@ -195,8 +200,11 @@ class _Net:
                     back += [(ctx[:-1], o.stub_exit) for o in b.out_bindings
                              if o.end_point is node and o.stub_exit is not None]
                 if not back:
+                    # The case stays there: it does not end, so no route
+                    # that has to run to its end is shown through here.
                     self.doubt(f"an end of the map in {_named(ctx[-1])} leads "
                                f"nowhere")
+                    return []
             return [_Move(here, (b,)) for b in dict.fromkeys(back)] or \
                 [_Move(here, ())]
         if isinstance(node, UCM.Stub):

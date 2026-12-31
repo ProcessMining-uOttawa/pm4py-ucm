@@ -19,7 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from ..util.frames import CalendarLike, LogLike, as_dataframe
+from ..util.frames import (
+    CalendarLike, LogLike, as_dataframe, case_ids_as_text)
 from .scenario_evidence import DurationSummary
 
 #: A gap smaller than this share of the smaller median is no gap.
@@ -124,7 +125,8 @@ def case_values(log_df: LogLike, attribute: str,
     values)* where the log has an "Other" of its own); or, with
     ``grouped=False``, each value apart. Spellings of one value are one value,
     called by the most frequent of them, as in a split. A case without a value
-    has none here either (:func:`cases_without_value`). A Series by case id.
+    has none here either (:func:`cases_without_value`). A Series by case id,
+    as text; two different ids that read the same are refused.
     ``ValueError`` names the attributes there are.
 
     Experimental: the name, the arguments and the answer may still change
@@ -147,6 +149,9 @@ def case_values(log_df: LogLike, attribute: str,
     values = _bucket(values, spec.type) if grouped else (
         one_spelling(values, spec.type).copy())
     values.index = values.index.astype(str)
+    if not values.index.is_unique:
+        raise ValueError("Two different case ids are the same once written "
+                         "as text.")
     return values
 
 
@@ -184,14 +189,17 @@ def cases_without_value(values: Any) -> List[str]:
 def cases_with(log_df: LogLike, activity: str, *, times: int = 1,
                case_id_col: str = "case:concept:name") -> List[str]:
     """The cases that perform ``activity`` at least ``times`` times: their
-    ids, as texts.
+    ids, as texts. ``ValueError`` when two different ids are the same once
+    written as text.
 
     Experimental: the name, the arguments and the answer may still change
     (``pm4py_ucm.EXPERIMENTAL``).
     """
     log_df = as_dataframe(log_df)
     here = log_df[log_df["concept:name"].astype(str) == activity]
-    n = here[case_id_col].astype(str).value_counts()
+    # Checked on the whole log: an id is ambiguous whatever it performs.
+    ids = case_ids_as_text(log_df[case_id_col])
+    n = ids[here.index].value_counts()
     return [str(c) for c in n[n >= times].index]
 
 
