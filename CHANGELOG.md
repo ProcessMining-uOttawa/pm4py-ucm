@@ -54,6 +54,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not a total of 0. `compare_changes` reports no tie when no case is
   evaluated in every proposal. Reading a PM4Py `EventLog` no longer writes
   the attributes of its traces into its events.
+- **One projection of case attributes** (#383, from #379):
+  `pm4py_ucm.algo.case_attributes.project_case_attribute` gives the value
+  of each case as written, with one spelling and in groups, and says
+  whether it is missing, set after the first event or one of several.
+  `case_values` and the MCP server's groups by value read it, and
+  `pm4py_ucm.project.compute.case_attribute` is the operation for a
+  project. Not exported from `pm4py_ucm` yet.
 - **What a second review found** (#383), in the analyses made public and in
   the MCP server's answers. `check_redesign` and `find_route` no longer take
   a case that stops in a plug-in map whose end leads nowhere as a complete

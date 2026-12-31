@@ -77,6 +77,16 @@ def analysed_log(raw: Any, config: Mapping[str, Any]) -> AnalysedLog:
                        calendar_from(on_clock))
 
 
+def case_attribute(ready: AnalysedLog, attribute: str) -> Any:
+    """Which value of ``attribute`` each case of the log has, as written, with
+    one spelling and in groups, and whether it is missing, set after the
+    first event or one of several
+    (:class:`~pm4py_ucm.algo.case_attributes.CaseAttribute`). Whatever groups
+    the cases of a project by an attribute reads this."""
+    from ..algo.case_attributes import project_case_attribute
+    return project_case_attribute(ready.log, attribute)
+
+
 def resource_parameters(config: Mapping[str, Any]) -> Dict[str, Any]:
     """The library's ``parameters`` for the performers of the model."""
     from ..util.names import attribute_names

@@ -488,9 +488,9 @@ def _of_group(group: Optional[Group], log: Any, model: Optional[ModelData]
 
 
 def _without_value(log: Any, attribute: str) -> Tuple[List[str], str]:
-    from pm4py_ucm.algo.cohorts import case_values, cases_without_value
+    from pm4py_ucm.algo.case_attributes import project_case_attribute
     try:
-        ids = cases_without_value(case_values(log, attribute, grouped=False))
+        ids = project_case_attribute(log, attribute).missing
     except (KeyError, ValueError):
         raise ToolError(_no_attribute(attribute)) from None
     if not ids:
@@ -504,12 +504,13 @@ def _with_value(log: Any, attribute: str, value: Optional[str],
     exact value, or a range or the rare values of compare_cohorts), or by its
     reference. A value that could be two is refused: a text shortened here can
     be another value of the log."""
-    from pm4py_ucm.algo.cohorts import case_values, cases_by_value, value_ref
+    from pm4py_ucm.algo.case_attributes import project_case_attribute
+    from pm4py_ucm.algo.cohorts import value_ref
 
     from .analysis import MIN_SHARED
     try:
-        groups = [cases_by_value(case_values(log, attribute, grouped=g))
-                  for g in (False, True)]
+        projected = project_case_attribute(log, attribute)
+        groups = [projected.by_value(grouped=g) for g in (False, True)]
     except (KeyError, ValueError):
         raise ToolError(_no_attribute(attribute)) from None
     found = {frozenset(ids): v for by_value in groups

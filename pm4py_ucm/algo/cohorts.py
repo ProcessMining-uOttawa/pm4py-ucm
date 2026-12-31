@@ -132,27 +132,9 @@ def case_values(log_df: LogLike, attribute: str,
     Experimental: the name, the arguments and the answer may still change
     (``pm4py_ucm.EXPERIMENTAL``).
     """
-    import warnings
-
-    log_df = as_dataframe(log_df)
-
-    from .discovery.families.advisor import _bucket
-    from .discovery.families.partition import (
-        _resolve_spec, detect_case_attributes, one_spelling)
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message=".*case-constant attr.*")
-        specs, raw = detect_case_attributes(
-            log_df, case_id_col=case_id_col, single_values=True)
-    spec = _resolve_spec(attribute, specs)
-    assert raw is not None
-    values = raw[spec.source_name]
-    values = _bucket(values, spec.type) if grouped else (
-        one_spelling(values, spec.type).copy())
-    values.index = values.index.astype(str)
-    if not values.index.is_unique:
-        raise ValueError("Two different case ids are the same once written "
-                         "as text.")
-    return values
+    from .case_attributes import project_case_attribute
+    got = project_case_attribute(log_df, attribute, case_id_col)
+    return got.group if grouped else got.value
 
 
 def value_ref(cases: Iterable[Any]) -> str:
