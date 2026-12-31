@@ -316,6 +316,148 @@ def test_candidates_from_a_tree_are_not_confirmed():
     assert got.gain_s == pytest.approx((3 * DAY, 3 * DAY))
 
 
+# -- what a review of e840549 found ------------------------------------------
+
+def timed(*intervals, case="1"):
+    """``intervals``: (activity, start, end), in seconds."""
+    return pd.DataFrame([
+        {"case:concept:name": case, "concept:name": activity,
+         "start_timestamp": T0 + pd.Timedelta(seconds=begin),
+         "time:timestamp": T0 + pd.Timedelta(seconds=end)}
+        for activity, begin, end in intervals])
+
+
+def test_an_event_log_is_read_and_left_as_it_was():
+    """PM4Py's own conversion writes the attributes of the trace into each
+    event, over an attribute of the event that has the same name."""
+    from pm4py.objects.log.obj import Event, EventLog, Trace
+    event = Event({"concept:name": "A", "time:timestamp": T0.to_pydatetime(),
+                   "case:district": "of the event"})
+    trace = Trace([event], attributes={"concept:name": "1",
+                                       "district": "of the trace"})
+    log = EventLog([trace])
+    before, attributes = dict(event), dict(trace.attributes)
+    assert pm4py_ucm.find_hotspots(log).events == 1
+    assert pm4py_ucm.find_late_places(log, 1).finished == 1
+    with pytest.raises(ValueError):
+        pm4py_ucm.explain_waiting(log, "A", "B")
+    assert pm4py_ucm.estimate_change(
+        log, [pm4py_ucm.AtMostTimes(("A",), 1)]).evaluated == 1
+    assert dict(log[0][0]) == before and log[0][0] is event
+    assert dict(log[0].attributes) == attributes
+    # The table is the one PM4Py makes: the value of the trace is the case's.
+    from pm4py_ucm.util.frames import as_dataframe
+    table = as_dataframe(log)
+    assert table["case:district"].tolist() == ["of the trace"]
+    assert table["case:concept:name"].tolist() == ["1"]
+
+
+def test_a_need_that_a_case_did_not_perform_is_ignored():
+    """A (0 to 4 s), then B twice (6 to 7, 9 to 10). A takes 2 s less. B
+    waits for the B before it, so the first B waits for nothing and stays:
+    no gain. That X, which this case never performs, is among B's needs
+    changes nothing."""
+    log = pd.concat([timed(("A", 0, 4), ("B", 6, 7), ("B", 9, 10)),
+                     timed(("X", 0, 1), case="2")], ignore_index=True)
+
+    def estimate(needs):
+        return pm4py_ucm.estimate_change(
+            log, [pm4py_ucm.Faster("A", 2)],
+            dependencies=pm4py_ucm.Dependencies(
+                {"A": pm4py_ucm.Needs(), "B": pm4py_ucm.Needs(needs)},
+                "owner"))
+    for needs in (("B",), ("B", "X"), ("X",)):
+        got = estimate(needs)
+        assert got.gain_s == (0, 0) and not got.unconfirmed, needs
+    # One that the case does perform still counts: B follows A.
+    assert estimate(("A", "B", "X")).gain_s == (2, 2)
+
+
+def test_work_under_way_at_the_deadline_is_where_the_case_is():
+    """A from 0 to 1 s, B from 8 to 9, and C all along, from 0 to 12. After
+    5 s the case is in C, not waiting between A and B."""
+    log = timed(("A", 0, 1), ("B", 8, 9), ("C", 0, 12))
+    assert pm4py_ucm.find_late_places(log, 5).places == [(("C",), 1)]
+    # Two under way: the one begun first. D began at 2 s, C at 0.
+    log = timed(("A", 0, 1), ("D", 2, 9), ("C", 0, 12))
+    assert pm4py_ucm.find_late_places(log, 5).places == [(("C",), 1)]
+    # Nothing under way: between the last step ended and the next to begin.
+    log = timed(("A", 0, 1), ("B", 8, 9), ("C", 0, 3))
+    assert pm4py_ucm.find_late_places(log, 5).places == [(("C", "B"), 1)]
+
+
+def test_a_hand_over_that_cannot_be_timed_is_missing_and_not_zero():
+    log = timed(("A", 0, 1), ("B", 1, 4))
+    log["org:role"] = ["x", "y"]
+
+    def handover():
+        return pm4py_ucm.find_hotspots(log).rankings["handover_delay"]
+    # B starts as A ends: a delay of 0, which was measured.
+    assert handover().total == 0 and not handover().missing
+    log.loc[1, "start_timestamp"] = pd.NaT
+    assert handover().missing and not handover().places
+
+
+def test_no_shared_case_is_no_tie():
+    """The case must end with B. Removing B leaves it without its end, so no
+    case is evaluated in both proposals: nothing is equal, and nothing is
+    ahead."""
+    log = timed(("A", 0, 4), ("B", 6, 7))
+    got = pm4py_ucm.compare_changes(log, [
+        pm4py_ucm.Proposal("faster A", (pm4py_ucm.Faster("A", 1),)),
+        pm4py_ucm.Proposal("no B", (pm4py_ucm.AtMostTimes(("B",)),)),
+    ], final_activities=("B",))
+    assert got.shared == 0
+    assert not got.observed.ahead and not got.observed.tied
+    # With a case in both, equal and exact figures are a tie.
+    got = pm4py_ucm.compare_changes(log, [
+        pm4py_ucm.Proposal("faster A", (pm4py_ucm.Faster("A", 1),)),
+        pm4py_ucm.Proposal("faster A too", (pm4py_ucm.Faster("A", 1),)),
+    ], dependencies=pm4py_ucm.Dependencies(
+        {"A": pm4py_ucm.Needs(), "B": pm4py_ucm.Needs(("A",))}, "owner"))
+    assert got.shared == 1 and got.observed.tied
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+def test_a_number_that_is_missing_is_refused(bad):
+    log = timed(("A", 0, 4), ("B", 6, 7))
+    for change in (pm4py_ucm.Faster("B", seconds=bad),
+                   pm4py_ucm.Faster("B", share=bad),
+                   pm4py_ucm.CapWait("A", "B", bad)):
+        with pytest.raises(ValueError, match="number"):
+            pm4py_ucm.estimate_change(log, [change])
+    ok = [pm4py_ucm.Faster("B", 1)]
+    with pytest.raises(ValueError, match="number"):
+        pm4py_ucm.estimate_change(log, ok, target_s=bad)
+    with pytest.raises(ValueError, match="number"):
+        pm4py_ucm.estimate_change(log, ok, dependencies=pm4py_ucm.Dependencies(
+            {"B": pm4py_ucm.Needs(("A",), not_before_s=bad)}, "owner"))
+    with pytest.raises(ValueError, match="number"):
+        pm4py_ucm.find_late_places(log, bad)
+    with pytest.raises(ValueError, match="number"):
+        pm4py_ucm.compare_changes(log, [
+            pm4py_ucm.Proposal("a", tuple(ok)),
+            pm4py_ucm.Proposal("b", (pm4py_ucm.Faster("A", 1),))],
+            target_s=bad)
+
+
+def test_a_blank_confirmation_confirms_nothing():
+    """B follows A at once. With A 2 s shorter, B gains 2 s if it waits for
+    A, and nothing otherwise. A role made of spaces is no role, whether the
+    statement is built here or read back from a project."""
+    log = timed(("A", 0, 4), ("B", 4, 5))
+    deps = pm4py_ucm.Dependencies(
+        {"A": pm4py_ucm.Needs(), "B": pm4py_ucm.Needs(("A",))}, "   ")
+    assert deps.confirmed_by == ""
+
+    def gain(dependencies):
+        return pm4py_ucm.estimate_change(
+            log, [pm4py_ucm.Faster("A", 2)], dependencies=dependencies).gain_s
+    assert gain(deps) == (0, 2)
+    assert gain(pm4py_ucm.Dependencies.from_dict(deps.to_dict())) == (0, 2)
+    assert gain(pm4py_ucm.Dependencies(deps.needs, " owner ")) == (2, 2)
+
+
 # -- the surface -------------------------------------------------------------
 
 def test_an_event_log_of_pm4py_is_accepted():

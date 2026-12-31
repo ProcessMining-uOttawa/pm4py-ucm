@@ -40,15 +40,25 @@ of two and three cases and on the claims sample.
 - **The log** is a pandas table with PM4Py's column names
   (`case:concept:name`, `concept:name`, `time:timestamp`, and
   `start_timestamp` for an interval log), or a PM4Py `EventLog`, which is
-  converted. `case_id_col` names another case column.
+  converted. `case_id_col` names another case column. The log given is never
+  changed: an `EventLog` is converted from copies of its events.
 - **Durations are in seconds**, given and returned. With `calendar` (a
   `BusinessCalendar`, or the dictionary a project stores), they are seconds of
   working time; a deadline of five working days of eight hours is
-  `5 * 8 * 3600`.
+  `5 * 8 * 3600`. One exception: the `median_s`, `p90_s` and `total_s` of
+  `explain_waiting` are always on the wall clock, where `calendar` only
+  serves two of the reasons.
+- **A number given must be one**: a missing value (`NaN`) or an infinite one,
+  as an empty cell of a table of parameters gives, is refused with a
+  `ValueError`.
 - **Costs** are the sum of `cost_columns` for each event, in the log's own
   unit. An event with none of them set has no cost, which is not a cost of 0.
-- **Nothing is rounded, and no file is written.** Rounding, paging and the
+- **No number is rounded, and no file is written.** Rounding, paging and the
   choice of what to show belong to the interface that calls the function.
+  This holds for the numeric fields. The sentences (`missing`, a reason's
+  `finding`, `to_ask`) are in English, for a person, with figures rounded as
+  one would say them; an interface that needs other words writes them from
+  the numeric fields, such as a reason's `figures`.
 - **What is unknown is not zero**: it is `None`, or a text that says what the
   log lacks. Each section below says where.
 - The functions import neither Streamlit nor the MCP SDK.
@@ -85,7 +95,9 @@ its `places` are `HotspotPlace`s, the largest total first:
   activity and `repeating_cases` repeat it.
 - A measure that the log cannot give has no places, and `missing`
   says what it would take: start times for `service_time` and
-  `performer_time`, a cost column, a column of performers.
+  `performer_time`, a cost column, a column of performers. Hand-overs of
+  which none has a delay that can be read are missing too; a delay measured
+  as 0 is not.
 - `overlaps` counts the occurrences where the next step began before this
   one ended. They waited for nothing and count as 0
   ([`metrics.md`](metrics.md) §3).
@@ -105,9 +117,10 @@ late = pm4py_ucm.find_late_places(log, 20 * 86400,
 ```
 
 For each finished case that lasts longer than `target_s`, the place where it
-is at that moment: one activity when the deadline passes while it is worked
-on, two when the case waits between them. **It is not where the time was
-lost**, which may be earlier. `LatePlaces.places` is a list of
+is at that moment: the activity under way, and the one begun first when
+several are; when none is, two activities, the last one ended and the next
+to begin. A step without a start time is not known to be under way. **It is
+not where the time was lost**, which may be earlier. `LatePlaces.places` is a list of
 `(place, cases)`, the most cases first.
 
 A case is finished when it ends with one of `final_activities`; without them,
@@ -182,8 +195,10 @@ an activity to its `Needs`: the activities whose last execution must have
 ended (`()` for a step that waits for nothing in the process) and, if any, a
 time since the case began (`not_before_s`). An activity may be among its own
 needs: an execution then waits for the one before it, and the first for the
-others only. A need that a case did not perform is ignored there. They count only with
-`confirmed_by`, the role of who said so. `propose_dependencies(tree)` reads
+others only. A need that a case did not perform is ignored there; a step
+left with none waits for nothing in that case, and stays where it is. They
+count only with
+`confirmed_by`, the role of who said so (spaces alone are no role). `propose_dependencies(tree)` reads
 candidates from a process tree for that person to confirm: the tree was mined
 from the order of the events, which is not a reason.
 
@@ -205,9 +220,12 @@ every case could be estimated.
 | `removed`, `unpriced`, `cost_saved`, `cost_recorded` | executions removed and their recorded cost; `cost_saved` is `None` when some have no cost |
 | `start_unknown`, `maybe_late` | cases whose first event has no start: they lasted at least `before_s` |
 
-A case whose first event has no start time began at an unknown time, and is
-never counted as surely on time; `starts_when_recorded=True` says that cases
-begin when their first event is recorded.
+In a log with start times, a case whose first event has none began at an
+unknown time, and is never counted as surely on time;
+`starts_when_recorded=True` says that cases begin when their first event is
+recorded. In a log without any start time, it is taken so: a case begins
+with its first completion, `start_unknown` is 0, and a case can be counted
+as on time.
 
 ## 6. `compare_changes`
 
@@ -232,7 +250,9 @@ dropped out. `estimates` keeps each proposal on its own cases.
   per proposal, on the shared cases.
 - `observed.ahead` names a proposal only when its least is above the most of
   every other, so whatever remains to be confirmed. It is empty otherwise, and
-  `observed.tied` says when the figures are exact and equal.
+  `observed.tied` says when the figures are exact and equal. With no shared
+  case (`shared` is 0) there is nothing to compare: none is ahead, and
+  nothing is tied.
 - `proposed` takes the candidates of `propose_dependencies`. `supposed` is
   then the choice if they were all true, which is not a finding, and `decides`
   lists the missing statements that alone keep the choice open: what to ask
@@ -253,9 +273,13 @@ dropped out. `estimates` keeps each proposal on its own cases.
 
 ## 8. Where else these are offered, and what comes next
 
-The MCP server offers each function under the same name, rounded and paged,
-with the settings of a project (its clock, cost columns, target and
-dependencies). The web app does not offer them yet (#384).
+The MCP server offers them rounded and paged, with the settings of a project
+(its clock, cost columns, target and dependencies). Four have a tool of
+their name: `find_hotspots`, `explain_waiting`, `estimate_change` and
+`compare_changes`. `find_late_places` is part of the answer of the tool
+`find_hotspots` when the project has a target, and the candidates of
+`propose_dependencies` come with the answers of `estimate_change` and
+`compare_changes`. The web app does not offer them yet (#384).
 
 Not public yet, in `pm4py_ucm.algo`: `cohorts`, `periods`, `workload`,
 `automation`, `redesign` and `change_picture`. They follow in #383, with the

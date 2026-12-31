@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 from typing import (
     Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union)
 
+from ..util.frames import CalendarLike, LogLike
+
 #: Seconds below which two instants are the same.
 _EPS = 1e-6
 
@@ -113,8 +115,13 @@ class Dependencies:
 
     needs: Mapping[str, Needs] = field(default_factory=dict)
     #: The role of who confirmed them. Without it they are proposals, and
-    #: nothing is estimated from them.
+    #: nothing is estimated from them. Spaces around it are dropped, so that
+    #: a role made of spaces is none.
     confirmed_by: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "confirmed_by",
+                           str(self.confirmed_by or "").strip())
 
     @classmethod
     def from_dict(cls, d: Optional[Mapping[str, Any]]) -> "Dependencies":
@@ -372,9 +379,11 @@ def _waited_for(c: _Case, needs: Mapping[str, Needs], order: Sequence[int],
         if need.not_before_s is not None and start_known and \
                 c.start[i] < min(c.start) + need.not_before_s - _EPS:
             clash[i].append(RELEASE)
-        # A first execution said to wait for its own kind only waits for
-        # nothing, as one with no statement of activities does.
-        if not clash[i] and (needed or all(x == a for x in need.activities)):
+        # What the case did not perform is ignored, and a first execution has
+        # no earlier one of its own kind: if nothing else is stated, the step
+        # waits for nothing, as one with no statement of activities does.
+        if not clash[i] and (needed or all(
+                x == a or x not in of for x in need.activities)):
             known[i] = needed
     return known, clash
 
@@ -607,10 +616,27 @@ def _cases(log_df: Any, calendar: Any, case_id_col: str,
     return out, interval
 
 
+def _number(value: Any, what: str) -> None:
+    """A missing or infinite number would pass every comparison below."""
+    try:
+        fine = math.isfinite(value)
+    except TypeError:
+        fine = False
+    if not fine:
+        raise ValueError(f"{what} needs a number, not {value!r}.")
+
+
 def _check(changes: Sequence[Change], here: Set[str], timed: bool) -> None:
     if not changes:
         raise ValueError("No change is given.")
     for ch in changes:
+        if isinstance(ch, Faster):
+            _number(ch.seconds, "The time that an activity takes less")
+            _number(ch.share, "The share that an activity takes less")
+        elif isinstance(ch, CapWait):
+            _number(ch.seconds, "The cap of a wait")
+        else:
+            _number(ch.times, "The number of times")
         names = ((ch.source, ch.target) if isinstance(ch, CapWait) else
                  (ch.activity,) if isinstance(ch, Faster) else ch.activities)
         for name in names:
@@ -656,12 +682,12 @@ def _ready(log_df: Any, cost_columns: Any, calendar: Any,
                   any(any(c.timed) for c in known))
 
 
-def estimate_change(log_df: Any, changes: Sequence[Change], *,
+def estimate_change(log_df: LogLike, changes: Sequence[Change], *,
                     dependencies: Optional[Dependencies] = None,
                     target_s: Optional[float] = None,
                     final_activities: Sequence[str] = (),
                     starts_when_recorded: bool = False,
-                    cost_columns: Any = None, calendar: Any = None,
+                    cost_columns: Any = None, calendar: CalendarLike = None,
                     case_id_col: str = "case:concept:name") -> Estimate:
     """Apply ``changes``, together, to every case of the log.
 
@@ -695,6 +721,12 @@ def _estimate(log: _Ready, changes: Sequence[Change],
     import pandas as pd
 
     _check(changes, log.here, log.timed)
+    if target_s is not None:
+        _number(target_s, "The target")
+    for need in confirmed.values():
+        if need.not_before_s is not None:
+            _number(need.not_before_s, "The time before which a step does "
+                                       "not begin")
     final = set(map(str, final_activities))
     rows: List[Dict[str, Any]] = []
     held: Counter = Counter()

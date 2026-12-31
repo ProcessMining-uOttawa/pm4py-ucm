@@ -26,6 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Ranking`, `Reason`, `Outcome`, `Choice` and `Comparison` are now
   `HotspotPlace`, `HotspotRanking`, `WaitingReason`, `ProposalOutcome`,
   `ProposalChoice` and `ChangeComparison`.
+- **What a review of these functions found** (#383), which the MCP server's
+  answers had too. `find_late_places` puts a late case in the step under way
+  when the deadline passes (the one begun first, of several), where it could
+  name a wait between two other steps. In `estimate_change`, a need that a
+  case did not perform no longer turns a known gain into a range, and a role
+  made of spaces confirms nothing, however the statement was built. A number
+  that is missing or infinite (a time, a share, a cap, a target) is refused.
+  Hand-overs of which none can be timed are *missing* in `find_hotspots`,
+  not a total of 0. `compare_changes` reports no tie when no case is
+  evaluated in every proposal. Reading a PM4Py `EventLog` no longer writes
+  the attributes of its traces into its events.
 - **A step can be said to wait for its own previous execution** (#383), in
   `estimate_change` and in the MCP server's dependencies: an activity among
   its own needs. The first execution then waits for the others only. Before,

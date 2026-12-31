@@ -29,6 +29,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from ..util.frames import CalendarLike, LogLike
+
 SUPPORTED = "supported"
 NOT_SUPPORTED = "not_supported"
 UNKNOWN = "cannot_be_judged"
@@ -397,8 +399,8 @@ def _unclear(reason: WaitingReason) -> WaitingReason:
                   "does not tell why cases wait.", reason.figures)
 
 
-def explain_waiting(log_df: Any, source: str, target: str, *,
-                    calendar: Any = None,
+def explain_waiting(log_df: LogLike, source: str, target: str, *,
+                    calendar: CalendarLike = None,
                     performer_attributes: Sequence[str] = (
                         "org:resource", "org:role"),
                     case_id_col: str = "case:concept:name",

@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from ..util.frames import CalendarLike, LogLike
 from . import estimate as E
 
 #: The name of the proposal that joins the others.
@@ -60,7 +61,8 @@ class ProposalChoice:
     outcomes: List[ProposalOutcome]
     #: Empty when none is ahead for sure.
     ahead: str
-    #: The figures are exact, and equal at the top.
+    #: The figures are exact, and equal at the top. Never when no case is
+    #: evaluated in every proposal: there is then nothing to compare.
     tied: bool = False
 
 
@@ -118,7 +120,10 @@ def _on(shared: Any, name: str, got: E.Estimate,
                     else None))
 
 
-def _choose(outcomes: List[ProposalOutcome], measure: str) -> ProposalChoice:
+def _choose(outcomes: List[ProposalOutcome], measure: str,
+            shared: int) -> ProposalChoice:
+    if not shared:              # nothing to compare: none ahead, none equal
+        return ProposalChoice(outcomes, "")
     of: Dict[str, Tuple[float, float]] = {
         o.name: (o.becomes_on_time or (0, 0)) if measure == "on_time"
         else o.gain_s for o in outcomes if o.name != TOGETHER}
@@ -132,14 +137,14 @@ def _choose(outcomes: List[ProposalOutcome], measure: str) -> ProposalChoice:
                       for l, m in first))
 
 
-def compare_changes(log_df: Any, proposals: Sequence[Proposal], *,
+def compare_changes(log_df: LogLike, proposals: Sequence[Proposal], *,
                     dependencies: Optional[E.Dependencies] = None,
                     proposed: Optional[Mapping[str, Sequence[str]]] = None,
                     target_s: Optional[float] = None,
                     final_activities: Sequence[str] = (),
                     starts_when_recorded: bool = False,
                     together: bool = True, cost_columns: Any = None,
-                    calendar: Any = None,
+                    calendar: CalendarLike = None,
                     case_id_col: str = "case:concept:name",
                     ) -> ChangeComparison:
     """Estimate each of ``proposals``, and all ``together``, on the same
@@ -152,8 +157,8 @@ def compare_changes(log_df: Any, proposals: Sequence[Proposal], *,
 
     Every figure of a :class:`ProposalOutcome` is of the ``shared`` cases,
     those evaluated in every proposal; ``estimates`` holds each proposal on
-    its own cases. ``ahead`` is empty when no proposal is ahead whatever remains to be
-    confirmed.
+    its own cases. ``ahead`` is empty when no proposal is ahead whatever
+    remains to be confirmed, and when no case is shared.
 
     Experimental: the name, the arguments and the answer may still change
     (``pm4py_ucm.EXPERIMENTAL``).
@@ -188,7 +193,7 @@ def compare_changes(log_df: Any, proposals: Sequence[Proposal], *,
 
     def choice(got: Mapping[str, E.Estimate]) -> ProposalChoice:
         return _choose([_on(shared, n, e, target_s) for n, e in got.items()],
-                       measure)
+                       measure, len(shared))
     estimates = run(confirmed, every)
     shared = shared_by(estimates)
     observed = choice(estimates)
