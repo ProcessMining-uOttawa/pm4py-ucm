@@ -82,6 +82,9 @@ class AutomationScreening:
     candidates: List[AutomationCandidate]
     #: Performed too few times to be judged.
     rare: List[str]
+    #: Executions without a readable start, in a log that has start times:
+    #: their work is in no total.
+    untimed: int = 0
 
 
 def _judge(value: Optional[float], limits: Any) -> str:
@@ -93,11 +96,17 @@ def _judge(value: Optional[float], limits: Any) -> str:
     return FOR if value <= good else AGAINST if value >= bad else NEITHER
 
 
-def _effort(share: Optional[float], partly: bool) -> str:
-    """With executions that are not timed, the share is the least that the
-    activity takes: enough to say *for*, not to say less."""
+def _effort(share: Optional[float], own: int, others: int) -> str:
+    """The verdict on a share of *all* the work, when some of it is not
+    recorded. Executions of the activity that are not timed can only raise
+    its share, those of the other activities can only lower it, and by any
+    amount: a verdict that such work could reverse is not given."""
     verdict = _judge(share, EFFORT)
-    return UNKNOWN if partly and verdict != FOR else verdict
+    if own and others:
+        return UNKNOWN
+    if own and verdict != FOR or others and verdict != AGAINST:
+        return UNKNOWN
+    return verdict
 
 
 def screen_automation(log_df: LogLike, *, cost_columns: Any = None,
@@ -108,9 +117,12 @@ def screen_automation(log_df: LogLike, *, cost_columns: Any = None,
                       ) -> AutomationScreening:
     """The traits of each activity performed :data:`MIN_EXECUTIONS` times or
     more. The work of an activity counts the events with a readable start:
-    ``total_s`` and ``share_of_work`` are of these (``timed`` of them), so
-    the least that the activity takes when some have none. The median and
-    the regularity need :data:`MIN_EXECUTIONS` timed executions.
+    ``total_s`` and ``share_of_work`` are of these (``timed`` of them), and
+    ``untimed`` counts the others in the whole log. The total is then the
+    least that the activity takes; its share is of the recorded work, not of
+    all the work, so the ``effort`` verdict is ``cannot_be_judged`` where
+    work that is not recorded could reverse it. The median and the
+    regularity need :data:`MIN_EXECUTIONS` timed executions.
 
     Each trait says ``for``, ``against``, ``neither`` or ``cannot_be_judged``;
     the limits are the constants of :mod:`pm4py_ucm.algo.automation`. There is
@@ -153,6 +165,7 @@ def screen_automation(log_df: LogLike, *, cost_columns: Any = None,
     d["next"] = d["next"].where(d["next"].notna(), "")
     n_cases = int(d["case"].nunique())
     work = float(d["work"].sum()) if d["work"].notna().any() else None
+    untimed = int(d["work"].isna().sum()) if work is not None else 0
     out, rare = [], []
     for act, g in d.groupby("act"):
         n, cases = len(g), int(g["case"].nunique())
@@ -184,8 +197,9 @@ def screen_automation(log_df: LogLike, *, cost_columns: Any = None,
             cost=float(g["cost"].sum()) if g["cost"].notna().any() else None,
             instant=median is not None and median <= INSTANT_S,
             traits=[AutomationTrait(
-                name, _effort(v, len(times) < n) if name == "effort"
+                name, _effort(v, n - len(times), untimed - n + len(times))
+                if name == "effort"
                 else _judge(v, limits), v) for name, v, limits in values],
             timed=len(times)))
     out.sort(key=lambda c: (-(c.total_s or 0.0), -c.executions, c.activity))
-    return AutomationScreening(n_cases, work, out, sorted(rare))
+    return AutomationScreening(n_cases, work, out, sorted(rare), untimed)

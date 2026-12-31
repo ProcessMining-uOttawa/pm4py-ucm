@@ -68,7 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `work_s` is unknown for a period in which one ended. `screen_automation`
   keeps the total and the share of the executions that are timed (`timed`
   of them) when some are not, where it gave nothing and ranked the activity
-  last. `cases_with`, `case_values` and `screen_automation` refuse two case
+  last; the effort verdict, which is about all the work, is not given where
+  executions without a start (`untimed`) could reverse it. The MCP answers
+  carry the same coverage (`timed_executions`, `start_unknown`,
+  `waiting_with_start_unknown`). `cases_with`, `case_values` and `screen_automation` refuse two case
   ids that are the same once written as text. `find_late_places` orders
   steps begun outside working hours by their recorded times. The picture of
   a change says "hours", not "working hours", with an empty calendar.

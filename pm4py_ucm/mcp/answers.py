@@ -817,7 +817,12 @@ class AutomationRow(BaseModel):
     cannot_be_judged: List[str]
     figures: Dict[str, float]
     work_seconds: Optional[float] = Field(description=(
-        "Recorded work, all of it: the most there is to save at this step."))
+        "Recorded work of the executions with a start time "
+        "(timed_executions). With all of them timed, the most there is to "
+        "save at this step; otherwise the rest is not known."))
+    timed_executions: Optional[int] = Field(description=(
+        "Executions with a readable start; None when the log has no start "
+        "times."))
     median_work_seconds: Optional[float]
     performers: Optional[int]
     cost: Optional[float]
@@ -829,6 +834,9 @@ class AutomationAnswer(BaseModel):
     kind_of_statement: str = "observed"
     cases: int
     work_seconds: Optional[float]
+    executions_without_start: int = Field(description=(
+        "In a log with start times: their work is in no figure, so shares "
+        "of effort are of the recorded work only."))
     activities: List[AutomationRow]
     activities_not_shown: int
     too_rare: List[str]
@@ -857,6 +865,13 @@ class WorkRow(BaseModel):
     arrived: List[int] = Field(description="One for each of periods.")
     ended: List[int]
     waiting_at_the_end: List[int]
+    start_unknown: int = Field(description=(
+        "Pieces of work without a readable start, in a log with start "
+        "times: no wait or work is measured for them, and they count as "
+        "waiting until their end."))
+    waiting_with_start_unknown: Optional[List[int]] = Field(description=(
+        "Of waiting_at_the_end, those without a start time: they may have "
+        "been in progress already. None when there is none."))
     performers: Optional[List[int]] = Field(description=(
         "Those who ended work in the period, not those available."))
     not_complete_from: Optional[str] = Field(description=(

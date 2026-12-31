@@ -49,6 +49,9 @@ class WorkloadPeriod:
     #: Events that ended in the period without a readable start, in a log
     #: that has start times. They count as waiting until their end.
     untimed: int = 0
+    #: Of ``waiting``, the events without a readable start: they may have
+    #: been in progress already.
+    waiting_untimed: int = 0
 
 
 @dataclass(frozen=True)
@@ -125,7 +128,8 @@ def analyse_workload(log_df: LogLike, *, by: Optional[str] = "org:role",
     in seconds, and ``None`` where the log has no start times. In a log that
     has them, an event without a readable start has no measured wait or work:
     it is counted as waiting until its end, ``untimed`` says how many there
-    are, and ``work_s`` is ``None`` for a period in which one ended. From
+    are (``waiting_untimed``, among those waiting at the end of a period),
+    and ``work_s`` is ``None`` for a period in which one ended. From
     ``unsure_from`` on, work that was still waiting when the log stops may be
     missing. ``ValueError`` when ``by`` has no values.
 
@@ -202,13 +206,17 @@ def analyse_workload(log_df: LogLike, *, by: Optional[str] = "org:role",
                            minlength=n)
         blind = np.bincount(at, weights=(~g["timed"]).to_numpy(dtype=float),
                             minlength=n)
+        dark = g[~g["timed"]]
+        unsure_wait = np.cumsum(np.bincount(
+            bins(dark["arrived"]), minlength=n)[:n]) - np.cumsum(
+            np.bincount(bins(dark["end"]), minlength=n)[:n])
         people = g["who"].groupby(at).nunique()
         slices = [WorkloadPeriod(
             edges[i], int(a[i]), int(s[i]), int(e[i]), int(waiting[i]),
             int(doing[i]),
             float(work[i]) if interval and not blind[i] else None,
             int(people.get(i, 0)) if g["who"].notna().any() else None,
-            int(blind[i]))
+            int(blind[i]), int(unsure_wait[i]))
             for i in range(n)]
         wall = (g["start"] - g["arrived"]).dt.total_seconds()
         unsure = hi - pd.Timedelta(seconds=float(wall.quantile(.9)))

@@ -196,10 +196,11 @@ def cases_with(log_df: LogLike, activity: str, *, times: int = 1,
     (``pm4py_ucm.EXPERIMENTAL``).
     """
     log_df = as_dataframe(log_df)
-    here = log_df[log_df["concept:name"].astype(str) == activity]
     # Checked on the whole log: an id is ambiguous whatever it performs.
     ids = case_ids_as_text(log_df[case_id_col])
-    n = ids[here.index].value_counts()
+    # By position: two rows of a table can have the same index label.
+    here = (log_df["concept:name"].astype(str) == activity).to_numpy()
+    n = ids[here].value_counts()
     return [str(c) for c in n[n >= times].index]
 
 

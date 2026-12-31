@@ -376,7 +376,8 @@ activity with `by=None`), the most work waiting at its peak first.
   and `work_s` is `None` (`Workload.interval` is `False`).
 - In a log that has start times, an event without a readable one has no
   measured wait and no measured work: it counts as waiting until its end,
-  `untimed` says how many there are (in a period, and in the series), the
+  `untimed` says how many there are (in a period, and in the series) and
+  `waiting_untimed` how many of those waiting at the end of a period, the
   waits are those of the other events, and `work_s` is `None` for a period
   in which one ended. Unknown, not zero.
 - The work of a role is what its members did here, not all that they are
@@ -405,10 +406,13 @@ that takes a second has nothing to give, and a sum would hide that.
 - A verdict is `for`, `against`, `neither` or `cannot_be_judged`; the limits
   are the constants of `pm4py_ucm/algo/automation.py`.
 - `total_s` and `share_of_work` (of `AutomationScreening.work_s`) are over
-  the executions with a readable start, `timed` of them: the least that the
-  activity takes when some have none, and the `effort` verdict is then
-  `for` or `cannot_be_judged`. `median_s` and the regularity need 30 timed
-  executions. All are `None` without start times, and `cost` without a cost
+  the executions with a readable start, `timed` of them;
+  `AutomationScreening.untimed` counts the others in the whole log. The
+  total is then the least that the activity takes. Its share is of the
+  *recorded* work, not of all the work: untimed executions of the activity
+  can only raise it, those of other activities can only lower it, and the
+  `effort` verdict is `cannot_be_judged` where they could reverse it.
+  `median_s` and the regularity need 30 timed executions. All are `None` without start times, and `cost` without a cost
   column.
 - Two different case ids that are the same once written as text, such as
   the number 1 and the text "1", are refused here and by `cases_with` and

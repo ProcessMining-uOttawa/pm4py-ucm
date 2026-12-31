@@ -404,8 +404,8 @@ FIELDS = {
         "untimed",
     "WorkloadPeriod":
         "begins arrived started ended waiting in_progress work_s performers "
-        "untimed",
-    "AutomationScreening": "cases work_s candidates rare",
+        "untimed waiting_untimed",
+    "AutomationScreening": "cases work_s candidates rare untimed",
     "AutomationCandidate":
         "activity executions cases total_s median_s share_of_work "
         "performers cost instant traits timed",
@@ -573,6 +573,10 @@ def test_what_is_not_timed_is_counted_and_what_is_keeps_its_figures():
     assert (b.events, b.untimed, b.median_wait_s) == (2, 1, 0.0)
     assert [(s.ended, s.untimed, s.work_s) for s in b.slices] == [
         (1, 0, 3600.0), (0, 0, 0.0), (1, 1, None)]
+    # The B without a start arrives when A ends, in the first day, and is
+    # counted as waiting at the end of the first two.
+    assert [(s.waiting, s.waiting_untimed) for s in b.slices] == [
+        (1, 1), (1, 1), (0, 0)]
     rows = []
     for i in range(30):
         rows.extend([(str(i), "Review", 0 if i else None, 3600),
@@ -584,6 +588,34 @@ def test_what_is_not_timed_is_counted_and_what_is_keeps_its_figures():
     traits = {t.name: t.verdict for t in review.traits}
     assert (traits["effort"], traits["regularity"]) == (
         "for", "cannot_be_judged")
+
+
+def test_work_that_is_not_recorded_elsewhere_leaves_the_effort_unjudged():
+    """A takes 1 s, thirty times; B has no start, thirty times. All the
+    recorded work is A's (30 s of 30 s), which says nothing of its share of
+    all the work: with B at one hour each it is 30 / 108,030, under 1 %."""
+    def log(b_start):
+        rows = []
+        for i in range(30):
+            rows.extend([(str(i), "A", 0, 1), (str(i), "B", b_start, 3601)])
+        return log_of(rows)
+    got = pm4py_ucm.screen_automation(log(None))
+    a, = [c for c in got.candidates if c.activity == "A"]
+    assert (got.untimed, a.total_s, a.share_of_work) == (30, 30.0, 1.0)
+    assert {t.name: t.verdict for t in a.traits}["effort"] == \
+        "cannot_be_judged"
+    known = pm4py_ucm.screen_automation(log(1))
+    a, = [c for c in known.candidates if c.activity == "A"]
+    assert known.untimed == 0
+    assert a.share_of_work == pytest.approx(30 / 108030)
+    assert {t.name: t.verdict for t in a.traits}["effort"] == "against"
+
+
+def test_cases_are_chosen_by_position_not_by_index_label():
+    """Two tables put end to end have the same labels."""
+    log = log_of([("a", "A", 0, 1), ("b", "B", 0, 1)])
+    log.index = [0, 0]
+    assert pm4py_ucm.cases_with(log, "A") == ["a"]
 
 
 def test_a_route_cannot_ask_for_a_step_and_exclude_it():

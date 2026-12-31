@@ -151,6 +151,44 @@ def test_automation_and_workload_give_no_score(folder):
     assert "request-" not in said
 
 
+def test_work_without_a_start_is_said_to_be_unknown(folder):
+    """One Verify loses its start: its work is in no total, and it counts
+    as waiting until its end."""
+    log = pd.read_csv(folder / "log.csv")
+    lost = log.index[log["activity"] == "Verify"][0]
+    log.loc[lost, "start"] = None
+    log.to_csv(folder / "log.csv", index=False)
+
+    async def steps(call, _client):
+        p = await opened(call)
+        return (ok(await call("screen_automation", source=p)),
+                ok(await call("analyse_workload", source=p, by="activity",
+                              every="day")))
+    auto, work = session(folder, steps)
+    verify, = [r for r in auto["activities"] if r["activity"] == "Verify"]
+    assert auto["executions_without_start"] == 1
+    assert (verify["executions"], verify["timed_executions"]) == (100, 99)
+    # The 99 timed ones: 49 of 5.9 days and 50 of 2.9.
+    assert verify["work_seconds"] == pytest.approx(
+        (49 * 5.9 + 50 * 2.9) * DAY)
+    assert "no start time" in auto["reading"]
+    assert "recorded work" in auto["reading"]
+    by = {r["activity"]: r for r in auto["activities"]}
+    # Verify's own missing work can only raise its share, which speaks for
+    # already. It could lower that of Authorize (55 %) or of File (1 %)
+    # below their limit: not judged.
+    assert "effort" in by["Verify"]["speaks_for"]
+    assert "effort" in by["Authorize"]["cannot_be_judged"]
+    assert "effort" in by["File"]["cannot_be_judged"]
+    row, = [r for r in work["rows"] if r["name"] == "Verify"]
+    assert row["start_unknown"] == 1
+    assert max(row["waiting_with_start_unknown"]) == 1
+    assert "start_unknown" in work["reading"]
+    others = [r for r in work["rows"] if r["name"] != "Verify"]
+    assert all(r["start_unknown"] == 0
+               and r["waiting_with_start_unknown"] is None for r in others)
+
+
 RULES = {"rules": [
     {"name": "both checks", "status": "forbidden", "activities": ["Fund"],
      "without_before": ["Verify"], "decided_by": "Ann, auditor",
