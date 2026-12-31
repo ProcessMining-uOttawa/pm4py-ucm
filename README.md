@@ -1390,6 +1390,17 @@ It opens XES, CSV, Excel and Parquet logs and the projects of the web app, and
 can write `.jucm`, BPMN 2.0, SVG, PNG, Python and notebooks. It says what the log
 supports and what it cannot tell; it recommends nothing by itself.
 
+It was used in three assistants on Windows, in December 2026, each time for
+mining, analysis, pictures and recommendations:
+
+| Assistant | How it reaches the server | Pictures |
+|---|---|---|
+| Claude Desktop | starts it | in the chat, interactive, with more information and controls |
+| ChatGPT 6.2 | through [OpenAI's tunnel](https://github.com/ProcessMining-uOttawa/pm4py-ucm/blob/main/docs/mcp_server.md#10-installation-and-deployment) | in the chat, interactive, with more information and controls |
+| LM Studio Bionic 1.2.9, with a local 4B model | starts it | the plain SVG file, opened separately: needs `--allow export` |
+
+Others were not tried.
+
 Slow work can be stopped at once, and has limits: half of the machine's memory
 (`--max-memory-mb`), a time for each kind of work (`--time-limit mine=600`), and 8
 jobs waiting (`--max-waiting`). With 16 GB of memory, or beside a local language
