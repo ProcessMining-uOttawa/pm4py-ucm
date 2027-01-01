@@ -95,6 +95,67 @@ def test_rare_values_are_one_group_and_numbers_are_ranges():
     assert 1 < amount.group.nunique() < 10 and amount.group.notna().all()
 
 
+def amounts():
+    """108 cases with an amount of 2, 3 or 4 (35 each), and three more:
+    one that writes 2 two ways, one whose amount is no number, one without."""
+    rows = {f"c{i}": [str(i % 3 + 2)] * 2 for i in range(105)}
+    rows.update({"other-spelling": ["2.0", "2"],
+                 "unparsed": ["pending", "pending"],
+                 "none": [None, None]})
+    return log_of(rows).rename(columns={"site": "amount"}), list(rows)
+
+
+def test_a_number_has_one_spelling_and_what_is_no_number_is_kept():
+    log, _ids = amounts()
+    got = C.project_case_attribute(log, "amount")
+    assert got.kind == "integer"
+    assert (got.written["other-spelling"], got.value["other-spelling"]) == (
+        "2.0", "2")
+    assert not got.several["other-spelling"]
+    two = got.by_value()["2"]
+    assert len(two) == 36 and "other-spelling" in two
+    assert set(two) == set(got.by_value(grouped=True)["2.0"])
+    # "pending" is a value, as written, in no group; no value is neither.
+    assert (got.written["unparsed"], got.value["unparsed"]) == (
+        "pending", "pending")
+    assert got.by_value()["pending"] == ["unparsed"]
+    assert pd.isna(got.group["unparsed"])
+    assert (got.missing, got.unusable) == (["none"], ["unparsed"])
+    assert got.without_group == ["unparsed", "none"]
+
+
+@pytest.mark.parametrize("written, key", [
+    ("2", "2"), ("2.0", "2"), (" 2e0 ", "2"), (2, "2"), (2.0, "2"),
+    ("0.10", "0.1"), (2.5, "2.5"), ("12345678901234567891",
+                                    "12345678901234567891"),
+    ("pending", None), (None, None), ("nan", None), (True, None)])
+def test_one_way_to_write_a_number(written, key):
+    assert C.number_key(written) == key
+
+
+def test_each_count_selects_the_cases_it_counted():
+    """What ``compare_cohorts`` counts as without value, the MCP server's
+    ``without_value`` selects; and 2 or 2.0 are the same 36 cases."""
+    import pm4py_ucm
+    from pm4py_ucm.mcp import server
+    log, ids = amounts()
+    got = C.project_case_attribute(log, "amount")
+    compared = pm4py_ucm.compare_cohorts(log, ids[:54], ids[54:], by="amount")
+    chosen, label = server._without_value(log, "amount")
+    assert compared.without_value == len(chosen) == 2
+    assert chosen == sorted(got.without_group) == sorted(
+        cases_without_value(case_values(log, "amount")))
+    assert "1 with a value that is not a number, 1 with none" in label
+    two = sorted(got.by_value()["2"])
+    for value in ("2", "2.0", "2.00"):
+        assert server._with_value(log, "amount", value, None)[0] == two
+    assert server._with_value(log, "amount", "pending", None)[0] == [
+        "unparsed"]
+    # With each value apart, "pending" is a value: only "none" has none.
+    assert cases_without_value(
+        case_values(log, "amount", grouped=False)) == got.missing
+
+
 def test_what_is_refused():
     log = sites()
     with pytest.raises(ValueError, match="site"):

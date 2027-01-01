@@ -175,7 +175,9 @@ class Group(BaseModel):
         "Instead of value: the reference that compare_cohorts or describe_log "
         "gives beside it. It selects the very cases counted there."))
     without_value: bool = Field(False, description=(
-        "With attribute: the cases that have no value of it."))
+        "With attribute: the cases that have no value of it, or one that "
+        "is in no group (not a number, for a number): those that "
+        "compare_cohorts counts as without value."))
     started_from: Optional[str] = Field(None, description=(
         "Cases whose first event is at this date or later. A date without a "
         "time zone is in UTC."))
@@ -490,12 +492,19 @@ def _of_group(group: Optional[Group], log: Any, model: Optional[ModelData]
 def _without_value(log: Any, attribute: str) -> Tuple[List[str], str]:
     from pm4py_ucm.algo.case_attributes import project_case_attribute
     try:
-        ids = project_case_attribute(log, attribute).missing
+        projected = project_case_attribute(log, attribute)
     except (KeyError, ValueError):
         raise ToolError(_no_attribute(attribute)) from None
+    # The cases that compare_cohorts counts as without value: those with
+    # none, and those with a value that is in no group.
+    ids, odd = projected.without_group, len(projected.unusable)
     if not ids:
         raise ToolError(f"Every case has a value of {clip(attribute)}.")
-    return sorted(ids), f"no value of {attribute}"
+    label = f"no value of {attribute}"
+    if odd:
+        label = (f"no usable value of {attribute} ({odd} with a value that "
+                 f"is not a number, {len(ids) - odd} with none)")
+    return sorted(ids), label
 
 
 def _with_value(log: Any, attribute: str, value: Optional[str],
@@ -504,7 +513,8 @@ def _with_value(log: Any, attribute: str, value: Optional[str],
     exact value, or a range or the rare values of compare_cohorts), or by its
     reference. A value that could be two is refused: a text shortened here can
     be another value of the log."""
-    from pm4py_ucm.algo.case_attributes import project_case_attribute
+    from pm4py_ucm.algo.case_attributes import (
+        number_key, project_case_attribute)
     from pm4py_ucm.algo.cohorts import value_ref
 
     from .analysis import MIN_SHARED
@@ -521,6 +531,11 @@ def _with_value(log: Any, attribute: str, value: Optional[str],
         found = {frozenset(ids): v for by_value in groups
                  for v, ids in by_value.items()
                  if v.casefold() == value.casefold()}
+    if not found and value is not None and projected.kind == "integer" \
+            and number_key(value) is not None:   # a number written otherwise
+        found = {frozenset(ids): v for by_value in reversed(groups)
+                 for v, ids in by_value.items()
+                 if number_key(v) == number_key(value)}
     if len(found) == 1:
         [(ids, v)] = found.items()
         return sorted(ids), f"{attribute} = {v}"

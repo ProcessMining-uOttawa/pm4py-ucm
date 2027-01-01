@@ -7,13 +7,17 @@ value of a case is the first one that is set, on whichever of its events
 
 * ``written``: as the log writes it;
 * ``value``: with one spelling for each value (``A`` and ``a`` are one, called
-  by the most frequent of the two), as a split names it;
+  by the most frequent of the two), as a split names it; a number is written
+  one way (``2`` for ``2`` and ``2.0``);
 * ``group``: in groups that can be compared, ranges for a number with many
   values and *Other* for rare ones.
 
 and says, for each case, whether its value is that of its first event, of a
 later one, or missing (``source``), and whether its events have more than one
-(``several``; it keeps the first). Mined conditions and the reasons for a wait
+(``several``; it keeps the first). In a numeric attribute, a value that is no
+number (``pending``) is kept as written and is a value of its own, in no
+group: ``unusable`` has these cases, apart from the ``missing`` ones, and
+``without_group`` both. Mined conditions and the reasons for a wait
 do not read this: they take the first event only, since a value recorded later
 may not have been known by then.
 
@@ -23,7 +27,7 @@ of the events, as PM4Py's readers and the app give them.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from ..util.frames import LogLike, as_dataframe
 
@@ -48,6 +52,9 @@ class CaseAttribute:
     #: Whether the events of the case have more than one value. Two
     #: spellings of a value are one.
     several: Any
+    #: Whether the case has a value that is in no group: in a numeric
+    #: attribute, one that is no number.
+    not_a_number: Any = None
 
     @property
     def cases(self) -> int:
@@ -62,6 +69,19 @@ class CaseAttribute:
         return self.ids(MISSING)
 
     @property
+    def unusable(self) -> List[str]:
+        """The cases with a value that is in no group."""
+        if self.not_a_number is None:
+            return []
+        return [str(c) for c in self.not_a_number.index[self.not_a_number]]
+
+    @property
+    def without_group(self) -> List[str]:
+        """The cases in no group: without a value, or with an unusable one.
+        A comparison of groups counts them as without value."""
+        return [str(c) for c in self.group.index[self.group.isna()]]
+
+    @property
     def late(self) -> List[str]:
         return self.ids(LATER_EVENT)
 
@@ -74,6 +94,28 @@ class CaseAttribute:
         known = (self.group if grouped else self.value).dropna()
         return {str(v): [str(c) for c in g.index]
                 for v, g in known.groupby(known.map(str), sort=False)}
+
+
+def number_key(value: Any) -> Optional[str]:
+    """One way to write a number, whatever its spelling (``2`` for ``2``,
+    ``2.0`` and ``2e0``); ``None`` for what is no number."""
+    import math
+    from decimal import Decimal, InvalidOperation
+    if isinstance(value, bool):
+        return None
+    try:
+        as_float = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(as_float):
+        return None
+    try:
+        exact = Decimal(str(value).strip())
+    except InvalidOperation:
+        exact = Decimal(repr(as_float))
+    if exact == exact.to_integral_value():
+        return str(int(exact))
+    return format(exact.normalize(), "f")
 
 
 def project_case_attribute(log_df: LogLike, attribute: str,
@@ -112,8 +154,15 @@ def project_case_attribute(log_df: LogLike, attribute: str,
     source = pd.Series(MISSING, index=written.index, dtype=object)
     source[kinds > 0] = LATER_EVENT
     source[first.astype(bool)] = FIRST_EVENT
+    group = _bucket(written, spec.type)
+    value = one_spelling(written, spec.type).copy()
+    if spec.type == "integer":
+        # One spelling for a number too; what is no number stays as it is
+        # written, so that its cases can still be chosen.
+        value = written.map(
+            lambda v: v if number_key(v) is None else number_key(v),
+            na_action="ignore").astype(object)
     return CaseAttribute(
         name=spec.source_name, kind=str(spec.type), written=written,
-        value=one_spelling(written, spec.type).copy(),
-        group=_bucket(written, spec.type), source=source,
-        several=kinds > 1)
+        value=value, group=group, source=source, several=kinds > 1,
+        not_a_number=written.notna() & group.isna())

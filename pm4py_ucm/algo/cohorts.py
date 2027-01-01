@@ -124,8 +124,11 @@ def case_values(log_df: LogLike, attribute: str,
     ranges for a number with many values, *Other* for rare ones (*Other (rare
     values)* where the log has an "Other" of its own); or, with
     ``grouped=False``, each value apart. Spellings of one value are one value,
-    called by the most frequent of them, as in a split. A case without a value
-    has none here either (:func:`cases_without_value`). A Series by case id,
+    called by the most frequent of them, as in a split, and a number is
+    written one way (``2`` for ``2.0``). A case without a value has none here
+    either (:func:`cases_without_value`); a value that is no number, in a
+    numeric attribute, is in no group and is a value of its own with
+    ``grouped=False``. A Series by case id,
     as text; two different ids that read the same are refused.
     ``ValueError`` names the attributes there are.
 

@@ -60,7 +60,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whether it is missing, set after the first event or one of several.
   `case_values` and the MCP server's groups by value read it, and
   `pm4py_ucm.project.compute.case_attribute` is the operation for a
-  project. Not exported from `pm4py_ucm` yet.
+  project. Not exported from `pm4py_ucm` yet. A number has one spelling
+  there (`2` for `2` and `2.0`), so that a value chosen either way is the
+  same cases; in a numeric attribute, a value that is no number is kept as
+  written, apart from the cases without a value (`unusable`, `missing`), and
+  the server's `without_value` selects the cases that `compare_cohorts`
+  counts as such (`without_group`: both).
 - **What a second review found** (#383), in the analyses made public and in
   the MCP server's answers. `check_redesign` and `find_route` no longer take
   a case that stops in a plug-in map whose end leads nowhere as a complete
