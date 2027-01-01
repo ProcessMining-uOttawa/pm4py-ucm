@@ -106,6 +106,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a change says "hours", not "working hours", with an empty calendar.
   `typing.get_type_hints` works on every public function, on Python 3.14
   too, and the package has a `py.typed` marker.
+- **Checks that the interfaces stay together** (#383), for maintainers.
+  The capability tests hold one list of the improvement functions: the
+  status of each, the MCP tool that offers it, where the web app does, and
+  the notebook that shows it; and the files that call a shared project
+  operation, with those that still read the case attributes by themselves,
+  a list that only shrinks. A CI job builds the wheel and checks it in
+  three environments (`tools/installed_probe.py`): without extras, with
+  `pm4py` and with `mcp`. Where the parity corpus is required
+  (`parity.yml`), a corpus that is skipped or that lost tests fails: the
+  number of its tests is recorded. A new test of that corpus saves a
+  project from the MCP server, opens and saves it in the web app, and reads
+  it back in the server: the target, the dependencies and the route rules
+  are kept.
 - **What a fourth review found** (#383). `check_redesign` and `find_route`
   no longer take a run through one plug-in map of a stub that has several as
   a route of the model, which may run them together: the answer is unknown,

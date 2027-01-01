@@ -106,6 +106,48 @@ jobs:
           python -m pip install r4pm
           pytest -v --tb=short tests/test_xes_export.py
 
+  installed:
+    # The suite runs on the checkout, with every extra. This job builds the
+    # wheel and checks it as a user installs it (#383): without extras (no
+    # pandas, no PM4Py), with PM4Py, and with the MCP server, each in its
+    # own environment and from outside the checkout. A file left out of
+    # the wheel, or an import of an extra at the wrong place, fails here.
+    name: Installed package (no extras, pm4py, mcp)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Graphviz binary
+        run: sudo apt-get update && sudo apt-get install -y graphviz
+
+      - name: Build the wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel
+
+      - name: Check it in three environments
+        run: |
+          wheel=$(ls "$PWD"/dist/*.whl)
+          cp tools/installed_probe.py "$RUNNER_TEMP/installed_probe.py"
+          cd "$RUNNER_TEMP"
+          for extra in none pm4py mcp; do
+            python -m venv "venv-$extra"
+            "venv-$extra/bin/python" -m pip install --quiet --upgrade pip
+            if [ "$extra" = none ]; then
+              "venv-$extra/bin/python" -m pip install --quiet "$wheel"
+            else
+              "venv-$extra/bin/python" -m pip install --quiet "$wheel[$extra]"
+            fi
+            "venv-$extra/bin/python" installed_probe.py "$extra"
+          done
+
   v7-app:
     # The matrix above installs the dev extras, which do not include
     # Streamlit: it never executes the web app. This job installs what the

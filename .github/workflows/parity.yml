@@ -51,4 +51,7 @@ jobs:
       - name: Run the parity corpus
         env:
           PM4PY_UCM_PARITY_TESTS: "1"
+          # A corpus that is skipped, or that lost tests, fails here
+          # (tests/conftest.py): the number of its tests is checked.
+          PM4PY_UCM_REQUIRE_PARITY: "1"
         run: pytest -v -rA --tb=short tests/test_parity.py

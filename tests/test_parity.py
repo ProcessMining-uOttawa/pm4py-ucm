@@ -293,3 +293,52 @@ def test_a_comparison_of_the_server_reopens_in_the_app(tmp_path):
             f"{side.upper()} · {cmp[side]['cases']:,} cases"]
         assert float(shown.strip("$ ").replace(",", "")) == pytest.approx(
             cmp[side]["cost_per_case"], abs=1)
+
+
+# ---- what is stated about the process, across the two interfaces -------------
+
+def test_what_the_server_was_told_survives_the_app_and_back(tmp_path):
+    """#383: a project saved by the MCP server keeps its target, its
+    dependencies and its route rules when the web app opens it and saves it
+    again, and the server reads them back from the app's file."""
+    pytest.importorskip("mcp")
+    from sessions.io import load
+
+    from tests.test_mcp_first_release import ok, session
+    from tests.test_mcp_improve import NEEDS, RULES, TARGET
+    rows, t0 = [], pd.Timestamp("2026-01-05")
+    for i in range(40):
+        for act, s, e in (("File", 0, .1), ("Verify", .1, 3 + i % 3),
+                          ("Authorize", .2, 4), ("Fund", 6, 6.1)):
+            at = t0 + pd.Timedelta(days=i)
+            rows.append({"case": f"request-{i:03}", "activity": act,
+                         "start": at + pd.Timedelta(days=s),
+                         "end": at + pd.Timedelta(days=e)})
+    pd.DataFrame(rows).to_csv(tmp_path / "log.csv", index=False)
+    stated = {"target": TARGET, "dependencies": NEEDS, "route_rules": RULES}
+
+    async def steps(call, _client):
+        p = ok(await call("open_log", path="log.csv"))["project"]
+        ok(await call("update_settings", project=p, changes=stated))
+        told = ok(await call("get_settings", project=p))["settings"]
+        return told, ok(await call("save_project", project=p,
+                                   include_log=True))
+    told, saved = session(tmp_path, steps)
+    from pathlib import Path
+    doc, (name, data) = load(Path(saved["files"][0]).read_bytes())
+    stored = {k: doc.config[k] for k in stated}
+    assert all(stored.values()), stored
+    # The app opens it, mines the model and saves it again.
+    app = run.run_app(doc, name, data)
+    assert {k: app.config[k] for k in stated} == stored
+    again, _log = load(app.bundle)
+    assert {k: again.config[k] for k in stated} == stored
+    reopened = "from-app" + "".join(Path(saved["files"][0]).suffixes)
+    (tmp_path / reopened).write_bytes(app.bundle)
+
+    async def back(call, _client):
+        p = ok(await call("open_project", path=reopened))
+        return ok(await call("get_settings", project=p["project"]))["settings"]
+    read = session(tmp_path, back)
+    assert {k: read[k] for k in stated} == {k: told[k] for k in stated}
+    assert all(read[k] for k in stated)

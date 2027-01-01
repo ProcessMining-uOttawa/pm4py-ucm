@@ -19,6 +19,13 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 FIXTURES: List[Callable[[], "Fixture"]] = []
 
+#: How many tests of ``tests/test_parity.py`` pass, and how many are skipped
+#: for a feature that their fixture lacks, when the whole corpus runs. Where
+#: the corpus is required (``parity.yml``), other numbers fail the run
+#: (``tests/conftest.py``): record them here when tests are added or removed
+#: on purpose.
+EXPECTED = (125, 46)
+
 #: Differences between the three ways that are known and written down,
 #: for every fixture. The test leaves them out of its comparisons AND
 #: checks they are still there, so an entry cannot outlive its cause.
