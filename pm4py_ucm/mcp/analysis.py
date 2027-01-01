@@ -293,9 +293,9 @@ def describe(project: Project, config: Mapping[str, Any], clip: Any
 
     from ..algo.cohorts import value_ref
     from ..algo.complexity import profile_log
-    from ..algo.discovery.families.partition import (
-        detect_case_attributes, one_spelling)
+    from ..algo.discovery.families.partition import detect_case_attributes
     from ..algo.performance import compute_performance_stats
+    from ..project import compute
     from ..project.privacy import privacy_of
     from ..util.data_quality import data_quality_report
     from ..util.names import attribute_names
@@ -312,14 +312,20 @@ def describe(project: Project, config: Mapping[str, Any], clip: Any
         warnings.simplefilter("ignore")
         specs, raw = detect_case_attributes(log, single_values=True)
         at_first, _ = detect_case_attributes(log, late_values=False)
+        # The values, their counts and their references are those of the
+        # shared projection: a value listed here is the cases that a group
+        # by that value selects (#383).
+        projected = compute.case_attributes(ready)
     masked = bool(privacy_of(config["filter_spec"]))
     measured = _measured(config, set(map(str, log.columns)))
     attributes = []
     for s in list(specs.values()):
-        if s.source_name.startswith("@@") or raw is None:
+        if s.source_name.startswith("@@") or raw is None \
+                or s.source_name not in projected:
             continue
-        written = raw[s.source_name].dropna().astype(str)
-        values = one_spelling(raw[s.source_name], s.type).dropna()
+        got = projected[s.source_name]
+        written = got.written.dropna().astype(str)
+        values = got.value.dropna()
         counts = values.astype(str).value_counts()
         numbers = _holds_numbers(written)
         said = None if masked else measured.get(s.source_name)

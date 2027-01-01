@@ -1,6 +1,6 @@
 # Test suite
 
-**4499 tests** in **177 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
+**4509 tests** in **177 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
 
 ## Running it
 
@@ -240,7 +240,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_workflows.py`](test_workflows.py) | The CI workflows name every action by commit (#270). | 1 |
 | | _Guards: code shape, docs, release subtotal_ | | **32** |
 | **Other** | [`test_alignment_snapshot_pm4py_ports.py`](test_alignment_snapshot_pm4py_ports.py) | PM4Py's process-tree alignment cases, run on the alignment snapshot. | 9 |
-|  | [`test_case_attributes.py`](test_case_attributes.py) | The shared projection of case attributes (#383, from #379): which value a case has, as written, with one spelling and in groups, and whether it is missing, set after the first event or one of several. | 23 |
+|  | [`test_case_attributes.py`](test_case_attributes.py) | The shared projection of case attributes (#383, from #379): which value a case has, as written, with one spelling and in groups, and whether it is missing, set after the first event or one of several. | 33 |
 |  | [`test_competing_columns.py`](test_competing_columns.py) | The web app says when another column could be the case or the activity. | 1 |
 |  | [`test_conversion_leftovers.py`](test_conversion_leftovers.py) | Nothing is left behind by the process tree conversion. | 8 |
 |  | [`test_dashboards_answer.py`](test_dashboards_answer.py) | The dashboards bridge's answer, when it reaches the app in the run of another bridge's fragment (Streamlit's page sends the answers of one tick as one request, for the first one's fragment). | 6 |
@@ -268,8 +268,8 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_v7_session_scope.py`](test_v7_session_scope.py) | Codex's review of #357 (2026-12-16): what a session keeps must follow the log and the mapping it was made on. | 5 |
 |  | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 3 |
 |  | [`test_web_miner_choice.py`](test_web_miner_choice.py) | How the web app chooses its inductive miner (``ucm_app/miner_choice.py``). | 17 |
-| | _Other subtotal_ | | **669** |
-| | **Total** | | **4499** |
+| | _Other subtotal_ | | **679** |
+| | **Total** | | **4509** |
 
 [`docs/metrics.md`](../docs/metrics.md) holds the metric definitions the validation tests enforce.
 

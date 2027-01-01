@@ -3,10 +3,14 @@ case has, as written, with one spelling and in groups, and whether it is
 missing, set after the first event or one of several."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
 pytest.importorskip("pm4py")
+
+ROOT = Path(__file__).resolve().parent.parent
 
 from pm4py_ucm.algo import case_attributes as C  # noqa: E402
 from pm4py_ucm.algo.cohorts import (  # noqa: E402
@@ -128,9 +132,79 @@ def test_a_number_has_one_spelling_and_what_is_no_number_is_kept():
     ("2", "2"), ("2.0", "2"), (" 2e0 ", "2"), (2, "2"), (2.0, "2"),
     ("0.10", "0.1"), (2.5, "2.5"), ("12345678901234567891",
                                     "12345678901234567891"),
+    ("-0.50", "-0.5"), ("0", "0"), ("-0.0", "0"), ("100", "100"),
+    ("1e2", "100"), ("1.5e-3", "0.0015"), ("2.00", "2"),
     ("pending", None), (None, None), ("nan", None), (True, None)])
 def test_one_way_to_write_a_number(written, key):
     assert C.number_key(written) == key
+
+
+def test_the_digits_written_count_whatever_the_decimal_context():
+    """With a precision of four digits, ``normalize`` makes 12.341 and
+    12.342 one number; so does the usual one for numbers of thirty."""
+    import decimal
+    long = ["1.23456789012345678901234567891",
+            "1.23456789012345678901234567892"]
+    assert len(set(map(C.number_key, long))) == 2
+    cases = {f"a{i}": ["12.341"] * 2 for i in range(40)}
+    cases.update({f"b{i}": ["12.342"] * 2 for i in range(40)})
+    cases.update({f"c{i}": ["13.0"] * 2 for i in range(40)})
+    cases.update({"d0": ["13.00", "1.3e1"]})
+    log = log_of(cases).rename(columns={"site": "amount"})
+    usual = case_values(log, "amount", grouped=False)
+    with decimal.localcontext() as context:
+        context.prec = 4
+        narrow = case_values(log, "amount", grouped=False)
+        assert C.number_key("12.341") != C.number_key("12.342")
+    for values in (usual, narrow):
+        assert {v: len(ids) for v, ids in cases_by_value(values).items()
+                } == {"12.341": 40, "12.342": 40, "13": 41}
+
+
+def test_where_a_value_comes_from_is_asked_for():
+    """A list of attributes is made without origins: asking for them says
+    so, and with them the cases are given."""
+    log = sites()
+    plain = compute.case_attributes(log)["site"]
+    for ask in ("late", "with_several"):
+        with pytest.raises(ValueError, match="without origins"):
+            getattr(plain, ask)
+    full = compute.case_attributes(log, origins=True)["site"]
+    assert full.with_several == ["m0"]
+    assert full.late == [f"b{i:02}" for i in range(12, 20)]
+
+
+def test_a_value_that_the_server_describes_selects_the_cases_it_counts(
+        tmp_path):
+    """What ``describe_log`` lists for an attribute is the projection: the
+    count beside a value is the number of cases that the value selects."""
+    pytest.importorskip("mcp")
+    from tests.test_mcp_review import _session
+    log, _ids = amounts()
+    log.to_csv(tmp_path / "log.csv", index=False)
+    got = C.project_case_attribute(log, "amount")
+
+    async def steps(call, _client):
+        p = (await call("open_log", path="log.csv", columns={
+            "case": "case:concept:name", "activity": "concept:name",
+            "timestamp": "time:timestamp"}))["project"]
+        said = await call("describe_log", project=p)
+        [row] = [a for a in said["attributes"] if a["attribute"] == "amount"]
+        chosen = {}
+        for listed in row["frequent_values"]:
+            answer = await call(
+                "compare_cohorts", source=p,
+                a={"attribute": "amount", "value": listed["value"]},
+                b={"attribute": "amount", "without_value": True})
+            chosen[listed["value"]] = answer["overall"]["a"]["cases"]
+        return row, chosen
+    row, chosen = _session(tmp_path, steps)
+    assert row["distinct_values"] == got.distinct == 4
+    assert row["cases_with_a_value"] == 107
+    listed = {v["value"]: v["cases"] for v in row["frequent_values"]}
+    assert listed == chosen == {"2": 36, "3": 35, "4": 35}
+    [two] = [v for v in row["frequent_values"] if v["value"] == "2"]
+    assert two["also_written"] == ["2.0"]
 
 
 def test_each_count_selects_the_cases_it_counted():
@@ -161,6 +235,9 @@ def _web_and_server(monkeypatch, log):
     filter, its split, its lists of attributes, and the server's groups."""
     pytest.importorskip("streamlit")
     pytest.importorskip("mcp")
+    # The app's package is in web/, which nothing else here needs: these
+    # tests must pass when run alone.
+    monkeypatch.syspath_prepend(str(ROOT / "web"))
     from pm4py_ucm.mcp import server
     from pm4py_ucm.project.filters import apply_log_filters
     from ucm_app import logdata, mining

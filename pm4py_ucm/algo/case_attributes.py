@@ -115,6 +115,8 @@ class CaseAttribute:
 
     @property
     def with_several(self) -> List[str]:
+        if self.several is None:
+            raise ValueError("This projection was made without origins.")
         return [str(c) for c in self.several.index[self.several]]
 
     def by_value(self, grouped: bool = False) -> Dict[str, List[str]]:
@@ -126,7 +128,9 @@ class CaseAttribute:
 
 def number_key(value: Any) -> Optional[str]:
     """One way to write a number, whatever its spelling (``2`` for ``2``,
-    ``2.0`` and ``2e0``); ``None`` for what is no number."""
+    ``2.0`` and ``2e0``); ``None`` for what is no number. Every digit that
+    is written counts, whatever the precision of the ``decimal`` context in
+    force: two numbers are one only if they are equal."""
     import math
     from decimal import Decimal, InvalidOperation
     if isinstance(value, bool):
@@ -141,9 +145,21 @@ def number_key(value: Any) -> Optional[str]:
         exact = Decimal(str(value).strip())
     except InvalidOperation:
         exact = Decimal(repr(as_float))
-    if exact == exact.to_integral_value():
-        return str(int(exact))
-    return format(exact.normalize(), "f")
+    # From the digits themselves: normalize() and the arithmetic of Decimal
+    # round to the precision of the caller's context.
+    sign, digits, exponent = exact.as_tuple()
+    figures = "".join(map(str, digits)).lstrip("0")
+    assert isinstance(exponent, int)
+    while figures.endswith("0") and exponent < 0:
+        figures, exponent = figures[:-1], exponent + 1
+    if not figures:
+        return "0"
+    if exponent >= 0:
+        text = figures + "0" * exponent
+    else:
+        figures = figures.rjust(1 - exponent, "0")
+        text = f"{figures[:exponent]}.{figures[exponent:]}"
+    return ("-" if sign else "") + text
 
 
 def value_key(value: Any, kind: str) -> Any:

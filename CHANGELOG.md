@@ -75,6 +75,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tells spellings apart, and its window lists each spelling with the cases
   that it keeps; it cannot choose alone the cases whose amount is no
   number, which the server can.
+- **What a review of that projection found** (#383). `describe_log` counts
+  the values of an attribute on the projection: the number beside a value
+  is the number of cases that a group by that value selects (35 was listed
+  for an amount of `2` that selects 36). A number keeps every digit that is
+  written, whatever the precision of the `decimal` context in force: two
+  numbers that differ in their fifth digit, or in their thirtieth, stay two
+  values. Asking a projection made without origins for its cases with
+  several values says so, as for its late ones.
 - **What a second review found** (#383), in the analyses made public and in
   the MCP server's answers. `check_redesign` and `find_route` no longer take
   a case that stops in a plug-in map whose end leads nowhere as a complete
