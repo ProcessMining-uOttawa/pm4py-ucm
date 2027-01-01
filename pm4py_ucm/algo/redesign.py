@@ -132,6 +132,8 @@ class _Move:
     gives: Tuple[Any, ...]
     label: Optional[str] = None
     condition: str = ""
+    #: Why a run that makes this move may not be one of the model.
+    doubt: str = ""
 
 
 class _Net:
@@ -179,7 +181,7 @@ class _Net:
             for move in self._of(ctx, at):
                 made = _Move(tuple(map(self.key, move.takes)),
                              tuple(map(self.key, move.gives)), move.label,
-                             move.condition)
+                             move.condition, move.doubt)
                 # Under one of its places: the others are checked then.
                 self.moves.setdefault(made.takes[0], []).append(made)
                 todo += move.gives
@@ -236,9 +238,14 @@ class _Net:
         if len(ctx) >= MAX_DEPTH:
             self.doubt("stubs within stubs go too deep")
             return []
+        # A dynamic stub runs every plug-in map whose condition holds, and
+        # conditions are not evaluated: a run through one of them alone may
+        # not be a run of the model.
+        alone = ""
         if len(stub.bindings) > 1:
-            self.doubt(f"{_named(stub)} has several plug-in maps: only one at "
-                       f"a time was tried")
+            alone = (f"{_named(stub)} has several plug-in maps, which may "
+                     f"run together: only one at a time was tried")
+            self.doubt(alone)
         out = []
         for b in stub.bindings:
             entries = [i for i in b.in_bindings if i.start_point is not None]
@@ -247,7 +254,8 @@ class _Net:
                                else []):
                 out.append(_Move(
                     ((ctx, at),), ((ctx + (stub,), i.start_point),),
-                    condition=getattr(b.precondition, "expression", "") or ""))
+                    condition=getattr(b.precondition, "expression", "") or "",
+                    doubt=alone))
         if not out:
             self.doubt(f"{_named(stub)} leads to no map")
         return out
@@ -300,7 +308,10 @@ def find_route(ucm: UCM, rule: RouteRule, *, max_states: int = MAX_STATES,
 
     The answer is ``possible``, with a shortest run that shows it and the
     conditions of the choices it takes (which are not evaluated);
-    ``impossible``; or ``unknown``, with why.
+    ``impossible``; or ``unknown``, with why. A run that enters one plug-in
+    map of a stub that has several is not enough for ``possible``: the model
+    may run them together, which is not searched, so the answer is
+    ``unknown`` and ``run`` is what was found.
 
     Experimental: the name, the arguments and the answer may still change
     (``pm4py_ucm.EXPERIMENTAL``).
@@ -308,6 +319,41 @@ def find_route(ucm: UCM, rule: RouteRule, *, max_states: int = MAX_STATES,
     net = _net or _Net(ucm)
     if not net.starts:
         return RouteFound(UNKNOWN, why="the model has no start point")
+    unsure = any(m.doubt for ms in net.moves.values() for m in ms)
+    goal, came, cut = _search(net, rule, max_states, stop, sure=unsure)
+    if goal is None and unsure and not cut:
+        goal, came, cut = _search(net, rule, max_states, stop, sure=False)
+    else:
+        unsure = False
+    if goal is None:
+        if cut:
+            return RouteFound(UNKNOWN, why=f"the search stopped after "
+                                      f"{max_states:,} situations")
+        doubts = "; ".join(net.doubts)
+        return RouteFound(UNKNOWN if doubts else IMPOSSIBLE, why=doubts)
+    run: List[str] = []
+    conditions: List[str] = []
+    doubts_met: Dict[str, None] = {}
+    here: Any = goal
+    while here is not None:
+        here, by = came[here]
+        if by is not None and by.label is not None:
+            run.append(by.label)
+        if by is not None and by.condition:
+            conditions.append(by.condition)
+        if by is not None and by.doubt:
+            doubts_met[by.doubt] = None
+    return RouteFound(UNKNOWN if unsure else POSSIBLE, run[::-1],
+                      list(dict.fromkeys(conditions[::-1])),
+                      "; ".join(doubts_met))
+
+
+def _search(net: _Net, rule: RouteRule, max_states: int,
+            stop: Optional[Callable[[], None]], sure: bool) -> Tuple[
+                Any, Dict[Any, Tuple[Any, Optional[_Move]]], bool]:
+    """The first situation in which the route is taken, how each one was
+    reached, and whether the search was cut short. ``sure`` leaves out the
+    moves that may not be runs of the model."""
     starts = tuple(sorted(_Net.key(s) for s in net.starts))
     waiting = frozenset(starts) if len(starts) > 1 else frozenset()
     first = (starts, 0)
@@ -320,6 +366,8 @@ def find_route(ucm: UCM, rule: RouteRule, *, max_states: int = MAX_STATES,
         if stop is not None and len(came) % 500 == 0:
             stop()
         for move in _enabled(net, marking):
+            if sure and move.doubt:
+                continue
             then = at
             if move.label is not None:
                 got = _step(rule, at, move.label)
@@ -342,23 +390,7 @@ def find_route(ucm: UCM, rule: RouteRule, *, max_states: int = MAX_STATES,
             todo.append(new)
         if len(came) > max_states:
             break
-    if goal is None:
-        if todo:
-            return RouteFound(UNKNOWN, why=f"the search stopped after "
-                                      f"{max_states:,} situations")
-        doubts = "; ".join(net.doubts)
-        return RouteFound(UNKNOWN if doubts else IMPOSSIBLE, why=doubts)
-    run: List[str] = []
-    conditions: List[str] = []
-    here: Any = goal
-    while here is not None:
-        here, by = came[here]
-        if by is not None and by.label is not None:
-            run.append(by.label)
-        if by is not None and by.condition:
-            conditions.append(by.condition)
-    return RouteFound(POSSIBLE, run[::-1],
-                      list(dict.fromkeys(conditions[::-1])))
+    return goal, came, goal is None and bool(todo)
 
 
 def _enabled(net: _Net, marking: Tuple[Any, ...]) -> List[_Move]:

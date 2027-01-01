@@ -77,6 +77,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a change says "hours", not "working hours", with an empty calendar.
   `typing.get_type_hints` works on every public function, on Python 3.14
   too, and the package has a `py.typed` marker.
+- **What a fourth review found** (#383). `check_redesign` and `find_route`
+  no longer take a run through one plug-in map of a stub that has several as
+  a route of the model, which may run them together: the answer is unknown,
+  with the run found, and the rule inconclusive, required or forbidden. A
+  route that avoids such a stub keeps its answer. `compare_periods` reads a
+  start column with nothing readable in it as no start column: the waits
+  between steps are there again, and include the work that follows.
+  `draw_change_picture` draws a step without a start as a diamond at its
+  end, and no longer says that it ran from its end to its end. In the MCP
+  server, each period of `most_waiting` says how much of its waiting work
+  has no start time (`waiting_with_start_unknown`), as the listed periods
+  do: the peaks can be earlier than those.
 - **A step can be said to wait for its own previous execution** (#383), in
   `estimate_change` and in the MCP server's dependencies: an activity among
   its own needs. The first execution then waits for the others only. Before,

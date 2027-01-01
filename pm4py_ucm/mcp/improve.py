@@ -516,7 +516,9 @@ def _workload(source: str, got: Any, top: int, zone: str,
         median_wait_seconds=seconds(x.median_wait_s),
         p90_wait_seconds=seconds(x.p90_wait_s),
         most_waiting=[A.Peak(begins=day(s.begins), waiting=s.waiting,
-                             arrived=s.arrived, ended=s.ended)
+                             arrived=s.arrived, ended=s.ended,
+                             waiting_with_start_unknown=s.waiting_untimed
+                             if x.untimed else None)
                       for s in busiest_periods(x)],
         arrived=[s.arrived for s in x.slices[cut:]],
         ended=[s.ended for s in x.slices[cut:]],
@@ -542,7 +544,8 @@ def _workload(source: str, got: Any, top: int, zone: str,
         reading += (" Some work has no start time (start_unknown): it "
                     "counts as waiting until its end, though it may have "
                     "been in progress. Say so with any count of waiting "
-                    "work that includes it (waiting_with_start_unknown).")
+                    "work that includes it (waiting_with_start_unknown, in "
+                    "most_waiting too).")
     return A.WorkloadAnswer(
         source=source, by=clip(got.attribute) or "activity",
         every=got.every, time_zone=zone,

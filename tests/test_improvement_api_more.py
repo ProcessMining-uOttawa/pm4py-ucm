@@ -631,6 +631,105 @@ def test_cases_are_chosen_by_position_not_by_index_label():
     assert pm4py_ucm.cases_with(log, "A") == ["a"]
 
 
+# The cases of the fourth review.
+
+def two_plugins(beside=False):
+    """Start, a dynamic stub with two plug-in maps that have no condition
+    (P0 and P1, to the same exit), then End. ``beside``: a choice before the
+    stub, between it and an activity Direct."""
+    UCM = pm4py_ucm.UCM
+    u = UCM(name="two plug-ins")
+    root = u.add_map(name="Main")
+    start = root.add_node(UCM.StartPoint(name="start"))
+    stub = root.add_node(UCM.Stub(name="Both", dynamic=True))
+    if beside:
+        fork = root.add_node(UCM.OrFork(name="Which"))
+        root.add_connection(start, fork)
+        direct = root.add_node(UCM.RespRef(
+            resp_def=u.get_or_add_responsibility("Direct")))
+        root.add_connection(fork, direct)
+        root.add_connection(direct, root.add_node(UCM.EndPoint(name="out")))
+        start = fork
+    entry = root.add_connection(start, stub)
+    end = root.add_node(UCM.EndPoint(name="done"))
+    leave = root.add_connection(stub, end)
+    for name in ("P0", "P1"):
+        plug = u.add_map(name=f"Map {name}")
+        begin = plug.add_node(UCM.StartPoint(name=f"enter {name}"))
+        task = plug.add_node(UCM.RespRef(
+            resp_def=u.get_or_add_responsibility(name)))
+        out = plug.add_node(UCM.EndPoint(name=f"exit {name}"))
+        plug.add_connection(begin, task)
+        plug.add_connection(task, out)
+        binding = UCM.PluginBinding(stub=stub, plugin=plug)
+        binding.add_in(entry, begin)
+        binding.add_out(out, leave)
+        stub.bindings.append(binding)
+    return u
+
+
+def test_one_plugin_of_several_is_not_a_whole_route():
+    """The model runs P0 and P1 together: a case that does P0 only is not
+    one of its runs, and the search does not try them together."""
+    model = two_plugins()
+    for status in ("required", "forbidden"):
+        rule = pm4py_ucm.RouteRule("P0 only", status, ("P0",))
+        got = pm4py_ucm.check_redesign(model, [rule]).results[0]
+        assert got.verdict == "inconclusive"
+        assert got.changed.answer == "unknown"
+        assert got.changed.run == ["P0"]
+        assert "may run together" in got.changed.why
+
+
+def test_a_route_beside_a_stub_with_several_plugins_is_still_found():
+    """What does not go through such a stub keeps its answer."""
+    model = two_plugins(beside=True)
+    rule = pm4py_ucm.RouteRule("direct", "required", ("Direct",))
+    got = pm4py_ucm.check_redesign(model, [rule]).results[0]
+    assert (got.verdict, got.changed.run) == ("passes", ["Direct"])
+
+
+def test_a_start_column_with_nothing_in_it_is_no_start_column():
+    """A ends 120 s before B in each period: the hand-over is there with
+    or without an empty start column, and it includes the work of B."""
+    rows = []
+    for k in range(40):
+        t = k * DAY
+        rows += [(f"c{k}", "A", None, t), (f"c{k}", "B", None, t + 120)]
+    empty = log_of(rows)
+    plain = empty.drop(columns="start_timestamp")
+    change = REVIEW_MONDAY + pd.Timedelta(days=20)
+    for log in (plain, empty):
+        got = pm4py_ucm.compare_periods(log, change)
+        wait, = [s for s in got.steps if s.kind == "wait"]
+        assert (wait.name, wait.before, wait.after) == (("A", "B"), 120, 120)
+        assert got.interval is False
+        assert not [s for s in got.steps if s.kind == "work"]
+
+
+def test_a_step_without_start_is_drawn_at_its_end_only():
+    """B ends at 50 s and its start is missing; C, fully timed, is
+    shortened by 30 s, which the case gains exactly."""
+    log = log_of([("one", "A", 0, 10), ("one", "B", None, 50),
+                  ("one", "C", 60, 120)])
+    got = pm4py_ucm.draw_change_picture(
+        log, changes=[pm4py_ucm.Faster("C", 30)], says=["C is faster"],
+        dependencies=pm4py_ucm.Dependencies(
+            {"C": pm4py_ucm.Needs(("B",))}, "owner"))
+    assert (got.gains.before_s, got.gains.after_s) == (120, 90)
+    told = {t.split("\n")[0]: t.split("</title>")[0].split("\n")[1:]
+            for t in got.svg.split("<title>")[1:]}
+    assert told["B"] == ["as it was: ends at 50 seconds",
+                         "its start is not recorded",
+                         "with the change: ends at 50 seconds"]
+    assert "A diamond is the end of a step whose start is not" in got.svg
+    # What is timed keeps its bars and its two times.
+    assert told["C"] == ["as it was: from 60 seconds to 2.0 minutes",
+                         "with the change: from 60 seconds to 90 seconds"]
+    # B is two diamonds: as it was, and with the change.
+    assert got.svg.count(' Z" fill=') == 2
+
+
 def test_a_route_cannot_ask_for_a_step_and_exclude_it():
     with pytest.raises(ValueError, match="no case can do both"):
         pm4py_ucm.RouteRule("r", "forbidden", ("Check", "Pay"), True,

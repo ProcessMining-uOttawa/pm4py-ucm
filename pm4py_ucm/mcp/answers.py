@@ -853,6 +853,9 @@ class Peak(BaseModel):
     waiting: int
     arrived: int
     ended: int
+    #: Of ``waiting``, the work without a start time; ``None`` when all the
+    #: work of the row has one.
+    waiting_with_start_unknown: Optional[int] = None
 
 
 class WorkRow(BaseModel):

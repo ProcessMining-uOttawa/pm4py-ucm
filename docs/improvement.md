@@ -337,6 +337,9 @@ Each case is in the period in which it **started**: before `change` (from
   activities), each activity's work (`work`) and the share of cases that
   perform it (`share`): `before` and `after` are medians in seconds, or
   shares, on the first time in each case, and `n` the cases measured.
+- `interval` is `False` for a log without start times, and for one whose
+  start column has nothing readable: a wait then includes the work of the
+  step that follows, and no `work` is listed.
 - `mix` lists the attributes whose mix of cases changed (`PeriodMixChange`),
   of the `attributes` looked at: the cases themselves may be of other kinds.
 - `per_week` is the cases started per week observed: from `since` (without
@@ -447,6 +450,10 @@ choices, parallel branches, loops and stubs. The answer is a `RouteFound`:
 with `why` (a limit reached, or an element that the search does not know).
 A run has to reach an end of the model: a case that stops in a plug-in map
 whose end leads nowhere shows no route, and the answer is then `unknown`.
+A stub with several plug-in maps runs each one whose condition holds, and
+the search enters one at a time: a route found only through one of them is
+`unknown` as well, with that run, since the model may run the others with
+it. A route that does not go through such a stub keeps its answer.
 
 - **Conditions are not evaluated.** A route that is possible may still be
   closed by the conditions of the choices it takes; they are returned in
@@ -483,6 +490,8 @@ with `says`, the change in words.
   when no such case can be drawn.
 - The times are those of two real cases, counted from their start. No case
   id and no date is written.
+- In a log with start times, a step without one is drawn as a diamond at
+  its end, and its text says that its start is not recorded.
 - Only cases whose estimate is exact and whose start is known are drawn:
   `ValueError` when there is none.
 

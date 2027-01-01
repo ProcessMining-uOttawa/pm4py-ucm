@@ -189,6 +189,38 @@ def test_work_without_a_start_is_said_to_be_unknown(folder):
                and r["waiting_with_start_unknown"] is None for r in others)
 
 
+def test_a_peak_says_how_much_of_it_has_no_start():
+    """132 days, of which the last 120 are listed. The three peaks are the
+    first three days, each with two pieces of work waiting, one of them
+    without a start: the listed periods cannot say so, the peaks do."""
+    from pm4py_ucm.mcp.improve import _workload
+    from tests.test_improvement_api_more import log_of
+    rows = []
+    for d in range(132):
+        rows += [(f"c{d}", "A", d * DAY, d * DAY + 60),
+                 (f"c{d}", "X", d * DAY + 120, d * DAY + 180)]
+    for d in range(3):
+        half = (d + 0.5) * DAY
+        rows += [(f"u{d}", "A", half, half + 60),
+                 (f"u{d}", "X", None, half + DAY),
+                 (f"w{d}", "A", half, half + 60),
+                 (f"w{d}", "X", half + DAY - 60, half + DAY)]
+    got = pm4py_ucm.analyse_workload(log_of(rows), by=None, every="day")
+    answer = _workload("log", got, 5, "UTC",
+                       {"clock": "wall", "business_calendar": None})
+    row, = [r for r in answer.rows if r.name == "X"]
+    assert answer.earlier_periods_not_shown >= 12
+    assert [p.begins for p in row.most_waiting] == [
+        "2026-01-05", "2026-01-06", "2026-01-07"]
+    assert [(p.waiting, p.waiting_with_start_unknown)
+            for p in row.most_waiting] == [(2, 1)] * 3
+    assert sum(row.waiting_with_start_unknown) == 0
+    other, = [r for r in answer.rows if r.name == "A"]
+    assert all(p.waiting_with_start_unknown is None
+               for p in other.most_waiting)
+    assert "most_waiting" in answer.reading
+
+
 RULES = {"rules": [
     {"name": "both checks", "status": "forbidden", "activities": ["Fund"],
      "without_before": ["Verify"], "decided_by": "Ann, auditor",

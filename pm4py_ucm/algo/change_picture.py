@@ -176,6 +176,9 @@ def _case(page: _Page, heading: str, c: Any, out: Any,
     after = before - out.least
     order = sorted(range(len(c.acts)), key=lambda i: (c.start[i], c.end[i], i))
     rows = order[:MAX_ROWS]
+    # In a log with start times, a step without one is drawn at its end
+    # only: where it began is not known.
+    ends_only = [interval and not c.timed[i] for i in range(len(c.acts))]
     step, by = out.held or ("", "")
     page.heading(heading)
     page.paragraph(
@@ -187,6 +190,9 @@ def _case(page: _Page, heading: str, c: Any, out: Any,
     if by:
         page.paragraph(f"What holds it: {_clip(step)} still waits for "
                        f"{_clip(by)}.", 15, ALERT, True)
+    if any(ends_only[i] for i in rows):
+        page.paragraph("A diamond is the end of a step whose start is not "
+                       "recorded.", 14, SOFT)
     page.y += 26
     top, left = page.y, page.margin + _NAME
     span = max(before, after, 1.0)
@@ -213,16 +219,20 @@ def _case(page: _Page, heading: str, c: Any, out: Any,
         page.text(page.margin, y + 17, name + (" (holds it)" if holds else ""),
                   14, ALERT if holds else INK, holds)
         a, b = c.start[i] - zero, c.end[i] - zero
-        told = [_clip(c.acts[i]), _said("as it was", a, b, interval)]
+        known = interval and not ends_only[i]
+        told = [_clip(c.acts[i]), _said("as it was", a, b, known)]
+        if ends_only[i]:
+            told.append("its start is not recorded")
         gone = out.gone[i]
-        bars = _bar(x(a), x(b), y, "#ffffff" if gone else BEFORE,
+        draw = _bar if not ends_only[i] else _end_mark
+        bars = draw(x(a), x(b), y, "#ffffff" if gone else BEFORE,
                     SOFT if gone else BEFORE, "4 3" if gone else "")
         if gone:
             told.append("removed by the change")
         else:
             end = out.late[i] - zero
             start = end - out.takes[i]
-            told.append(_said("with the change", start, end, interval))
+            told.append(_said("with the change", start, end, known))
             slack = out.late[i] - out.early[i]
             if slack > _EPS:
                 told.append(f"could be {format_duration(slack)} earlier: what "
@@ -230,7 +240,7 @@ def _case(page: _Page, heading: str, c: Any, out: Any,
                 bars += (f'<path d="M {x(start - slack):.1f} {y + 18:.1f} H '
                          f'{x(start):.1f}" stroke="{COLOR_A}" stroke-width="2"'
                          f' stroke-dasharray="2 3"/>')
-            bars += _bar(x(start), x(end), y + 13, COLOR_A, COLOR_A, "")
+            bars += draw(x(start), x(end), y + 13, COLOR_A, COLOR_A, "")
         page.out.append(f"<g><title>{escape(chr(10).join(told))}</title>"
                         f"{bars}</g>")
     page.y = bottom + 24
@@ -255,6 +265,15 @@ def _bar(x0: float, x1: float, y: float, fill: str, line: str,
     pattern = f' stroke-dasharray="{dash}"' if dash else ""
     return (f'<rect x="{min(x0, x1):.1f}" y="{y:.1f}" width="{width:.1f}" '
             f'height="10" rx="2" fill="{fill}" stroke="{line}"{pattern}/>')
+
+
+def _end_mark(_x0: float, x1: float, y: float, fill: str, line: str,
+              dash: str) -> str:
+    """The end of a step whose start is not known: a diamond."""
+    pattern = f' stroke-dasharray="{dash}"' if dash else ""
+    return (f'<path d="M {x1 - 6:.1f} {y + 5:.1f} L {x1:.1f} {y - 1:.1f} '
+            f'L {x1 + 6:.1f} {y + 5:.1f} L {x1:.1f} {y + 11:.1f} Z" '
+            f'fill="{fill}" stroke="{line}"{pattern}/>')
 
 
 def _axis(page: _Page, x: Any, span: float, top: float, bottom: float,

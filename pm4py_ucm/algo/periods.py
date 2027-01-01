@@ -390,6 +390,10 @@ def compare_periods(log_df: LogLike, change: Any, *, since: Any = None,
     if interval:
         go = pd.to_datetime(log["start_timestamp"], errors="coerce", utc=True)
         go = go.where(go <= stop)
+        # A start column with nothing readable is no start column: the
+        # waits then include the work that follows, as without it.
+        if not go.notna().any():
+            interval, go = False, stop
     # The work of a step is counted on the calendar of who did it, as for
     # the hot spots; waits and case durations on that of the process.
     work = pd.Series(event_seconds(go, stop, calendar, frame=log),

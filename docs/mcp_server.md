@@ -741,11 +741,13 @@ it must not break. A mined scenario shows that something happened. Whether it
 
 The search is complete, so *impossible* is certain, as far as the paths go. The
 answer is *unknown*, and the rule inconclusive, when the search meets an
-element it does not know, a stub with several plug-ins, several start points, a
+element it does not know, several start points, a
 map that no stub leads to, or its limit (200,000 situations), and when a required activity is not in the
 model: a new name and a step removed look the same. A step named in
 `without_before` that the changed model lacks is not in doubt: a control that
-was removed is what such a rule is for.
+was removed is what such a rule is for. A stub with several plug-in maps may
+run them together, and the search enters one at a time: a route found only
+through one of them is unknown too, and the run is given.
 
 **Conditions are not evaluated.** A route found can still be closed by the
 conditions of the choices it takes, which come with it. The check covers the
