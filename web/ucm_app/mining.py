@@ -822,26 +822,23 @@ def _split_attributes(log_bytes: bytes, log_kind: str, csv_columns,
     view can be split on: case-constant, categorical, 2 to
     ``_SPLIT_MAX_VALUES`` values, or 1 (a number too) that some cases do
     not have. Read on the filtered log."""
-    from pm4py_ucm.algo.discovery.families import detect_case_attributes
-    from pm4py_ucm.algo.discovery.families.partition import one_spelling
+    from pm4py_ucm.project import compute
 
     df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
                           _file_hash)
     try:
-        specs, per_case = detect_case_attributes(
-            df, max_enum_cardinality=_SPLIT_MAX_VALUES, single_values=True)
+        found = compute.case_attributes(df, max_values=_SPLIT_MAX_VALUES)
     except Exception:
         return {}
     out: Dict[str, int] = {}
-    for spec in specs.values():
-        values = per_case[spec.source_name]
-        n = int(one_spelling(values, spec.type).nunique(dropna=True))
-        if n == 1 and not values.isna().any():
+    for name, got in found.items():
+        n = got.distinct
+        if n == 1 and not got.written.isna().any():
             continue
-        if n > 1 and spec.type not in ("enumeration", "boolean"):
+        if n > 1 and got.kind not in ("enumeration", "boolean"):
             continue
         if n <= _SPLIT_MAX_VALUES:
-            out[spec.source_name] = n
+            out[name] = n
     return dict(sorted(out.items()))
 
 

@@ -156,6 +156,105 @@ def test_each_count_selects_the_cases_it_counted():
         case_values(log, "amount", grouped=False)) == got.missing
 
 
+def _web_and_server(monkeypatch, log):
+    """What the web app and the MCP server choose on ``log``: the app's
+    filter, its split, its lists of attributes, and the server's groups."""
+    pytest.importorskip("streamlit")
+    pytest.importorskip("mcp")
+    from pm4py_ucm.mcp import server
+    from pm4py_ucm.project.filters import apply_log_filters
+    from ucm_app import logdata, mining
+    for module in (mining, logdata):
+        monkeypatch.setattr(module, "_filtered_log_df", lambda *_a: log)
+    nothing = (b"fixture", "xes", None, (), "fixture")
+
+    def kept(formula):
+        left = apply_log_filters(log, (("attr_expr", formula),))
+        return sorted(set(left["case:concept:name"].astype(str)))
+
+    def cells(attribute):
+        part = partition_log(log, [attribute], max_values_per_attribute=200)
+        return {c.values[0].label: sorted(c.case_ids) for c in part.cells}
+
+    def chosen(attribute, value):
+        return server._with_value(log, attribute, value, None)[0]
+
+    def without(attribute):
+        return server._without_value(log, attribute)[0]
+
+    listed = {
+        "filter": {r["name"]: r for r in
+                   logdata._case_attribute_info.__wrapped__(*nothing)},
+        "family": {r["attribute"]: r for r in
+                   logdata._detect_family_attributes.__wrapped__(*nothing)},
+        "split": mining._split_attributes.__wrapped__(*nothing)}
+    return kept, cells, chosen, without, listed
+
+
+def test_the_web_app_and_the_server_choose_the_same_cases(monkeypatch):
+    """The acceptance check of #383, on a number: the cases with an amount
+    of two, those without a usable one, and the one that is no number."""
+    log, _ids = amounts()
+    kept, cells, chosen, without, listed = _web_and_server(monkeypatch, log)
+    got = compute.case_attribute(compute.AnalysedLog(log), "amount")
+    two = sorted(got.ids_of("2.0"))
+    assert len(two) == 36 and "other-spelling" in two
+    assert kept('attr("amount") == 2') == two
+    assert kept('attr("amount") == "2.0"') == two
+    assert cells("amount")["2"] == two
+    assert chosen("amount", "2") == chosen("amount", "2.0") == two
+    # No usable value: none at all, or one that is no number.
+    none = sorted(got.without_group)
+    assert none == ["none", "unparsed"]
+    assert kept('not has_value("amount")') == none
+    assert cells("amount")["Unknown"] == none
+    assert without("amount") == none
+    # What is no number is chosen by its text in the server. The filter
+    # compares a number with numbers only: it has no way to choose it alone.
+    assert chosen("amount", "pending") == got.unusable == ["unparsed"]
+    assert kept('attr("amount") == "pending"') == []
+    # The lists of the app are counts of the same projection.
+    assert listed["family"]["amount"]["distinct"] == got.distinct == 4
+    assert listed["filter"]["amount"]["type"] == got.kind == "integer"
+    assert "amount" not in listed["split"]      # a number with several values
+
+
+def test_the_web_app_and_the_server_on_two_spellings(monkeypatch):
+    """A split and the server take ``A`` and ``a`` as one value; a filter
+    tells them apart, and its window lists each with the cases it keeps."""
+    log = sites()
+    kept, cells, chosen, without, listed = _web_and_server(monkeypatch, log)
+    got = compute.case_attribute(compute.AnalysedLog(log), "site")
+    a = sorted(got.ids_of("a"))
+    assert len(a) == 102 and "s0" in a
+    assert cells("site")["A"] == chosen("site", "A") == chosen(
+        "site", "a") == a
+    assert cells("site")["Unknown"] == without("site") == got.missing
+    assert kept('not has_value("site")') == got.missing
+    for text, n in (("A", 101), ("a", 1), ("B", 20)):
+        assert kept(f'attr("site") == "{text}"') == sorted(
+            got.ids_written(text))
+        assert (text, n) in listed["filter"]["site"]["values"]
+    assert listed["filter"]["site"]["values"] == tuple(
+        got.counts(as_written=True))
+    assert listed["split"] == {"site": got.distinct} == {"site": 2}
+    assert listed["family"]["site"]["distinct"] == 2
+
+
+def test_the_list_of_attributes_is_each_projection():
+    log = sites()
+    log["amount"] = log["case:concept:name"].map(len)
+    every = C.project_case_attributes(log, origins=False)
+    assert sorted(every) == ["amount", "site"]
+    one = C.project_case_attribute(log, "site")
+    assert every["site"].by_value() == one.by_value()
+    assert every["site"].source is None and one.source is not None
+    assert every["site"].missing == one.missing == ["n0"]
+    with pytest.raises(ValueError, match="without origins"):
+        every["site"].late
+    assert compute.case_attributes(log).keys() == every.keys()
+
+
 def test_what_is_refused():
     log = sites()
     with pytest.raises(ValueError, match="site"):

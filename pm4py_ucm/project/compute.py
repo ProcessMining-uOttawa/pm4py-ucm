@@ -87,6 +87,20 @@ def case_attribute(ready: AnalysedLog, attribute: str) -> Any:
     return project_case_attribute(ready.log, attribute)
 
 
+def case_attributes(log: Any, *, origins: bool = False,
+                    max_values: Optional[int] = None) -> Dict[str, Any]:
+    """Every case attribute of ``log`` (an :class:`AnalysedLog` or a table),
+    by its column, as :func:`case_attribute` gives one. A list of attributes,
+    of their values and of how many cases have each reads this, in the web
+    app and in the MCP server, so that a value counted in one is the cases
+    chosen in the other. ``origins`` adds where each value comes from;
+    ``max_values`` is the most values an attribute may have."""
+    from ..algo.case_attributes import project_case_attributes
+    table = log.log if isinstance(log, AnalysedLog) else log
+    return project_case_attributes(table, origins=origins,
+                                   max_enum_cardinality=max_values)
+
+
 def resource_parameters(config: Mapping[str, Any]) -> Dict[str, Any]:
     """The library's ``parameters`` for the performers of the model."""
     from ..util.names import attribute_names

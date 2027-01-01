@@ -66,6 +66,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   written, apart from the cases without a value (`unusable`, `missing`), and
   the server's `without_value` selects the cases that `compare_cohorts`
   counts as such (`without_group`: both).
+- **The web app reads that projection** (#383):
+  `pm4py_ucm.project.compute.case_attributes` gives every attribute of a
+  log from one reading, and the attributes offered for a split, for a
+  family and in the filter window are its counts. A test compares the case
+  ids that the app's filter, its split and the MCP server choose for an
+  amount of two, for no usable value and for two spellings. A filter still
+  tells spellings apart, and its window lists each spelling with the cases
+  that it keeps; it cannot choose alone the cases whose amount is no
+  number, which the server can.
 - **What a second review found** (#383), in the analyses made public and in
   the MCP server's answers. `check_redesign` and `find_route` no longer take
   a case that stops in a plug-in map whose end leads nowhere as a complete

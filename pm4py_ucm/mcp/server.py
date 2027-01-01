@@ -514,7 +514,7 @@ def _with_value(log: Any, attribute: str, value: Optional[str],
     reference. A value that could be two is refused: a text shortened here can
     be another value of the log."""
     from pm4py_ucm.algo.case_attributes import (
-        number_key, project_case_attribute)
+        project_case_attribute, value_key)
     from pm4py_ucm.algo.cohorts import value_ref
 
     from .analysis import MIN_SHARED
@@ -528,14 +528,10 @@ def _with_value(log: Any, attribute: str, value: Optional[str],
              if (value_ref(ids) == ref if ref is not None
                  else value in (v, clip(v)))}
     if not found and value is not None:     # another spelling of a value
-        found = {frozenset(ids): v for by_value in groups
-                 for v, ids in by_value.items()
-                 if v.casefold() == value.casefold()}
-    if not found and value is not None and projected.kind == "integer" \
-            and number_key(value) is not None:   # a number written otherwise
+        key = value_key(value, projected.kind)
         found = {frozenset(ids): v for by_value in reversed(groups)
                  for v, ids in by_value.items()
-                 if number_key(v) == number_key(value)}
+                 if value_key(v, projected.kind) == key}
     if len(found) == 1:
         [(ids, v)] = found.items()
         return sorted(ids), f"{attribute} = {v}"
