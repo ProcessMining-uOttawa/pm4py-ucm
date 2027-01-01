@@ -1,6 +1,6 @@
 # Test suite
 
-**4520 tests** in **178 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
+**4522 tests** in **178 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
 
 ## Running it
 
@@ -247,7 +247,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_end_run.py`](test_end_run.py) | Ending a run early keeps a request that is waiting for it to end. | 2 |
 |  | [`test_fast_inductive.py`](test_fast_inductive.py) | The fast inductive miner returns PM4Py's process trees, and is optional. | 42 |
 |  | [`test_fast_inductive_pm4py_ports.py`](test_fast_inductive_pm4py_ports.py) | PM4Py's own inductive-miner tests, run on the fast miner. | 2 |
-|  | [`test_installed_probe.py`](test_installed_probe.py) | The probe of the installed package (``tools/installed_probe.py``, #383) and the count of the parity corpus (``tests/conftest.py``): what makes CI fail when the package, or the corpus, is not whole. | 7 |
+|  | [`test_installed_probe.py`](test_installed_probe.py) | The probe of the installed package (``tools/installed_probe.py``, #383) and the count of the parity corpus (``tests/conftest.py``): what makes CI fail when the package, or the corpus, is not whole. | 9 |
 |  | [`test_late_case_values.py`](test_late_case_values.py) | Which value a case has when its first event has none. | 25 |
 |  | [`test_mcp_approved_names.py`](test_mcp_approved_names.py) | Names of activities, columns and files on a protected server (#382): what nobody approved is in no answer, error, picture or file. | 127 |
 |  | [`test_mcp_columns.py`](test_mcp_columns.py) | What ``open_log`` makes of the columns it is given, and of names that could each be the case or the activity. | 20 |
@@ -269,8 +269,8 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_v7_session_scope.py`](test_v7_session_scope.py) | Codex's review of #357 (2026-12-16): what a session keeps must follow the log and the mapping it was made on. | 5 |
 |  | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 3 |
 |  | [`test_web_miner_choice.py`](test_web_miner_choice.py) | How the web app chooses its inductive miner (``ucm_app/miner_choice.py``). | 17 |
-| | _Other subtotal_ | | **686** |
-| | **Total** | | **4520** |
+| | _Other subtotal_ | | **688** |
+| | **Total** | | **4522** |
 
 [`docs/metrics.md`](../docs/metrics.md) holds the metric definitions the validation tests enforce.
 

@@ -38,6 +38,35 @@ def test_the_probe_refuses_an_environment_that_has_more():
     assert "can be imported" in done.stderr
 
 
+def test_the_mcp_check_builds_the_server():
+    """A wheel without ``pm4py_ucm.mcp.improve`` imports the server and
+    cannot build it: the check has to build it."""
+    pytest.importorskip("mcp")
+    code = (
+        "import sys\n"
+        "class Gone:\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        "        if name == 'pm4py_ucm.mcp.improve':\n"
+        "            raise ModuleNotFoundError(name, name=name)\n"
+        "sys.meta_path.insert(0, Gone())\n"
+        f"sys.path.insert(0, {str(ROOT / 'tools')!r})\n"
+        "import installed_probe\n"
+        "sys.exit(installed_probe.main(['--pretend', 'mcp']))\n")
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT,
+                          capture_output=True, text=True, timeout=300)
+    assert done.returncode != 0
+    assert "improve" in done.stderr
+    assert "ok: " not in done.stdout
+
+
+def test_ci_runs_the_tests_that_need_both_interfaces():
+    text = (ROOT / ".github" / "workflows" / "tests.yml").read_text("utf-8")
+    assert "-k the_web_app_and_the_server" in text
+    assert 'grep -q "2 passed"' in text
+    names = (ROOT / "tests" / "test_case_attributes.py").read_text("utf-8")
+    assert names.count("def test_the_web_app_and_the_server") == 2
+
+
 def test_ci_checks_the_wheel_with_each_extra():
     text = (ROOT / ".github" / "workflows" / "tests.yml").read_text("utf-8")
     assert "for extra in none pm4py mcp; do" in text

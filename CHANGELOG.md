@@ -113,7 +113,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   operation, with those that still read the case attributes by themselves,
   a list that only shrinks. A CI job builds the wheel and checks it in
   three environments (`tools/installed_probe.py`): without extras, with
-  `pm4py` and with `mcp`. Where the parity corpus is required
+  `pm4py` and with `mcp`, where the server is built, lists its tools and
+  answers on a log. The job that has Streamlit also installs the MCP SDK
+  and runs the two tests that compare the cases chosen by the web app and
+  by the server, which were skipped everywhere on CI: both must pass. Where the parity corpus is required
   (`parity.yml`), a corpus that is skipped or that lost tests fails: the
   number of its tests is recorded. A new test of that corpus saves a
   project from the MCP server, opens and saves it in the web app, and reads

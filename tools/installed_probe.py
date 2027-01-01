@@ -102,7 +102,10 @@ def check_pm4py() -> List[str]:
 
 
 def check_mcp() -> List[str]:
-    """With the MCP SDK: the server is built and lists its tools."""
+    """With the MCP SDK: the server is built in a working folder of its
+    own, lists its tools, and answers on a log written there. Importing its
+    module is not enough: the tools are registered, and their modules
+    imported, when the server is built."""
     said = check_pm4py()
     from importlib import metadata
     scripts = [e.name for e in metadata.entry_points(group="console_scripts")]
@@ -111,9 +114,47 @@ def check_mcp() -> List[str]:
         "the pm4py-ucm-mcp command is missing"
     cli = importlib.import_module("pm4py_ucm.mcp.cli")
     assert callable(cli.main)
-    importlib.import_module("pm4py_ucm.mcp.server")
-    said.append("the MCP server imports and its command is installed")
+    tools, cases = _served()
+    wanted = {"open_log", "describe_log", "find_hotspots", "estimate_change",
+              "compare_cohorts", "check_redesign"}
+    assert wanted <= tools, f"tools that the server lacks: {wanted - tools}"
+    assert cases == 40, f"find_hotspots counted {cases} cases, not 40"
+    said.append(f"the MCP server is built, lists {len(tools)} tools and "
+                f"answers; its command is installed")
     return said
+
+
+def _served() -> tuple:
+    """The names of the tools of a server built here, and how many cases
+    its ``find_hotspots`` counts on a log of forty."""
+    import tempfile
+    from pathlib import Path
+
+    import anyio
+    import pandas as pd
+    from mcp import Client
+
+    from pm4py_ucm.mcp.policy import Policy
+    from pm4py_ucm.mcp.server import build_server
+    t0 = pd.Timestamp("2026-01-05")
+    rows = [{"case": f"c{k:02}", "activity": act,
+             "start": t0 + pd.Timedelta(days=k, hours=begin),
+             "end": t0 + pd.Timedelta(days=k, hours=begin + 1)}
+            for k in range(40) for act, begin in (("File", 0), ("Pay", 3))]
+
+    async def main(folder: str) -> tuple:
+        pd.DataFrame(rows).to_csv(Path(folder) / "log.csv", index=False)
+        async with Client(build_server(Policy.create(Path(folder)))) as c:
+            names = {t.name for t in (await c.list_tools()).tools}
+            opened = await c.call_tool("open_log", {"path": "log.csv"})
+            assert not opened.is_error, opened.content
+            hot = await c.call_tool("find_hotspots", {
+                "source": opened.structured_content["project"]})
+            assert not hot.is_error, hot.content
+            return names, hot.structured_content["cases"]
+
+    with tempfile.TemporaryDirectory() as folder:
+        return anyio.run(main, folder)
 
 
 CHECKS: Dict[str, Callable[[], List[str]]] = {

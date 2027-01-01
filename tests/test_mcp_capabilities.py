@@ -161,7 +161,8 @@ OPERATIONS = {
 #: than one interface reads, and the files that call them: the calculation
 #: is in one place.
 SHARED = {
-    "case_attributes": ("web/ucm_app/logdata.py", "web/ucm_app/mining.py"),
+    "case_attributes": ("web/ucm_app/logdata.py", "web/ucm_app/mining.py",
+                        "pm4py_ucm/mcp/analysis.py"),
     "project_case_attribute": ("pm4py_ucm/mcp/server.py",
                                "pm4py_ucm/algo/cohorts.py",
                                "pm4py_ucm/project/compute.py"),
@@ -170,8 +171,10 @@ SHARED = {
 #: Interface code that still reads the case attributes by itself, with what
 #: it does. This list only shrinks: what is added reads the projection.
 OWN_READING = {
-    "pm4py_ucm/mcp/analysis.py": "describe_log: the values, and which are "
-                                 "known from the first event",
+    "pm4py_ucm/mcp/analysis.py": "describe_log: which attributes are known "
+                                 "from the first event, and its notes on "
+                                 "the columns; the values and their counts "
+                                 "are the projection's",
     "pm4py_ucm/mcp/settings.py": "the attributes a setting may name",
 }
 

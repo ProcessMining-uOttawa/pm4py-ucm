@@ -188,6 +188,17 @@ jobs:
           tests/test_complexity.py tests/test_session_param_drift.py tests/test_v7_session_scope.py
           tests/test_sessions_codegen.py::test_cycle_time_filter_measures_earliest_start_to_latest_completion
 
+      - name: The web app and the MCP server choose the same cases
+        # The acceptance tests of #383 need Streamlit and the MCP SDK at
+        # once: the matrix above has no Streamlit, so they are skipped
+        # there. They run here, alone, and both must pass: a skip fails.
+        # Last in this job, since the MCP SDK is not in the deployment.
+        run: |
+          python -m pip install "mcp>=2.4,<3"
+          pytest -v --tb=short tests/test_case_attributes.py \
+            -k the_web_app_and_the_server | tee "$RUNNER_TEMP/same-cases.txt"
+          grep -q "2 passed" "$RUNNER_TEMP/same-cases.txt"
+
   browsers:
     # The app in three browser engines through Playwright (tests/browser):
     # the model viewer from the keyboard, and two projects through the
