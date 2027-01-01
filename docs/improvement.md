@@ -17,10 +17,18 @@ functions of `pm4py_ucm`:
 | What would a stated change do? | `estimate_change` | `Estimate` |
 | Which of several changes is ahead? | `compare_changes` | `ChangeComparison`, with a `ProposalChoice` and its `ProposalOutcome`s |
 | What might each step wait for? | `propose_dependencies` | a dictionary of candidates |
+| Does a gap between two groups hold for each kind of case? | `compare_cohorts` | `CohortComparison`, with a `CohortGap` per value and its two `CohortSide`s |
+| What changed since a date? | `compare_periods` | `PeriodComparison`, with two `PeriodSummary`s, its `PeriodStepChange`s and `PeriodMixChange`s |
+| When does work pile up, and for whom? | `analyse_workload` | `Workload`, with a `WorkloadSeries` per role and its `WorkloadPeriod`s |
+| Which activities are worth studying for automation? | `screen_automation` | `AutomationScreening`, with its `AutomationCandidate`s and their `AutomationTrait`s |
+| Does a changed model keep the routes required, and none forbidden? | `check_redesign`, `find_route` | `RedesignCheck` with its `RouteRuleResult`s; `RouteFound` |
+| How to show a change to people? | `draw_change_picture` | `ChangePicture`, with its two `ChangePictureCase`s |
 
 A change is stated with `CapWait`, `Faster` and `AtMostTimes`, what the steps
-wait for with `Needs` and `Dependencies`, and a named set of changes with
-`Proposal`.
+wait for with `Needs` and `Dependencies`, a named set of changes with
+`Proposal`, and a decision about a route with `RouteRule`. The cases of a
+group are chosen with `cases_with`, `case_values`, `cases_by_value` and
+`cases_without_value`, and `busiest_periods` reads a `WorkloadSeries`.
 
 **Experimental.** `pm4py_ucm.EXPERIMENTAL` lists these names. Until the trial
 of #385, a name, an argument or a field of an answer may change in a minor
@@ -33,7 +41,10 @@ Three kinds of statement are kept apart: what the log **shows**, what is
 
 Runnable examples, with two exercises:
 [`improvement_tutorial.ipynb`](../demo/improvement_tutorial.ipynb), on logs
-of two and three cases and on the claims sample.
+of two and three cases and on the claims sample. Tests with answers worked
+out by hand:
+[`test_improvement_api.py`](../tests/test_improvement_api.py) and
+[`test_improvement_api_more.py`](../tests/test_improvement_api_more.py).
 
 ## 1. What every function takes and returns
 
@@ -118,7 +129,8 @@ late = pm4py_ucm.find_late_places(log, 20 * 86400,
 
 For each finished case that lasts longer than `target_s`, the place where it
 is at that moment: the activity under way, and the one begun first when
-several are; when none is, two activities, the last one ended and the next
+several are (by the recorded times: working time puts a weekend at one
+instant); when none is, two activities, the last one ended and the next
 to begin. A step without a start time is not known to be under way. **It is
 not where the time was lost**, which may be earlier. `LatePlaces.places` is a list of
 `(place, cases)`, the most cases first.
@@ -258,7 +270,232 @@ dropped out. `estimates` keeps each proposal on its own cases.
   lists the missing statements that alone keep the choice open: what to ask
   first.
 
-## 7. What the figures do not show
+## 7. `compare_cohorts`
+
+```python
+again = pm4py_ucm.cases_with(log, "Close Assessment_Human", times=2)
+once = set(log["case:concept:name"].astype(str)) - set(again)
+got = pm4py_ucm.compare_cohorts(log, once, again, by="Product_Group",
+                                cost_columns=["FixedCost", "ResourceCost"])
+```
+
+Two groups of cases, `a` and `b`, given by their case ids: medians of the
+case duration, costs per case, and with `by` the same within each value of a
+case attribute. A gap overall can come from the mix of cases alone: cases
+that loop may be slower only because the loop is taken by a slow kind of
+case.
+
+- The groups must not share a case. Case ids are compared as text; two that
+  read the same are refused. A case of neither group is in no figure.
+- `overall` is a `CohortGap`, and `within` has one per value of `by`, the
+  most frequent first. Its sides `a` and `b` are `CohortSide`s: `cases`,
+  `measured` (those with a readable duration, which `median_s` is over) and
+  `cost_per_case` (the total cost over all the cases of the side; `None`
+  when none has a price, with `priced` the cases that have one).
+- `b_minus_a_s` and `b_minus_a_cost` are `None` when a side has no figure.
+  `direction` is 1, -1 or 0, where a gap below 5 % of the smaller median is
+  none. `comparable` says whether both sides have enough measured cases.
+- `verdict`, with `by`: `persists`, `reverses` or `disappears` in every value
+  that can be compared, `varies`, `no_gap` (none overall), or
+  `cannot_be_judged`. **That a gap persists says that this attribute does
+  not explain it, and no more**: another one, or something the log lacks,
+  still may.
+- `without_value` counts the cases of either group without a value of `by`.
+
+To choose the cases: `cases_with(log, activity, times=1)` gives those that
+perform an activity at least so many times. `case_values(log, attribute)`
+gives each case's value, in the groups that are compared (ranges for a
+number with many values, *Other* for rare ones, one spelling of a value);
+`cases_by_value` and `cases_without_value` turn it into groups of case ids.
+A case without a value is in no group.
+
+## 8. `compare_periods`
+
+```python
+got = pm4py_ucm.compare_periods(log, "2026-03-01", target_s=20 * 86400,
+                                final_activities=["Close Claim"])
+print(got.before.median_s, got.after.median_s, got.verdict, got.already)
+```
+
+Each case is in the period in which it **started**: before `change` (from
+`since`, if given) or from it on.
+
+- **Cases not finished yet** are not left out, which would make any recent
+  period look fast. A case still open lasts *at least* as long as it was
+  seen (the Kaplan-Meier estimate), and so does a case of the earlier period
+  still open at the change. `PeriodSummary.open` counts them, and `across`
+  those of the earlier period that both ways of working may have handled.
+- `median_s` is `None` when less than half of the cases are known to have
+  ended; `within_target` (a share of the period's cases) when no case was
+  followed as long as `target_s`.
+- `verdict` is `longer`, `shorter`, `no_clear_difference` or
+  `cannot_be_judged` (fewer than 30 cases in a period), and `p` the
+  probability that chance alone gives as much. `already` is the same
+  comparison between the two halves of the earlier period: something may
+  have been moving before the date.
+- `steps` has a `PeriodStepChange` for each wait (`kind` `wait`, two
+  activities), each activity's work (`work`) and the share of cases that
+  perform it (`share`): `before` and `after` are medians in seconds, or
+  shares, on the first time in each case, and `n` the cases measured.
+- `interval` is `False` for a log without start times, and for one whose
+  start column has nothing readable: a wait then includes the work of the
+  step that follows, and no `work` is listed.
+- `mix` lists the attributes whose mix of cases changed (`PeriodMixChange`),
+  of the `attributes` looked at: the cases themselves may be of other kinds.
+- `per_week` is the cases started per week observed: from `since` (without
+  it, from the first case started) to `change`, and from `change` to the
+  last event of the log, whether or not a case started near either end.
+- With `calendar`, the work of a step is counted on the calendar of who did
+  it (a shift of a role or a resource), as in `find_hotspots`; waits and
+  case durations on that of the process.
+- **A difference in time is not the effect of what happened on that date.**
+
+## 9. `analyse_workload`
+
+```python
+work = pm4py_ucm.analyse_workload(log, by="org:role", every="week")
+for week in pm4py_ucm.busiest_periods(work.loads[0], 3):
+    print(week.begins, week.arrived, week.started, week.waiting)
+```
+
+An event is a piece of work. It *arrives* when the step before it in its
+case ends (the first of a case, when it starts), *starts*, and *ends*.
+`Workload.loads` has a `WorkloadSeries` for each value of `by` (each
+activity with `by=None`), the most work waiting at its peak first.
+
+- A `WorkloadPeriod` counts what `arrived`, `started` and `ended` in it, and
+  what was `waiting` and `in_progress` **at its end**; `work_s` is the
+  recorded work that ended in it, and `performers` the distinct performers
+  (column `performer`) with such work.
+- `every` is `day`, `week` or `month`, chosen from the length of the log by
+  default. Periods are those of the wall clock in `timezone`; with
+  `calendar`, waits and work are in working time.
+- `trend` says whether the work waiting `grows`, `falls` or is `steady`, and
+  `cannot_be_judged` with fewer than eight periods.
+- **A log only has the work that was done.** What was still waiting when it
+  stops is not in it: from `unsure_from` on, the periods may show less
+  waiting than there was.
+- Without start times, waiting includes the work, nothing is in progress,
+  and `work_s` is `None` (`Workload.interval` is `False`).
+- In a log that has start times, an event without a readable one has no
+  measured wait and no measured work: it counts as waiting until its end,
+  `untimed` says how many there are (in a period, and in the series) and
+  `waiting_untimed` how many of those waiting at the end of a period, the
+  waits are those of the other events, and `work_s` is `None` for a period
+  in which one ended. Unknown, not zero.
+- The work of a role is what its members did here, not all that they are
+  employed for: this says when work piles up, not how busy people are.
+
+## 10. `screen_automation`
+
+```python
+got = pm4py_ucm.screen_automation(log, cost_columns=["FixedCost"])
+for c in got.candidates[:5]:
+    print(c.activity, {t.name: t.verdict for t in c.traits})
+```
+
+For each activity performed 30 times or more, what the log shows for and
+against studying its automation. **There is no score**: a frequent activity
+that takes a second has nothing to give, and a sum would hide that.
+
+| Trait | Its `value` | For |
+|---|---|---|
+| `volume` | its executions per case of the log | performed often |
+| `effort` | its share of the recorded work | much of the work |
+| `regularity` | the spread of its duration: the interquartile range over the median | always as long |
+| `repetition` | the share of its cases that do it again | never done again |
+| `next_step` | the share of its executions that the most frequent next step follows (the end of a case is one) | always the same |
+
+- A verdict is `for`, `against`, `neither` or `cannot_be_judged`; the limits
+  are the constants of `pm4py_ucm/algo/automation.py`.
+- `total_s` and `share_of_work` (of `AutomationScreening.work_s`) are over
+  the executions with a readable start, `timed` of them;
+  `AutomationScreening.untimed` counts the others in the whole log. The
+  total is then the least that the activity takes. Its share is of the
+  *recorded* work, not of all the work: untimed executions of the activity
+  can only raise it, those of other activities can only lower it, and the
+  `effort` verdict is `cannot_be_judged` where they could reverse it.
+  `median_s` and the regularity need 30 timed executions. All are `None` without start times, and `cost` without a cost
+  column.
+- Two different case ids that are the same once written as text, such as
+  the number 1 and the text "1", are refused here and by `cases_with` and
+  `case_values`, as by `compare_cohorts`.
+  `instant` marks work so short that it may be automatic already.
+- `rare` lists the activities performed too few times to be judged.
+- What decides more often is not in a log: judgement, paper, exceptions
+  settled by telephone. `pm4py_ucm.algo.automation.TO_ASK` words it.
+
+## 11. `check_redesign` and `find_route`
+
+```python
+from pm4py_ucm import RouteRule
+
+rules = [RouteRule("approved unchecked", "forbidden", ("Approve",),
+                   others=True, without_before=("Check",),
+                   decided_by="process owner")]
+got = pm4py_ucm.check_redesign(changed, rules, present=present)
+```
+
+A `RouteRule` is what the owner of a process decided about one route:
+`required`, `forbidden` or `permitted`, the `activities` in their order,
+whether `others` may come between them, and with `without_before` the
+activities that have not been performed when the last one is (an activity
+of the route before its last cannot be among them). `decided_by`
+is the role of who decided; `to_dict` and `from_dict` are what a project
+stores.
+
+`find_route(ucm, rule)` searches everything the paths of the model allow:
+choices, parallel branches, loops and stubs. The answer is a `RouteFound`:
+`possible`, with a shortest `run` that shows it; `impossible`; or `unknown`,
+with `why` (a limit reached, or an element that the search does not know).
+A run has to reach an end of the model: a case that stops in a plug-in map
+whose end leads nowhere shows no route, and the answer is then `unknown`.
+A stub with several plug-in maps runs each one whose condition holds, and
+the search enters one at a time: a route found only through one of them is
+`unknown` as well, with that run, since the model may run the others with
+it. A route that does not go through such a stub keeps its answer.
+
+- **Conditions are not evaluated.** A route that is possible may still be
+  closed by the conditions of the choices it takes; they are returned in
+  `conditions`, to be read. A route that is impossible is so whatever they
+  say.
+- `check_redesign(changed, rules, present=...)` gives a `RouteRuleResult` per
+  rule: `passes`, `fails`, `inconclusive` or `not_judged` (a permitted
+  route), with what the changed model answers and, if given, the present
+  one. Activities are matched by name; `renamed` gives the new names.
+- `removed` and `added` are the activities of one model only, and
+  `broken_scenarios` the scenarios stored in the changed model that no
+  longer run to their end.
+- The check is about the order and the choice of activities. Who may do
+  what is `check_authorisation`, and time is `estimate_change`.
+
+## 12. `draw_change_picture`
+
+```python
+picture = pm4py_ucm.draw_change_picture(
+    log, [Faster("Verify", 2 * 86400)], says=["Verify takes 2 days less"],
+    dependencies=stated, target_s=5 * 86400)
+open("change.svg", "w", encoding="utf-8").write(picture.svg)
+```
+
+One case that the change helps and one that it does not, before and after,
+on a time scale, with what holds the second where it is. It is for people
+who will not read a table. The arguments are those of `estimate_change`,
+with `says`, the change in words.
+
+- `svg` is the picture, as text: the function writes no file.
+- `gains` and `unchanged` are `ChangePictureCase`s: how long the case lasted
+  and would last, what is saved at its steps, what holds it (`held`), and
+  how many cases have the same kind of outcome (`of`). Either is `None`
+  when no such case can be drawn.
+- The times are those of two real cases, counted from their start. No case
+  id and no date is written.
+- In a log with start times, a step without one is drawn as a diamond at
+  its end, and its text says that its start is not recorded.
+- Only cases whose estimate is exact and whose start is known are drawn:
+  `ValueError` when there is none.
+
+## 13. What the figures do not show
 
 - **Missing starts.** Without start times a wait holds the next step's work,
   no working time is ranked, and no reason for waiting is judged.
@@ -269,19 +506,32 @@ dropped out. `estimates` keeps each proposal on its own cases.
   or empties elsewhere, nobody works faster because a step went away, and
   quality is not looked at.
 - **The cases that are not there.** An estimate is about the cases observed,
-  not about those of next year.
+  not about those of next year, and a workload about the work that was done.
+- **Verdicts need cases.** A difference between two groups or two periods of
+  a few cases can be read and is not judged: `cannot_be_judged` is an answer.
+- **A difference is not a cause**, between two groups, two periods or two
+  proposals.
 
-## 8. Where else these are offered, and what comes next
+## 14. Where else these are offered, and what comes next
 
 The MCP server offers them rounded and paged, with the settings of a project
-(its clock, cost columns, target and dependencies). Four have a tool of
-their name: `find_hotspots`, `explain_waiting`, `estimate_change` and
-`compare_changes`. `find_late_places` is part of the answer of the tool
-`find_hotspots` when the project has a target, and the candidates of
-`propose_dependencies` come with the answers of `estimate_change` and
-`compare_changes`. The web app does not offer them yet (#384).
+(its clock, cost columns, target, dependencies and route rules). Nine have a
+tool of their name: `find_hotspots`, `explain_waiting`, `estimate_change`,
+`compare_changes`, `compare_cohorts`, `compare_periods`, `analyse_workload`,
+`screen_automation` and `check_redesign`. The others are parts of these:
 
-Not public yet, in `pm4py_ucm.algo`: `cohorts`, `periods`, `workload`,
-`automation`, `redesign` and `change_picture`. They follow in #383, with the
-shared project operations: the settings in effect, the cases chosen, and
-where a result comes from.
+- `find_late_places` is in the answer of the tool `find_hotspots` when the
+  project has a target;
+- the candidates of `propose_dependencies` come with the answers of
+  `estimate_change` and `compare_changes`;
+- `draw_change_picture` is the tool `export_change_picture`;
+- `find_route` is what `check_redesign` runs for each rule;
+- the tool `compare_cohorts` takes groups by what the cases did or are, which
+  `cases_with`, `case_values`, `cases_by_value` and `cases_without_value`
+  give here.
+
+The web app does not offer them yet (#384).
+
+What comes next in #383 is the shared project operations: the settings in
+effect, the cases chosen, and where a result comes from, with one projection
+of case attributes used by every interface.

@@ -148,7 +148,7 @@ def _proposal_tools(app: MCPServer, srv: "_Server") -> None:
         srv.policy.check(EXPORT)
 
         from .exports import checked_svg
-        from ..algo.change_picture import change_picture
+        from ..algo.change_picture import draw_change_picture
         from .analysis import said_change
         log, ready, config, model = srv.source(source)
         log, label = _s._of_group(group, log, model)
@@ -160,7 +160,7 @@ def _proposal_tools(app: MCPServer, srv: "_Server") -> None:
         says = [clip(said_change(c), 400) for c in stated]
         J.step("drawing the picture")
         try:
-            got = change_picture(
+            got = draw_change_picture(
                 log, stated, says=says + (
                     [f"Among the cases of this group: {label}."]
                     if label else []),
@@ -459,19 +459,30 @@ def _automation(source: str, got: Any, top: int, ask: List[str],
         cannot_be_judged=names(c, UNKNOWN),
         figures={t.name: round(t.value, 4) for t in c.traits
                  if t.value is not None},
-        work_seconds=seconds(c.total_s), median_work_seconds=seconds(
+        work_seconds=seconds(c.total_s),
+        timed_executions=None if got.work_s is None else c.timed,
+        median_work_seconds=seconds(
             c.median_s), performers=c.performers, cost=money(c.cost),
         may_be_automatic_already=c.instant)
         for c in got.candidates[:top]]
     reading = (
         "Observed traits, not advice: say what speaks for and against each, "
-        "then ask. work_seconds is the most that automating an activity can "
-        "save at the steps, not what cases gain: estimate_change tells that. ")
+        "then ask. work_seconds is the recorded work of an activity: with "
+        "every execution timed, the most that automating it can save at the "
+        "steps, not what cases gain (estimate_change tells that). ")
+    if got.untimed:
+        reading += (
+            f"{got.untimed} executions have no start time: their work is "
+            "not known, which is not zero. Where timed_executions is below "
+            "executions, call work_seconds recorded work, not all of it. "
+            "The effort of an activity cannot be judged where such work "
+            "could change it. ")
     if got.work_s is None:
         reading += ("The log has no start times, so the work and its "
                     "regularity are not known. ")
     return A.AutomationAnswer(
         source=source, cases=got.cases, work_seconds=seconds(got.work_s),
+        executions_without_start=got.untimed,
         activities=rows, activities_not_shown=max(
             0, len(got.candidates) - top),
         too_rare=[clip(a) for a in got.rare[:MAX_ROWS]],
@@ -491,7 +502,7 @@ def _automation(source: str, got: Any, top: int, ask: List[str],
 
 def _workload(source: str, got: Any, top: int, zone: str,
               config: Dict[str, Any]) -> A.WorkloadAnswer:
-    from ..algo.workload import GROWS, busiest
+    from ..algo.workload import GROWS, busiest_periods
     from .analysis import clock_of
     shown = got.loads[:top]
     n = len(shown[0].slices) if shown else 0
@@ -505,11 +516,16 @@ def _workload(source: str, got: Any, top: int, zone: str,
         median_wait_seconds=seconds(x.median_wait_s),
         p90_wait_seconds=seconds(x.p90_wait_s),
         most_waiting=[A.Peak(begins=day(s.begins), waiting=s.waiting,
-                             arrived=s.arrived, ended=s.ended)
-                      for s in busiest(x)],
+                             arrived=s.arrived, ended=s.ended,
+                             waiting_with_start_unknown=s.waiting_untimed
+                             if x.untimed else None)
+                      for s in busiest_periods(x)],
         arrived=[s.arrived for s in x.slices[cut:]],
         ended=[s.ended for s in x.slices[cut:]],
         waiting_at_the_end=[s.waiting for s in x.slices[cut:]],
+        start_unknown=x.untimed,
+        waiting_with_start_unknown=[
+            s.waiting_untimed for s in x.slices[cut:]] if x.untimed else None,
         performers=[s.performers for s in x.slices[cut:]]
         if x.slices and x.slices[0].performers is not None else None,
         not_complete_from=day(x.unsure_from) if x.unsure_from is not None
@@ -524,6 +540,12 @@ def _workload(source: str, got: Any, top: int, zone: str,
     if not got.interval:
         reading += (" The log has no start times: waiting includes the work "
                     "itself.")
+    elif any(r.start_unknown for r in rows):
+        reading += (" Some work has no start time (start_unknown): it "
+                    "counts as waiting until its end, though it may have "
+                    "been in progress. Say so with any count of waiting "
+                    "work that includes it (waiting_with_start_unknown, in "
+                    "most_waiting too).")
     return A.WorkloadAnswer(
         source=source, by=clip(got.attribute) or "activity",
         every=got.every, time_zone=zone,

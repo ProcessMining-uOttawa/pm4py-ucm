@@ -151,6 +151,76 @@ def test_automation_and_workload_give_no_score(folder):
     assert "request-" not in said
 
 
+def test_work_without_a_start_is_said_to_be_unknown(folder):
+    """One Verify loses its start: its work is in no total, and it counts
+    as waiting until its end."""
+    log = pd.read_csv(folder / "log.csv")
+    lost = log.index[log["activity"] == "Verify"][0]
+    log.loc[lost, "start"] = None
+    log.to_csv(folder / "log.csv", index=False)
+
+    async def steps(call, _client):
+        p = await opened(call)
+        return (ok(await call("screen_automation", source=p)),
+                ok(await call("analyse_workload", source=p, by="activity",
+                              every="day")))
+    auto, work = session(folder, steps)
+    verify, = [r for r in auto["activities"] if r["activity"] == "Verify"]
+    assert auto["executions_without_start"] == 1
+    assert (verify["executions"], verify["timed_executions"]) == (100, 99)
+    # The 99 timed ones: 49 of 5.9 days and 50 of 2.9.
+    assert verify["work_seconds"] == pytest.approx(
+        (49 * 5.9 + 50 * 2.9) * DAY)
+    assert "no start time" in auto["reading"]
+    assert "recorded work" in auto["reading"]
+    by = {r["activity"]: r for r in auto["activities"]}
+    # Verify's own missing work can only raise its share, which speaks for
+    # already. It could lower that of Authorize (55 %) or of File (1 %)
+    # below their limit: not judged.
+    assert "effort" in by["Verify"]["speaks_for"]
+    assert "effort" in by["Authorize"]["cannot_be_judged"]
+    assert "effort" in by["File"]["cannot_be_judged"]
+    row, = [r for r in work["rows"] if r["name"] == "Verify"]
+    assert row["start_unknown"] == 1
+    assert max(row["waiting_with_start_unknown"]) == 1
+    assert "start_unknown" in work["reading"]
+    others = [r for r in work["rows"] if r["name"] != "Verify"]
+    assert all(r["start_unknown"] == 0
+               and r["waiting_with_start_unknown"] is None for r in others)
+
+
+def test_a_peak_says_how_much_of_it_has_no_start():
+    """132 days, of which the last 120 are listed. The three peaks are the
+    first three days, each with two pieces of work waiting, one of them
+    without a start: the listed periods cannot say so, the peaks do."""
+    from pm4py_ucm.mcp.improve import _workload
+    from tests.test_improvement_api_more import log_of
+    rows = []
+    for d in range(132):
+        rows += [(f"c{d}", "A", d * DAY, d * DAY + 60),
+                 (f"c{d}", "X", d * DAY + 120, d * DAY + 180)]
+    for d in range(3):
+        half = (d + 0.5) * DAY
+        rows += [(f"u{d}", "A", half, half + 60),
+                 (f"u{d}", "X", None, half + DAY),
+                 (f"w{d}", "A", half, half + 60),
+                 (f"w{d}", "X", half + DAY - 60, half + DAY)]
+    got = pm4py_ucm.analyse_workload(log_of(rows), by=None, every="day")
+    answer = _workload("log", got, 5, "UTC",
+                       {"clock": "wall", "business_calendar": None})
+    row, = [r for r in answer.rows if r.name == "X"]
+    assert answer.earlier_periods_not_shown >= 12
+    assert [p.begins for p in row.most_waiting] == [
+        "2026-01-05", "2026-01-06", "2026-01-07"]
+    assert [(p.waiting, p.waiting_with_start_unknown)
+            for p in row.most_waiting] == [(2, 1)] * 3
+    assert sum(row.waiting_with_start_unknown) == 0
+    other, = [r for r in answer.rows if r.name == "A"]
+    assert all(p.waiting_with_start_unknown is None
+               for p in other.most_waiting)
+    assert "most_waiting" in answer.reading
+
+
 RULES = {"rules": [
     {"name": "both checks", "status": "forbidden", "activities": ["Fund"],
      "without_before": ["Verify"], "decided_by": "Ann, auditor",

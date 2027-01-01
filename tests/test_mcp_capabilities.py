@@ -11,6 +11,10 @@ EXPORT, MODEL, SCENARIOS = "export_files", "discover_model", \
 SETTINGS, HOT = "update_settings", "find_hotspots"
 WAIT, ESTIMATE, CHANGES = "explain_waiting", "estimate_change", \
     "compare_changes"
+COHORTS, PERIODS, WORK = "compare_cohorts", "compare_periods", \
+    "analyse_workload"
+AUTO, REDESIGN, PICTURE = "screen_automation", "check_redesign", \
+    "export_change_picture"
 
 #: name -> the tools through which an assistant reaches it
 BY_TOOL = {
@@ -45,6 +49,22 @@ BY_TOOL = {
     "CapWait": ESTIMATE, "Faster": ESTIMATE, "AtMostTimes": ESTIMATE,
     "propose_dependencies": ESTIMATE,
     "Needs": SETTINGS, "Dependencies": SETTINGS,
+    "compare_cohorts": COHORTS, "cases_with": COHORTS,
+    "case_values": COHORTS, "cases_by_value": COHORTS,
+    "cases_without_value": COHORTS, "CohortComparison": COHORTS,
+    "CohortGap": COHORTS, "CohortSide": COHORTS,
+    "compare_periods": PERIODS, "PeriodComparison": PERIODS,
+    "PeriodSummary": PERIODS, "PeriodStepChange": PERIODS,
+    "PeriodMixChange": PERIODS,
+    "analyse_workload": WORK, "busiest_periods": WORK, "Workload": WORK,
+    "WorkloadSeries": WORK, "WorkloadPeriod": WORK,
+    "screen_automation": AUTO, "AutomationScreening": AUTO,
+    "AutomationCandidate": AUTO, "AutomationTrait": AUTO,
+    "check_redesign": REDESIGN, "find_route": REDESIGN,
+    "RedesignCheck": REDESIGN, "RouteRuleResult": REDESIGN,
+    "RouteFound": REDESIGN, "RouteRule": SETTINGS,
+    "draw_change_picture": PICTURE, "ChangePicture": PICTURE,
+    "ChangePictureCase": PICTURE,
     "compare_changes": CHANGES, "Proposal": CHANGES,
     "ChangeComparison": CHANGES,
 }

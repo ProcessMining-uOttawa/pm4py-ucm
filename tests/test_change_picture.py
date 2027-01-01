@@ -5,7 +5,7 @@ from xml.etree import ElementTree
 import pytest
 
 from pm4py_ucm.algo import estimate as E
-from pm4py_ucm.algo.change_picture import MAX_ROWS, change_picture
+from pm4py_ucm.algo.change_picture import MAX_ROWS, draw_change_picture
 from tests.test_estimate import DAY, deps, log_of
 
 CAP = [E.CapWait("A", "B", 1 * DAY)]
@@ -19,7 +19,7 @@ HELD = [("A", 0, 1), ("B", 5, 6), ("X", 1, 6), ("F", 6, 7)]
 def test_both_are_drawn_with_what_holds_and_no_id():
     log = log_of([FREE, FREE, HELD])
     log["case:concept:name"] = "secret-" + log["case:concept:name"].astype(str)
-    got = change_picture(log, CAP, says=["At most 1 day <A> to B"],
+    got = draw_change_picture(log, CAP, says=["At most 1 day <A> to B"],
                          dependencies=NEEDS, target_s=6 * DAY,
                          final_activities=["F"])
     root = ElementTree.fromstring(got.svg)
@@ -39,16 +39,16 @@ def test_both_are_drawn_with_what_holds_and_no_id():
 def test_nothing_uncertain_is_drawn_as_certain():
     log = log_of([FREE])
     with pytest.raises(ValueError, match="Confirm"):
-        change_picture(log, CAP, says=["x"])
+        draw_change_picture(log, CAP, says=["x"])
     with pytest.raises(ValueError, match="exact"):
-        change_picture(log, [E.CapWait("A", "B", 30 * DAY)], says=["x"],
+        draw_change_picture(log, [E.CapWait("A", "B", 30 * DAY)], says=["x"],
                        dependencies=NEEDS)
 
 
 def test_a_removed_step_and_a_long_case():
     long = [("A", 0, 1), ("B", 2, 3), ("A", 3, 4), ("B", 5, 6)] + [
         ("G", 6 + i, 7 + i) for i in range(MAX_ROWS)]
-    got = change_picture(
+    got = draw_change_picture(
         log_of([long]), [E.AtMostTimes(("A", "B"), 1)], says=["once"],
         dependencies=deps([
             ("B", ["A"], None), ("A", ["B"], None), ("G", ["B", "G"], None)]))
@@ -61,7 +61,7 @@ def test_a_case_of_unknown_start_is_not_drawn():
     """Its times would be counted from a start that nobody recorded."""
     log = log_of([[("Z", None, 0), *FREE]])
     with pytest.raises(ValueError, match="no start time"):
-        change_picture(log, CAP, says=["x"], dependencies=NEEDS)
-    got = change_picture(log, CAP, says=["x"], dependencies=NEEDS,
+        draw_change_picture(log, CAP, says=["x"], dependencies=NEEDS)
+    got = draw_change_picture(log, CAP, says=["x"], dependencies=NEEDS,
                          starts_when_recorded=True)
     assert got.gains.before_s == 7 * DAY

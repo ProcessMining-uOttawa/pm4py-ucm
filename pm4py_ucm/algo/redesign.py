@@ -69,6 +69,11 @@ class RouteRule:
         if self.without_before and not self.others:
             raise ValueError("without_before needs others: a whole route "
                              "says already what is not in it.")
+        both = [a for a in self.activities[:-1] if a in self.without_before]
+        if both:
+            raise ValueError(
+                f"{both[0]!r} is in the route before its last activity and "
+                f"in without_before: no case can do both.")
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "RouteRule":
@@ -88,7 +93,7 @@ class RouteRule:
 
 
 @dataclass(frozen=True)
-class Found:
+class RouteFound:
     """What one model says of a route."""
 
     answer: str
@@ -101,17 +106,17 @@ class Found:
 
 
 @dataclass(frozen=True)
-class RuleResult:
+class RouteRuleResult:
     rule: RouteRule
     verdict: str
     #: ``None`` when no present model was given.
-    present: Optional[Found]
-    changed: Found
+    present: Optional[RouteFound]
+    changed: RouteFound
 
 
 @dataclass(frozen=True)
 class RedesignCheck:
-    results: List[RuleResult]
+    results: List[RouteRuleResult]
     #: Activities of one model only.
     removed: List[str]
     added: List[str]
@@ -127,6 +132,8 @@ class _Move:
     gives: Tuple[Any, ...]
     label: Optional[str] = None
     condition: str = ""
+    #: Why a run that makes this move may not be one of the model.
+    doubt: str = ""
 
 
 class _Net:
@@ -174,7 +181,7 @@ class _Net:
             for move in self._of(ctx, at):
                 made = _Move(tuple(map(self.key, move.takes)),
                              tuple(map(self.key, move.gives)), move.label,
-                             move.condition)
+                             move.condition, move.doubt)
                 # Under one of its places: the others are checked then.
                 self.moves.setdefault(made.takes[0], []).append(made)
                 todo += move.gives
@@ -195,8 +202,11 @@ class _Net:
                     back += [(ctx[:-1], o.stub_exit) for o in b.out_bindings
                              if o.end_point is node and o.stub_exit is not None]
                 if not back:
+                    # The case stays there: it does not end, so no route
+                    # that has to run to its end is shown through here.
                     self.doubt(f"an end of the map in {_named(ctx[-1])} leads "
                                f"nowhere")
+                    return []
             return [_Move(here, (b,)) for b in dict.fromkeys(back)] or \
                 [_Move(here, ())]
         if isinstance(node, UCM.Stub):
@@ -228,9 +238,14 @@ class _Net:
         if len(ctx) >= MAX_DEPTH:
             self.doubt("stubs within stubs go too deep")
             return []
+        # A dynamic stub runs every plug-in map whose condition holds, and
+        # conditions are not evaluated: a run through one of them alone may
+        # not be a run of the model.
+        alone = ""
         if len(stub.bindings) > 1:
-            self.doubt(f"{_named(stub)} has several plug-in maps: only one at "
-                       f"a time was tried")
+            alone = (f"{_named(stub)} has several plug-in maps, which may "
+                     f"run together: only one at a time was tried")
+            self.doubt(alone)
         out = []
         for b in stub.bindings:
             entries = [i for i in b.in_bindings if i.start_point is not None]
@@ -239,7 +254,8 @@ class _Net:
                                else []):
                 out.append(_Move(
                     ((ctx, at),), ((ctx + (stub,), i.start_point),),
-                    condition=getattr(b.precondition, "expression", "") or ""))
+                    condition=getattr(b.precondition, "expression", "") or "",
+                    doubt=alone))
         if not out:
             self.doubt(f"{_named(stub)} leads to no map")
         return out
@@ -285,12 +301,59 @@ def _step(rule: RouteRule, at: int, label: str) -> Optional[int]:
 
 def find_route(ucm: UCM, rule: RouteRule, *, max_states: int = MAX_STATES,
                stop: Optional[Callable[[], None]] = None,
-               _net: Optional[_Net] = None) -> Found:
+               _net: Optional[_Net] = None) -> RouteFound:
     """Look for a run of ``ucm`` that takes the route of ``rule``, from start
-    to end; for a forbidden part of a route, up to that part. ``stop`` is called now and then, and may raise to give up."""
+    to end; for a forbidden part of a route, up to that part. ``stop`` is
+    called now and then, and may raise to give up.
+
+    The answer is ``possible``, with a shortest run that shows it and the
+    conditions of the choices it takes (which are not evaluated);
+    ``impossible``; or ``unknown``, with why. A run that enters one plug-in
+    map of a stub that has several is not enough for ``possible``: the model
+    may run them together, which is not searched, so the answer is
+    ``unknown`` and ``run`` is what was found.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
+    """
     net = _net or _Net(ucm)
     if not net.starts:
-        return Found(UNKNOWN, why="the model has no start point")
+        return RouteFound(UNKNOWN, why="the model has no start point")
+    unsure = any(m.doubt for ms in net.moves.values() for m in ms)
+    goal, came, cut = _search(net, rule, max_states, stop, sure=unsure)
+    if goal is None and unsure and not cut:
+        goal, came, cut = _search(net, rule, max_states, stop, sure=False)
+    else:
+        unsure = False
+    if goal is None:
+        if cut:
+            return RouteFound(UNKNOWN, why=f"the search stopped after "
+                                      f"{max_states:,} situations")
+        doubts = "; ".join(net.doubts)
+        return RouteFound(UNKNOWN if doubts else IMPOSSIBLE, why=doubts)
+    run: List[str] = []
+    conditions: List[str] = []
+    doubts_met: Dict[str, None] = {}
+    here: Any = goal
+    while here is not None:
+        here, by = came[here]
+        if by is not None and by.label is not None:
+            run.append(by.label)
+        if by is not None and by.condition:
+            conditions.append(by.condition)
+        if by is not None and by.doubt:
+            doubts_met[by.doubt] = None
+    return RouteFound(UNKNOWN if unsure else POSSIBLE, run[::-1],
+                      list(dict.fromkeys(conditions[::-1])),
+                      "; ".join(doubts_met))
+
+
+def _search(net: _Net, rule: RouteRule, max_states: int,
+            stop: Optional[Callable[[], None]], sure: bool) -> Tuple[
+                Any, Dict[Any, Tuple[Any, Optional[_Move]]], bool]:
+    """The first situation in which the route is taken, how each one was
+    reached, and whether the search was cut short. ``sure`` leaves out the
+    moves that may not be runs of the model."""
     starts = tuple(sorted(_Net.key(s) for s in net.starts))
     waiting = frozenset(starts) if len(starts) > 1 else frozenset()
     first = (starts, 0)
@@ -303,6 +366,8 @@ def find_route(ucm: UCM, rule: RouteRule, *, max_states: int = MAX_STATES,
         if stop is not None and len(came) % 500 == 0:
             stop()
         for move in _enabled(net, marking):
+            if sure and move.doubt:
+                continue
             then = at
             if move.label is not None:
                 got = _step(rule, at, move.label)
@@ -325,22 +390,7 @@ def find_route(ucm: UCM, rule: RouteRule, *, max_states: int = MAX_STATES,
             todo.append(new)
         if len(came) > max_states:
             break
-    if goal is None:
-        if todo:
-            return Found(UNKNOWN, why=f"the search stopped after "
-                                      f"{max_states:,} situations")
-        doubts = "; ".join(net.doubts)
-        return Found(UNKNOWN if doubts else IMPOSSIBLE, why=doubts)
-    run: List[str] = []
-    conditions: List[str] = []
-    here: Any = goal
-    while here is not None:
-        here, by = came[here]
-        if by is not None and by.label is not None:
-            run.append(by.label)
-        if by is not None and by.condition:
-            conditions.append(by.condition)
-    return Found(POSSIBLE, run[::-1], list(dict.fromkeys(conditions[::-1])))
+    return goal, came, goal is None and bool(todo)
 
 
 def _enabled(net: _Net, marking: Tuple[Any, ...]) -> List[_Move]:
@@ -353,7 +403,7 @@ def _enabled(net: _Net, marking: Tuple[Any, ...]) -> List[_Move]:
     return list(out.values())
 
 
-def _verdict(rule: RouteRule, found: Found) -> str:
+def _verdict(rule: RouteRule, found: RouteFound) -> str:
     if rule.status == PERMITTED:
         return NOT_JUDGED
     if found.answer == UNKNOWN:
@@ -376,6 +426,14 @@ def check_redesign(changed: UCM, rules: Sequence[RouteRule], *,
     the changed model does not have is *inconclusive*, since a new name and a
     step removed look the same, except where it is one of
     ``without_before``: a removed control is what such a rule is for.
+
+    A required route that is possible *passes*, a forbidden one that is
+    possible *fails*, and conversely; *inconclusive* when the search could
+    not tell; a permitted route is *not judged*. ``broken_scenarios`` are the
+    scenarios stored in ``changed`` that no longer run to their end.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
     """
     from . import scenario_traversal as _runs
     renamed = dict(renamed or {})
@@ -386,17 +444,17 @@ def check_redesign(changed: UCM, rules: Sequence[RouteRule], *,
     if missing:
         raise ValueError(f"The changed model has no activity {missing[0]!r}.")
 
-    def look(model: UCM, rule: RouteRule) -> Found:
+    def look(model: UCM, rule: RouteRule) -> RouteFound:
         lacks = [a for a in dict.fromkeys(rule.activities)
                  if a not in have[id(model)]]
         if lacks:
-            return Found(UNKNOWN, why="not in this model, by that name: "
+            return RouteFound(UNKNOWN, why="not in this model, by that name: "
                                       + ", ".join(lacks))
         found = find_route(model, rule, max_states=max_states, stop=stop,
                            _net=nets[id(model)])
         gone = [a for a in rule.without_before if a not in have[id(model)]]
         if gone and found.answer == POSSIBLE:
-            return Found(found.answer, found.run, found.conditions,
+            return RouteFound(found.answer, found.run, found.conditions,
                          "this model does not have " + ", ".join(gone))
         return found
     results = []
@@ -407,7 +465,7 @@ def check_redesign(changed: UCM, rules: Sequence[RouteRule], *,
                           rule.others, new(rule.without_before), rule.reason,
                           rule.decided_by, rule.date)
         found = look(changed, there)
-        results.append(RuleResult(
+        results.append(RouteRuleResult(
             rule, _verdict(rule, found),
             look(present, rule) if present is not None else None, found))
     broken, ran = [], 0

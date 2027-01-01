@@ -307,7 +307,7 @@ What PM4Py-UCM teaches, where, and what is not taught yet. The catalogue and its
 - **Set a target on a widget** `targets` (`dashboards`)
 - **Read the export check** `export-check` (`privacy`)
 - **Send a project with its log** `bundle` (`projects`)
-- **Find hot spots, look for the reasons of a wait, and estimate a stated change** `improvement-analyses` (`improvement`)
+- **Find hot spots, look for the reasons of a wait, estimate a stated change, and compare groups, periods and workloads** `improvement-analyses` (`improvement`)
 
 ### Explained in a document, not exercised (7)
 

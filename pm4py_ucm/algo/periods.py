@@ -22,6 +22,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, List, Optional, Sequence, Tuple
 
+from ..util.frames import CalendarLike, LogLike
+
 LONGER, SHORTER = "longer", "shorter"
 MORE, LESS = "more_cases", "fewer_cases"
 SAME = "no_clear_difference"
@@ -42,7 +44,7 @@ LEAST_MIX = 0.20
 
 
 @dataclass(frozen=True)
-class Period:
+class PeriodSummary:
     cases: int
     #: Seen from start to end within the period of observation.
     finished: int
@@ -53,12 +55,14 @@ class Period:
     #: With a target: the share of cases that end within it. ``None`` when no
     #: case was followed that long.
     within_target: Optional[float]
-    #: Cases started per week.
+    #: Cases started per week of the period: from ``since``, or else the
+    #: first case started, to the change; and from the change to the last
+    #: event of the log.
     per_week: Optional[float]
 
 
 @dataclass(frozen=True)
-class StepChange:
+class PeriodStepChange:
     """A wait (two activities), the work on an activity, or how many cases
     perform it."""
 
@@ -75,7 +79,7 @@ class StepChange:
 
 
 @dataclass(frozen=True)
-class MixChange:
+class PeriodMixChange:
     attribute: str
     strength: float
     #: ``(value, share before, share after)``, the largest changes first.
@@ -85,8 +89,8 @@ class MixChange:
 @dataclass(frozen=True)
 class PeriodComparison:
     change: Any
-    before: Period
-    after: Period
+    before: PeriodSummary
+    after: PeriodSummary
     verdict: str
     p: Optional[float]
     #: The second half of the earlier period against its first.
@@ -95,10 +99,10 @@ class PeriodComparison:
     #: working may have handled them.
     across: int
     #: Every step that can be judged, those that changed first.
-    steps: List[StepChange] = field(default_factory=list)
+    steps: List[PeriodStepChange] = field(default_factory=list)
     #: Attributes whose mix of cases changed, the most first; and how many
     #: were looked at.
-    mix: List[MixChange] = field(default_factory=list)
+    mix: List[PeriodMixChange] = field(default_factory=list)
     attributes: int = 0
     interval: bool = True
 
@@ -177,14 +181,14 @@ def _compared(a: Any, b: Any) -> Tuple[Optional[float], str]:
     return p, _direction(ma, mb, p)
 
 
-def _period(d: Any, target_s: Optional[float], weeks: float) -> Period:
+def _period(d: Any, target_s: Optional[float], weeks: float) -> PeriodSummary:
     times, still = kaplan_meier(d["s"], d["ended"])
     within = None
     if target_s is not None and len(d):
         reached = times <= target_s + 1e-6
         if float(d["s"].max()) >= target_s - 1e-6 or bool(d["ended"].all()):
             within = 1 - (float(still[reached][-1]) if reached.any() else 1.0)
-    return Period(cases=len(d), finished=int(d["ended"].sum()),
+    return PeriodSummary(cases=len(d), finished=int(d["ended"].sum()),
                   open=int((~d["ended"]).sum()),
                   median_s=_median(times, still), within_target=within,
                   per_week=len(d) / weeks if weeks > 0 else None)
@@ -197,11 +201,11 @@ def _shift(a: Any, b: Any) -> Tuple[float, float]:
     return 2 * float(got[0]) / (len(a) * len(b)) - 1, float(got[1])
 
 
-def _steps(events: Any, sides: Any, interval: bool) -> List[StepChange]:
+def _steps(events: Any, sides: Any, interval: bool) -> List[PeriodStepChange]:
     from scipy.stats import chi2_contingency
     n = [len(s) for s in sides]
     of = [events[events["case"].isin(s)] for s in sides]
-    found: List[Tuple[StepChange, Optional[float], float]] = []
+    found: List[Tuple[PeriodStepChange, Optional[float], float]] = []
 
     def times(kind: str, keys: List[str], value: str) -> None:
         tables = [d[d[value].notna()] for d in of]
@@ -211,7 +215,7 @@ def _steps(events: Any, sides: Any, interval: bool) -> List[StepChange]:
             a, b = seen[0][key], seen[1][key]
             fa, fb = (g.drop_duplicates("case")[value] for g in (a, b))
             name = key if isinstance(key, tuple) else (key,)
-            change = StepChange(
+            change = PeriodStepChange(
                 kind, tuple(map(str, name)), (len(fa), len(fb)),
                 float(fa.median()), float(fb.median()), UNKNOWN,
                 (float(a[value].sum()) / n[0], float(b[value].sum()) / n[1]))
@@ -228,8 +232,8 @@ def _steps(events: Any, sides: Any, interval: bool) -> List[StepChange]:
     for act in sorted(set(having[0].index) | set(having[1].index)):
         k = [int(h.get(act, 0)) for h in having]
         shares = [k[i] / n[i] for i in (0, 1)]
-        change = StepChange("share", (str(act),), (k[0], k[1]), shares[0],
-                            shares[1], UNKNOWN)
+        change = PeriodStepChange("share", (str(act),), (k[0], k[1]),
+                                  shares[0], shares[1], UNKNOWN)
         if min(n) < MIN_CASES:
             found.append((change, None, 0.0))
             continue
@@ -251,10 +255,10 @@ def _steps(events: Any, sides: Any, interval: bool) -> List[StepChange]:
             else:
                 verdict = (SAME if not clear or abs(size) < LEAST_SHIFT else
                            _direction(c.before, c.after, 0.0))
-        out.append(StepChange(c.kind, c.name, c.n, c.before, c.after, verdict,
-                              c.per_case))
+        out.append(PeriodStepChange(c.kind, c.name, c.n, c.before, c.after,
+                                    verdict, c.per_case))
 
-    def weight(c: StepChange) -> float:
+    def weight(c: PeriodStepChange) -> float:
         if c.per_case is not None:
             return -abs(c.per_case[1] - c.per_case[0])
         assert c.before is not None and c.after is not None
@@ -265,7 +269,7 @@ def _steps(events: Any, sides: Any, interval: bool) -> List[StepChange]:
 
 
 def _mix(log_df: Any, sides: Any, case_id_col: str,
-         ) -> Tuple[List[MixChange], int]:
+         ) -> Tuple[List[PeriodMixChange], int]:
     import warnings
 
     import numpy as np
@@ -300,16 +304,16 @@ def _mix(log_df: Any, sides: Any, case_id_col: str,
         rows = sorted(((str(k), float(r[0]), float(r[1]))
                        for k, r in shares.iterrows()),
                       key=lambda r: (-abs(r[2] - r[1]), r[0]))
-        found.append((float(p), MixChange(str(col), v, rows)))
+        found.append((float(p), PeriodMixChange(str(col), v, rows)))
     return sorted((m for p, m in found
                    if p * tried <= P_MAX and m.strength >= LEAST_MIX),
                   key=lambda m: (-m.strength, m.attribute)), tried
 
 
-def compare_periods(log_df: Any, change: Any, *, since: Any = None,
+def compare_periods(log_df: LogLike, change: Any, *, since: Any = None,
                     target_s: Optional[float] = None,
                     final_activities: Sequence[str] = (),
-                    calendar: Any = None,
+                    calendar: CalendarLike = None,
                     case_id_col: str = "case:concept:name",
                     ) -> PeriodComparison:
     """Compare the cases started before ``change`` (from ``since``, if given)
@@ -320,11 +324,33 @@ def compare_periods(log_df: Any, change: Any, *, since: Any = None,
     is last seen, and recent long cases then look short. With ``calendar``,
     durations are in its working time. ``ValueError`` when a period has no
     case.
+
+    ``change`` and ``since`` are dates or instants (anything pandas reads;
+    without a time zone, UTC). Durations are in seconds. A median is ``None``
+    when less than half of the cases are known to have ended, and
+    ``within_target`` (a share of the period's cases, from 0 to 1) when no
+    case was followed as long as ``target_s``. ``per_week`` counts the
+    cases started over the weeks observed: from ``since`` (the first case
+    started, without it) to ``change``, and from ``change`` to the last
+    event of the log. The work of a step is on the calendar of who did it,
+    as in :func:`~pm4py_ucm.algo.hotspots.find_hotspots`; waits and case
+    durations on that of the process. A verdict is about a
+    difference in time, not about what the date did.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
     """
     import pandas as pd
 
+    from ..util.frames import as_dataframe
+    from .estimate import _number
+    log_df = as_dataframe(log_df)
+    if target_s is not None:
+        _number(target_s, "The target")
+
     from ..util.timing import (
-        _endpoint_mask, calendar_from, case_bounds, clock_seconds)
+        _endpoint_mask, calendar_from, case_bounds, clock_seconds,
+        event_seconds)
     calendar = calendar_from(calendar)
     at = pd.to_datetime(change, utc=True)
     log = log_df.reset_index(drop=True)
@@ -364,22 +390,30 @@ def compare_periods(log_df: Any, change: Any, *, since: Any = None,
     if interval:
         go = pd.to_datetime(log["start_timestamp"], errors="coerce", utc=True)
         go = go.where(go <= stop)
+        # A start column with nothing readable is no start column: the
+        # waits then include the work that follows, as without it.
+        if not go.notna().any():
+            interval, go = False, stop
+    # The work of a step is counted on the calendar of who did it, as for
+    # the hot spots; waits and case durations on that of the process.
+    work = pd.Series(event_seconds(go, stop, calendar, frame=log),
+                     index=log.index).where(go.notna())
     events = pd.DataFrame({
         "case": ids, "act": log["concept:name"].astype(str), "t": stop,
+        "work": work,
         "go": clock_seconds(go, calendar), "stop": clock_seconds(
             stop, calendar)}).sort_values(["case", "t"], kind="stable")
     by = events.groupby("case", sort=False)
     events["before"] = by["act"].shift()
     events["wait"] = (events["go"] - by["stop"].shift()).clip(lower=0)
-    events["work"] = events["stop"] - events["go"]
     sides = [set(a.index), set(b.index)]
     mix, tried = _mix(log_df, sides, case_id_col)
     return PeriodComparison(
         change=at,
-        before=_period(a, target_s,
-                       (at - a["start"].min()).total_seconds() / week),
-        after=_period(b, target_s,
-                      (b["start"].max() - at).total_seconds() / week),
+        before=_period(a, target_s, (at - (
+            a["start"].min() if since is None else pd.to_datetime(
+                since, utc=True))).total_seconds() / week),
+        after=_period(b, target_s, (end.max() - at).total_seconds() / week),
         verdict=verdict, p=p, already=already, across=across,
         steps=_steps(events, sides, interval), mix=mix, attributes=tried,
         interval=interval)

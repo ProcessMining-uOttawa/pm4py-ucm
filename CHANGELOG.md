@@ -26,6 +26,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Ranking`, `Reason`, `Outcome`, `Choice` and `Comparison` are now
   `HotspotPlace`, `HotspotRanking`, `WaitingReason`, `ProposalOutcome`,
   `ProposalChoice` and `ChangeComparison`.
+- **The other improvement analyses are public too, experimental** (#383):
+  `compare_cohorts` (with `cases_with`, `case_values`, `cases_by_value` and
+  `cases_without_value` to choose the cases), `compare_periods`,
+  `analyse_workload` and `busiest_periods`, `screen_automation`,
+  `check_redesign` and `find_route` with `RouteRule`, and
+  `draw_change_picture`, with their results. As the first ones, they take a
+  table or a PM4Py `EventLog`, give full precision and need neither the MCP
+  SDK nor Streamlit. In `pm4py_ucm.algo`, where they were not public,
+  `change_picture` is now `draw_change_picture`, `busiest` is
+  `busiest_periods`, and the result types have the names exported: `Side`,
+  `Gap`, `Period`, `StepChange`, `MixChange`, `Slice`, `Load`, `Screening`,
+  `Candidate`, `Trait`, `Found`, `RuleResult` and `Shown` are `CohortSide`,
+  `CohortGap`, `PeriodSummary`, `PeriodStepChange`, `PeriodMixChange`,
+  `WorkloadPeriod`, `WorkloadSeries`, `AutomationScreening`,
+  `AutomationCandidate`, `AutomationTrait`, `RouteFound`, `RouteRuleResult`
+  and `ChangePictureCase`. `compare_periods` refuses a target that is not a
+  number.
 - **What a review of these functions found** (#383), which the MCP server's
   answers had too. `find_late_places` puts a late case in the step under way
   when the deadline passes (the one begun first, of several), where it could
@@ -37,6 +54,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not a total of 0. `compare_changes` reports no tie when no case is
   evaluated in every proposal. Reading a PM4Py `EventLog` no longer writes
   the attributes of its traces into its events.
+- **What a second review found** (#383), in the analyses made public and in
+  the MCP server's answers. `check_redesign` and `find_route` no longer take
+  a case that stops in a plug-in map whose end leads nowhere as a complete
+  route: the answer is unknown. A `RouteRule` with an activity both in its
+  route, before the last, and in `without_before` is refused.
+  `compare_periods` counts the cases started per week over the time
+  observed (from `since`, or the first case, to the change; from the change
+  to the last event), and the work of a step on the calendar of who did it,
+  as the hot spots do. In a log with start times, an event without one no
+  longer counts as a wait of all the time before its end and as work of 0 s
+  in `analyse_workload`: it has neither, `untimed` counts such events, and
+  `work_s` is unknown for a period in which one ended. `screen_automation`
+  keeps the total and the share of the executions that are timed (`timed`
+  of them) when some are not, where it gave nothing and ranked the activity
+  last; the effort verdict, which is about all the work, is not given where
+  executions without a start (`untimed`) could reverse it. The MCP answers
+  carry the same coverage (`timed_executions`, `start_unknown`,
+  `waiting_with_start_unknown`). `cases_with`, `case_values` and `screen_automation` refuse two case
+  ids that are the same once written as text. `find_late_places` orders
+  steps begun outside working hours by their recorded times. The picture of
+  a change says "hours", not "working hours", with an empty calendar.
+  `typing.get_type_hints` works on every public function, on Python 3.14
+  too, and the package has a `py.typed` marker.
+- **What a fourth review found** (#383). `check_redesign` and `find_route`
+  no longer take a run through one plug-in map of a stub that has several as
+  a route of the model, which may run them together: the answer is unknown,
+  with the run found, and the rule inconclusive, required or forbidden. A
+  route that avoids such a stub keeps its answer. `compare_periods` reads a
+  start column with nothing readable in it as no start column: the waits
+  between steps are there again, and include the work that follows.
+  `draw_change_picture` draws a step without a start as a diamond at its
+  end, and no longer says that it ran from its end to its end. In the MCP
+  server, each period of `most_waiting` says how much of its waiting work
+  has no start time (`waiting_with_start_unknown`), as the listed periods
+  do: the peaks can be earlier than those.
 - **A step can be said to wait for its own previous execution** (#383), in
   `estimate_change` and in the MCP server's dependencies: an activity among
   its own needs. The first execution then waits for the others only. Before,

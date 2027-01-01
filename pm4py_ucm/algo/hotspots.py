@@ -279,19 +279,23 @@ class LatePlaces:
 def _place_at(c: Any, due: float, interval: bool) -> Tuple[str, ...]:
     """Where a case is at ``due``: the step under way, the one begun first if
     there are several; otherwise the last step ended and the next to begin.
-    A step without a start time is not known to be under way."""
+    A step without a start time is not known to be under way. Working time
+    puts a whole weekend at one instant: of two steps begun in it, the
+    recorded times say which began first."""
     n = range(len(c.acts))
     under_way = [i for i in n if interval and c.timed[i]
                  and c.start[i] <= due < c.end[i]]
     if under_way:
         return (c.acts[min(under_way,
-                           key=lambda i: (c.start[i], c.acts[i]))],)
+                           key=lambda i: (c.start[i], c.began_at[i],
+                                          c.acts[i]))],)
     nxt = min((i for i in n if c.end[i] > due),
-              key=lambda i: (c.start[i], c.end[i], i))
+              key=lambda i: (c.start[i], c.began_at[i], c.end[i], i))
     ended = [i for i in n if c.end[i] <= due]
     if not ended:
         return (c.acts[nxt],)
-    return (c.acts[max(ended, key=lambda i: (c.end[i], i))], c.acts[nxt])
+    return (c.acts[max(ended, key=lambda i: (c.end[i], c.ended_at[i], i))],
+            c.acts[nxt])
 
 
 def find_late_places(log_df: LogLike, target_s: float, *,

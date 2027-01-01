@@ -19,6 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from ..util.frames import (
+    CalendarLike, LogLike, as_dataframe, case_ids_as_text)
 from .scenario_evidence import DurationSummary
 
 #: A gap smaller than this share of the smaller median is no gap.
@@ -26,7 +28,7 @@ SAME_WITHIN = 0.05
 
 
 @dataclass(frozen=True)
-class Side:
+class CohortSide:
     """One group, or the part of it with one value."""
 
     cases: int
@@ -41,12 +43,12 @@ class Side:
 
 
 @dataclass(frozen=True)
-class Gap:
+class CohortGap:
     """The two groups among the cases with one value (or all of them)."""
 
     value: str
-    a: Side
-    b: Side
+    a: CohortSide
+    b: CohortSide
 
     @property
     def b_minus_a_s(self) -> Optional[float]:
@@ -82,11 +84,11 @@ class Gap:
 
 @dataclass(frozen=True)
 class CohortComparison:
-    overall: Gap
+    overall: CohortGap
     #: The attribute compared within, and one gap for each of its values,
     #: the most frequent first; empty without an attribute.
     by: str = ""
-    within: List[Gap] = field(default_factory=list)
+    within: List[CohortGap] = field(default_factory=list)
     #: Cases of either group without a value of the attribute.
     without_value: int = 0
     #: ``persists``, ``reverses`` or ``disappears`` (in every value that can
@@ -98,7 +100,7 @@ class CohortComparison:
     refs: Mapping[str, str] = field(default_factory=dict)
 
 
-def _direction_verdict(overall: Gap, within: Sequence[Gap]) -> str:
+def _direction_verdict(overall: CohortGap, within: Sequence[CohortGap]) -> str:
     if not overall.comparable:
         return "cannot_be_judged"
     signs = [g.direction for g in within if g.comparable]
@@ -115,7 +117,7 @@ def _direction_verdict(overall: Gap, within: Sequence[Gap]) -> str:
     return "varies"
 
 
-def case_values(log_df: Any, attribute: str,
+def case_values(log_df: LogLike, attribute: str,
                 case_id_col: str = "case:concept:name", *,
                 grouped: bool = True) -> Any:
     """Each case's value of a case attribute, in groups that can be compared:
@@ -123,9 +125,16 @@ def case_values(log_df: Any, attribute: str,
     values)* where the log has an "Other" of its own); or, with
     ``grouped=False``, each value apart. Spellings of one value are one value,
     called by the most frequent of them, as in a split. A case without a value
-    has none here either (:func:`cases_without_value`). A Series by case id. ``ValueError``
-    names the attributes there are."""
+    has none here either (:func:`cases_without_value`). A Series by case id,
+    as text; two different ids that read the same are refused.
+    ``ValueError`` names the attributes there are.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
+    """
     import warnings
+
+    log_df = as_dataframe(log_df)
 
     from .discovery.families.advisor import _bucket
     from .discovery.families.partition import (
@@ -140,6 +149,9 @@ def case_values(log_df: Any, attribute: str,
     values = _bucket(values, spec.type) if grouped else (
         one_spelling(values, spec.type).copy())
     values.index = values.index.astype(str)
+    if not values.index.is_unique:
+        raise ValueError("Two different case ids are the same once written "
+                         "as text.")
     return values
 
 
@@ -155,35 +167,67 @@ def value_ref(cases: Iterable[Any]) -> str:
 
 
 def cases_by_value(values: Any) -> Dict[str, List[str]]:
-    """``{value: case ids}`` from :func:`case_values`, as texts."""
+    """``{value: case ids}`` from :func:`case_values`, as texts.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
+    """
     known = values.dropna()
     return {str(v): [str(c) for c in g.index]
             for v, g in known.groupby(known.map(str), sort=False)}
 
 
 def cases_without_value(values: Any) -> List[str]:
-    """The cases that have no value in :func:`case_values`."""
+    """The cases that have no value in :func:`case_values`.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
+    """
     return [str(c) for c in values.index[values.isna()]]
 
 
-def cases_with(log_df: Any, activity: str, *, times: int = 1,
+def cases_with(log_df: LogLike, activity: str, *, times: int = 1,
                case_id_col: str = "case:concept:name") -> List[str]:
-    """The cases that perform ``activity`` at least ``times`` times."""
-    here = log_df[log_df["concept:name"].astype(str) == activity]
-    n = here[case_id_col].astype(str).value_counts()
+    """The cases that perform ``activity`` at least ``times`` times: their
+    ids, as texts. ``ValueError`` when two different ids are the same once
+    written as text.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
+    """
+    log_df = as_dataframe(log_df)
+    # Checked on the whole log: an id is ambiguous whatever it performs.
+    ids = case_ids_as_text(log_df[case_id_col])
+    # By position: two rows of a table can have the same index label.
+    here = (log_df["concept:name"].astype(str) == activity).to_numpy()
+    n = ids[here].value_counts()
     return [str(c) for c in n[n >= times].index]
 
 
-def compare_cohorts(log_df: Any, a: Iterable[Any], b: Iterable[Any], *,
+def compare_cohorts(log_df: LogLike, a: Iterable[Any], b: Iterable[Any], *,
                     by: Optional[str] = None, cost_columns: Any = None,
-                    calendar: Any = None,
+                    calendar: CalendarLike = None,
                     case_id_col: str = "case:concept:name",
                     ) -> CohortComparison:
     """Compare the cases ``a`` with the cases ``b``: medians of the case
     duration, costs per case, and with ``by`` the same within each value of that
     case attribute. The groups must not share a case, and case ids are compared
-    as text, so two that read the same are refused (``ValueError``)."""
+    as text, so two that read the same are refused (``ValueError``).
+
+    Medians are in seconds, of working time with ``calendar``, over the cases
+    with a readable duration (``measured``), and ``None`` when there is none.
+    ``cost_per_case`` is the total cost over all the cases of the side, and
+    ``None`` when none has a price. A case of neither group is in no figure.
+    The verdict is about the direction of the gap in the values that can be
+    compared: that it persists says that the attribute does not explain it,
+    not what does.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
+    """
     import pandas as pd
+
+    log_df = as_dataframe(log_df)
 
     from ..util.timing import case_durations
     from .cost import event_costs, resolve_cost_columns
@@ -207,16 +251,17 @@ def compare_cohorts(log_df: Any, a: Iterable[Any], b: Iterable[Any], *,
     frame["cost"] = cost.reindex(frame.index) if cost is not None else None
     frame = frame[frame["side"] != ""]
 
-    def side(d: Any) -> Side:
+    def side(d: Any) -> CohortSide:
         got = d["s"].dropna()
         price = pd.to_numeric(d["cost"], errors="coerce").dropna()
-        return Side(len(d), len(got),
+        return CohortSide(len(d), len(got),
                     float(got.median()) if len(got) else None,
                     float(price.sum()) / len(d) if len(price) else None,
                     len(price))
 
-    def gap(value: str, d: Any) -> Gap:
-        return Gap(value, side(d[d["side"] == "a"]), side(d[d["side"] == "b"]))
+    def gap(value: str, d: Any) -> CohortGap:
+        return CohortGap(value, side(d[d["side"] == "a"]),
+                         side(d[d["side"] == "b"]))
 
     overall = gap("", frame)
     if not by:

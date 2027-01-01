@@ -1,6 +1,6 @@
 """One case that a change helps and one that it does not, before and after.
 
-:func:`change_picture` draws both on a time scale, for people who will not
+:func:`draw_change_picture` draws both on a time scale, for people who will not
 read a table: each step of the case, where it was and where it would be, and
 what holds the end where it is. The times are those of two real cases, counted
 from their start; no case id and no date is written.
@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, List, Optional, Sequence, Tuple
 from xml.sax.saxutils import escape
 
+from ..util.frames import CalendarLike, LogLike
 from . import estimate as E
 from .scenario_coverage import COLOR_A
 from .scenario_picture import (
@@ -25,7 +26,7 @@ _ROW, _NAME, _WIDTH = 34.0, 250.0, 1080.0
 
 
 @dataclass(frozen=True)
-class Shown:
+class ChangePictureCase:
     """What was drawn of one case."""
 
     before_s: float
@@ -41,8 +42,8 @@ class Shown:
 @dataclass(frozen=True)
 class ChangePicture:
     svg: str
-    gains: Optional[Shown]
-    unchanged: Optional[Shown]
+    gains: Optional[ChangePictureCase]
+    unchanged: Optional[ChangePictureCase]
     texts: List[str] = field(default_factory=list)
 
 
@@ -61,18 +62,27 @@ def _one(ready: Any, table: Any) -> Optional[str]:
     return order[0]
 
 
-def change_picture(log_df: Any, changes: Sequence[E.Change], *,
+def draw_change_picture(log_df: LogLike, changes: Sequence[E.Change], *,
                    says: Sequence[str],
                    dependencies: Optional[E.Dependencies] = None,
                    target_s: Optional[float] = None,
                    final_activities: Sequence[str] = (),
                    starts_when_recorded: bool = False,
-                   calendar: Any = None,
+                   calendar: CalendarLike = None,
                    case_id_col: str = "case:concept:name") -> ChangePicture:
     """Draw them as SVG. ``says`` is the change in words; the rest is as in
     :func:`~pm4py_ucm.algo.estimate.estimate_change`. Only cases whose
     estimate is exact, and whose start is known, are drawn: ``ValueError``
-    when there is none."""
+    when there is none.
+
+    ``svg`` is the picture, as text. ``gains`` and ``unchanged`` say what was
+    drawn of each case, in seconds, and are ``None`` when no such case can be
+    drawn. No case id and no date is written.
+
+    Experimental: the name, the arguments and the answer may still change
+    (``pm4py_ucm.EXPERIMENTAL``).
+    """
+    from ..util.timing import calendar_from
     ready = E._ready(log_df, None, calendar, case_id_col)
     needs = dict(dependencies.needs) if dependencies \
         and dependencies.confirmed_by else {}
@@ -106,7 +116,7 @@ def change_picture(log_df: Any, changes: Sequence[E.Change], *,
            if needs and dependencies else "."), 14, SOFT)
     page.y += 12
     _legend(page, target_s is not None)
-    drawn: List[Optional[Shown]] = []
+    drawn: List[Optional[ChangePictureCase]] = []
     for table, heading in (
             (gains, "A case that finishes earlier"),
             (same, "A case that saves time at a step and does not finish "
@@ -123,7 +133,8 @@ def change_picture(log_df: Any, changes: Sequence[E.Change], *,
         out = E._reschedule(c, changes, needs, ready.interval,
                             set(map(str, final_activities)))
         drawn.append(_case(page, heading, c, out, target_s, len(table),
-                           ready.interval, calendar is not None))
+                           ready.interval,
+                           calendar_from(calendar) is not None))
     page.y += 24
     height = page.y + 8
     label = escape("Before and after the change: " + "; ".join(says),
@@ -159,12 +170,15 @@ def _legend(page: _Page, deadline: bool) -> None:
 
 def _case(page: _Page, heading: str, c: Any, out: Any,
           target_s: Optional[float], of: int, interval: bool,
-          working: bool) -> Shown:
+          working: bool) -> ChangePictureCase:
     zero = min(c.start)
     before = max(c.end) - zero
     after = before - out.least
     order = sorted(range(len(c.acts)), key=lambda i: (c.start[i], c.end[i], i))
     rows = order[:MAX_ROWS]
+    # In a log with start times, a step without one is drawn at its end
+    # only: where it began is not known.
+    ends_only = [interval and not c.timed[i] for i in range(len(c.acts))]
     step, by = out.held or ("", "")
     page.heading(heading)
     page.paragraph(
@@ -176,6 +190,9 @@ def _case(page: _Page, heading: str, c: Any, out: Any,
     if by:
         page.paragraph(f"What holds it: {_clip(step)} still waits for "
                        f"{_clip(by)}.", 15, ALERT, True)
+    if any(ends_only[i] for i in rows):
+        page.paragraph("A diamond is the end of a step whose start is not "
+                       "recorded.", 14, SOFT)
     page.y += 26
     top, left = page.y, page.margin + _NAME
     span = max(before, after, 1.0)
@@ -202,16 +219,20 @@ def _case(page: _Page, heading: str, c: Any, out: Any,
         page.text(page.margin, y + 17, name + (" (holds it)" if holds else ""),
                   14, ALERT if holds else INK, holds)
         a, b = c.start[i] - zero, c.end[i] - zero
-        told = [_clip(c.acts[i]), _said("as it was", a, b, interval)]
+        known = interval and not ends_only[i]
+        told = [_clip(c.acts[i]), _said("as it was", a, b, known)]
+        if ends_only[i]:
+            told.append("its start is not recorded")
         gone = out.gone[i]
-        bars = _bar(x(a), x(b), y, "#ffffff" if gone else BEFORE,
+        draw = _bar if not ends_only[i] else _end_mark
+        bars = draw(x(a), x(b), y, "#ffffff" if gone else BEFORE,
                     SOFT if gone else BEFORE, "4 3" if gone else "")
         if gone:
             told.append("removed by the change")
         else:
             end = out.late[i] - zero
             start = end - out.takes[i]
-            told.append(_said("with the change", start, end, interval))
+            told.append(_said("with the change", start, end, known))
             slack = out.late[i] - out.early[i]
             if slack > _EPS:
                 told.append(f"could be {format_duration(slack)} earlier: what "
@@ -219,14 +240,15 @@ def _case(page: _Page, heading: str, c: Any, out: Any,
                 bars += (f'<path d="M {x(start - slack):.1f} {y + 18:.1f} H '
                          f'{x(start):.1f}" stroke="{COLOR_A}" stroke-width="2"'
                          f' stroke-dasharray="2 3"/>')
-            bars += _bar(x(start), x(end), y + 13, COLOR_A, COLOR_A, "")
+            bars += draw(x(start), x(end), y + 13, COLOR_A, COLOR_A, "")
         page.out.append(f"<g><title>{escape(chr(10).join(told))}</title>"
                         f"{bars}</g>")
     page.y = bottom + 24
     left_out = len(order) - len(rows)
     if left_out:
         page.paragraph(f"{left_out} later steps are not drawn.", 14, FAINT)
-    return Shown(before, after, out.saved, (step, by), of, left_out)
+    return ChangePictureCase(before, after, out.saved, (step, by), of,
+                             left_out)
 
 
 def _said(when: str, start: float, end: float, interval: bool) -> str:
@@ -243,6 +265,15 @@ def _bar(x0: float, x1: float, y: float, fill: str, line: str,
     pattern = f' stroke-dasharray="{dash}"' if dash else ""
     return (f'<rect x="{min(x0, x1):.1f}" y="{y:.1f}" width="{width:.1f}" '
             f'height="10" rx="2" fill="{fill}" stroke="{line}"{pattern}/>')
+
+
+def _end_mark(_x0: float, x1: float, y: float, fill: str, line: str,
+              dash: str) -> str:
+    """The end of a step whose start is not known: a diamond."""
+    pattern = f' stroke-dasharray="{dash}"' if dash else ""
+    return (f'<path d="M {x1 - 6:.1f} {y + 5:.1f} L {x1:.1f} {y - 1:.1f} '
+            f'L {x1 + 6:.1f} {y + 5:.1f} L {x1:.1f} {y + 11:.1f} Z" '
+            f'fill="{fill}" stroke="{line}"{pattern}/>')
 
 
 def _axis(page: _Page, x: Any, span: float, top: float, bottom: float,

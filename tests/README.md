@@ -1,6 +1,6 @@
 # Test suite
 
-**4068 tests** in **166 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
+**4476 tests** in **176 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
 
 ## Running it
 
@@ -139,9 +139,10 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_estimate.py`](test_estimate.py) | What a change would do (``pm4py_ucm.algo.estimate``), on cases worked out by hand and against an independent schedule. | 37 |
 |  | [`test_hotspots.py`](test_hotspots.py) | Where the time goes and why cases wait (``algo.hotspots``, ``algo.waiting``), on small logs whose answer is built in. | 14 |
 |  | [`test_improve_screens.py`](test_improve_screens.py) | ``screen_automation``, ``analyse_workload`` and the places where cases become late, on logs made with a known answer. | 8 |
-|  | [`test_improvement_api.py`](test_improvement_api.py) | The improvement analyses as public names of ``pm4py_ucm`` (#383): hot spots, waits, and what a change would do. | 15 |
+|  | [`test_improvement_api.py`](test_improvement_api.py) | The improvement analyses as public names of ``pm4py_ucm`` (#383): hot spots, waits, and what a change would do. | 23 |
+|  | [`test_improvement_api_more.py`](test_improvement_api_more.py) | The other improvement analyses as public names of ``pm4py_ucm`` (#383): groups of cases, periods, workload, automation, a changed model, and the picture of a change. | 32 |
 |  | [`test_mcp_estimate.py`](test_mcp_estimate.py) | ``estimate_change`` through the SDK's client: the worked case of ``docs/mcp_server.md`` §5, and what a project keeps of it. | 5 |
-|  | [`test_mcp_improve.py`](test_mcp_improve.py) | The tools about improving a process through the SDK's client: choosing a change, before and after a date, automation, workload and a redesign. | 7 |
+|  | [`test_mcp_improve.py`](test_mcp_improve.py) | The tools about improving a process through the SDK's client: choosing a change, before and after a date, automation, workload and a redesign. | 9 |
 |  | [`test_periods.py`](test_periods.py) | Before and after a date (``pm4py_ucm.algo.periods``), on logs made with a known change, and on logs without one. | 13 |
 |  | [`test_plain_conditions.py`](test_plain_conditions.py) | The mined OR-fork conditions in plain language (issue #351). | 18 |
 |  | [`test_proposals.py`](test_proposals.py) | Proposals side by side (``pm4py_ucm.algo.proposals``). | 5 |
@@ -150,7 +151,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_scenario_evidence.py`](test_scenario_evidence.py) | What a comparison of two scenarios rests on (``algo.scenario_evidence``), on logs small enough to know the answers, and scenario descriptions that name no case. | 13 |
 |  | [`test_scenario_synthesis.py`](test_scenario_synthesis.py) | End-to-end smoke tests for variant clustering + scenario synthesis. | 64 |
 |  | [`test_scenario_traversal.py`](test_scenario_traversal.py) | Offline simulation of jUCMNav's scenario traversal. | 56 |
-| | _Scenarios (synthesis, simulation, coverage) subtotal_ | | **369** |
+| | _Scenarios (synthesis, simulation, coverage) subtotal_ | | **411** |
 | **Model families & comparison** | [`test_compare_notes.py`](test_compare_notes.py) | What the Compare view says beside its figures (#263): a side with few cases is named with its number, and durations with their clock. | 7 |
 |  | [`test_family.py`](test_family.py) | Tests for attribute-based model families. | 53 |
 |  | [`test_family_id.py`](test_family_id.py) | One identity for a mined family (#337). | 23 |
@@ -246,6 +247,15 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_fast_inductive.py`](test_fast_inductive.py) | The fast inductive miner returns PM4Py's process trees, and is optional. | 42 |
 |  | [`test_fast_inductive_pm4py_ports.py`](test_fast_inductive_pm4py_ports.py) | PM4Py's own inductive-miner tests, run on the fast miner. | 2 |
 |  | [`test_late_case_values.py`](test_late_case_values.py) | Which value a case has when its first event has none. | 25 |
+|  | [`test_mcp_approved_names.py`](test_mcp_approved_names.py) | Names of activities, columns and files on a protected server (#382): what nobody approved is in no answer, error, picture or file. | 127 |
+|  | [`test_mcp_columns.py`](test_mcp_columns.py) | What ``open_log`` makes of the columns it is given, and of names that could each be the case or the activity. | 20 |
+|  | [`test_mcp_lean.py`](test_mcp_lean.py) | What the server costs an assistant at each step, and the picture it shows in the chat instead of letting the assistant draw one. | 15 |
+|  | [`test_mcp_limits.py`](test_mcp_limits.py) | Work that is stopped, takes too long or takes too much (#380, ``docs/mcp_server.md`` §8), with the real process that computes. | 50 |
+|  | [`test_mcp_names_on_reopening.py`](test_mcp_names_on_reopening.py) | Rates and shifts keep their person when a shared project is reopened, and refusals quote no value of the log (#381). | 23 |
+|  | [`test_mcp_names_review.py`](test_mcp_names_review.py) | What the review of the approved names found (#382), and stays fixed. | 10 |
+|  | [`test_mcp_review.py`](test_mcp_review.py) | What the review of the lean server found (2026-12-27), and stays fixed. | 33 |
+|  | [`test_mcp_saved_projects.py`](test_mcp_saved_projects.py) | What a project saved by the MCP server costs once it is reopened, whom it names, and what is said of it (#381). | 60 |
+|  | [`test_mcp_shared_data.py`](test_mcp_shared_data.py) | What a shared project gives away, and what an export leaves on disk (#381). | 28 |
 |  | [`test_mcp_write_levels.py`](test_mcp_write_levels.py) | What the MCP server may write (#381): nothing by default, the files asked for with ``--allow export``, and the log with ``--allow export-log``. | 61 |
 |  | [`test_miner_selection.py`](test_miner_selection.py) | The choice of inductive miner: stock by default, and how to choose. | 5 |
 |  | [`test_replay_acceleration.py`](test_replay_acceleration.py) | Compatibility checks for replay input preparation and tree repair. | 11 |
@@ -257,8 +267,8 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_v7_session_scope.py`](test_v7_session_scope.py) | Codex's review of #357 (2026-12-16): what a session keeps must follow the log and the mapping it was made on. | 5 |
 |  | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 3 |
 |  | [`test_web_miner_choice.py`](test_web_miner_choice.py) | How the web app chooses its inductive miner (``ucm_app/miner_choice.py``). | 17 |
-| | _Other subtotal_ | | **280** |
-| | **Total** | | **4068** |
+| | _Other subtotal_ | | **646** |
+| | **Total** | | **4476** |
 
 [`docs/metrics.md`](../docs/metrics.md) holds the metric definitions the validation tests enforce.
 
