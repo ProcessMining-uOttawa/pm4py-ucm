@@ -431,7 +431,7 @@ def _case_attribute_info(log_bytes: bytes, log_kind: str, csv_columns,
     / ``max`` (numeric). For the filter window's attribute list, its
     examples, and the check that a predicate names real values."""
     import warnings
-    from pm4py_ucm.algo.discovery.families import detect_case_attributes
+    from pm4py_ucm.project import compute
     df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
                           _file_hash)
     if df is None or len(df) == 0:
@@ -439,28 +439,25 @@ def _case_attribute_info(log_bytes: bytes, log_kind: str, csv_columns,
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            specs, raw = detect_case_attributes(df, single_values=True)
+            found = compute.case_attributes(df)
     except Exception:
         return ()
-    if not specs or raw is None:
-        return ()
     out = []
-    for spec in sorted(specs.values(), key=lambda x: x.source_name):
-        col = spec.source_name
-        if col not in raw.columns:
-            continue
-        ser = raw[col]
+    # The shared projection (#383), with the values as the log writes
+    # them: a filter tells spellings apart, so each is listed with the
+    # cases that it selects.
+    for col, got in sorted(found.items()):
+        ser = got.written
         row = {"name": col[len("case:"):] if col.startswith("case:") else col,
-               "type": spec.type, "distinct": int(ser.nunique(dropna=True)),
+               "type": got.kind, "distinct": int(ser.nunique(dropna=True)),
                "missing_pct": round(float(ser.isna().mean()) * 100, 1)}
-        if spec.type == "integer":
+        if got.kind == "integer":
             num = pd.to_numeric(ser, errors="coerce").dropna()
             row.update(min=float(num.min()) if len(num) else None,
                        median=float(num.median()) if len(num) else None,
                        max=float(num.max()) if len(num) else None)
         else:
-            vc = ser.dropna().astype(str).value_counts()
-            row["values"] = tuple((str(v), int(n)) for v, n in vc.items())
+            row["values"] = tuple(got.counts(as_written=True))
         out.append(row)
     return tuple(out)
 
@@ -745,21 +742,21 @@ def _detect_family_attributes(
     """Case-constant attributes usable as partition axes, with the
     context a user needs to pick one (type, cardinality, missing %).
     Detected on the filtered log, so the axes match what the family mines."""
-    from pm4py_ucm.algo.discovery.families import detect_case_attributes
-    from pm4py_ucm.algo.discovery.families.partition import one_spelling
+    from pm4py_ucm.project import compute
 
     df = _filtered_log_df(log_bytes, log_kind, csv_columns, filter_spec,
                           _file_hash)
-    specs, per_case_raw = detect_case_attributes(df, single_values=True)
     rows: List[Dict[str, Any]] = []
-    for spec in specs.values():
-        series = per_case_raw[spec.source_name]
+    try:
+        found = compute.case_attributes(df)
+    except ValueError:      # two case ids that are the same as text
+        found = {}
+    for name, got in found.items():
         rows.append({
-            "attribute": spec.source_name,
-            "type": spec.type,
-            "distinct": int(one_spelling(
-                series, spec.type).nunique(dropna=True)),
-            "missing_pct": round(float(series.isna().mean()) * 100, 1),
+            "attribute": name,
+            "type": got.kind,
+            "distinct": got.distinct,
+            "missing_pct": round(float(got.written.isna().mean()) * 100, 1),
         })
     rows.sort(key=lambda r: r["attribute"])
     return rows

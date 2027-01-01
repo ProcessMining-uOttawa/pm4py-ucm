@@ -124,35 +124,20 @@ def case_values(log_df: LogLike, attribute: str,
     ranges for a number with many values, *Other* for rare ones (*Other (rare
     values)* where the log has an "Other" of its own); or, with
     ``grouped=False``, each value apart. Spellings of one value are one value,
-    called by the most frequent of them, as in a split. A case without a value
-    has none here either (:func:`cases_without_value`). A Series by case id,
+    called by the most frequent of them, as in a split, and a number is
+    written one way (``2`` for ``2.0``). A case without a value has none here
+    either (:func:`cases_without_value`); a value that is no number, in a
+    numeric attribute, is in no group and is a value of its own with
+    ``grouped=False``. A Series by case id,
     as text; two different ids that read the same are refused.
     ``ValueError`` names the attributes there are.
 
     Experimental: the name, the arguments and the answer may still change
     (``pm4py_ucm.EXPERIMENTAL``).
     """
-    import warnings
-
-    log_df = as_dataframe(log_df)
-
-    from .discovery.families.advisor import _bucket
-    from .discovery.families.partition import (
-        _resolve_spec, detect_case_attributes, one_spelling)
-    with warnings.catch_warnings():
-        warnings.filterwarnings("ignore", message=".*case-constant attr.*")
-        specs, raw = detect_case_attributes(
-            log_df, case_id_col=case_id_col, single_values=True)
-    spec = _resolve_spec(attribute, specs)
-    assert raw is not None
-    values = raw[spec.source_name]
-    values = _bucket(values, spec.type) if grouped else (
-        one_spelling(values, spec.type).copy())
-    values.index = values.index.astype(str)
-    if not values.index.is_unique:
-        raise ValueError("Two different case ids are the same once written "
-                         "as text.")
-    return values
+    from .case_attributes import project_case_attribute
+    got = project_case_attribute(log_df, attribute, case_id_col)
+    return got.group if grouped else got.value
 
 
 def value_ref(cases: Iterable[Any]) -> str:

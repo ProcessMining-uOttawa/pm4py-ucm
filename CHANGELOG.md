@@ -54,6 +54,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not a total of 0. `compare_changes` reports no tie when no case is
   evaluated in every proposal. Reading a PM4Py `EventLog` no longer writes
   the attributes of its traces into its events.
+- **One projection of case attributes** (#383, from #379):
+  `pm4py_ucm.algo.case_attributes.project_case_attribute` gives the value
+  of each case as written, with one spelling and in groups, and says
+  whether it is missing, set after the first event or one of several.
+  `case_values` and the MCP server's groups by value read it, and
+  `pm4py_ucm.project.compute.case_attribute` is the operation for a
+  project. Not exported from `pm4py_ucm` yet. A number has one spelling
+  there (`2` for `2` and `2.0`), so that a value chosen either way is the
+  same cases; in a numeric attribute, a value that is no number is kept as
+  written, apart from the cases without a value (`unusable`, `missing`), and
+  the server's `without_value` selects the cases that `compare_cohorts`
+  counts as such (`without_group`: both).
+- **The web app reads that projection** (#383):
+  `pm4py_ucm.project.compute.case_attributes` gives every attribute of a
+  log from one reading, and the attributes offered for a split, for a
+  family and in the filter window are its counts. A test compares the case
+  ids that the app's filter, its split and the MCP server choose for an
+  amount of two, for no usable value and for two spellings. A filter still
+  tells spellings apart, and its window lists each spelling with the cases
+  that it keeps; it cannot choose alone the cases whose amount is no
+  number, which the server can.
+- **What a review of that projection found** (#383). `describe_log` counts
+  the values of an attribute on the projection: the number beside a value
+  is the number of cases that a group by that value selects (35 was listed
+  for an amount of `2` that selects 36). A number keeps every digit that is
+  written, whatever the precision of the `decimal` context in force: two
+  numbers that differ in their fifth digit, or in their thirtieth, stay two
+  values. Asking a projection made without origins for its cases with
+  several values says so, as for its late ones.
 - **What a second review found** (#383), in the analyses made public and in
   the MCP server's answers. `check_redesign` and `find_route` no longer take
   a case that stops in a plug-in map whose end leads nowhere as a complete
