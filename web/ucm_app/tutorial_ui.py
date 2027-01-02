@@ -293,6 +293,10 @@ def _tut_lists(state, run: _guide.Run, view: str
     # without the second condition the strip above it said, in that run,
     # that the question could not be asked, and nothing ran the app again.
     # The network is the one the view is about to draw, mined once.
+    import sys as _s
+    print("DIAG view=%r flag=%r jucm=%r split=%r res=%r" % (
+        view, ss.get(_handover_flag(run.log.log_hash)), bool(m.get("jucm")),
+        run.split_attribute, run.resource_attribute), file=_s.stderr)
     try:
         if ((ss.get(_handover_flag(run.log.log_hash)) or view == "Organisation")
                 and m.get("jucm")
@@ -306,8 +310,20 @@ def _tut_lists(state, run: _guide.Run, view: str
                 _arg_fingerprint(sorted(paths.items()) if paths else None),
                 paths, run.log.log_hash, run.cost_columns,
                 run.clock_calendar_json))
+            print("DIAG handover=%r" % (handover,), file=_s.stderr)
+            try:
+                _n = _handover_network(
+                    run.log.log_bytes, run.log.log_kind, run.log.csv_columns,
+                    run.noise_threshold, run.log.filter_spec, run.prune_spec,
+                    run.resource_attribute,
+                    _arg_fingerprint(sorted(paths.items()) if paths else None),
+                    paths, run.log.log_hash, run.cost_columns,
+                    run.clock_calendar_json)
+                print("DIAG edges=%r" % ([(e.source, e.target, e.count, e.median_delay) for e in list(_n.top_edges())[:6]],), file=_s.stderr)
+            except Exception:
+                import traceback; traceback.print_exc()
     except Exception:
-        pass
+        import traceback; traceback.print_exc()
     return lists, handover
 
 
