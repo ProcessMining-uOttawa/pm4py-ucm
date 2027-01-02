@@ -1,13 +1,35 @@
-# Handoff — after 0.10.3: the MCP server and the Python API on `main`, 0.10.4 to prepare
+# Handoff — 0.11.0rc1 on `next`: the MCP server and the Python API, 0.11.0 to prepare
 
 ## State on arrival (2027-01-02)
 
-**No code change is in progress.** All that was built for #379 to #383 is on
-`main`, unreleased. Proposed next: 0.10.4. Before
-the release:
+**0.11.0rc1 is a release candidate on `next`**, a GitHub pre-release that is
+not on PyPI. **There will be no 0.10.4** (the maintainer's decision,
+2027-01-02): all that `main` holds since 0.10.3, which is what was built for
+#379 to #383, goes out in 0.11.0.
 
-- the changelog does not yet say that *Case ID*, *Activity name* and
-  *activity_name* are recognised, in the web app too (#393);
+- **Two lines again, until 0.11.0.** `next` was recreated from `main` at
+  cdf6259 and carries the candidate's version; `main` stays at 0.10.3,
+  because the main Streamlit app follows it and would show the pre-release
+  label. Work branches from `main` as before. **Merge `main` into `next`
+  before each further candidate**, never the other way; 0.11.0 itself is cut
+  on `main`, where only the version and the changelog then differ from
+  `next`. The candidate's changelog section lives on `next` only: on `main`
+  the same entries are still under `[Unreleased]`, so that merge conflicts in
+  `CHANGELOG.md`. Keep the dated section, and move what `main` added since
+  into a new one.
+- **A candidate is tagged with `gh release create v0.11.0rcN --target next
+  --prerelease`.** That starts `publish.yml`, whose upload waits at the
+  `pypi` gate: cancel that run, do not approve it. The version is in two
+  places (`pyproject.toml`, `__version__`); `codegen.GENERATOR_VERSION`
+  follows `__version__`.
+- **The staging app** (`pm4py-ucm-next`) shows the candidate once the
+  maintainer has recreated it from `next`; see below how, and why only he
+  can.
+
+Before 0.11.0:
+
+- `docs/mcp_server.md` says the server is in no release on PyPI: true of a
+  candidate, to change for 0.11.0;
 - the basic conditions of #164 for an experimental release are met: the
   maintainer used the merged MCP server in Claude Desktop, in LM Studio Bionic
   and in ChatGPT, through OpenAI's tunnel (`docs/mcp_server.md` §10). The date

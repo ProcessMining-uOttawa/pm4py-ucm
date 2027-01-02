@@ -33,8 +33,8 @@ a language model never sources a number), [`deployment.md`](deployment.md).
 ## Using what is built
 
 **The server is experimental**: its tools and answers may change until the
-first supported release (§15). It is in no release yet: 0.10.3 on PyPI does
-not have it. From a checkout of the repository, with Python 3.11 or later, in an environment of its own:
+first supported release (§15). It is in no release on PyPI yet: 0.10.3 does
+not have it, and 0.11.0rc1 is a candidate on GitHub only. From a checkout of the repository, with Python 3.11 or later, in an environment of its own:
 
 ```bash
 python -m pip install ".[mcp]"

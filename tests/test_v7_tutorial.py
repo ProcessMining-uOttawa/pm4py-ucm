@@ -281,10 +281,7 @@ def _cannot_ask(at):
     return [c.value for c in at.caption if "cannot ask this" in c.value]
 
 
-def test_the_hand_over_case_file_asks_as_soon_as_its_view_opens():
-    """On the claims sample, as a learner meets it: the case file started,
-    its button opens the Organisation view, and the first question is
-    asked in that very run."""
+def _open_claims_hand_over_case():
     sample = ROOT / "web" / "samples" / "ClaimsPaymentLog.zip"
     if not sample.exists():
         pytest.skip("sample not present")
@@ -297,14 +294,54 @@ def test_the_hand_over_case_file_asks_as_soon_as_its_view_opens():
         log_source="sample")
     _run(at)
     assert _facts(at)["sample"] == t.SAMPLE
+    return at
+
+
+def test_the_hand_over_case_file_asks_as_soon_as_its_view_opens():
+    """On the claims sample, as a learner meets it: the case file started,
+    its button opens the Organisation view, and the first question is
+    asked in that very run. On a slow machine the app first asks whether
+    to replay the log (its estimate is timed); the learner accepts."""
+    at = _open_claims_hand_over_case()
+    if any(b.key == "replay_go" for b in at.button):
+        at.button(key="replay_go").click()
+        _run(at)
     _goto(at, "Organisation")
     m = t.by_id("case_handover")
     assert t.detected(m, _facts(at))
+    assert _facts(at).get("tut_handover", ())[:1] == (
+        ("Claims Officer → Claims Manager", 5534),)
     options, right = t.ask(m, _facts(at), 0)
     assert right in options and 2 <= len(options) <= 4
     assert not _cannot_ask(at)
     assert any(b.key and b.key.startswith("tut_ans_case_handover_0_")
                for b in at.button)
+
+
+def test_claims_hand_over_counts_while_replay_awaits_confirmation(monkeypatch):
+    """While the app waits for the replay to be confirmed, the hand-over
+    network counts the fitting cases only: the view says how many, the
+    question is not asked on a ranking that could change, and both are
+    right once the replay has run."""
+    from ucm_app import gate_ui
+
+    # Control the prompt independently of runner speed. Mining and alignment
+    # still use the real log in both runs.
+    def slow_estimate(*args, **kwargs):
+        return dict(complete=False, estimated_total_s=12, sampled_cases=50,
+                    total_cases=5600, noise_rate=0.1)
+
+    monkeypatch.setattr(gate_ui, "_replay_estimate", slow_estimate)
+    at = _open_claims_hand_over_case()
+    _goto(at, "Organisation")
+    assert any("Hand-over counts cover 4,990 of 5,600 cases" in w.value
+               for w in at.warning)
+    assert "tut_handover" not in _facts(at)
+
+    at.button(key="replay_go").click()
+    _run(at)
+    assert _facts(at)["tut_handover"][0] == ("Claims Officer → Claims Manager", 5534)
+    assert not any("Hand-over counts cover" in w.value for w in at.warning)
 
 
 def test_on_a_split_model_the_hand_over_question_still_waits(monkeypatch):
