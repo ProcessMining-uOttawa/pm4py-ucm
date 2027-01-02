@@ -229,7 +229,10 @@ def test_the_view_bar_s_buttons_sit_on_one_line(page):
     _open_claims(page)
     page.set_viewport_size({"width": 1500, "height": 900})
     page.wait_for_timeout(600)
+    # Each button has a second, unsized copy in the page (its tooltip's
+    # measure): only the drawn ones count.
     box = ("els => els.map(e => e.getBoundingClientRect())"
+           ".filter(r => r.height > 0)"
            ".map(r => [Math.round(r.top), Math.round(r.height)])")
     views = page.locator('.st-key-viewbar_wide '
                          '[data-variant="segmented_control"]').evaluate_all(box)
