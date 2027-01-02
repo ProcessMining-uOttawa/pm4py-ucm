@@ -106,6 +106,48 @@ jobs:
           python -m pip install r4pm
           pytest -v --tb=short tests/test_xes_export.py
 
+  installed:
+    # The suite runs on the checkout, with every extra. This job builds the
+    # wheel and checks it as a user installs it (#383): without extras (no
+    # pandas, no PM4Py), with PM4Py, and with the MCP server, each in its
+    # own environment and from outside the checkout. A file left out of
+    # the wheel, or an import of an extra at the wrong place, fails here.
+    name: Installed package (no extras, pm4py, mcp)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Graphviz binary
+        run: sudo apt-get update && sudo apt-get install -y graphviz
+
+      - name: Build the wheel
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel
+
+      - name: Check it in three environments
+        run: |
+          wheel=$(ls "$PWD"/dist/*.whl)
+          cp tools/installed_probe.py "$RUNNER_TEMP/installed_probe.py"
+          cd "$RUNNER_TEMP"
+          for extra in none pm4py mcp; do
+            python -m venv "venv-$extra"
+            "venv-$extra/bin/python" -m pip install --quiet --upgrade pip
+            if [ "$extra" = none ]; then
+              "venv-$extra/bin/python" -m pip install --quiet "$wheel"
+            else
+              "venv-$extra/bin/python" -m pip install --quiet "$wheel[$extra]"
+            fi
+            "venv-$extra/bin/python" installed_probe.py "$extra"
+          done
+
   v7-app:
     # The matrix above installs the dev extras, which do not include
     # Streamlit: it never executes the web app. This job installs what the
@@ -145,6 +187,17 @@ jobs:
           tests/test_performer_candidates.py tests/test_overlay_window.py tests/test_quick_reductions.py
           tests/test_complexity.py tests/test_session_param_drift.py tests/test_v7_session_scope.py
           tests/test_sessions_codegen.py::test_cycle_time_filter_measures_earliest_start_to_latest_completion
+
+      - name: The web app and the MCP server choose the same cases
+        # The acceptance tests of #383 need Streamlit and the MCP SDK at
+        # once: the matrix above has no Streamlit, so they are skipped
+        # there. They run here, alone, and both must pass: a skip fails.
+        # Last in this job, since the MCP SDK is not in the deployment.
+        run: |
+          python -m pip install "mcp>=2.4,<3"
+          pytest -v --tb=short tests/test_case_attributes.py \
+            -k the_web_app_and_the_server | tee "$RUNNER_TEMP/same-cases.txt"
+          grep -q "2 passed" "$RUNNER_TEMP/same-cases.txt"
 
   browsers:
     # The app in three browser engines through Playwright (tests/browser):
