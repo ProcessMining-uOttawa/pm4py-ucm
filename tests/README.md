@@ -1,6 +1,6 @@
 # Test suite
 
-**4522 tests** in **178 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
+**4524 tests** in **178 modules** (pytest-collected items, parametrised cases counted one by one, opt-in suites included as collected). The prose below is written by `tests/gen_readme.py`, the table from the suite itself: regenerate this file with `python tests/gen_readme.py` after adding or removing tests, and edit a module's docstring, not its row.
 
 ## Running it
 
@@ -210,9 +210,9 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_v7_rail.py`](test_v7_rail.py) | The rail between one log and the next, and three of the windows it opens (Streamlit's test harness; the review of #339-#341). | 15 |
 |  | [`test_v7_sharing.py`](test_v7_sharing.py) | What a saved project carries, and what one project leaves to the next (Streamlit's test harness; the release review of 15 December 2026). | 19 |
 |  | [`test_v7_smoke.py`](test_v7_smoke.py) | The V7 web app starts (web/streamlit_app_v7.py). | 12 |
-|  | [`test_v7_tutorial.py`](test_v7_tutorial.py) | The tutorial's facts in the real V7 app (Streamlit's test harness, #306). | 27 |
+|  | [`test_v7_tutorial.py`](test_v7_tutorial.py) | The tutorial's facts in the real V7 app (Streamlit's test harness, #306). | 28 |
 |  | [`test_v7_windows.py`](test_v7_windows.py) | The app's windows and views drawn by themselves (Streamlit's test harness, #312 and #313). | 55 |
-| | _Web app in Streamlit's test harness subtotal_ | | **220** |
+| | _Web app in Streamlit's test harness subtotal_ | | **221** |
 | **Tutorial, curriculum & notebooks** | [`test_curriculum.py`](test_curriculum.py) | The curriculum catalogue (#307): ``curriculum/topics.toml`` links the in-app missions and the notebook exercises that teach one topic. | 68 |
 |  | [`test_notebook_coverage.py`](test_notebook_coverage.py) | The demo notebooks keep up with the public API. | 8 |
 |  | [`test_tutorial.py`](test_tutorial.py) | The in-app tutorial (#293): the catalogue of missions (#294, #298), the learner's state and events (#301), the progress file (#300) and the journey pictures (#299), on the bundled claims sample. | 67 |
@@ -228,10 +228,10 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_parity.py`](test_parity.py) | The parity corpus (#265): each tiny project computed in several ways — the V7 app, the bundle it saves reopened in a fresh app, the Python pipeline it exports and the MCP server (#164) — must give the same filtered log, the same model and the same dashboard figures. | 171 |
 | | _Parity corpus & benchmark (opt-in / tooling) subtotal_ | | **178** |
 | **Browser journeys (opt-in)** | [`browser/test_comparison_picture_playwright.py`](browser/test_comparison_picture_playwright.py) | The comparison picture is a file that people open by itself. | 1 |
-|  | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 26 |
+|  | [`browser/test_journeys_playwright.py`](browser/test_journeys_playwright.py) | The browser journeys in Playwright's engines: Chromium, Firefox, WebKit. | 27 |
 |  | [`browser/test_journeys_safari.py`](browser/test_journeys_safari.py) | The browser journeys in the real Safari (macOS), through Selenium and ``safaridriver``. | 2 |
 |  | [`browser/test_tutorial_missions_playwright.py`](browser/test_tutorial_missions_playwright.py) | Every mission and case file of the tutorial, played in a browser (#302). | 26 |
-| | _Browser journeys (opt-in) subtotal_ | | **55** |
+| | _Browser journeys (opt-in) subtotal_ | | **56** |
 | **Guards: code shape, docs, release** | [`test_app_size.py`](test_app_size.py) | Guards on the size and shape of the web app's code (#311, part of #305). | 14 |
 |  | [`test_architecture_layers.py`](test_architecture_layers.py) | The package's layering stays what ``docs/architecture/index.html`` says it is. | 2 |
 |  | [`test_docs_pages.py`](test_docs_pages.py) | The two generated overviews in ``docs/`` are well formed and up to date. | 3 |
@@ -270,7 +270,7 @@ Each module's purpose is the first sentence of its docstring. A new `test_*.py` 
 |  | [`test_v7_window_work.py`](test_v7_window_work.py) | A window's draft and its working tables do not outlive the log they were made on (#315): taking another log drops them, and keeps the committed settings, the generation counters and the requests to open a window. | 3 |
 |  | [`test_web_miner_choice.py`](test_web_miner_choice.py) | How the web app chooses its inductive miner (``ucm_app/miner_choice.py``). | 17 |
 | | _Other subtotal_ | | **688** |
-| | **Total** | | **4522** |
+| | **Total** | | **4524** |
 
 [`docs/metrics.md`](../docs/metrics.md) holds the metric definitions the validation tests enforce.
 

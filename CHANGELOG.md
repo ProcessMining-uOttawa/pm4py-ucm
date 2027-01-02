@@ -301,6 +301,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `a` together, but its suggestions, the family's, and the comparison of groups
   counted them apart, and an attribute was refused when single cases had both.
   Dashboards and filters still tell spellings apart.
+- **Web app: the Organisation view says when its hand-over counts leave
+  cases out.** While the replay waits to be confirmed, or was skipped, the
+  network counts only the cases that fit the model, and its ranking can
+  differ: on the claims sample, 4,990 of 5,600 cases. A warning above the
+  figures now says how many cases are counted. The app asks for that
+  confirmation when its timed estimate of the replay exceeds ten seconds,
+  so a slow machine asks where a fast one does not.
+- **Columns called *Case ID*, *Activity name* or *activity_name*** are
+  recognised when a log is opened, by the MCP server and in the web app. When
+  one of these names competes with another column, the server asks and the
+  web app warns.
+- **Web app: the Tutorial button is level with Next steps.** In the view
+  bar it sat 4 px higher than its neighbour.
 - **Booleans written `1` and `0` as text, or with spaces,** were recognised, and
   then all put in *Unknown* by a split or a family.
 - **Rare values without an *Other* group** (`other_bucket=False`) went to

@@ -242,7 +242,10 @@ CSS = """
       .st-key-viewbar_guide [data-testid="stMarkdownContainer"] p {
         margin-bottom: 0;
       }
-      .st-key-guide_btn_wide { margin-top: 4px; }
+      /* On the pair, not on one button: Next steps and Tutorial share
+         the row, and a margin on the first alone left the second 4 px
+         higher. */
+      .st-key-guide_pair_wide { margin-top: 4px; }
       [class*="st-key-guide_btn"] button {
         min-height: 32px; height: 32px; padding: 0 14px;
         background: var(--pm-guide-bg, #ffcf33);
