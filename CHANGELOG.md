@@ -301,6 +301,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `a` together, but its suggestions, the family's, and the comparison of groups
   counted them apart, and an attribute was refused when single cases had both.
   Dashboards and filters still tell spellings apart.
+- **Web app: the Tutorial button is level with Next steps.** In the view
+  bar it sat 4 px higher than its neighbour.
 - **Booleans written `1` and `0` as text, or with spaces,** were recognised, and
   then all put in *Unknown* by a split or a family.
 - **Rare values without an *Other* group** (`other_bucket=False`) went to
