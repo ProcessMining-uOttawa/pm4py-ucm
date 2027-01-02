@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Web app: the Tutorial button is level with Next steps.** In the view
+  bar it sat 4 px higher than its neighbour.
+
 ## [0.11.0rc1] — 2027-01-02 (release candidate)
 
 The first release candidate of 0.11, a pre-release on `next`, not on PyPI.

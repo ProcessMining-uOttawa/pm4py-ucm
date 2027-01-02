@@ -222,6 +222,26 @@ def test_toolbar_buttons_keep_a_name_and_one_line_at_every_width(page):
         _NO_ALT) == 0
 
 
+def test_the_view_bar_s_buttons_sit_on_one_line(page):
+    """On a wide window, Next steps and Tutorial start at the height of
+    the view buttons and are as tall: a margin on Next steps alone once
+    left Tutorial 4 px higher than its neighbour."""
+    _open_claims(page)
+    page.set_viewport_size({"width": 1500, "height": 900})
+    page.wait_for_timeout(600)
+    # Each button has a second, unsized copy in the page (its tooltip's
+    # measure): only the drawn ones count.
+    box = ("els => els.map(e => e.getBoundingClientRect())"
+           ".filter(r => r.height > 0)"
+           ".map(r => [Math.round(r.top), Math.round(r.height)])")
+    views = page.locator('.st-key-viewbar_wide '
+                         '[data-variant="segmented_control"]').evaluate_all(box)
+    guide = page.locator('.st-key-guide_btn_wide button, '
+                         '.st-key-tut_btn_wide button').evaluate_all(box)
+    assert len(views) >= 2 and len(guide) == 2, (views, guide)
+    assert {tuple(b) for b in guide} == {tuple(views[0])}, (views, guide)
+
+
 def test_the_diagram_starts_in_the_first_screen(page):
     """#269. On the claims sample the model's diagram begins inside the
     window at a desktop, a laptop and a phone size: the view's paragraph,
