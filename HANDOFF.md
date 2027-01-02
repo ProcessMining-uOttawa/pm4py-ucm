@@ -1,9 +1,9 @@
-# Handoff — after 0.10.3: the MCP server with its limits, 0.10.4 to prepare
+# Handoff — after 0.10.3: the MCP server and the Python API on `main`, 0.10.4 to prepare
 
-## State on arrival (2026-12-30)
+## State on arrival (2027-01-02)
 
-**No code change is in progress.** All that was built for #379 to #382 is on
-`main`, unreleased. Proposed next: 0.10.4, then #383. Before
+**No code change is in progress.** All that was built for #379 to #383 is on
+`main`, unreleased. Proposed next: 0.10.4. Before
 the release:
 
 - the changelog does not yet say that *Case ID*, *Activity name* and
@@ -14,6 +14,50 @@ the release:
   of the release is the maintainer's choice;
 - publishing starts the macOS jobs, among them the first run of
   `mcp/engine.py` there.
+
+**Unreleased, on `main`: the Python API of the improvement analyses (#383,
+closed 2027-01-02; PRs #399 to #402).** What the MCP server computes is now
+callable from Python, and the three interfaces are held together by tests.
+
+- **The names.** 18 functions and their result classes are imported from
+  `pm4py_ucm`, and all are listed in `pm4py_ucm.EXPERIMENTAL` (53 names):
+  they may still change. `docs/improvement.md` describes them and
+  `demo/improvement_tutorial.ipynb` runs each one. **When they stop being
+  experimental is not decided**; #383 proposed after the trial of #385.
+- **A new or changed function** needs its line in `SIGNATURES` and `FIELDS`
+  (`tests/test_improvement_api.py`, `..._more.py`), in `OPERATIONS`
+  (`tests/test_mcp_capabilities.py`: status, MCP tool, web module, notebook),
+  and a cell in a notebook.
+- **Which value a case has is computed in one place**:
+  `algo/case_attributes.py` (`project_case_attributes`), reached through
+  `compute.case_attributes`. The web app, the MCP server and `cohorts` read
+  it; `SHARED` in `tests/test_mcp_capabilities.py` names the readers, and
+  `OWN_READING` the modules that still read the log themselves: that list
+  may only shrink. `tests/test_case_attributes.py` compares the case IDs that
+  the web app and the server choose. For a number, `value` is a key built
+  from the decimal digits, so that `10`, `10.0` and `1e1` are one value;
+  text in a numeric attribute is kept as written, and its cases are in
+  `without_group`.
+- **The filter tells spellings apart** (`A` is not `a`), as PM4Py does: the
+  maintainer's decision, 2027-01-02. A split, families and the MCP server
+  merge them. Known gap, pinned by a test: the filter cannot choose alone the
+  cases whose numeric attribute holds text; the server can.
+- **Unknown is never zero.** An event without a readable time gives an
+  unknown wait, a period without a readable start is shown by its end only,
+  and a stub with several plug-ins makes a route *unknown*, with the run and
+  the reason, not impossible.
+- **Three checks run in CI for the first time.** *Installed package*
+  (`tools/installed_probe.py`): the wheel in three environments, without
+  extras, with `pm4py`, with `mcp`. The last step of *V7 app starts*: the
+  two tests that need Streamlit and `mcp` together. *Parity corpus* (label
+  `parity`): it now fails unless it counts `EXPECTED` of
+  `tests/parity/corpus.py`, (125 passed, 46 skipped); **change that pair
+  when a parity test is added**.
+- **Left open**, for the maintainer: a forbidden route through one plug-in
+  of several is reported as inconclusive (it was a failure);
+  `compare_cohorts` keeps one count of cases without a value; the effort
+  verdict puts no upper bound on unknown work. The projection itself is not
+  a public name.
 
 **Unreleased, on `main`: a fix that users of split models need.** In 0.10.3
 and before, every scenario of a split model (*Split by attribute*) took the
@@ -188,7 +232,7 @@ What to know:
 - **Open issues.** #164 is the umbrella of the MCP server. Before it leaves
   *experimental*: #385 (small local models, then the trial), and an
   installation from the released package on a clean machine. #379 to #382 are
-  closed. On their own: #383 (Python API), #384 (an Improve page), #386
+  closed, and #383 (Python API) too. On their own: #384 (an Improve page), #386
   (command line, a trial), #387 (decision record), #396 (memory and stop times
   beside a local model, split from #380: it needs a computer with more than
   16 GB, or a smaller model). The conditions are in the issues, and
