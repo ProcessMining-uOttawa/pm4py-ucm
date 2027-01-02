@@ -306,6 +306,41 @@ def _tut_lists(state, run: _guide.Run, view: str
                 _arg_fingerprint(sorted(paths.items()) if paths else None),
                 paths, run.log.log_hash, run.cost_columns,
                 run.clock_calendar_json))
+            import sys as _s, hashlib as _h
+            try:
+                _n = _handover_network(
+                    run.log.log_bytes, run.log.log_kind, run.log.csv_columns,
+                    run.noise_threshold, run.log.filter_spec, run.prune_spec,
+                    run.resource_attribute,
+                    _arg_fingerprint(sorted(paths.items()) if paths else None),
+                    paths, run.log.log_hash, run.cost_columns,
+                    run.clock_calendar_json)
+                print("DIAG edges=%r" % ([(e.source, e.target, e.count) for e in list(_n.top_edges())[:6]],), file=_s.stderr)
+                _log, _tree = _mining._model_tree(
+                    run.log.log_bytes, run.log.log_kind, run.log.csv_columns,
+                    run.noise_threshold, run.log.filter_spec, run.log.log_hash,
+                    run.prune_spec)
+                _t = str(_tree)
+                print("DIAG tree sha=%s len=%d noise=%r filter=%r prune=%r rows=%d paths=%d fp=%s" % (
+                    _h.sha256(_t.encode()).hexdigest()[:12], len(_t),
+                    run.noise_threshold, run.log.filter_spec, run.prune_spec,
+                    len(_log), len(paths or {}),
+                    _h.sha256(repr(sorted((paths or {}).items())).encode()).hexdigest()[:12]),
+                    file=_s.stderr)
+                print("DIAG tree=%s" % _t[:3000], file=_s.stderr)
+                import numpy as _np, pandas as _pd, pm4py as _pm, os as _o
+                _cpu = ""
+                try:
+                    _c = open("/proc/cpuinfo").read()
+                    _cpu = [l for l in _c.splitlines() if l.startswith("model name")][0] + " avx512f=%s" % ("avx512f" in _c)
+                except Exception:
+                    pass
+                from pm4py_ucm.algo.discovery import miner as _mi
+                print("DIAG cpu=%r numpy=%s pandas=%s pm4py=%s miner_env=%r seed=%r" % (
+                    _cpu, _np.__version__, _pd.__version__, _pm.__version__,
+                    _o.environ.get(_mi.MINER_ENV_VAR), _o.environ.get("PYTHONHASHSEED")), file=_s.stderr)
+            except Exception:
+                import traceback; traceback.print_exc()
     except Exception:
         pass
     return lists, handover

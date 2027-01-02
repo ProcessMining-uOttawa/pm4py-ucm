@@ -300,6 +300,7 @@ def test_the_hand_over_case_file_asks_as_soon_as_its_view_opens():
     _goto(at, "Organisation")
     m = t.by_id("case_handover")
     assert t.detected(m, _facts(at))
+    assert 0, 'DIAG: forced failure to show the output'
     options, right = t.ask(m, _facts(at), 0)
     assert right in options and 2 <= len(options) <= 4
     assert not _cannot_ask(at)
