@@ -23,6 +23,7 @@ functions of `pm4py_ucm`:
 | Which activities are worth studying for automation? | `screen_automation` | `AutomationScreening`, with its `AutomationCandidate`s and their `AutomationTrait`s |
 | Does a changed model keep the routes required, and none forbidden? | `check_redesign`, `find_route` | `RedesignCheck` with its `RouteRuleResult`s; `RouteFound` |
 | How to show a change to people? | `draw_change_picture` | `ChangePicture`, with its two `ChangePictureCase`s |
+| What to hand to someone who approves a change? | `make_decision_record`, `read_decision_record`, `decision_record_changes`, `log_fingerprint` | `DecisionRecord`: JSON with a version, and a page to read |
 
 A change is stated with `CapWait`, `Faster` and `AtMostTimes`, what the steps
 wait for with `Needs` and `Dependencies`, a named set of changes with
@@ -43,8 +44,9 @@ Runnable examples, with two exercises:
 [`improvement_tutorial.ipynb`](../demo/improvement_tutorial.ipynb), on logs
 of two and three cases and on the claims sample. Tests with answers worked
 out by hand:
-[`test_improvement_api.py`](../tests/test_improvement_api.py) and
-[`test_improvement_api_more.py`](../tests/test_improvement_api_more.py).
+[`test_improvement_api.py`](../tests/test_improvement_api.py),
+[`test_improvement_api_more.py`](../tests/test_improvement_api_more.py) and,
+for the record, [`test_decision_record.py`](../tests/test_decision_record.py).
 
 ## 1. What every function takes and returns
 
@@ -495,7 +497,72 @@ with `says`, the change in words.
 - Only cases whose estimate is exact and whose start is known are drawn:
   `ValueError` when there is none.
 
-## 13. What the figures do not show
+## 13. `make_decision_record`: what a comparison rests on, to share
+
+```python
+record = pm4py_ucm.make_decision_record(
+    log, [Proposal("quicker check", (Faster("Verify", seconds=2 * DAY),)),
+          Proposal("quicker approval", (Faster("Authorize", seconds=2 * DAY),))],
+    dependencies=stated, target_s=5 * DAY)
+record.conclusion            # "Change 1 brings more cases to the deadline, if …"
+open("record.json", "w", encoding="utf-8").write(record.to_json())
+open("record.html", "w", encoding="utf-8").write(record.to_html())
+```
+
+For someone who approves a change without having done the analysis
+(issue #387, milestone A). The arguments are those of `compare_changes`,
+with one proposal or more, and:
+
+| Argument | What it is |
+|---|---|
+| `route_rules` | The project setting of that name: what was decided about routes, carried into the record |
+| `selection` | Which cases the log holds, when not all |
+| `next_action` | What is to be done next |
+| `log_name` | The name of the log |
+| `with_text` | The permission to keep text typed by a person: the names of the proposals and of the rules, who confirmed or decided, the reasons, `selection`, `next_action` and `log_name`. `False` by default: the proposals are then *Change 1*, *Change 2* |
+| `created_utc` | When the record is made; now by default |
+
+`DecisionRecord.data` is the document, as plain values:
+
+| Key | What it holds |
+|---|---|
+| `format`, `version`, `created_utc`, `made_with` | `pm4py-ucm-decision-record`, 1, and the versions |
+| `question`, `conclusion`, `check` | The question, the answer with how it is known, and the check that could still change it, with whether it was made |
+| `log`, `cases`, `clock`, `target` | The fingerprint of the events and the last day of the log; the cases, those evaluated in every change and those left out; the clock; the target in seconds |
+| `changes`, `dependencies` | The changes in words and as values; what was confirmed, and the activities with nothing confirmed |
+| `results` | Before any change, then each change and all together on the shared cases: time saved at the steps, gained at the end, cases brought on time, each as `least` and `most`; cases helped, partly helped, not helped and with a range only; what takes up the time saved |
+| `examples` | For each change, a case that gains and one that does not, with their picture (`picture_svg`), or why there is none |
+| `statements` | What the record says, each with a `status`: `observed`, `computed from an assumption`, `approved` or `unknown` |
+| `limits`, `route_rules`, `next_action` | What the figures do not show; the rules carried; the next action |
+| `digests`, `content_sha256` | A digest of each input, and of the document itself |
+
+- **Totals and two examples only.** No case id and no date of a case, with
+  or without `with_text`. Names of activities come from the log and are
+  kept: give a log whose names may be shown.
+- **An unknown is not a zero.** A figure that is not known is a range, or
+  `None`, and the page writes *unknown*.
+- **`to_json()`** is the record for programs, durations in seconds.
+  **`to_html()`** is a page to read: no script, nothing fetched, a text for
+  each picture, and a word, not a colour, for how each statement is known.
+- **`read_decision_record(text)`** gives the record back, and raises a
+  `ValueError` for a file that is not one, was altered or cut, or comes from
+  a later version.
+- **`decision_record_changes(record, log, proposals, ...)`**, with the
+  arguments of `make_decision_record`, lists what has changed since: the log
+  or the chosen cases, the target, the changes compared, what the steps wait
+  for, the rules on routes, the clock. Empty: the record still describes
+  these inputs. The record itself is never changed; it says what was known
+  then. A proposal under another name is the same change.
+- **`log_fingerprint(log)`** is the digest of the events (case, activity,
+  time, start) that the record keeps. It does not depend on the order of the
+  rows or on the file. It is **no anonymisation**: two records of the same
+  events have the same one.
+
+Not in milestone A: the picture of the routes beside the figures, the
+status *not decided yet* of a rule and what an approval covers, and how far
+a check of a redesign searched.
+
+## 14. What the figures do not show
 
 - **Missing starts.** Without start times a wait holds the next step's work,
   no working time is ranked, and no reason for waiting is judged.
@@ -512,7 +579,7 @@ with `says`, the change in words.
 - **A difference is not a cause**, between two groups, two periods or two
   proposals.
 
-## 14. Where else these are offered, and what comes next
+## 15. Where else these are offered, and what comes next
 
 The MCP server offers them rounded and paged, with the settings of a project
 (its clock, cost columns, target, dependencies and route rules). Nine have a
@@ -525,6 +592,8 @@ tool of their name: `find_hotspots`, `explain_waiting`, `estimate_change`,
 - the candidates of `propose_dependencies` come with the answers of
   `estimate_change` and `compare_changes`;
 - `draw_change_picture` is the tool `export_change_picture`;
+- `make_decision_record` is the tool `export_decision_record`, which writes
+  both forms of the record;
 - `find_route` is what `check_redesign` runs for each rule;
 - the tool `compare_cohorts` takes groups by what the cases did or are, which
   `cases_with`, `case_values`, `cases_by_value` and `cases_without_value`

@@ -122,6 +122,7 @@ AREAS: dict[str, list[str]] = {
         "test_improve_screens.py",
         "test_redesign.py",
         "test_change_picture.py",
+        "test_decision_record.py",
         "test_mcp_improve.py",
         "test_comparison_picture.py",
         "test_plain_conditions.py",

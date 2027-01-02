@@ -152,6 +152,11 @@ from .algo.redesign import (  # noqa: E402
 from .algo.change_picture import (  # noqa: E402
     ChangePicture, ChangePictureCase, draw_change_picture,
 )
+# The record of a comparison of changes (issue #387). Experimental too.
+from .project.decision_record import (  # noqa: E402
+    DecisionRecord, decision_record_changes, log_fingerprint,
+    make_decision_record, read_decision_record,
+)
 from .objects.ucm.obj import UCM
 
 _IMPROVEMENT_2 = (
@@ -166,6 +171,8 @@ _IMPROVEMENT_2 = (
     "check_redesign", "find_route", "RouteRule", "RedesignCheck",
     "RouteRuleResult", "RouteFound",
     "draw_change_picture", "ChangePicture", "ChangePictureCase",
+    "make_decision_record", "read_decision_record",
+    "decision_record_changes", "log_fingerprint", "DecisionRecord",
 )
 
 #: Public names that may still change, in name, arguments or answer, without
@@ -317,6 +324,11 @@ __all__ = [
     "draw_change_picture",
     "ChangePicture",
     "ChangePictureCase",
+    "make_decision_record",
+    "read_decision_record",
+    "decision_record_changes",
+    "log_fingerprint",
+    "DecisionRecord",
 ]
 
 __version__ = "0.10.3"

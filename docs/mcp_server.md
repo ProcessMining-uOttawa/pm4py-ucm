@@ -95,6 +95,7 @@ example:
 | `estimate_change` | What a change you state would do to the cases: a wait capped, an activity faster, removed or done fewer times. Cases that become on time, gain less or nothing, and the time saved. A range until you confirm what the steps wait for. For all cases or a group |
 | `compare_changes` | Two to six proposals, each alone and all together, on the same cases. Says which is ahead only when that is sure, and otherwise what to ask first |
 | `export_change_picture` | An SVG page: a case that finishes earlier with the change and one that does not, step by step, with what holds the second |
+| `export_decision_record` | For someone who approves a change: the comparison of one to six changes with what it rests on, as a page to read and as JSON. No case ID, and no text typed by a person unless the user allows it |
 | `compare_periods` | Cases started before and after a date: durations, waits, work and activities that changed, those that did not, other kinds of cases, and whether things were already moving |
 | `analyse_workload` | By day, week or month, and by role or activity: work arriving, done and waiting, whether what waits grows, and its peaks |
 | `screen_automation` | For each activity: what speaks for and against studying its automation, and the questions the log cannot answer |
@@ -389,6 +390,7 @@ The tools marked *later* are design. The others are built.
 | `estimate_change` | For one stated change: the cases that would finish on time, those that gain less or nothing, and the time or cost saved, with its assumptions | improve |
 | `compare_changes` | Several proposals on the same cases, and what decides between them | improve |
 | `export_change_picture` | A case that gains and one that does not, before and after, as a page to share | improve |
+| `export_decision_record` | The record of a comparison of changes: evidence, assumptions and limits in one file (#387, milestone A) | improve |
 | `compare_periods` | The same figures before and after a date | improve |
 | `check_redesign` | Whether a changed model still allows the scenarios its owner requires, and allows none of those they forbid | improve |
 | `screen_automation` | Activities with the traits that make automation worth studying, and those that speak against it | improve |
@@ -718,6 +720,35 @@ after. One finishes earlier. The other saves time at a step and still ends when
 it did; what holds it is named. Each is the case nearest to the middle of those
 like it, a short one if there is. Only exact estimates are drawn, so the
 dependencies have to be confirmed. It gives no case ID and no date.
+
+**`export_decision_record`.** The comparison of `compare_changes`, kept with
+what it rests on, for someone who did not do the analysis
+([#387](https://github.com/ProcessMining-uOttawa/pm4py-ucm/issues/387), milestone A). It
+writes `decision-record.html`, a page that needs no script and fetches nothing,
+and `decision-record.json`, with a version and every figure in seconds. The
+record holds the cases and the last day of the log, the target, the changes,
+what the steps were said to wait for, the results on the cases evaluated in
+every change, one case that gains and one that does not with their picture,
+the limits, the rules on routes of the project, and the check that could
+still change the conclusion, with whether it was made. Each statement is
+marked as *observed*, *computed from an assumption*, *approved* or *unknown*;
+an unknown is written as such, never as zero.
+
+It holds totals and two examples only: no case ID and no date of a case.
+Without `include_text`, which the user has to allow, it also holds no text
+typed by a person: the proposals are *Change 1*, *Change 2*, and who
+confirmed or decided is *someone not named here*. A protected server never
+keeps that text. Names of activities are those the server shows. The record
+is not changed afterwards: the library says what has changed since
+(`decision_record_changes`), and refuses a file that was altered or comes from
+a later version. The fingerprint of the log in it is no anonymisation, since
+two records of the same events share it.
+
+In the list of tools, the changes of `export_change_picture` and the
+proposals and the group of `export_decision_record` are given by a pointer to
+`estimate_change` and `compare_changes`, which list their form: the list is
+read at every step and has a size limit (`tests/test_mcp_lean.py`). The
+arguments are checked against the full forms all the same.
 
 **`check_redesign`.** An estimate says what a change could bring; this says what
 it must not break. A mined scenario shows that something happened. Whether it

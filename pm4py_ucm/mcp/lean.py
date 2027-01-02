@@ -147,6 +147,34 @@ def _settings_in_brief(schema: Dict[str, Any]) -> Dict[str, Any]:
     return pruned(schema)
 
 
+#: Arguments listed by a pointer to the tool that gives their form: the form
+#: of a change is long, and was listed once for each tool that takes one.
+#: These tools come after the one they point to.
+_AS_ELSEWHERE = {
+    ("export_change_picture", "changes"):
+        "The changes, in the form of estimate_change's changes.",
+    ("export_decision_record", "proposals"):
+        "The changes to compare, in the form of compare_changes's "
+        "proposals: a name and its changes.",
+    ("export_decision_record", "group"):
+        "Only these cases, in the form of compare_changes's group; all by "
+        "default.",
+}
+
+
+def _by_pointer(name: str, schema: Dict[str, Any]) -> Dict[str, Any]:
+    for (tool, argument), words in _AS_ELSEWHERE.items():
+        if tool == name and argument in schema.get("properties", {}):
+            full = schema["properties"][argument]
+            listed = full.get("type") == "array"
+            schema["properties"][argument] = {
+                **({"type": "array", "items": {"type": "object"}} if listed
+                   else {"type": ["object", "null"]}),
+                **{k: full[k] for k in ("minItems", "maxItems") if k in full},
+                "description": words}
+    return schema
+
+
 class LeanServer(MCPServer):
     """A server that lists its tools in few words."""
 
@@ -182,7 +210,7 @@ class LeanServer(MCPServer):
             schema = tool.input_schema
             if tool.name == "update_settings":
                 schema = _settings_in_brief(deepcopy(schema))
-            schema = shorter(inlined(schema))
+            schema = _by_pointer(tool.name, shorter(inlined(schema)))
             if tool.name == "open_log":
                 # A client that checks the type refuses a list of names before
                 # the server can answer it (``logs.object_of_columns``).

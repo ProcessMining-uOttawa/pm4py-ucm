@@ -59,6 +59,7 @@ RESULT_TYPES = {
     "RouteFound": "returned by find_route (improvement)",
     "ChangePicture": "returned by draw_change_picture (improvement)",
     "ChangePictureCase": "a case of a ChangePicture",
+    "DecisionRecord": "returned by make_decision_record (improvement)",
 }
 
 #: Public functions no notebook shows yet. Shrink this list; do not grow it

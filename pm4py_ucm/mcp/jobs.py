@@ -49,7 +49,8 @@ TOO_LARGE = ("The answer is too large to be handed over ({:,} MB). Ask for "
              "less, such as with a filter, or for a file.")
 
 #: Asked twice, these write twice.
-_OWN = {"export_files", "export_change_picture", "save_project"}
+_OWN = {"export_files", "export_change_picture", "export_decision_record",
+        "save_project"}
 _HANDLE = re.compile(r"\b[pr]-[0-9a-f]{8}\b")
 
 

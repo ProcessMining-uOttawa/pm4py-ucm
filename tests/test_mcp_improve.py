@@ -286,3 +286,112 @@ def test_a_group_is_one_thing(folder, group):
                           group=group)
     got = session(folder, steps)
     assert got[0] and "a period" in got[2]
+
+
+# ---- the decision record (#387) ---------------------------------------------
+
+RECORD_PROPOSALS = [{"name": "Bo's quicker check", "changes": [VERIFY]},
+                    {"name": "Authorize faster", "changes": [AUTHORIZE]}]
+
+
+def _python_record(folder, **more):
+    """The record that plain Python makes of the log in ``folder``."""
+    from pm4py_ucm.algo import estimate as E
+    from pm4py_ucm.algo.proposals import Proposal
+    raw = pd.read_csv(folder / "log.csv")
+    log = pd.DataFrame({
+        "case:concept:name": raw["case"], "concept:name": raw["activity"],
+        "start_timestamp": pd.to_datetime(raw["start"], utc=True),
+        "time:timestamp": pd.to_datetime(raw["end"], utc=True)})
+    return pm4py_ucm.make_decision_record(
+        log, [Proposal("Bo's quicker check",
+                       (E.Faster("Verify", 2 * DAY),)),
+              Proposal("Authorize faster",
+                       (E.Faster("Authorize", 2 * DAY),))],
+        dependencies=E.Dependencies.from_dict({
+            "confirmed_by": "process owner", "rows": [
+                ["Fund", ["Verify", "Authorize"], None],
+                ["Authorize", ["File"], None], ["Verify", ["File"], None]]}),
+        target_s=5.5 * DAY, final_activities=["Fund"], **more)
+
+
+def test_the_server_writes_the_record_that_python_makes(folder):
+    async def steps(call, _client):
+        p = await opened(call, target=TARGET, dependencies=NEEDS)
+        plain = ok(await call("export_decision_record", source=p,
+                              proposals=RECORD_PROPOSALS))
+        told = ok(await call(
+            "export_decision_record", source=p, proposals=RECORD_PROPOSALS,
+            include_text=True, next_action="Try it in March"))
+        return plain, told
+    plain, told = session(folder, steps)
+    assert [Path(f).name for f in plain["files"]] == [
+        "decision-record.json", "decision-record.html"]
+    written = Path(plain["files"][0]).read_text(encoding="utf-8")
+    page = Path(plain["files"][1]).read_text(encoding="utf-8")
+    mine = _python_record(folder)
+    theirs = pm4py_ucm.read_decision_record(written)
+    # The same, at most but for when it was made, and so its own digest.
+    differ = {k for k in mine.data if mine.data[k] != theirs.data[k]}
+    assert differ <= {"created_utc", "content_sha256"}, differ
+    assert set(mine.data) == set(theirs.data)
+    assert theirs.data["log"]["fingerprint"] == mine.data["log"][
+        "fingerprint"]
+    assert plain["conclusion"] == theirs.conclusion
+    assert (plain["cases"], plain["cases_evaluated_in_every_change"],
+            plain["check_made"], plain["holds_text_typed_by_people"]) == (
+                100, 100, True, False)
+    # No case id, no performer, no name typed by a person, no file name.
+    for text in (written, page):
+        for secret in ("request-0", "Alice", "Martin", "Bo's", "log.csv",
+                       "process owner"):
+            assert secret not in text, secret
+    # With the user's word, the names and the next action are kept.
+    kept = pm4py_ucm.read_decision_record(
+        Path(told["files"][0]).read_text(encoding="utf-8"))
+    assert told["holds_text_typed_by_people"]
+    assert kept.data == {**_python_record(
+        folder, with_text=True, next_action="Try it in March").data,
+        "created_utc": kept.data["created_utc"],
+        "content_sha256": kept.data["content_sha256"]}
+    assert [c["name"] for c in kept.data["changes"]] == [
+        "Bo's quicker check", "Authorize faster"]
+    # Under other names, the same changes: the record is not outdated.
+    from pm4py_ucm.algo import estimate as E
+    stated = dict(dependencies=E.Dependencies.from_dict({
+        "confirmed_by": "process owner", "rows": [
+            ["Fund", ["Verify", "Authorize"], None],
+            ["Authorize", ["File"], None], ["Verify", ["File"], None]]}),
+        final_activities=["Fund"])
+    log, proposals = _record_inputs(folder)
+    assert pm4py_ucm.decision_record_changes(
+        kept, log, proposals, target_s=5.5 * DAY, **stated) == []
+    assert pm4py_ucm.decision_record_changes(
+        kept, log, proposals, target_s=6 * DAY, **stated) == ["the target"]
+
+
+def _record_inputs(folder):
+    from pm4py_ucm.algo import estimate as E
+    from pm4py_ucm.algo.proposals import Proposal
+    raw = pd.read_csv(folder / "log.csv")
+    log = pd.DataFrame({
+        "case:concept:name": raw["case"], "concept:name": raw["activity"],
+        "start_timestamp": pd.to_datetime(raw["start"], utc=True),
+        "time:timestamp": pd.to_datetime(raw["end"], utc=True)})
+    return log, [Proposal("a", (E.Faster("Verify", 2 * DAY),)),
+                 Proposal("b", (E.Faster("Authorize", 2 * DAY),))]
+
+
+def test_a_protected_server_keeps_no_typed_text_in_the_record(folder):
+    async def steps(call, _client):
+        p = await opened(call, target=TARGET, dependencies=NEEDS)
+        return ok(await call(
+            "export_decision_record", source=p, proposals=RECORD_PROPOSALS,
+            include_text=True, next_action="Ask Alice Martin"))
+    names = folder.parent / f"{folder.name}-names.csv"
+    names.write_text("name,new_name\n" + "".join(
+        f"{a},{a}\n" for a in ("File", "Verify", "Authorize", "Fund")),
+        "utf-8")
+    got = session(folder, steps, policy={"protected": True, "names": names})
+    assert not got["holds_text_typed_by_people"]
+    assert "protects names" in got["note"]

@@ -184,6 +184,84 @@ def _proposal_tools(app: MCPServer, srv: "_Server") -> None:
                  "shows its times.")
 
 
+    @app.tool(annotations=_s._WRITES)
+    @expected_errors
+    def export_decision_record(
+        source: SourceArg,
+        proposals: Annotated[List[NamedChange], Field(
+            min_length=1, max_length=6, description=(
+                "The changes to compare, each as in estimate_change."))],
+        group: GroupArg = None,
+        include_text: Annotated[bool, Field(description=(
+            "Only if the user allows it: keep what people typed (names of "
+            "proposals and rules, who confirmed, reasons, next_action) and "
+            "the log's file name."))] = False,
+        next_action: Annotated[str, Field(max_length=400, description=(
+            "What the user will do next, in their words."))] = "",
+    ) -> A.DecisionRecordAnswer:
+        """Write the record of a comparison of changes, for someone who
+        approves one: a page to read and a JSON file.
+
+        It holds the cases, the target, the changes, what the steps wait
+        for, the results, a case that gains and one that does not, the
+        limits and the check that could still change the conclusion, each
+        marked as observed, assumed, approved or unknown. No case id. Make
+        it once the user has a conclusion to share.
+        """
+        srv.policy.check(EXPORT)
+
+        from ..algo import estimate as E
+        from ..algo import proposals as P
+        from ..project import decision_record as D
+        log, ready, config, model = srv.source(source)
+        log, label = _s._of_group(group, log, model)
+        for p in proposals:
+            for change in p.changes:
+                for activity in change.activities():
+                    _s._known_activity(log, activity)
+        stated = srv.stated(source, config)
+        deps, target, final = _statements(stated)
+        tree = getattr(model.mined, "tree", None) if model else None
+        keep = bool(include_text) and not srv.policy.protected
+        J.step("applying each proposal to each case")
+        try:
+            record = D.make_decision_record(
+                log, [P.Proposal(p.name, tuple(
+                    c.of_library() for c in p.changes)) for p in proposals],
+                dependencies=deps, target_s=target,
+                proposed=E.propose_dependencies(tree)
+                if tree is not None else None,
+                starts_when_recorded=_from_record(stated),
+                final_activities=final, calendar=ready.calendar,
+                route_rules=stated["route_rules"], selection=label,
+                next_action=next_action, with_text=keep)
+        except ValueError as exc:
+            raise ToolError(clip(exc, 400)) from None
+        J.step("writing the record")
+        folder, paths = _s._write(srv.policy, f"{source}-record", {
+            "decision-record.json": record.to_json().encode("utf-8"),
+            "decision-record.html": record.to_html().encode("utf-8")})
+        d = record.data
+        return A.DecisionRecordAnswer(
+            source=source, folder=srv.policy.told(folder),
+            files=[srv.policy.told(p) for p in paths],
+            conclusion=clip(d["conclusion"]["text"], 400),
+            how_it_is_known=d["conclusion"]["status"],
+            check_that_could_change_it=clip(d["check"]["what"], 400),
+            check_made=bool(d["check"]["made"]),
+            cases=d["cases"]["in_log"],
+            cases_evaluated_in_every_change=d["cases"][
+                "evaluated_in_every_change"],
+            holds_text_typed_by_people=keep,
+            note="The page opens in any browser, offline. The record says "
+                 "what was known when it was made and is not changed "
+                 "afterwards. Its fingerprint of the log is no "
+                 "anonymisation: two records of the same events share it."
+                 + ("" if keep or not include_text else
+                    " The text typed by people was left out: this server "
+                    "protects names."))
+
+
 def _shown(s: Any) -> Optional[A.DrawnCase]:
     return None if s is None else A.DrawnCase(
         before_seconds=seconds(s.before_s), after_seconds=seconds(s.after_s),

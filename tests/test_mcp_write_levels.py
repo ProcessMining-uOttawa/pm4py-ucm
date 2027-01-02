@@ -32,6 +32,8 @@ WRITERS = [
     ("export_files", {"files": ["jucm"]}, "export"),
     ("save_project", {}, "export"),
     ("export_change_picture", {"changes": [CHANGE]}, "export"),
+    ("export_decision_record", {"proposals": [
+        {"name": "no check", "changes": [CHANGE]}]}, "export"),
     ("save_project", {"include_log": True}, "export-log")]
 
 
@@ -41,7 +43,8 @@ def _files(folder):
 
 
 def _to_write(tool, more, handles):
-    source = {"export_change_picture": "source"}.get(tool, "result")
+    source = {"export_change_picture": "source",
+              "export_decision_record": "source"}.get(tool, "result")
     return {source: handles["result"], **more}
 
 
@@ -85,7 +88,7 @@ def test_every_writer_at_every_level(workdir, level):
         assert listed["show_picture"].annotations.read_only_hint
     names = {t for t, *_ in WRITERS} | {"show_picture"}
     assert names == {"export_files", "save_project", "export_change_picture",
-                     "show_picture"}
+                     "export_decision_record", "show_picture"}
 
 
 @needs_sdk

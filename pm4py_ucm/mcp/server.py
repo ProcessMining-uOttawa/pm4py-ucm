@@ -106,7 +106,9 @@ _FILES = """\
 - Files for other people: export_files. For a process owner, or anyone \
 without a modelling tool, export a comparison as ["svg"]: a BPMN-style \
 picture that opens in a browser. For a change, export_change_picture draws a \
-case that gains and one that does not. save_project writes what the PM4Py-UCM web \
+case that gains and one that does not. For someone who approves a change, \
+export_decision_record writes the comparison of the changes with what it \
+rests on, as a page and as JSON. save_project writes what the PM4Py-UCM web \
 app reopens.
 """
 _ONLY = """\
@@ -862,7 +864,7 @@ def tools_of(policy: Policy, store: Store, lifespan: Any = None
         # Not listed, so that nobody asks for them. Calling one all the same
         # is refused, and says how to allow it.
         app.unlisted = {"export_files", "export_change_picture",
-                        "save_project"}
+                        "export_decision_record", "save_project"}
     return app, srv
 
 

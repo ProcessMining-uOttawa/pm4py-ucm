@@ -330,6 +330,32 @@
    "source"
   ]
  },
+ "export_decision_record": {
+  "answer": [
+   "cases",
+   "cases_evaluated_in_every_change",
+   "check_made",
+   "check_that_could_change_it",
+   "conclusion",
+   "files",
+   "folder",
+   "holds_text_typed_by_people",
+   "how_it_is_known",
+   "note",
+   "source"
+  ],
+  "arguments": [
+   "group",
+   "include_text",
+   "next_action",
+   "proposals",
+   "source"
+  ],
+  "required": [
+   "proposals",
+   "source"
+  ]
+ },
  "export_files": {
   "answer": [
    "current",

@@ -385,6 +385,18 @@ SIGNATURES = {
         "(log_df, changes, *, says, dependencies=None, target_s=None, "
         "final_activities=(), starts_when_recorded=False, calendar=None, "
         "case_id_col='case:concept:name')",
+    "make_decision_record":
+        "(log_df, proposals, *, dependencies=None, proposed=None, "
+        "target_s=None, final_activities=(), starts_when_recorded=False, "
+        "calendar=None, case_id_col='case:concept:name', route_rules=None, "
+        "selection='', next_action='', log_name='', with_text=False, "
+        "created_utc=None)",
+    "read_decision_record": "(text)",
+    "decision_record_changes":
+        "(record, log_df, proposals, *, dependencies=None, target_s=None, "
+        "final_activities=(), starts_when_recorded=False, calendar=None, "
+        "case_id_col='case:concept:name', route_rules=None)",
+    "log_fingerprint": "(log_df, case_id_col='case:concept:name')",
 }
 
 FIELDS = {
@@ -419,6 +431,7 @@ FIELDS = {
     "ChangePicture": "svg gains unchanged texts",
     "ChangePictureCase":
         "before_s after_s saved_at_steps_s held of steps_not_drawn",
+    "DecisionRecord": "data",
 }
 
 # -- the second review of #383 ------------------------------------------------
@@ -793,6 +806,10 @@ assert pm4py_ucm.check_redesign(present, [rule]).results[0].verdict == \\
     "passes"
 assert pm4py_ucm.draw_change_picture(
     t.claims(), [t.QUICK_CHECK], says=["x"], dependencies=t.STATED).svg
+record = pm4py_ucm.make_decision_record(
+    t.claims(), [pm4py_ucm.Proposal("x", (t.QUICK_CHECK,))],
+    dependencies=t.STATED)
+assert pm4py_ucm.read_decision_record(record.to_json()).to_html()
 loaded = [m for m in sys.modules if m.split(".")[0] in ("streamlit", "mcp")]
 assert not loaded, loaded
 print("ok")

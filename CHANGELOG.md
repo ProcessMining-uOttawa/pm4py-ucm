@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A decision record, experimental** (#387, milestone A):
+  `make_decision_record` compares one or more changes and keeps the answer
+  with what it rests on, for someone who approves a change: the cases, the
+  target, the changes, what the steps were said to wait for, the results,
+  one case that gains and one that does not, the limits, and the check that
+  could still change the conclusion. Each statement is marked as observed,
+  computed from an assumption, approved or unknown. `DecisionRecord.to_json()`
+  is a document with a version; `to_html()` is a page that needs no script and
+  fetches nothing. The record holds no case id and, unless `with_text` allows
+  it, no text typed by a person. `read_decision_record` refuses a file that
+  was altered or comes from a later version, `decision_record_changes` says
+  what has changed since a record was made, and `log_fingerprint` is the
+  digest of the events that a record keeps. The MCP server has the tool
+  `export_decision_record`, which writes both forms. See
+  `docs/improvement.md` §13 and the notebook `improvement_tutorial.ipynb`.
+- **The MCP server lists two arguments by a pointer.** The changes of
+  `export_change_picture` are listed as "in the form of estimate_change's
+  changes", where their whole form was repeated: the list of tools is read
+  at every step. The arguments are checked as before.
 - **The improvement analyses are functions of `pm4py_ucm`, experimental**
   (#383, first part): `find_hotspots`, `find_late_places`,
   `explain_waiting`, `estimate_change`, `compare_changes` and

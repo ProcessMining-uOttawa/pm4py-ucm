@@ -746,6 +746,21 @@ class ChangePictureAnswer(BaseModel):
     note: str
 
 
+class DecisionRecordAnswer(BaseModel):
+    source: str
+    folder: str
+    files: List[str]
+    conclusion: str
+    how_it_is_known: str = Field(description=(
+        "observed, computed from an assumption, approved, or unknown."))
+    check_that_could_change_it: str
+    check_made: bool
+    cases: int
+    cases_evaluated_in_every_change: int
+    holds_text_typed_by_people: bool
+    note: str
+
+
 class PeriodSide(BaseModel):
     cases: int
     finished: int

@@ -1,13 +1,48 @@
-# Handoff — after 0.10.3: the MCP server and the Python API on `main`, 0.10.4 to prepare
+# Handoff — after 0.10.3: 0.11.0rc1 on `next`, the decision record (#387) begun
 
 ## State on arrival (2027-01-02)
 
-**No code change is in progress.** All that was built for #379 to #383 is on
-`main`, unreleased. Proposed next: 0.10.4. Before
-the release:
+**There will be no 0.10.4** (the maintainer's decision, 2027-01-02): all that
+`main` holds since 0.10.3 goes out in 0.11.0. **0.11.0rc1 is a GitHub
+pre-release on `next`**, not on PyPI, which the staging app
+(`pm4py-ucm-next`) shows. `main` stays at 0.10.3, since the main app follows
+it. `HANDOFF.md` on `next` says how a candidate is cut; merge `main` into
+`next` before each further one (done last after #407).
 
-- the changelog does not yet say that *Case ID*, *Activity name* and
-  *activity_name* are recognised, in the web app too (#393);
+**In progress: the decision record, milestone A of #387**, on
+`feat/387-decision-record`. Next after it: the Improve page (#384), then the
+trial (#385).
+
+- **What it is.** `pm4py_ucm/project/decision_record.py`:
+  `make_decision_record` compares one or more changes (`compare_changes`)
+  and keeps the answer with what it rests on, as JSON with a version
+  (`to_json`) and as a page without scripts (`to_html`).
+  `read_decision_record` refuses a file altered, cut or of a later version;
+  `decision_record_changes` says what changed since (the record itself is
+  never rewritten); `log_fingerprint` is the digest of the events. The MCP
+  tool is `export_decision_record`. Tests: `tests/test_decision_record.py`,
+  and in `tests/test_mcp_improve.py` the server against plain Python.
+- **What a record may hold.** Totals and two examples: never a case id or a
+  date of a case. Text typed by a person (names of proposals and rules, who
+  confirmed or decided, reasons, the selection, the next action, the log's
+  name) only with `with_text`; a protected server never keeps it. **A new
+  field that can hold typed text goes behind `with_text`**, and into the
+  list of secrets of `test_without_permission_no_case_id_no_name_and_no_text`.
+- **The module is in `project`, not `algo`**, so that it may read the
+  package version; it imports no Streamlit and no MCP.
+- **The list of tools has a size limit** (`tests/test_mcp_lean.py`, 42,000
+  characters; raising it is a decision). The new tool did not fit. The
+  changes of `export_change_picture`, and the proposals and the group of
+  `export_decision_record`, are now listed by a pointer to `estimate_change`
+  and `compare_changes` (`_AS_ELSEWHERE` in `mcp/lean.py`). **The maintainer
+  has not yet said whether he prefers that or a higher limit.**
+- **Not built in milestone A:** the web app does not write the record yet
+  (no Improve page, #384; it will call the same function); the page has the
+  picture of two cases, not the picture of the routes; rules keep their
+  three statuses (*not decided yet* and what an approval covers are for B).
+
+Before 0.11.0:
+
 - the basic conditions of #164 for an experimental release are met: the
   maintainer used the merged MCP server in Claude Desktop, in LM Studio Bionic
   and in ChatGPT, through OpenAI's tunnel (`docs/mcp_server.md` §10). The date
@@ -19,8 +54,9 @@ the release:
 closed 2027-01-02; PRs #399 to #402).** What the MCP server computes is now
 callable from Python, and the three interfaces are held together by tests.
 
-- **The names.** 18 functions and their result classes are imported from
-  `pm4py_ucm`, and all are listed in `pm4py_ucm.EXPERIMENTAL` (53 names):
+- **The names.** 22 functions and their result classes are imported from
+  `pm4py_ucm`, and all are listed in `pm4py_ucm.EXPERIMENTAL` (58 names,
+  with those of the decision record):
   they may still change. `docs/improvement.md` describes them and
   `demo/improvement_tutorial.ipynb` runs each one. **When they stop being
   experimental is not decided**; #383 proposed after the trial of #385.

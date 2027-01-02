@@ -15,6 +15,7 @@ COHORTS, PERIODS, WORK = "compare_cohorts", "compare_periods", \
     "analyse_workload"
 AUTO, REDESIGN, PICTURE = "screen_automation", "check_redesign", \
     "export_change_picture"
+RECORD = "export_decision_record"
 
 #: name -> the tools through which an assistant reaches it
 BY_TOOL = {
@@ -65,6 +66,9 @@ BY_TOOL = {
     "RouteFound": REDESIGN, "RouteRule": SETTINGS,
     "draw_change_picture": PICTURE, "ChangePicture": PICTURE,
     "ChangePictureCase": PICTURE,
+    "make_decision_record": RECORD, "read_decision_record": RECORD,
+    "decision_record_changes": RECORD, "log_fingerprint": RECORD,
+    "DecisionRecord": RECORD,
     "compare_changes": CHANGES, "Proposal": CHANGES,
     "ChangeComparison": CHANGES,
 }
@@ -155,6 +159,10 @@ OPERATIONS = {
     "check_redesign": (_EXPERIMENTAL, REDESIGN, None, _NOTEBOOK),
     "find_route": (_EXPERIMENTAL, REDESIGN, None, _NOTEBOOK),
     "draw_change_picture": (_EXPERIMENTAL, PICTURE, None, _NOTEBOOK),
+    "make_decision_record": (_EXPERIMENTAL, RECORD, None, _NOTEBOOK),
+    "read_decision_record": (_EXPERIMENTAL, RECORD, None, _NOTEBOOK),
+    "decision_record_changes": (_EXPERIMENTAL, RECORD, None, _NOTEBOOK),
+    "log_fingerprint": (_EXPERIMENTAL, RECORD, None, _NOTEBOOK),
 }
 
 #: The operations of a project (``pm4py_ucm.project.compute``) that more

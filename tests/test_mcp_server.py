@@ -309,8 +309,9 @@ def test_only_the_export_is_annotated_as_writing(workdir):
     async def steps(_call, client):
         return (await client.list_tools()).tools
     tools = {t.name: t for t in session(workdir, steps)}
-    assert len(tools) == 25
-    changing = {"show_picture", "export_files", "export_change_picture", "save_project", "update_settings",
+    assert len(tools) == 26
+    changing = {"show_picture", "export_files", "export_change_picture",
+                "export_decision_record", "save_project", "update_settings",
                 "cancel_job"}
     for name, tool in tools.items():
         assert tool.annotations.read_only_hint is (name not in changing)
