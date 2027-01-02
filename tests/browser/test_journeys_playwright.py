@@ -879,6 +879,11 @@ def test_the_hand_over_case_file_asks_once_its_view_is_open(page):
     go.first.wait_for(timeout=240000)
     page.locator(".st-key-model_toolbar").first.wait_for(timeout=240000)
     _idle(page, timeout=240000)
+    replay = page.locator(".st-key-replay_go button")
+    if replay.is_visible():
+        replay.click()
+        replay.wait_for(state="hidden", timeout=240000)
+        _idle(page, timeout=240000)
     _click_until(page, go, strip.get_by_text(
         "Detected: the Organisation view was opened"))
     # No click from here on.
