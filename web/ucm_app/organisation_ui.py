@@ -102,6 +102,13 @@ def _organisation_view(inputs: "Inputs") -> None:
 
     # ---- Hand-over network ------------------------------------------------
     with _org_tabs[0]:
+        if _ho_net.unexplained_cases:
+            st.warning(
+                f"Hand-over counts cover {_ho_net.counted_cases:,} of "
+                f"{_ho_net.total_cases:,} cases. The missing cases could "
+                "change which hand-over ranks first."
+                + (" If prompted, choose **Run the replay** to include "
+                   "cases that can be aligned." if _ho_paths is None else ""))
         h1, h2, h3, h4 = st.columns(4)
         h1.metric("Performers", f"{len(_ho_net.performers):,}")
         h2.metric("Hand-offs", f"{_ho_net.handovers:,}",
