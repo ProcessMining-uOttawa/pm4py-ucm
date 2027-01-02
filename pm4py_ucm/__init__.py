@@ -319,4 +319,4 @@ __all__ = [
     "ChangePictureCase",
 ]
 
-__version__ = "0.10.3"
+__version__ = "0.11.0rc1"
